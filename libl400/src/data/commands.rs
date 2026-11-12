@@ -127,13 +127,31 @@ fn schema(spec: Option<&String>) -> Result<Vec<Field>> {
         .collect()
 }
 
-pub(crate) fn manages_authority(job: &(impl CatalogLookup + ?Sized), raw: &str) -> bool {
-    let Ok(fields) = crate::cl::parse_fields(raw) else {
-        return false;
+pub(crate) fn manages_authority(job: &(impl CatalogLookup + ?Sized), raw: &str) -> Result<bool> {
+    let fields = crate::cl::parse_fields(raw).map_err(|e| invalid(e.to_string()))?;
+    if fields.get("OBJTYPE").is_none_or(|value| value != "*FILE") {
+        return Ok(false);
+    }
+    let spec = required(&fields, "OBJ")?;
+    let (selector, file) = match spec.split_once('/') {
+        Some((library, file)) => (library, name(file)?),
+        None => (
+            fields.get("LIB").map(String::as_str).unwrap_or("*LIBL"),
+            name(spec)?,
+        ),
     };
-    fields.get("OBJTYPE").is_some_and(|value| value == "*FILE")
-        && target(&fields, "OBJ", "LIB", job, false)
-            .is_ok_and(|(library, file)| job.contains_file(&library, &file).unwrap_or(false))
+    let libraries = if matches!(selector, "*CURLIB" | "*LIBL") {
+        crate::object::resolve_library_names(&crate::object::resolve_l400_root(), selector)
+            .map_err(|e| invalid(e.to_string()))?
+    } else {
+        vec![name(selector)?]
+    };
+    for library in libraries {
+        if job.contains_file(&library, &file)? {
+            return Ok(true);
+        }
+    }
+    Ok(false) // Only known absence permits the legacy handler, never lookup failure.
 }
 
 pub(crate) fn execute<B: Operations + ?Sized>(

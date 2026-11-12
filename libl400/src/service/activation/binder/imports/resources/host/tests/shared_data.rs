@@ -227,7 +227,7 @@ impl data::JobSession for DataPort {
     fn execute_command(&mut self, _: &str, _: &str, _: &str) -> data::Result<CommandOutput> {
         panic!("No unshared data path")
     }
-    fn manages_authority(&self, _: &str) -> bool {
+    fn manages_authority(&self, _: &str) -> data::Result<bool> {
         panic!("No authority mutation")
     }
     fn embedded_exchange(&mut self, r: wire::Request, lib: &str) -> wire::Envelope {

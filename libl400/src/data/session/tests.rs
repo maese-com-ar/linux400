@@ -69,12 +69,12 @@ impl JobSession for FixtureSession {
         }
         Ok(format!("{}:{raw}", self.label).into())
     }
-    fn manages_authority(&self, raw: &str) -> bool {
+    fn manages_authority(&self, raw: &str) -> Result<bool> {
         self.calls
             .lock()
             .unwrap()
             .push(format!("route:{}:{raw}", self.label));
-        raw == "provider-owned-file"
+        Ok(raw == "provider-owned-file")
     }
     fn embedded_exchange(&mut self, _: wire::Request, _: &str) -> wire::Envelope {
         panic!("port fixture must not execute native SQL")
@@ -167,7 +167,7 @@ fn selected_provider_failure_is_not_replayed_or_sent_to_another_handler() {
     let mut session = open_session(Some(engine(&calls, false)), 9, "one")
         .unwrap()
         .unwrap();
-    assert!(routes_command(session.as_ref(), "STRSQL", "fail"));
+    assert!(routes_command(session.as_ref(), "STRSQL", "fail").unwrap());
     let error = session
         .execute_command("STRSQL", "fail", "QGPL")
         .err()
@@ -192,11 +192,7 @@ fn record_and_transaction_routes_do_not_infer_file_authority_or_claim_other_comm
         "ROLLBACK",
         "OVRDBF",
     ] {
-        assert!(routes_command(
-            session.as_ref(),
-            command,
-            "not reparsed here"
-        ));
+        assert!(routes_command(session.as_ref(), command, "not reparsed here").unwrap());
     }
     for command in [
         "CALL",
@@ -207,11 +203,7 @@ fn record_and_transaction_routes_do_not_infer_file_authority_or_claim_other_comm
         "UNKNOWN",
         "strsql",
     ] {
-        assert!(!routes_command(
-            session.as_ref(),
-            command,
-            "not reparsed here"
-        ));
+        assert!(!routes_command(session.as_ref(), command, "not reparsed here").unwrap());
     }
     assert_eq!(*calls.lock().unwrap(), ["open:9:one"]);
 }
@@ -222,12 +214,8 @@ fn authority_commands_retain_explicit_provider_ownership_selection() {
         .unwrap()
         .unwrap();
     for command in ["GRTOBJAUT", "RVKOBJAUT", "DSPOBJAUT", "CHKOBJAUT"] {
-        assert!(routes_command(
-            session.as_ref(),
-            command,
-            "provider-owned-file"
-        ));
-        assert!(!routes_command(session.as_ref(), command, "other-object"));
+        assert!(routes_command(session.as_ref(), command, "provider-owned-file").unwrap());
+        assert!(!routes_command(session.as_ref(), command, "other-object").unwrap());
     }
     let events = calls.lock().unwrap();
     assert_eq!(events.len(), 9);

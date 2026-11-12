@@ -54,7 +54,7 @@ impl JobSession for Job {
     ) -> std::result::Result<crate::embedded_sql::commands::CommandReply, wire::Fault> {
         self.shared_data_command(scope, command, raw, library)
     }
-    fn manages_authority(&self, raw: &str) -> bool {
+    fn manages_authority(&self, raw: &str) -> Result<bool> {
         super::commands::manages_authority(self, raw)
     }
     fn embedded_exchange(&mut self, request: wire::Request, library: &str) -> wire::Envelope {

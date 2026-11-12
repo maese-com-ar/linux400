@@ -90,7 +90,7 @@ pub(crate) trait JobSession: CatalogLookup + Send {
             "Shared data commands unsupported; not sent",
         ))
     }
-    fn manages_authority(&self, raw: &str) -> bool;
+    fn manages_authority(&self, raw: &str) -> Result<bool>;
     fn embedded_exchange(&mut self, request: wire::Request, library: &str) -> wire::Envelope;
     fn catalog_rows(&self, library: &str, filter: &str) -> Result<Vec<CatalogRow>>;
     fn change_catalog(
@@ -128,12 +128,12 @@ pub(crate) fn open_session(
 }
 
 /// Existing command routing only. A false result retains the service's other
-/// handlers; an execution error from a selected provider never falls through.
-pub(crate) fn routes_command(session: &dyn JobSession, command: &str, raw: &str) -> bool {
-    (!matches!(
+/// handlers; selection and execution errors never fall through.
+pub(crate) fn routes_command(session: &dyn JobSession, command: &str, raw: &str) -> Result<bool> {
+    Ok((!matches!(
         command,
         "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT"
-    ) || session.manages_authority(raw))
+    ) || session.manages_authority(raw)?)
         && matches!(
             command,
             "STRSQL"
@@ -159,7 +159,7 @@ pub(crate) fn routes_command(session: &dyn JobSession, command: &str, raw: &str)
                 | "DSPOVR"
                 | "COMMIT"
                 | "ROLLBACK"
-        )
+        ))
 }
 
 #[cfg(test)]

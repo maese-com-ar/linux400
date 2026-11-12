@@ -372,8 +372,13 @@ fn terminated_owned_backend_keeps_error_and_does_not_poison_other_jobs() {
     f.assert_backend_gone(pid);
     assert!(f.sql("SELECT 1").is_err());
     assert!(f.job.as_ref().unwrap().catalog_rows("QGPL", "").is_err());
-    assert!(f.job.as_mut().unwrap().close().is_err());
-    assert!(f.job.as_mut().unwrap().close().is_err());
+    let first = f.job.as_mut().unwrap().close().unwrap_err();
+    let second = f.job.as_mut().unwrap().close().unwrap_err();
+    assert_eq!(first.detail(), second.detail());
+    let crate::data::Error::Database(failure) = first else {
+        panic!("missing native driver cause");
+    };
+    assert_eq!(failure.diagnostic().unwrap().sqlstate, "57P01");
     let (channel, _peer) = UnixStream::pair().unwrap();
     let service = f.service.as_ref().unwrap();
     let mut other = Session::create_with_lifetime(
@@ -559,7 +564,7 @@ fn real_running_query_cancellation_closes_only_its_job_without_replay() {
 }
 #[test]
 #[ignore = "explicit owned PostgreSQL container only"]
-fn closed_and_foreign_database_constructors_reject_before_reading_configuration() {
+fn closed_database_constructor_rejects_before_reading_configuration() {
     let mut f = Fixture::new();
     let lease = f.session.as_ref().unwrap().lifetime.clone();
     let missing = f._outer.path().join("never-created.conf");
@@ -574,6 +579,7 @@ fn closed_and_foreign_database_constructors_reject_before_reading_configuration(
 #[ignore = "explicit owned PostgreSQL container only"]
 fn administrative_transaction_rollback_on_drop_is_observed_but_not_a_job_receipt() {
     let mut f = Fixture::new();
+    let admin_pid:i32=f.observer.as_mut().unwrap().query_one("SELECT pid FROM pg_stat_activity WHERE datname=$1 AND usename=current_user AND pid<>pg_backend_pid()",&[&f.name]).unwrap().get(0);
     let mut owner = f.service.take();
     let result = crate::postgres::test_observers::with_observer(
         move |stage, sql| {
@@ -595,6 +601,10 @@ fn administrative_transaction_rollback_on_drop_is_observed_but_not_a_job_receipt
         .unwrap()
         .get(0);
     assert_eq!(n, 0);
+    let status=f.observer.as_mut().unwrap().query_one("SELECT state,xact_start IS NULL,query FROM pg_stat_activity WHERE pid=$1 AND datname=$2",&[&admin_pid,&f.name]).unwrap();
+    assert_eq!(status.get::<_, String>(0), "idle");
+    assert!(status.get::<_, bool>(1));
+    assert_eq!(status.get::<_, String>(2), "ROLLBACK");
 }
 
 #[test]
@@ -677,8 +687,10 @@ fn caught_unwind_after_real_sql_result_cannot_reuse_job_or_invent_close_success(
     let mut f = Fixture::new();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         crate::postgres::test_observers::with_observer(
-            |stage, _| {
-                if stage == "job-after-result" {
+            |stage, sql| {
+                if stage == "job-after-result"
+                    && sql.starts_with("INSERT INTO public.fixture_markers")
+                {
                     panic!("owned SQL result unwind");
                 }
             },
@@ -690,4 +702,71 @@ fn caught_unwind_after_real_sql_result_cannot_reuse_job_or_invent_close_success(
     assert!(f.sql("SELECT 1").is_err());
     assert!(f.job.as_ref().unwrap().catalog_rows("QGPL", "").is_err());
     f.job.as_mut().unwrap().close().unwrap();
+}
+
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn terminal_sql_job_cannot_fall_through_to_mutate_homonymous_legacy_file() {
+    let mut f = Fixture::new();
+    f.command("CRTPF", "FILE(QGPL/ROWS)").unwrap();
+    let path = f.root.join("QGPL/ROWS");
+    let session = f.session.as_ref().unwrap();
+    crate::storage::with_runtime_lifetime(&session.lifetime, || {
+        crate::context::with_context(&session.context, || {
+            fs::write(&path, b"legacy content").unwrap();
+            crate::object::catalog_object(&path, "*FILE", Some("PF"), Some("fixture")).unwrap();
+            super::catalog::filesystem_authority(
+                "GRTOBJAUT",
+                "OBJ(QGPL/ROWS) OBJTYPE(*FILE) USER(*PUBLIC) AUT(*USE)",
+            )
+            .unwrap();
+        })
+    })
+    .unwrap();
+    let before = crate::auth::get_object_authorities(&path).unwrap();
+    crate::cancellation::scope(Arc::new(AtomicBool::new(true)), || {
+        assert!(f.sql("SELECT 1").is_err())
+    });
+    let session = f.session.as_mut().unwrap();
+    session.database = f.job.take();
+    let response = session.execute(Request {
+        version: PROTOCOL_VERSION,
+        command: "GRTOBJAUT".into(),
+        arguments: vec!["OBJ(QGPL/ROWS) OBJTYPE(*FILE) USER(*PUBLIC) AUT(*ALL)".into()],
+        structured: false,
+    });
+    assert!(!response.succeeded());
+    assert!(
+        response.message.contains("session")
+            || response.message.contains("cancelled")
+            || response.message.contains("closed")
+    );
+    assert_eq!(crate::auth::get_object_authorities(&path).unwrap(), before);
+    assert_eq!(fs::read(&path).unwrap(), b"legacy content");
+    f.job = session.database.take();
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn healthy_known_catalog_absence_preserves_legacy_authority_fallback() {
+    let mut f = Fixture::new();
+    let path = f.root.join("QGPL/LEGACY");
+    let session = f.session.as_ref().unwrap();
+    crate::storage::with_runtime_lifetime(&session.lifetime, || {
+        crate::context::with_context(&session.context, || {
+            fs::write(&path, b"own legacy").unwrap();
+            crate::object::catalog_object(&path, "*FILE", Some("PF"), Some("fixture")).unwrap();
+        })
+    })
+    .unwrap();
+    let session = f.session.as_mut().unwrap();
+    session.database = f.job.take();
+    let response = session.execute(Request {
+        version: PROTOCOL_VERSION,
+        command: "DSPOBJAUT".into(),
+        arguments: vec!["OBJ(QGPL/LEGACY) OBJTYPE(*FILE)".into()],
+        structured: true,
+    });
+    assert!(response.succeeded(), "{}", response.message);
+    assert!(!response.tables.is_empty());
+    f.job = session.database.take();
 }

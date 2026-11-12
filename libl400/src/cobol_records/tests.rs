@@ -510,7 +510,7 @@ pub(crate) mod entry_fixture {
         fn execute_command(&mut self, _: &str, _: &str, _: &str) -> data::Result<CommandOutput> {
             panic!("No unshared command")
         }
-        fn manages_authority(&self, _: &str) -> bool {
+        fn manages_authority(&self, _: &str) -> data::Result<bool> {
             panic!("No authority operation")
         }
         fn catalog_rows(&self, _: &str, _: &str) -> data::Result<Vec<data::CatalogRow>> {

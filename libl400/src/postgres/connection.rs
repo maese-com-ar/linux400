@@ -23,6 +23,17 @@ impl<'a> postgres::types::FromSql<'a> for ColumnSize {
 }
 
 type DriverResult = std::result::Result<(), std::sync::Arc<::postgres::Error>>;
+fn native_failure(error: std::sync::Arc<::postgres::Error>) -> super::Error {
+    let diagnostic = error.as_db_error().map(|e| crate::data::ServerDiagnostic {
+        sqlstate: e.code().code().into(),
+        message: e.message().into(),
+    });
+    super::Error::Database(crate::data::BackendFailure::new(
+        "PostgreSQL",
+        error,
+        diagnostic,
+    ))
+}
 #[derive(Clone)]
 struct CloseOutcome {
     cancel_error: Option<std::sync::Arc<::postgres::Error>>,
@@ -36,11 +47,7 @@ struct CloseOutcome {
 impl CloseOutcome {
     fn result(&self) -> Result<()> {
         if let Some(error) = self.driver_error.as_ref().or(self.cancel_error.as_ref()) {
-            return Err(super::Error::Database(crate::data::BackendFailure::new(
-                "postgresql",
-                error.clone(),
-                None,
-            )));
+            return Err(native_failure(error.clone()));
         }
         if let Some(error) = &self.join_error {
             return Err(super::Error::Database(crate::data::BackendFailure::new(
@@ -127,11 +134,7 @@ impl JobConnection {
                 .lock()
                 .map_err(|_| invalid("SQL driver status unavailable"))?;
             if let Some(Err(error)) = outcome.as_ref() {
-                return Err(super::Error::Database(crate::data::BackendFailure::new(
-                    "postgresql",
-                    error.clone(),
-                    None,
-                )));
+                return Err(native_failure(error.clone()));
             }
             return Err(invalid(self.first_failure.borrow().clone().unwrap_or_else(
                 || "Database session ended; no reconnect/replay".into(),

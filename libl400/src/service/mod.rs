@@ -1470,9 +1470,23 @@ impl Session {
             response.session = Some(self.info());
             return response;
         }
-        if let Some(database) = self.database.as_mut()
-            && crate::data::routes_command(database.as_ref(), &command, &raw)
-        {
+        let database_route = match self.database.as_ref() {
+            Some(database) => crate::context::with_context(&self.context, || {
+                crate::data::routes_command(database.as_ref(), &command, &raw)
+            }),
+            None => Ok(false),
+        };
+        let database_route = match database_route {
+            Ok(route) => route,
+            Err(error) => {
+                return Response {
+                    session: Some(self.info()),
+                    ..Response::status("CPF0001", error.detail())
+                };
+            }
+        };
+        if database_route {
+            let database = self.database.as_mut().expect("selected provider exists");
             let result = crate::context::with_context(&self.context, || {
                 database.execute_command(&command, &raw, &self.context.current_library)
             });

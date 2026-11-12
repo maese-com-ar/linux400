@@ -494,7 +494,7 @@ impl data::JobSession for Port {
     ) -> data::Result<crate::service::CommandOutput> {
         panic!("No commands")
     }
-    fn manages_authority(&self, _: &str) -> bool {
+    fn manages_authority(&self, _: &str) -> data::Result<bool> {
         panic!("No command routing")
     }
     fn catalog_rows(&self, _: &str, _: &str) -> data::Result<Vec<data::CatalogRow>> {
