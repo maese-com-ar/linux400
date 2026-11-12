@@ -692,3 +692,88 @@ fn real_command_preserves_256_unicode_character_text_limit() {
     assert_eq!(f.files(true).len(), 1);
     assert!(f.files(false).is_empty());
 }
+
+#[test]
+fn substituted_intent_temporary_is_never_published_as_original() {
+    let f = Fixture::new();
+    let root = f.root.clone();
+    assert!(
+        f.observed("intent_before_rename", move || {
+            let entry = fs::read_dir(root.join(".catalog-pending"))?
+                .next()
+                .unwrap()?;
+            fs::rename(entry.path(), root.join(".catalog-pending/held-original"))?;
+            fs::write(entry.path(), b"replacement temporary")
+        })
+        .is_err()
+    );
+    assert_eq!(f.text(), b"old");
+    assert!(f.files(true).is_empty());
+    let files = f.files(false);
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().any(|(_, v)| v == b"replacement temporary"));
+    assert!(
+        !files
+            .iter()
+            .any(|(p, _)| p.extension().is_some_and(|e| e == "json"))
+    );
+}
+
+#[test]
+fn substituted_intent_after_rename_is_detected_before_attribute_effect() {
+    let f = Fixture::new();
+    let root = f.root.clone();
+    assert!(
+        f.observed("intent_after_rename", move || {
+            let entry = fs::read_dir(root.join(".catalog-pending"))?
+                .next()
+                .unwrap()?;
+            fs::rename(entry.path(), root.join(".catalog-pending/held-original"))?;
+            fs::write(entry.path(), b"replacement intent")
+        })
+        .is_err()
+    );
+    assert_eq!(f.text(), b"old");
+    assert!(f.files(true).is_empty());
+    assert_eq!(f.files(false).len(), 2);
+    assert!(
+        f.files(false)
+            .iter()
+            .any(|(_, v)| v == b"replacement intent")
+    );
+}
+
+#[test]
+fn substituted_audit_temporary_cannot_replace_original_intent_as_evidence() {
+    let f = Fixture::new();
+    let root = f.root.clone();
+    assert!(
+        f.observed("audit_before_rename", move || {
+            let entry = fs::read_dir(root.join(".catalog-audit"))?.next().unwrap()?;
+            fs::rename(entry.path(), root.join(".catalog-audit/held-original"))?;
+            fs::write(entry.path(), b"replacement audit temporary")
+        })
+        .is_err()
+    );
+    assert_eq!(f.text(), b"new");
+    assert_eq!(f.record(false)["next"], 0);
+    assert_eq!(f.files(true).len(), 2);
+}
+
+#[test]
+fn substituted_audit_after_rename_is_not_accepted_as_completion() {
+    let f = Fixture::new();
+    let root = f.root.clone();
+    assert!(
+        f.observed("audit_after_rename", move || {
+            let entry = fs::read_dir(root.join(".catalog-audit"))?.next().unwrap()?;
+            fs::rename(entry.path(), root.join(".catalog-audit/held-original"))?;
+            fs::write(entry.path(), b"replacement audit")
+        })
+        .is_err()
+    );
+    assert_eq!(f.text(), b"new");
+    assert_eq!(f.record(false)["next"], 0);
+    assert_eq!(f.files(true).len(), 2);
+    assert!(f.files(true).iter().any(|(_, v)| v == b"replacement audit"));
+}

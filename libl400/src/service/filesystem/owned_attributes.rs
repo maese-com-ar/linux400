@@ -228,6 +228,7 @@ impl Guard {
             "intent_before_rename"
         })?;
         self.check()?;
+        self.verify_named_record(directory, &temporary, &file, payload)?;
         if unsafe {
             libc::renameat2(
                 directory.as_raw_fd(),
@@ -245,7 +246,9 @@ impl Guard {
         } else {
             "intent_after_rename"
         })?;
+        self.verify_record(audit, id, &file, payload)?;
         directory.sync_all()?;
+        self.verify_record(audit, id, &file, payload)?;
         self.check()?;
         Ok(file)
     }
@@ -256,9 +259,18 @@ impl Guard {
         original: &File,
         payload: &[u8],
     ) -> io::Result<()> {
-        self.check()?;
         let directory = if audit { &self.audit } else { &self.pending };
         let name = CString::new(format!("{id}.json")).map_err(invalid)?;
+        self.verify_named_record(directory, &name, original, payload)
+    }
+    fn verify_named_record(
+        &self,
+        directory: &File,
+        name: &CString,
+        original: &File,
+        payload: &[u8],
+    ) -> io::Result<()> {
+        self.check()?;
         let fd = unsafe {
             libc::openat(
                 directory.as_raw_fd(),
@@ -399,6 +411,7 @@ pub(crate) fn change_text_as_original(
     guard.check()?;
     let intent = guard.publish(false, &operation.id, &payload)?;
     observe("intent_published")?;
+    guard.verify_record(false, &operation.id, &intent, &payload)?;
     let Action::Attributes { values, before, .. } = &operation.actions[0] else {
         unreachable!()
     };
@@ -413,6 +426,7 @@ pub(crate) fn change_text_as_original(
             return Err(invalid("Unsupported original attribute plan"));
         }
         guard.check()?;
+        guard.verify_record(false, &operation.id, &intent, &payload)?;
         if guard.object.get_xattr(name)? != before[name] {
             return Err(invalid("Attribute preimage changed; intent retained"));
         }
