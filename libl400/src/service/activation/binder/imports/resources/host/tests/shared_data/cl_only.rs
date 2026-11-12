@@ -125,7 +125,7 @@ fn setup(
     f.rights("APP/PURE", L400Authority::All);
     let provider = own_services::ReviewedServices::new(vec![candidate])
         .unwrap()
-        .bind(f.root.path())
+        .bind(f.root.path(), &f.session(0).lifetime)
         .unwrap();
     provider.admit(f.session(0), "APP/PURE", &lock).unwrap();
     f.session_mut(0).own_services = Some(provider);
@@ -349,7 +349,7 @@ fn cl_only_root_cannot_hide_a_sql_import_or_construct_a_replacement_sql_facade()
     .unwrap();
     let provider = own_services::ReviewedServices::new(vec![root, leaf])
         .unwrap()
-        .bind(f.root.path())
+        .bind(f.root.path(), &f.session(0).lifetime)
         .unwrap();
     provider.admit(f.session(0), "APP/LEAF", &lock).unwrap();
     provider.admit(f.session(0), "APP/PURE", &lock).unwrap();

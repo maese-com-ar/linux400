@@ -634,7 +634,7 @@ impl Service {
         if self.own_services.is_some() || self.own_embedding.is_some() {
             return Err(invalid("Reviewed provider already configured"));
         }
-        let provider = reviewed.bind(&self.root)?;
+        let provider = reviewed.bind(&self.root, &self.lifetime_owner.lease()?)?;
         let batch = Arc::get_mut(&mut self.batch)
             .ok_or_else(|| invalid("Configure own reviews before sharing service"))?;
         batch.own_services = Some(provider.clone());

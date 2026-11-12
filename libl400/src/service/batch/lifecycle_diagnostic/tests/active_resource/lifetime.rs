@@ -447,7 +447,7 @@ fn instrument_builders(f: &mut Fixture, a: &Active, cancel: bool, fail: bool) ->
     .unwrap();
     let provider = ReviewedServices::new(vec![root, leaf])
         .unwrap()
-        .bind(f.root.path())
+        .bind(f.root.path(), &f.viewer().lifetime)
         .unwrap();
     let session = f.worker.as_mut().unwrap();
     original_scope(session, || {

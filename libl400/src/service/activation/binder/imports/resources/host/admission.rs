@@ -346,6 +346,7 @@ impl Candidate {
 /// Used by the trusted embedding to retain explicit admission across job scopes
 /// only when namespace, reference, OBJID and complete reviewed artifact match.
 pub(in crate::service) struct SharedAdmissions {
+    original: crate::service::lifetime::WeakOriginal,
     root: std::path::PathBuf,
     namespace: (u64, u64),
     entries: Vec<(String, String, String, Arc<AtomicU64>)>,
@@ -360,6 +361,8 @@ pub(in crate::service) struct Provisioner {
     root: std::path::PathBuf,
     namespace: (u64, u64),
     slots: Vec<Slot>,
+    // Last: slots/code/configuration die before the original root lock.
+    lifetime: crate::service::lifetime::Lease,
 }
 #[derive(Debug)]
 pub(in crate::service) struct AdmissionObservation {
@@ -374,14 +377,22 @@ impl Provisioner {
         session: &crate::service::Session,
         candidates: Vec<Candidate>,
     ) -> Result<Self, Error> {
+        super::lifecycle::verify_original(&session.lifetime, session)?;
         let owner = session.resource_owner()?;
-        Self::for_root(owner.root, owner.namespace, candidates)
+        Self::for_root(owner.root, owner.namespace, candidates, &session.lifetime)
     }
     pub(in crate::service) fn for_root(
         root: std::path::PathBuf,
         namespace: (u64, u64),
         candidates: Vec<Candidate>,
+        lifetime: &crate::service::lifetime::Lease,
     ) -> Result<Self, Error> {
+        lifetime.check_root(&root)?;
+        if crate::storage::runtime_lifetime()
+            .is_some_and(|current| !current.same_original(lifetime))
+        {
+            return Err(Error::OwnerChanged);
+        }
         if candidates.is_empty() || candidates.len() > 8 {
             return Err(Error::Capacity);
         }
@@ -401,10 +412,15 @@ impl Provisioner {
                     epoch: Arc::new(AtomicU64::new(0)),
                 })
                 .collect(),
+            lifetime: lifetime.clone(),
         })
     }
-    pub(in crate::service) fn share_admissions(&mut self, shared: &mut Option<SharedAdmissions>) {
+    pub(in crate::service) fn share_admissions(
+        &mut self,
+        shared: &Option<SharedAdmissions>,
+    ) -> SharedAdmissions {
         if let Some(old) = shared.as_ref()
+            && old.original.matches(&self.lifetime)
             && old.root == self.root
             && old.namespace == self.namespace
         {
@@ -420,7 +436,8 @@ impl Provisioner {
                 }
             }
         }
-        *shared = Some(SharedAdmissions {
+        SharedAdmissions {
+            original: self.lifetime.downgrade(),
             root: self.root.clone(),
             namespace: self.namespace,
             entries: self
@@ -435,7 +452,7 @@ impl Provisioner {
                     )
                 })
                 .collect(),
-        });
+        }
     }
     pub(in crate::service) fn same_namespace(&self, root: &Path) -> Result<bool, Error> {
         use std::os::unix::fs::MetadataExt;
@@ -445,7 +462,11 @@ impl Provisioner {
             && !m.file_type().is_symlink()
             && (m.dev(), m.ino()) == self.namespace)
     }
-    fn owner(&self, session: &crate::service::Session) -> Result<Owner, Error> {
+    pub(in crate::service) fn owner(
+        &self,
+        session: &crate::service::Session,
+    ) -> Result<Owner, Error> {
+        super::lifecycle::verify_original(&self.lifetime, session)?;
         let o = session.resource_owner()?;
         if o.root != self.root || o.namespace != self.namespace {
             return Err(Error::OwnerChanged);
@@ -490,6 +511,9 @@ impl Provisioner {
         reader.allowed(&path, L400Authority::All, Operation::Admin)?;
         owner.fresh()?;
         self.version(&owner, index)?;
+        if self.owner(session)? != owner {
+            return Err(Error::OwnerChanged);
+        }
         let slot = &self.slots[index];
         let epoch = slot
             .epoch
@@ -511,6 +535,20 @@ impl Provisioner {
         } // Permanent disabled sentinel; no wrap/ABA.
         #[cfg(test)]
         original_tests::after_epoch();
+        let accepted = (|| {
+            if self.owner(session)? != owner {
+                return Err(Error::OwnerChanged);
+            }
+            reader.allowed(parent, L400Authority::Use, Operation::Read)?;
+            reader.allowed(&path, L400Authority::All, Operation::Admin)?;
+            self.version(&owner, index)?;
+            Ok::<(), Error>(())
+        })();
+        if let Err(error) = accepted {
+            return Err(Error::Provider(format!(
+                "Administrative epoch operation completed; final validation failed, no rollback or replay: {error}"
+            )));
+        }
         Ok(AdmissionObservation {
             reference: reference.into(),
             object_id: slot.candidate.object_id.clone(),

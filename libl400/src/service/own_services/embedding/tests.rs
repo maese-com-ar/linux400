@@ -202,7 +202,7 @@ fn real_factory_and_real_rust_job_use_original_scope_and_do_not_reopen_factory()
     assert!(f.session().database.is_none());
     assert!(job.finish().unwrap().teardown.succeeded());
     assert_eq!(f.probe.dropped.load(Ordering::SeqCst), 1);
-    assert!(factory.metadata_provider(f.root.path()).unwrap().is_some());
+    assert!(factory.metadata_provider(f.session()).unwrap().is_some());
 }
 #[test]
 fn closed_original_rejects_before_factory_callback() {
@@ -251,7 +251,7 @@ fn factory_error_restores_scopes_and_same_job_never_replays_it() {
     assert!(job.prepare_embedding(f.session_mut()).is_err());
     assert_eq!(f.calls(), 1);
     assert!(f.session().own_services.is_none());
-    assert!(factory.metadata_provider(f.root.path()).unwrap().is_none());
+    assert!(factory.metadata_provider(f.session()).unwrap().is_none());
     assert!(crate::storage::runtime_lifetime().is_none());
 }
 #[test]
@@ -290,7 +290,7 @@ fn cancellation_after_factory_return_does_not_publish_provider_or_adopt_services
     f.scope_observed();
     assert_eq!(f.calls(), 1);
     assert!(f.session().own_services.is_none());
-    assert!(factory.metadata_provider(f.root.path()).unwrap().is_none());
+    assert!(factory.metadata_provider(f.session()).unwrap().is_none());
     assert!(job.prepare_embedding(f.session_mut()).is_err());
     assert_eq!(f.calls(), 1);
 }
@@ -301,7 +301,7 @@ fn bind_failure_keeps_metadata_absent_and_cannot_retry_same_job() {
     let mut job = Job::for_channel();
     assert!(job.prepare_embedding(f.session_mut()).is_err());
     f.scope_observed();
-    assert!(factory.metadata_provider(f.root.path()).unwrap().is_none());
+    assert!(factory.metadata_provider(f.session()).unwrap().is_none());
     assert!(job.prepare_embedding(f.session_mut()).is_err());
     assert_eq!(f.calls(), 1);
 }
@@ -340,7 +340,7 @@ fn bound_reuse_rejects_original_close_and_missing_or_replaced_provider() {
                 f.session_mut().own_services = Some(
                     ReviewedServices::new(vec![candidate(f.probe.clone())])
                         .unwrap()
-                        .bind(f.root.path())
+                        .bind(f.root.path(), &f.session().lifetime)
                         .unwrap(),
                 )
             }
@@ -375,7 +375,7 @@ fn metadata_lock_rejection_does_not_publish_provider_or_shared_epochs() {
     assert!(job.prepare_embedding(f.session_mut()).is_err());
     assert!(factory.admissions.lock().unwrap().is_none());
     drop(lock);
-    assert!(factory.metadata_provider(f.root.path()).unwrap().is_none());
+    assert!(factory.metadata_provider(f.session()).unwrap().is_none());
     assert!(f.session().own_services.is_none());
     assert!(job.prepare_embedding(f.session_mut()).is_err());
     assert_eq!(f.calls(), 1);

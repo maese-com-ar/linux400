@@ -259,7 +259,7 @@ fn run(language: Language) {
     let denied = job.invoke(f.session_mut(0), &data.program, &data.args, lock.clone());
     assert!(denied.is_err());
     assert!(trace.lock().unwrap().is_empty());
-    let provider = embedding.metadata_provider(f.root.path()).unwrap().unwrap();
+    let provider = embedding.metadata_provider(f.session(0)).unwrap().unwrap();
     // Separate administrator job borrows only reviewed metadata, never state/SQL
     // or libcob ownership. No second factory/init is needed for admission.
     f.session_mut(1).own_services = Some(provider.clone());

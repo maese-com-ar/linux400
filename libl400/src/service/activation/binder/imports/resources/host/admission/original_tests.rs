@@ -187,7 +187,8 @@ fn revocation_after_real_epoch_effect_returns_error_without_rollback_or_repeat()
     let service = f.service.take().unwrap();
     AFTER.with(|s| *s.borrow_mut() = Some(Box::new(move || drop(service))));
     let _clear = ClearHook;
-    assert!(f.p().admit(f.s(), "QGPL/ADMIN", &f.catalog).is_err());
+    let error = f.p().admit(f.s(), "QGPL/ADMIN", &f.catalog).unwrap_err();
+    assert!(error.to_string().contains("epoch operation completed"));
     assert_eq!(f.epoch(), 1);
     assert!(f.p().admit(f.s(), "QGPL/ADMIN", &f.catalog).is_err());
     assert_eq!(f.epoch(), 1);
@@ -232,9 +233,10 @@ fn same_original_providers_share_real_admission_and_revocation() {
     let mut f = Fixture::new();
     f.p().admit(f.s(), "QGPL/ADMIN", &f.catalog).unwrap();
     let mut shared = None;
-    f.provider.as_mut().unwrap().share_admissions(&mut shared);
+    shared = Some(f.provider.as_mut().unwrap().share_admissions(&shared));
     let mut second = Provisioner::new(f.s(), vec![candidate()]).unwrap();
-    second.share_admissions(&mut shared);
+    shared = Some(second.share_admissions(&shared));
+    assert!(shared.as_ref().unwrap().original.matches(&second.lifetime));
     assert_eq!(second.slots[0].epoch.load(Ordering::SeqCst), 1);
     second.revoke(f.s(), "QGPL/ADMIN", &f.catalog).unwrap();
     assert_eq!(f.epoch(), 2);
@@ -244,7 +246,7 @@ fn a_new_root_lock_original_on_same_inode_does_not_inherit_admission() {
     let mut f = Fixture::new();
     f.p().admit(f.s(), "QGPL/ADMIN", &f.catalog).unwrap();
     let mut shared = None;
-    f.provider.as_mut().unwrap().share_admissions(&mut shared);
+    shared = Some(f.provider.as_mut().unwrap().share_admissions(&shared));
     f.provider.take();
     f.session.take();
     f.service.take();
@@ -254,7 +256,8 @@ fn a_new_root_lock_original_on_same_inode_does_not_inherit_admission() {
         Session::create_with_lifetime(f.root.path(), f.peer, None, original.lease().unwrap())
             .unwrap();
     let mut next = Provisioner::new(&session, vec![candidate()]).unwrap();
-    next.share_admissions(&mut shared);
+    shared = Some(next.share_admissions(&shared));
+    assert!(shared.as_ref().unwrap().original.matches(&next.lifetime));
     assert_eq!(next.slots[0].epoch.load(Ordering::SeqCst), 0);
     drop(next);
     drop(session);
@@ -265,7 +268,7 @@ fn metadata_provider_cannot_return_closed_original_provider() {
     let mut f = Fixture::new();
     let (factory, _job) = f.embedding();
     f.service.take();
-    assert!(factory.metadata_provider(f.root.path()).is_err());
+    assert!(factory.metadata_provider(f.s()).is_err());
 }
 #[test]
 fn metadata_provider_does_not_accept_a_different_original_by_namespace() {
@@ -274,7 +277,7 @@ fn metadata_provider_does_not_accept_a_different_original_by_namespace() {
     let mut other = Fixture::new();
     other.session.as_mut().unwrap().context.root = f.root.path().into();
     crate::storage::with_runtime_lifetime(&other.s().lifetime, || {
-        assert!(factory.metadata_provider(f.root.path()).is_err())
+        assert!(factory.metadata_provider(f.s()).is_err())
     })
     .unwrap();
 }

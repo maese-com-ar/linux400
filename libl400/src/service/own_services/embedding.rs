@@ -29,16 +29,24 @@ impl ReviewedEmbedding {
     /// ALL/Admin gates; no active state, SQL facade or runtime ownership is lent.
     pub(in crate::service) fn metadata_provider(
         &self,
-        root: &std::path::Path,
+        session: &Session,
     ) -> io::Result<Option<Arc<Provisioner>>> {
+        crate::service::activation::binder::imports::resources::host::lifecycle::verify_original(
+            &session.lifetime,
+            session,
+        )
+        .map_err(invalid)?;
         let provider = self
             .current
             .try_lock()
             .map_err(|_| invalid("Embedding metadata busy/unavailable"))?
             .upgrade();
         match provider {
-            Some(p) if p.same_namespace(root).map_err(invalid)? => Ok(Some(p)),
-            _ => Ok(None),
+            Some(p) => {
+                p.owner(session).map_err(invalid)?;
+                Ok(Some(p))
+            }
+            None => Ok(None),
         }
     }
     pub(super) fn open(&self, session: &Session) -> io::Result<Bound> {
@@ -60,7 +68,8 @@ impl ReviewedEmbedding {
                     if session.resource_owner().map_err(invalid)? != owner {
                         return Err(invalid("Embedding owner changed during factory"));
                     }
-                    let mut provider = services.bind_scoped(&context.root, runtime.as_ref())?;
+                    let mut provider =
+                        services.bind_scoped(&context.root, runtime.as_ref(), &lifetime)?;
                     let unique = Arc::get_mut(&mut provider)
                         .ok_or_else(|| invalid("New embedding provider unexpectedly shared"))?;
                     // No callback under these locks. Both must be acquired and
@@ -73,11 +82,12 @@ impl ReviewedEmbedding {
                         .current
                         .try_lock()
                         .map_err(|_| invalid("Embedding metadata provider busy/unavailable"))?;
+                    let prepared = unique.share_admissions(&shared);
                     verify_original(&lifetime, session).map_err(invalid)?;
                     if session.resource_owner().map_err(invalid)? != owner {
                         return Err(invalid("Embedding owner changed before publication"));
                     }
-                    unique.share_admissions(&mut shared);
+                    *shared = Some(prepared);
                     *current = Arc::downgrade(&provider);
                     // No fallible acceptance step follows this publication.
                     Ok(provider)

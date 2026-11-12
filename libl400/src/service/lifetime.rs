@@ -6,7 +6,7 @@ use std::{
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -44,6 +44,16 @@ pub(crate) struct Lease {
     _fixture_owner: Option<Arc<Owner>>,
 }
 
+/// Non-owning identity only. It cannot be upgraded into authority and does not
+/// keep descriptors/root locks alive. A live Lease must be checked separately.
+pub(crate) struct WeakOriginal {
+    original: Weak<Original>,
+}
+impl WeakOriginal {
+    pub(crate) fn matches(&self, lease: &Lease) -> bool {
+        self.original.ptr_eq(&Arc::downgrade(&lease.original))
+    }
+}
 impl Owner {
     pub(super) fn acquire(root: &Path) -> io::Result<Self> {
         let directory = OpenOptions::new()
@@ -105,6 +115,11 @@ impl Drop for Owner {
 }
 
 impl Lease {
+    pub(crate) fn downgrade(&self) -> WeakOriginal {
+        WeakOriginal {
+            original: Arc::downgrade(&self.original),
+        }
+    }
     pub(super) fn check_catalog_origins(&self) -> io::Result<()> {
         self.check()?;
         let origins = self

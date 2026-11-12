@@ -67,7 +67,7 @@ pub(super) fn own_entry(
     f.rights("APP/RCALL", L400Authority::All);
     let provider = own_services::ReviewedServices::new(vec![candidate])
         .unwrap()
-        .bind(f.root.path())
+        .bind(f.root.path(), &f.session(0).lifetime)
         .unwrap();
     provider.admit(f.session(0), "APP/RCALL", lock).unwrap();
     f.session_mut(0).own_services = Some(provider);

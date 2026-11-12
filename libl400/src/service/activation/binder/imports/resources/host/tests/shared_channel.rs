@@ -22,7 +22,7 @@ pub(super) fn own(f: &mut Fixture) -> (Program, Arc<RwLock<()>>) {
     install(f, "LINKED", "linked-id", candidate.artifact());
     let p = ReviewedServices::new(vec![candidate])
         .unwrap()
-        .bind(f.root.path())
+        .bind(f.root.path(), &f.session(0).lifetime)
         .unwrap();
     let lock = Arc::new(RwLock::new(()));
     f.rights("APP/LINKED", L400Authority::All);
@@ -371,7 +371,7 @@ fn application_sql_display_cf_ca_cancel_and_late_revocation_use_real_loans() {
         install(&f, "LINKED", "linked-id", candidate.artifact());
         let provider = ReviewedServices::new(vec![candidate])
             .unwrap()
-            .bind(f.root.path())
+            .bind(f.root.path(), &f.session(0).lifetime)
             .unwrap();
         let lock = Arc::new(RwLock::new(()));
         f.rights("APP/LINKED", L400Authority::All);

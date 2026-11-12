@@ -410,7 +410,7 @@ fn incompatible_signature_and_missing_runtime_fail_before_native_code() {
     .unwrap();
     let f = Fixture::new();
     let services = ReviewedServices::new(vec![candidate]).unwrap();
-    let missing = services.bind(f.root.path());
+    let missing = services.bind(f.root.path(), &f.session(0).lifetime);
     r.close().unwrap();
     assert!(bad.is_err());
     assert!(missing.is_err());

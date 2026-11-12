@@ -589,7 +589,7 @@ fn production_provider_configuration_is_metadata_only_and_starts_unadmitted() {
     assert!(ReviewedServices::new(vec![]).is_err());
     let provider = ReviewedServices::new(vec![candidate])
         .unwrap()
-        .bind(f.root.path())
+        .bind(f.root.path(), &f.session(0).lifetime)
         .unwrap();
     let lock = Arc::new(RwLock::new(()));
     assert!(
@@ -692,7 +692,7 @@ fn unsupported_display_requirement_in_dependency_stops_before_job_preparation() 
     f.session_mut(0).own_services = Some(
         ReviewedServices::new(vec![root, child])
             .unwrap()
-            .bind(f.root.path())
+            .bind(f.root.path(), &f.session(0).lifetime)
             .unwrap(),
     );
     let mut job = Job::default();

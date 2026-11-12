@@ -53,14 +53,25 @@ impl ReviewedServices {
             expected_namespace: None,
         })
     }
-    pub(super) fn bind(self, root: &std::path::Path) -> io::Result<Arc<Provisioner>> {
-        self.bind_scoped(root, None)
+    pub(super) fn bind(
+        self,
+        root: &std::path::Path,
+        lifetime: &super::lifetime::Lease,
+    ) -> io::Result<Arc<Provisioner>> {
+        self.bind_scoped(root, None, lifetime)
     }
     fn bind_scoped(
         self,
         root: &std::path::Path,
         runtime: Option<&super::activation::binder::cobol::Runtime>,
+        lifetime: &super::lifetime::Lease,
     ) -> io::Result<Arc<Provisioner>> {
+        lifetime.check_root(root)?;
+        if crate::storage::runtime_lifetime()
+            .is_some_and(|current| !current.same_original(lifetime))
+        {
+            return Err(invalid("Provider belongs to another original scope"));
+        }
         for candidate in &self.candidates {
             candidate.check_runtime_owner(runtime).map_err(invalid)?;
         }
@@ -76,7 +87,7 @@ impl ReviewedServices {
         {
             return Err(invalid("Reviewed set belongs to another catalog namespace"));
         }
-        Provisioner::for_root(root.into(), (m.dev(), m.ino()), self.candidates)
+        Provisioner::for_root(root.into(), (m.dev(), m.ino()), self.candidates, lifetime)
             .map(Arc::new)
             .map_err(invalid)
     }
@@ -699,7 +710,7 @@ pub(super) fn prepare_admission_embedding(
         super::service_program::capture(session, &path, "*SRVPGM", SERVICE_ATTRIBUTE)?;
     }
     if let Some(factory) = session.own_embedding.as_ref()
-        && let Some(provider) = factory.metadata_provider(&session.context.root)?
+        && let Some(provider) = factory.metadata_provider(session)?
     {
         return Ok(Some(provider));
     }

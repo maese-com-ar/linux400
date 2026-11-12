@@ -151,7 +151,7 @@ impl Active {
         });
         let provider = ReviewedServices::new(vec![root_candidate, leaf_candidate])
             .unwrap()
-            .bind(f.root.path())
+            .bind(f.root.path(), &f.viewer().lifetime)
             .unwrap();
         let catalog = Arc::new(RwLock::new(()));
         let session = f.worker.as_mut().unwrap();
