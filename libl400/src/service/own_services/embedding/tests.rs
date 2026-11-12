@@ -19,12 +19,17 @@ struct Probe {
     created: AtomicUsize,
     invoked: AtomicUsize,
     dropped: AtomicUsize,
+    panic_drop: AtomicBool,
     observations: Mutex<Vec<(bool, bool)>>,
 }
 struct State(Arc<Probe>);
 impl Drop for State {
     fn drop(&mut self) {
         self.0.dropped.fetch_add(1, Ordering::SeqCst);
+        assert!(
+            !self.0.panic_drop.load(Ordering::SeqCst),
+            "own finite embedding state disposal failure"
+        );
     }
 }
 fn entry(
@@ -359,4 +364,66 @@ fn bound_itself_keeps_original_lock_after_service_sessions_and_cache_drop() {
     assert!(crate::service::lifetime::Owner::acquire(f.root.path()).is_err());
     drop(bound);
     assert!(crate::service::lifetime::Owner::acquire(f.root.path()).is_ok());
+}
+
+#[test]
+fn metadata_lock_rejection_does_not_publish_provider_or_shared_epochs() {
+    let mut f = Fixture::new();
+    let factory = f.configure("ok", flag());
+    let mut job = Job::for_channel();
+    let lock = factory.current.lock().unwrap();
+    assert!(job.prepare_embedding(f.session_mut()).is_err());
+    assert!(factory.admissions.lock().unwrap().is_none());
+    drop(lock);
+    assert!(factory.metadata_provider(f.root.path()).unwrap().is_none());
+    assert!(f.session().own_services.is_none());
+    assert!(job.prepare_embedding(f.session_mut()).is_err());
+    assert_eq!(f.calls(), 1);
+    f.scope_observed();
+}
+fn retained_fixture(
+    f: &mut Fixture,
+) -> (
+    Bound,
+    crate::service::activation::binder::imports::resources::host::lifecycle::Retained,
+) {
+    f.configure("ok", flag());
+    let mut job = Job::for_channel();
+    job.prepare_embedding(f.session_mut()).unwrap();
+    let provider = f.session().own_services.clone().unwrap();
+    provider
+        .admit(f.session(), "QGPL/EMBED", &f.catalog)
+        .unwrap();
+    f.session_mut().writer_catalog = Some(f.catalog.clone());
+    let program = f.program.clone();
+    let catalog = f.catalog.clone();
+    job.invoke(f.session_mut(), &program, &[], catalog).unwrap();
+    let bound = job.embedding.take().unwrap();
+    f.probe.panic_drop.store(true, Ordering::SeqCst);
+    let done = job.finish().unwrap();
+    assert!(!done.teardown.succeeded());
+    assert_eq!(f.probe.dropped.load(Ordering::SeqCst), 1);
+    (bound, done.retained.unwrap())
+}
+#[test]
+fn no_sql_bound_can_retain_only_its_exact_original_job_after_owner_close() {
+    let mut f = Fixture::new();
+    let (bound, mut pending) = retained_fixture(&mut f);
+    f.service.take();
+    assert!(bound.retain(&mut pending).is_ok());
+    assert!(!pending.finish_pending().succeeded());
+    assert_eq!(f.probe.dropped.load(Ordering::SeqCst), 1);
+}
+#[test]
+fn no_sql_bound_cannot_transfer_to_another_original_retained_job() {
+    let mut f = Fixture::new();
+    let (bound, pending) = retained_fixture(&mut f);
+    let mut other = Fixture::new();
+    let (other_bound, mut other_pending) = retained_fixture(&mut other);
+    assert!(bound.retain(&mut other_pending).is_err());
+    assert_eq!(f.probe.dropped.load(Ordering::SeqCst), 1);
+    assert_eq!(other.probe.dropped.load(Ordering::SeqCst), 1);
+    assert!(other_bound.retain(&mut other_pending).is_ok());
+    drop(pending);
+    drop(other_pending);
 }

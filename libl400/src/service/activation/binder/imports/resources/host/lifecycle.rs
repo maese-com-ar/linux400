@@ -217,7 +217,7 @@ impl Drop for JobContext {
 }
 // An authenticated Session supplies a real original lease, never a path-based
 // reconstruction. A foreign ambient original must not be silently replaced.
-pub(super) fn verify_original(
+pub(in crate::service) fn verify_original(
     lifetime: &crate::service::lifetime::Lease,
     session: &crate::service::Session,
 ) -> Result<(), Error> {
