@@ -1,3 +1,13 @@
+## D02/D03/D05/F05 — Provisioner y epochs originales, 12/11/2026 (parcial)
+
+[Contrato y evidencia](provisioner-original-authority-20261112.md): administrador y
+lector metadata usan Lease original auténtica. Clones reales retienen su lock;
+epochs compartidos exigen el mismo Original. Falla posterior al CAS declara efecto
+parcial sin rollback/replay. Rust3d54a760d514e7056ddd6e98ab84fedeb595ddd9:442
+pruebas distintas PASS (15 nuevas/427 regresiones), check/Clippy/formato y LGTM
+independiente acotado. No runtime nativo/SQL/reinicio completo/atomicidad/G05/A05,
+cierre global, Ended ni retiro acreditados. RetainOnly continúa; código sólo local.
+
 ## D02/D05/F05 — fábrica de embedding y Bound originales, 12/11/2026 (parcial)
 
 [Contrato y evidencia](embedding-original-lifetime-20261112.md): prepare_embedding

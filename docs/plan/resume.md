@@ -1,3 +1,19 @@
+## 2026-11-12 — Provisioner admin/metadata original authority qualified locally
+
+Rust3d54a760d514e7056ddd6e98ab84fedeb595ddd9 passes442 distinct tests:15 new/427
+regressions, default-feature lib check/strict Clippy/format/diff. Scoped independent
+LGTM has no P1/P2. Actual Provisioner/metadata Arcs retain the original Lease;
+owner/admin/admit/revoke reject foreign or closed authority. Shared epochs require
+the same authentic Original, not matching path/namespace/epoch. Post-CAS validation
+failure reports the completed partial effect without rollback/replay. Weak metadata
+does not grant authority or retain a root lock. [Contract and evidence](provisioner-original-authority-20261112.md).
+Final runners174.04s/all attempts283.47s accumulated, own processes closed. Native
+Runtime/SQL/full restart/atomic IO/G05/A05/global closure remain unaccepted.
+RetainOnly/NotRecorded/NotAttested remain; Ended/retire/wire/replay closed. Original
+4bb1f7e stays uncertain/untouched. Source/evidence locally recoverable, not an
+external backup. Published23a4b3d unchanged; new commits stay local. Next: remaining
+Database/raw Db/Tree borrower lifetime audit before controlled cleanup.
+
 ## 2026-11-12 — original embedding factory/Bound qualified locally
 
 Published base23a4b3d1532f3537db352bf169257e350097e339 remains intact. New Rust
