@@ -739,7 +739,7 @@ impl Provisioner {
         session: &mut crate::service::Session,
         reference: &str,
         catalog: Arc<RwLock<()>>,
-        sql_slot: &mut Option<Parked>,
+        sql_slot: &mut Option<super::super::job::Parked>,
     ) -> Result<Active, StartFailure> {
         let fail = |error| StartFailure {
             error,
