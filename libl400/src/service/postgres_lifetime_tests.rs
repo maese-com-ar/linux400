@@ -93,6 +93,16 @@ impl Fixture {
             service.lifetime_owner.lease().unwrap(),
         )
         .unwrap();
+        crate::storage::with_runtime_lifetime(&session.lifetime, || {
+            crate::context::with_context(&session.context, || {
+                for name in ["QSYS", "QGPL"] {
+                    if !root.join(name).exists() {
+                        crate::object::create_library(&root, name).unwrap();
+                    }
+                }
+            })
+        })
+        .unwrap();
         let job = session.database.take().unwrap();
         Self {
             _outer: outer,
@@ -113,10 +123,16 @@ impl Fixture {
             .execute_command("STRSQL", sql, "QGPL")
     }
     fn command(&mut self, command: &str, raw: &str) -> crate::data::Result<CommandOutput> {
-        self.job
-            .as_mut()
-            .unwrap()
-            .execute_command(command, raw, "QGPL")
+        let session = self.session.as_ref().unwrap();
+        crate::storage::with_runtime_lifetime(&session.lifetime, || {
+            crate::context::with_context(&session.context, || {
+                self.job
+                    .as_mut()
+                    .unwrap()
+                    .execute_command(command, raw, "QGPL")
+            })
+        })
+        .map_err(crate::data::Error::from)?
     }
     fn pid(&mut self) -> i32 {
         self.sql("SELECT pg_backend_pid()").unwrap().tables[0].rows[0][0]
@@ -379,7 +395,7 @@ fn terminated_owned_backend_keeps_error_and_does_not_poison_other_jobs() {
 #[ignore = "explicit owned PostgreSQL container only"]
 fn known_administrative_unique_violation_does_not_poison_live_job() {
     let mut f = Fixture::new();
-    f.command("CRTPF", "FILE(QGPL/ROWS) RCDLEN(32)").unwrap();
+    f.command("CRTPF", "FILE(QGPL/ROWS)").unwrap();
     assert!(
         f.command("ADDPFM", "FILE(QGPL/ROWS) MBR(PF_MEMBER)")
             .is_err()
@@ -391,7 +407,7 @@ fn known_administrative_unique_violation_does_not_poison_live_job() {
 #[ignore = "explicit owned PostgreSQL container only"]
 fn actual_admin_effect_followed_by_revocation_is_reported_uncertain_without_replay() {
     let mut f = Fixture::new();
-    f.command("CRTPF", "FILE(QGPL/ROWS) RCDLEN(32)").unwrap();
+    f.command("CRTPF", "FILE(QGPL/ROWS)").unwrap();
     let mut owner = f.service.take();
     let result = crate::postgres::test_observers::with_observer(
         move |stage, sql| {
@@ -504,4 +520,79 @@ fn actual_job_thread_transfer_and_unwind_release_resources_before_original_lock(
     .join();
     assert!(result.is_err());
     assert!(lock_catalog_root(&f.root).is_ok());
+}
+
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn real_running_query_cancellation_closes_only_its_job_without_replay() {
+    let mut f = Fixture::new();
+    let pid = f.pid();
+    let mut job = f.job.take().unwrap();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let worker_flag = cancelled.clone();
+    let worker = std::thread::spawn(move || {
+        crate::cancellation::scope(worker_flag, || {
+            let result = job.execute_command("STRSQL", "SELECT pg_sleep(10)", "QGPL");
+            (result, job)
+        })
+    });
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let active:bool=f.observer.as_mut().unwrap().query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND datname=$2 AND state='active' AND query LIKE '%pg_sleep%')",&[&pid,&f.name]).unwrap().get(0);
+        if active {
+            break;
+        }
+        if std::time::Instant::now() > until {
+            cancelled.store(true, Ordering::Release);
+            let _ = worker.join();
+            panic!("owned query did not reach active boundary");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    cancelled.store(true, Ordering::Release);
+    let (result, job) = worker.join().unwrap();
+    assert!(result.is_err());
+    f.job = Some(job);
+    f.assert_backend_gone(pid);
+    assert!(f.sql("SELECT 1").is_err());
+    assert!(f.job.as_ref().unwrap().catalog_rows("QGPL", "").is_err());
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn closed_and_foreign_database_constructors_reject_before_reading_configuration() {
+    let mut f = Fixture::new();
+    let lease = f.session.as_ref().unwrap().lifetime.clone();
+    let missing = f._outer.path().join("never-created.conf");
+    f.stop_owner();
+    let error = crate::postgres::Database::from_config_file_with_lifetime(&missing, lease)
+        .err()
+        .unwrap();
+    assert!(!format!("{error}").contains("No such file"));
+    assert!(!missing.exists());
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn administrative_transaction_rollback_on_drop_is_observed_but_not_a_job_receipt() {
+    let mut f = Fixture::new();
+    let mut owner = f.service.take();
+    let result = crate::postgres::test_observers::with_observer(
+        move |stage, sql| {
+            if stage == "admin-after-sql" && sql.contains("INSERT INTO l400_catalog.objects") {
+                owner.take();
+            }
+        },
+        || f.command("CRTPF", "FILE(QGPL/ROLLBACK)"),
+    );
+    assert!(result.is_err());
+    let n: i64 = f
+        .observer
+        .as_mut()
+        .unwrap()
+        .query_one(
+            "SELECT count(*) FROM l400_catalog.objects WHERE name='ROLLBACK'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(n, 0);
 }
