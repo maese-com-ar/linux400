@@ -191,6 +191,7 @@ pub(super) struct Job {
 /// Session/QTEMP teardown and SQL settlement remain explicitly uncertified.
 /// Stored diagnostically only; the worker's conservative settlement is unchanged.
 pub(super) struct ResourceCleanup {
+    scope_verified: bool,
     session: String,
     uid: u32,
     lifetime: super::lifetime::Lease,
@@ -209,7 +210,8 @@ impl ResourceCleanup {
         session_id: &str,
         uid: u32,
     ) -> io::Result<Option<(&'static str, &'static str)>> {
-        if self.session != session_id
+        if !self.scope_verified
+            || self.session != session_id
             || self.uid != uid
             || !self.lifetime.same_original(&viewer.lifetime)
         {
@@ -313,6 +315,17 @@ impl Job {
         session: &Session,
     ) -> (Option<Completed<()>>, ResourceCleanup) {
         let had_active = self.active.is_some() || self.embedding.is_some();
+        // A supplied Session is not itself proof that an active Resource belongs
+        // to it. Unsupported/SQL/embedding scopes stay diagnostically unknown.
+        let scope_verified = self.embedding.is_none()
+            && self.sql.is_none()
+            && self.sql_scope.is_none()
+            && self.sql_aliases.is_empty()
+            && session.database.is_none()
+            && self
+                .active
+                .as_ref()
+                .is_none_or(|active| active.no_sql_close_owner(session).is_ok());
         let sql_pending = self.sql.is_some()
             || self.sql_scope.is_some()
             || !self.sql_aliases.is_empty()
@@ -320,6 +333,7 @@ impl Job {
         let display_poisoned = self.display_poisoned();
         let completed = self.finish();
         let report = ResourceCleanup {
+            scope_verified,
             session: session.job_id.clone(),
             uid: session.peer.uid,
             lifetime: session.lifetime.clone(),

@@ -3,6 +3,13 @@ use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::time::Duration;
 
+fn original_scope<T>(session: &Session, run: impl FnOnce() -> T) -> T {
+    crate::storage::with_runtime_lifetime(&session.lifetime, || {
+        crate::context::with_context(&session.context, run)
+    })
+    .unwrap()
+}
+
 struct Fixture {
     viewer: Option<Session>,
     worker: Option<Session>,
@@ -37,13 +44,15 @@ impl Fixture {
         crate::catalog_object(&path, "*PGM", Some("C"), None).unwrap();
         crate::storage::write_toolchain_manifest(&path, "c400c", env!("CARGO_PKG_VERSION"), None)
             .unwrap();
-        let manager = Manager::open(root.path()).unwrap();
-        let response = super::super::tests::request(
-            &manager,
-            &viewer,
-            "SBMJOB",
-            "CMD(CALL PGM(QGPL/TRUE)) JOB(TEST)",
-        )
+        let manager = original_scope(&viewer, || Manager::open(root.path())).unwrap();
+        let response = original_scope(&viewer, || {
+            super::super::tests::request(
+                &manager,
+                &viewer,
+                "SBMJOB",
+                "CMD(CALL PGM(QGPL/TRUE)) JOB(TEST)",
+            )
+        })
         .unwrap();
         let number: u64 = response
             .message
@@ -90,19 +99,23 @@ impl Fixture {
         self.viewer.as_ref().unwrap()
     }
     fn reap(&self) {
-        super::super::super::call::fixture_observe_owned_wait(
-            self.worker.as_ref().unwrap(),
-            self.control().clone(),
-        )
+        original_scope(self.worker.as_ref().unwrap(), || {
+            super::super::super::call::fixture_observe_owned_wait(
+                self.worker.as_ref().unwrap(),
+                self.control().clone(),
+            )
+        })
         .unwrap();
     }
     fn query(&self) -> io::Result<Response> {
-        super::super::tests::request(
-            self.manager(),
-            self.viewer(),
-            "WRKJOB",
-            &format!("JOB({})", self.number),
-        )
+        original_scope(self.viewer(), || {
+            super::super::tests::request(
+                self.manager(),
+                self.viewer(),
+                "WRKJOB",
+                &format!("JOB({})", self.number),
+            )
+        })
     }
     fn fact(response: &Response, name: &str) -> String {
         response.tables[1]
