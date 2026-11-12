@@ -1,6 +1,7 @@
 //! Real Service/Session and global sled-cache owners in new disposable roots.
 use super::*;
 use crate::storage::{open_sled_db, with_runtime_lifetime};
+mod handles;
 
 struct Fixture {
     outer: tempfile::TempDir,
