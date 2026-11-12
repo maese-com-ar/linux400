@@ -1,3 +1,19 @@
+## 2026-11-12 — direct RunningJob/Active lifetime qualified locally
+
+Rustd1de41be853e0696ae55131166a6e5a9834d2993:413 distinct tests PASS,18 new/395
+regressions; lib check/strict Clippy and touched format. Scoped independent LGTM
+has no P1/P2. Actual original Lease now survives direct Resource contexts and
+Retained resources; constructor/builders/borrowed entry reject closed or foreign
+original authority. Review's provisioning P2 was reproduced and corrected.
+[Contract, failures and limits](direct-resource-lifetime-20261112.md).
+All new own processes closed; final runner154.77s, all measured attempts463.55s
+accumulated. Panic=abort remains unqualified/unchanged; no SQL/control cleanup or
+full Session/global closure acceptance. RetainOnly/NotRecorded/NotAttested remain;
+Ended/retirement/wire/replay closed. Historical4bb1f7e stays uncertain and untouched.
+All changes after published LF remain local; existing LF external backup unchanged.
+Verify local bundle recovery before cleaning only this attempt's own outputs.
+Next: remaining global owner/direct-admin authority, not another diagnostic layer.
+
 ## 2026-11-12 — active linked-Rust/noSQL finish qualified locally
 
 Rust18806c5f74fa6f05faf09370b3d8c4251f7c564c passes395 distinct tests (8 new,

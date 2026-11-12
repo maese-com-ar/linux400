@@ -1,3 +1,13 @@
+## D05/F05 — autoridad original de entrada directa, 12/11/2026 (parcial)
+
+[Contrato y evidencia](direct-resource-lifetime-20261112.md): RunningJob/Active
+retienen la lease original hasta destruir recursos; constructores, builders,
+préstamos y aceptación verifican esa autoridad. Se conserva teardown local sin
+replay tras cerrar el propietario. Rustd1de41be853e0696ae55131166a6e5a9834d2993:
+413 pruebas distintas PASS (18 nuevas/395 regresiones), check/Clippy/formato,
+LGTM independiente acotado y P2 de provisioning corregido. No cierra G05/A05,
+Session/globales, SQL, cleanup controlado, Ended ni retiro. RetainOnly continúa.
+
 ## D05/F05 — recurso linked-Rust/noSQL activo, 12/11/2026 (parcial)
 
 [Recurso, defecto y evidencia](active-rust-resource-finish-20261112.md): cierre real
