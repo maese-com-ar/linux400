@@ -1,3 +1,15 @@
+## F05/R05 — diagnóstico vivo de cierre, 12/11/2026 (parcial)
+
+[Contrato y evidencia](lifecycle-live-diagnostic-20261112.md): WRKJOB JOB(number)
+conecta Child::wait real y el último Resource finish asociado al propietario
+original; no deriva hechos desde JobResult/Stage. Al retirarse Control la vista
+histórica informa evidencia no disponible. No nuevo ledger ni transición.
+Rust2730c08ae7d806fb9ee2e128b0fbac7c6dddfd72:367 pruebas distintas PASS,
+11 nuevas y356 regresiones, check/Clippy/formato; revisión independiente acotada.
+Esto aporta diagnóstico operativo y evidencia/ausencia explícita de G00/D05.
+**No cierra G05/A05**, el teardown de Resource activo, Ended, retiro ni versión
+preliminar. La aceptación de cleanup nativo controlado sigue separada y pendiente.
+
 ## Reconciliación vigente del plan preliminar — 29/10/2026
 
 [Mapa completo R01–R15/F00–F13/N01–N08/A01–A11](preliminary-reconciliation-20261029.md):

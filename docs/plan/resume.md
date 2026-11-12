@@ -13979,3 +13979,29 @@ backup unchanged. No external mutations/publication; uncertain4bb1f7e untouched.
 See [contract/results/limits](catalog-writer-evidence-20261112.md).
 Next: conservative lifecycle assessment with actual close/reap facts and explicit
 missing/uncertain evidence, remaining RetainOnly without global-closure proof.
+
+
+### 2026-11-12: F05/R05 live WRKJOB facts, not another declaration layer
+
+Rust2730c08ae7d806fb9ee2e128b0fbac7c6dddfd72:367 distinct PASS
+(11 new,356 affected),29 final commands0 incllibcheck/strictClippy/format/diff.
+Independent scopedLGTM exactSHA, noP1/P2 pending. Genuine Child::wait/identity/
+original-lease receipt and actual Session-scoped Resource finish feed existing
+WRKJOB text/table. Original first table retained; no ledger/version/transitions.
+Store→Control lock inversion avoided, association/authority revalidated; after
+Control retirement live evidenceUnavailable, never reconstructed from metadata.
+NoControl CALL wait now releases signal ownership after reap before Drop/poll.
+
+Final126.69s, four attempts452.18s accumulated; all recorded own groups closed.
+Fixture second-scheduler-owner failures preserved and fixed by service.batch
+reuse, not lock bypass; clock import/static and equivalent if lint corrected.
+Source/evidence locally recovered before generated-output cleanup; externalLF
+backup unchanged, no publication/external mutation,4bb1f7e untouched/uncertain.
+
+Actual natural own-child wait and empty-Resource finish qualified, not active
+Resource callback/ClosedNoSql/ENDJOB/HLDJOB/TUI/FFI/SQL/nativeBDB/CI/global recovery.
+RetainOnly, deliveryNotRecorded, effectsNotAttested; Ended/retirement/disposition/
+repair/replay/normalwire remain closed. G05/A05/preliminary remain open.
+See [plan impact/results/next step](lifecycle-live-diagnostic-20261112.md).
+Next: genuinely active linked-Rust/no-SQL Resource association/finish failures,
+retained/unwind cases; controlled native end cleanup remains a separate scope.
