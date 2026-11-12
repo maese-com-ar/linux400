@@ -1136,3 +1136,20 @@ fn issuance_replaced_library_does_not_inherit_a_same_target_record() {
     Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
     issuance(&result, Location::Pending, Provenance::NotAttested);
 }
+
+#[test]
+fn issuance_cancellation_at_last_validation_never_leaves_a_witness() {
+    let f = Fixture::new();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let callback_cancel = cancel.clone();
+    let result = crate::cancellation::scope(cancel, || {
+        f.observed("publication_validated", move || {
+            callback_cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        })
+    });
+    assert!(result.is_err());
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
+    issuance(&result, Location::Pending, Provenance::NotAttested);
+}

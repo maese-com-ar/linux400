@@ -292,6 +292,8 @@ impl Guard {
         directory.sync_all()?;
         self.verify_record(audit, id, &file, payload)?;
         self.check()?;
+        observe("publication_validated")?;
+        self.check()?;
         // No fallible producer step follows advisory issuance.
         provenance::issue(self, audit, id, &file, payload);
         Ok(file)
