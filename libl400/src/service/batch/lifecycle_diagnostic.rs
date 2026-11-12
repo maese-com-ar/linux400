@@ -179,19 +179,21 @@ impl Manager {
     ) -> io::Result<u64> {
         let program = self.root.join("QGPL/TRUE");
         fs::copy("/bin/true", &program)?;
-        crate::catalog_object(&program, "*PGM", Some("C"), None)?;
+        crate::catalog_object(&program, "*PGM", Some("C"), None).map_err(invalid)?;
         crate::storage::write_toolchain_manifest(
             &program,
             "c400c",
             env!("CARGO_PKG_VERSION"),
             None,
-        )?;
+        )
+        .map_err(invalid)?;
         let response = self.command(
             viewer,
             &Request {
                 version: PROTOCOL_VERSION,
                 command: "SBMJOB".into(),
-                arguments: crate::cl::tokenize("CMD(CALL PGM(QGPL/TRUE)) JOB(SQLCLOSE)")?,
+                arguments: crate::cl::tokenize("CMD(CALL PGM(QGPL/TRUE)) JOB(SQLCLOSE)")
+                    .map_err(invalid)?,
                 structured: true,
             },
         )?;
