@@ -56,6 +56,15 @@ impl CatalogObject {
                 .ok_or_else(|| invalid("Catalog type absent"))?,
         })
     }
+    fn observed_id_matches(&self, file: &File) -> io::Result<bool> {
+        let current = RecordedId::read(file)?;
+        Ok(match (&self.id_observed, &current) {
+            (RecordedId::Missing, RecordedId::Attribute { bytes }) => {
+                bytes == self.effective_id.as_bytes()
+            }
+            (recorded, observed) => recorded == observed,
+        })
+    }
     fn valid(&self) -> bool {
         self.id_observed.agrees(&self.effective_id, &self.physical)
             && !self.object_type.is_empty()
@@ -127,6 +136,7 @@ impl Origin {
     pub(super) fn agrees_plan(
         &self,
         path: &Path,
+        job: &str,
         physical: (u64, u64),
         before: &BTreeMap<String, Option<Vec<u8>>>,
         values: &BTreeMap<String, Option<Vec<u8>>>,
@@ -134,13 +144,25 @@ impl Origin {
         if !self.valid() || (self.target.physical.device, self.target.physical.inode) != physical {
             return false;
         }
+        let Some(parts) = path.iter().map(OsStr::to_str).collect::<Option<Vec<_>>>() else {
+            return false;
+        };
+        let valid_name = |name: &str| crate::object::validate_object_name(name).is_ok();
         let path_matches = if self.target.object_type == b"*LIB" {
-            self.library_name == "QSYS" && path.components().count() == 1
+            self.library_name == "QSYS" && parts.len() == 1 && valid_name(parts[0])
+        } else if self.library_name == "QTEMP" {
+            parts.len() == 4
+                && parts[0] == ".jobs"
+                && parts[1] == job
+                && job.len() == 32
+                && job.bytes().all(|b| b.is_ascii_hexdigit())
+                && parts[2] == "QTEMP"
+                && valid_name(parts[3])
         } else {
-            path.parent()
-                .and_then(Path::file_name)
-                .and_then(OsStr::to_str)
-                == Some(self.library_name.as_str())
+            parts.len() == 2
+                && parts[0] == self.library_name
+                && valid_name(parts[0])
+                && valid_name(parts[1])
         };
         if !path_matches
             || path
@@ -174,6 +196,7 @@ impl Origin {
         let matched = self.runtime == current
             && self.target.physical == Physical::file(&guard.object)?
             && self.target.effective_id == guard.expected_id
+            && self.target.observed_id_matches(&guard.object)?
             && self.target.object_type == guard.object_type
             && self.library_name == guard.logical_library
             && self.library == CatalogObject::read(&guard.library, &guard.library_id)?;
@@ -206,5 +229,32 @@ pub(super) fn encode(operation: &Operation, origin: &Origin) -> io::Result<Vec<u
     if operation.version != 2 {
         return Err(invalid("Original contract requires v2"));
     }
+    let [
+        Action::Attributes {
+            path,
+            identity,
+            before,
+            values,
+        },
+    ] = operation.actions.as_slice()
+    else {
+        return Err(invalid("Original contract requires one attribute plan"));
+    };
+    if operation.command != "CHGOBJD"
+        || operation.next > 1
+        || !origin.agrees_plan(
+            path,
+            &operation.job,
+            (identity.device, identity.inode),
+            before,
+            values,
+        )
+    {
+        return Err(invalid(
+            "Contradictory original observation/attribute plan; no publication",
+        ));
+    }
+    inspect::validate_attributes(before, values, origin.effective_id())
+        .map_err(|_| invalid("Invalid original attribute plan"))?;
     serde_json::to_vec(&Recorded { operation, origin }).map_err(invalid)
 }

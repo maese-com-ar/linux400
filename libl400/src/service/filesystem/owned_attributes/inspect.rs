@@ -381,7 +381,13 @@ fn parse_plan(
         return Err(Status::IdentityMismatch);
     }
     if let contract::RecordedOrigin::V2(origin) = &record.origin
-        && !origin.agrees_plan(path, (identity.device, identity.inode), before, values)
+        && !origin.agrees_plan(
+            path,
+            &record.job,
+            (identity.device, identity.inode),
+            before,
+            values,
+        )
     {
         return Err(Status::UnsupportedProducer);
     }
@@ -389,7 +395,7 @@ fn parse_plan(
     Ok(record)
 }
 
-fn validate_attributes(
+pub(super) fn validate_attributes(
     before: &Attributes,
     values: &Attributes,
     expected_id: &str,
@@ -720,7 +726,13 @@ pub(in crate::service::filesystem) fn historical_text(bytes: &[u8]) -> io::Resul
         before,
         values,
     } = &r.actions[0];
-    if !origin.agrees_plan(path, (identity.device, identity.inode), before, values) {
+    if !origin.agrees_plan(
+        path,
+        &r.job,
+        (identity.device, identity.inode),
+        before,
+        values,
+    ) {
         return Err(invalid("Contradictory v2 historical contract"));
     }
     validate_attributes(before, values, origin.effective_id())

@@ -1562,3 +1562,40 @@ fn durable_regression_inconsistent_id_snapshot_is_rejected_before_journal_public
     assert!(f.files(true).is_empty());
     assert_eq!(f.text(), b"old");
 }
+
+#[test]
+fn durable_private_qtemp_plan_preserves_its_exact_session_namespace() {
+    let f = Fixture::new();
+    let session = f.session.as_ref().unwrap();
+    let path = session.context.qtemp.join("NOTE");
+    f.scope(|| {
+        fs::write(&path, b"private payload").unwrap();
+        crate::object::catalog_object(&path, "*PGM", Some("NATIVE"), Some("old")).unwrap();
+        xattr::set(&path, crate::object::L400_CHANGED_ATTR, b"1").unwrap();
+    });
+    let id = filesystem::object_id(&path).unwrap();
+    assert!(
+        filesystem::with_attribute_observer(
+            "intent_published",
+            || Err(io::Error::other("synthetic retained private plan")),
+            || {
+                f.scope(|| filesystem::change_text_as_original(&f.root, &path, &id, "QTEMP", "new"))
+            }
+        )
+        .is_err()
+    );
+    let result = f
+        .scope(|| filesystem::inspect_retained_attributes(&f.root, &path, &id, "QTEMP", &f.name()))
+        .unwrap();
+    durable_check(
+        &result,
+        Location::Pending,
+        RecordedIdentity::RecordedMatchesCurrentSample,
+    );
+    issuance(
+        &result,
+        Location::Pending,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+    assert_eq!(fs::read(path).unwrap(), b"private payload");
+}
