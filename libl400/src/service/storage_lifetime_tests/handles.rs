@@ -349,28 +349,79 @@ fn ancestor_alias_outside_root_revokes_handles_even_with_same_final_inode() {
     assert!(tree.get(b"kept").is_err());
 }
 
+// Always restore the finite own fixture before evaluating assertions.
+fn with_changed_path(f: &Fixture, variant: usize, operation: impl FnOnce() -> bool) -> bool {
+    let path = if variant == 1 {
+        f.path().parent().unwrap().to_path_buf()
+    } else {
+        f.path()
+    };
+    let saved = f.outer.path().join("changed-path");
+    fs::rename(&path, &saved).unwrap();
+    match variant {
+        0 => fs::create_dir(&path).unwrap(),
+        1 => std::os::unix::fs::symlink(&saved, &path).unwrap(),
+        2 => {}
+        _ => unreachable!(),
+    }
+    let result = operation();
+    match variant {
+        0 => fs::remove_dir(&path).unwrap(),
+        1 => fs::remove_file(&path).unwrap(),
+        _ => {}
+    }
+    fs::rename(saved, path).unwrap();
+    result
+}
+
 #[test]
 fn cache_and_metadata_observation_revoke_all_derived_handles() {
     for metadata in [false, true] {
-        let f = Fixture::new();
-        let db = f.open();
-        let clone = db.clone();
-        let tree = db.open_tree(b"records").unwrap();
-        let saved = f.path().with_extension("saved");
-        fs::rename(f.path(), &saved).unwrap();
-        fs::create_dir(f.path()).unwrap();
-        let rejected = with_runtime_lifetime(&f.lease(), || {
-            if metadata {
-                crate::storage::check_existing_cache_lifetime(&f.path()).is_err()
-            } else {
-                open_sled_db(&f.path()).is_err()
-            }
-        })
-        .unwrap();
-        fs::remove_dir(f.path()).unwrap();
-        fs::rename(saved, f.path()).unwrap();
-        assert!(rejected);
-        assert!(clone.get(b"a").is_err());
-        assert!(tree.get(b"a").is_err());
+        for variant in 0..3 {
+            let f = Fixture::new();
+            let db = f.open();
+            let clone = db.clone();
+            let tree = db.open_tree(b"records").unwrap();
+            let rejected = with_changed_path(&f, variant, || {
+                with_runtime_lifetime(&f.lease(), || {
+                    if metadata {
+                        crate::storage::check_existing_cache_lifetime(&f.path()).is_err()
+                    } else {
+                        open_sled_db(&f.path()).is_err()
+                    }
+                })
+                .unwrap()
+            });
+            assert!(rejected);
+            assert!(
+                clone.get(b"a").is_err(),
+                "metadata={metadata}, variant={variant} must latch observation"
+            );
+            assert!(tree.get(b"a").is_err());
+        }
+    }
+}
+
+#[test]
+fn foreign_cache_observer_cannot_poison_legitimate_original() {
+    for metadata in [false, true] {
+        for variant in 0..3 {
+            let f = Fixture::new();
+            let foreign = Fixture::new();
+            let db = f.open();
+            db.insert(b"kept", b"original").unwrap();
+            let rejected = with_changed_path(&f, variant, || {
+                with_runtime_lifetime(&foreign.lease(), || {
+                    if metadata {
+                        crate::storage::check_existing_cache_lifetime(&f.path()).is_err()
+                    } else {
+                        open_sled_db(&f.path()).is_err()
+                    }
+                })
+                .unwrap()
+            });
+            assert!(rejected);
+            assert_eq!(db.get(b"kept").unwrap().as_deref(), Some(&b"original"[..]));
+        }
     }
 }
