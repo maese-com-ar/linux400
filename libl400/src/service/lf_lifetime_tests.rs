@@ -180,7 +180,17 @@ fn lf_open_in_already_revoked_scope_does_not_create_another_index() {
     f.session.take();
     f.evict();
     assert!(lock_catalog_root(&f.root).is_ok());
-    assert_eq!(sled::open(pf_path).unwrap().tree_names(), before);
+    // sled does not promise inventory ordering across a real reopen.
+    assert_eq!(
+        sled::open(pf_path)
+            .unwrap()
+            .tree_names()
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        before
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+    );
 }
 
 #[test]

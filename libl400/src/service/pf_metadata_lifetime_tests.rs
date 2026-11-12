@@ -105,7 +105,15 @@ fn revoked_scope_refuses_both_writers_without_changing_metadata_or_trees() {
     f.session.take();
     crate::storage::close_sled_under(&f.root).unwrap();
     assert!(lock_catalog_root(&f.root).is_ok());
-    assert_eq!(sled::open(path).unwrap().tree_names(), trees);
+    // sled does not promise inventory ordering across a real reopen.
+    assert_eq!(
+        sled::open(path)
+            .unwrap()
+            .tree_names()
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        trees.into_iter().collect::<std::collections::BTreeSet<_>>()
+    );
 }
 
 #[test]

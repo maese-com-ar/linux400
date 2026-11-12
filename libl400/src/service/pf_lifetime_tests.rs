@@ -384,7 +384,17 @@ fn already_revoked_pf_cannot_create_lf_paths_or_backend_index_tree() {
     f.session.take();
     f.evict();
     assert!(lock_catalog_root(&f.root).is_ok());
-    assert_eq!(sled::open(path).unwrap().tree_names(), before);
+    // sled does not promise inventory ordering across a real reopen.
+    assert_eq!(
+        sled::open(path)
+            .unwrap()
+            .tree_names()
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        before
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+    );
 }
 
 #[test]
