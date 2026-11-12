@@ -1,7 +1,7 @@
 //! Trusted, same-thread embedding. No serialized native approvals or runtime
 //! discovery. The existing entry's Job owns this scope through native teardown.
-use super::*;
 use super::super::activation::binder::cobol::Runtime;
+use super::*;
 
 /// A trusted host factory supplies actual opaque reviews and, when COBOL is
 /// present, the runtime it explicitly owns on the calling job thread. Factory
@@ -125,3 +125,6 @@ impl Bound {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
