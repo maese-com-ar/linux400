@@ -2246,8 +2246,11 @@ impl Manager {
                                 );
                                 sql_boundary_failed.set(finished.is_err());
                                 #[cfg(test)]
-                                if let Some(probe) = locked(&owner.sql_dispatch_probe)?.clone() {
-                                    probe.observe(&session, &finished)?;
+                                {
+                                    let probe = { locked(&owner.sql_dispatch_probe)?.clone() };
+                                    if let Some(probe) = probe {
+                                        probe.observe(&session, &finished)?;
+                                    }
                                 }
                                 finished
                             },

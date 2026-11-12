@@ -116,13 +116,6 @@ pub(in crate::service) fn admit_closed_batch_plan(
     values: &[String],
 ) -> io::Result<bool> {
     use std::os::unix::fs::OpenOptionsExt;
-    session.writer_live()?;
-    session.lifetime.check_root(&session.context.root)?;
-    service::activation::binder::imports::resources::host::lifecycle::verify_original(
-        &session.lifetime,
-        session,
-    )
-    .map_err(invalid)?;
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -136,6 +129,13 @@ pub(in crate::service) fn admit_closed_batch_plan(
         Some(a) if a == cl_plan::ATTRIBUTE.as_bytes() => {}
         _ => return Ok(false),
     }
+    session.writer_live()?;
+    session.lifetime.check_root(&session.context.root)?;
+    service::activation::binder::imports::resources::host::lifecycle::verify_original(
+        &session.lifetime,
+        session,
+    )
+    .map_err(invalid)?;
     if !values.is_empty() {
         return Err(invalid("CLJOB1 batch has no parameters"));
     }

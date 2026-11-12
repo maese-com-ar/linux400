@@ -197,7 +197,13 @@ fn threaded_real_pending_reply_collects_after_abort_but_backend_is_separate() {
     let mut relay = Relay::new();
     let mut f = Fixture::new_lifecycle(Some(relay.path()));
     relay.arm(HOLD_REPLY);
-    let d = Dispatch::start(&f, &[TAGGED_QUERY]);
+    let d = Dispatch::start(
+        &f,
+        &[
+            "INSERT INTO public.fixture_markers SELECT pg_backend_pid()::text",
+            TAGGED_QUERY,
+        ],
+    );
     let ready = relay.shared.ready();
     d.stop.store(true, Ordering::Release);
     let b = d.boundary();
@@ -222,10 +228,26 @@ fn threaded_real_pending_reply_collects_after_abort_but_backend_is_separate() {
     assert_eq!(facts.held_command_completes, 1);
     assert_eq!(facts.held_ready_idle, 1);
     assert!(facts.cancel_requests > 0);
-    let alive: i64 = f.observer.as_mut().unwrap().query_one("SELECT count(*) FROM pg_stat_activity WHERE datname=$1 AND usename LIKE '%_j_%' AND state='idle'", &[&f.name]).unwrap().get(0);
-    assert!(
-        alive >= 1,
-        "held backend must remain independently observed, not inferred from join"
+    let pid: i32 = f
+        .observer
+        .as_mut()
+        .unwrap()
+        .query_one("SELECT value::integer FROM public.fixture_markers", &[])
+        .unwrap()
+        .get(0);
+    let alive: i64 = f
+        .observer
+        .as_mut()
+        .unwrap()
+        .query_one(
+            "SELECT count(*) FROM pg_stat_activity WHERE pid=$1 AND datname=$2 AND state='idle'",
+            &[&pid, &f.name],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        alive, 1,
+        "exact worker backend must remain independently observed, not the fixture's idle Job"
     );
     println!(
         "REAL THREADED HOLD: {facts:?}; driver collected after abort; held backend independently alive={alive}; second collection timeout NOT observed"
@@ -236,6 +258,7 @@ fn threaded_real_pending_reply_collects_after_abort_but_backend_is_separate() {
         crate::scheduler::JobState::Interrupted
     );
     relay.close().unwrap();
+    f.assert_backend_gone(pid);
 }
 #[test]
 #[ignore = "explicit owned PostgreSQL container only"]
@@ -334,22 +357,32 @@ fn cl_batch_admission_rejects_unsupported_or_changed_artifacts_before_sequence()
     let manager = &f.service.as_ref().unwrap().batch;
     let state = f.root.join(".scheduler/state.json");
     let before = fs::read(&state).unwrap();
-    for args in [
-        "CMD(CALL PGM(QGPL/SQLBATCH) PARM('x'))",
-        "CMD(CALL PGM(QGPL/SQLBATCH) DSPMODE(*CHANNEL))",
-        "CMD(CALL PGM(QGPL/SQLBATCH)) AT(2030-01-01T00:00:00) TIMEZONE(Etc/UTC) REPEAT(*DAILY) COUNT(*UNBOUNDED) WINDOW(1) GRACE(30) MISSED(*SKIP)",
+    for (args, expected) in [
+        ("CMD(CALL PGM(QGPL/SQLBATCH) PARM('x'))", "parameters"),
+        (
+            "CMD(CALL PGM(QGPL/SQLBATCH) DSPMODE(*CHANNEL))",
+            "display channel",
+        ),
+        (
+            "CMD(CALL PGM(QGPL/SQLBATCH)) AT(2030-01-01T00:00:00) TIMEZONE(Etc/UTC) REPEAT(*DAILY) COUNT(*UNBOUNDED) WINDOW(1) GRACE(30) MISSED(*SKIP)",
+            "cursor materialization",
+        ),
     ] {
-        assert!(
-            scope(viewer, || manager.command(
+        let error = scope(viewer, || {
+            manager.command(
                 viewer,
                 &Request {
                     version: PROTOCOL_VERSION,
                     command: "SBMJOB".into(),
                     arguments: crate::cl::tokenize(args).unwrap(),
-                    structured: true
-                }
-            ))
-            .is_err()
+                    structured: true,
+                },
+            )
+        })
+        .unwrap_err();
+        assert!(
+            error.to_string().contains(expected),
+            "wrong rejection branch: {error}"
         );
         assert_eq!(
             fs::read(&state).unwrap(),
@@ -361,6 +394,10 @@ fn cl_batch_admission_rejects_unsupported_or_changed_artifacts_before_sequence()
     for (attribute, bytes) in [
         ("CLJOB1", &b"L400CLJOB1\nPGM\nINVALID\nENDPGM"[..]),
         ("CLJOB2", &b"L400CLJOB2\nnot-approved"[..]),
+        (
+            "CLJOB1",
+            &b"L400CLJOB1\nPGM\nRUNSQL SQL('SELECT 9')\nENDPGM"[..],
+        ),
     ] {
         fs::write(&path, bytes).unwrap();
         xattr::set(
