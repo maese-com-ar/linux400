@@ -1,3 +1,5 @@
+> Subsequent checkpoint: [real wire ACK loss and stalled driver](postgres-wire-faults-20261112.md) qualifies two previously missing cases. This document retains its original source/result scope.
+
 # PostgreSQL Database→Job: Original authority and local close — 2026-11-12
 
 ## Verified checkpoint

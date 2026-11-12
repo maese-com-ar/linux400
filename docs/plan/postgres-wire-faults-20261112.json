@@ -1,0 +1,89 @@
+{
+  "utc": "2026-11-12T22:15:06.313807+00:00",
+  "base": "dc3ded1b9904c4a2ee6fc632a9d8505ef3046dc6",
+  "qualified_rust": "6a2f68f8a248df75766be0ca1ea598b13b629313",
+  "test_counts": {
+    "final-wire-sql": 3,
+    "final-related-sql": 28,
+    "affected-regressions": 35
+  },
+  "tests_distinct": 66,
+  "new_real_sql_tests": 3,
+  "related_real_sql_regressions": 28,
+  "affected_no_sql_unit_regressions": 35,
+  "actual_ack_facts": {
+    "job_connections": 1,
+    "commit_requests": 1,
+    "marker_insert_requests": 1,
+    "tagged_requests": 0,
+    "held_command_completes": 0,
+    "server_commit_acks": 1,
+    "client_commit_acks": 0,
+    "held_ready_idle": 0,
+    "cancel_requests": 0,
+    "worker_failures": 0
+  },
+  "actual_stalled_facts": {
+    "job_connections": 1,
+    "commit_requests": 0,
+    "marker_insert_requests": 0,
+    "tagged_requests": 1,
+    "held_command_completes": 1,
+    "server_commit_acks": 0,
+    "client_commit_acks": 0,
+    "held_ready_idle": 1,
+    "cancel_requests": 1,
+    "worker_failures": 0
+  },
+  "stalled_close_seconds": 2.028639189,
+  "strict_lib_and_test_target_clippy_exit": 0,
+  "production_check_exit": 0,
+  "affected_format_exit": 0,
+  "review": "LGTM independent static scoped; no P1/P2 pending",
+  "profile": "Rust1.99.1, locked/offline, jobs1,debug0,incremental0,defaultlib/sled; testpanic=unwind",
+  "production_change": "no changed production logic/API; bound_deadline exact text moved before tests",
+  "final_phase_seconds_sum": 163.3623140449963,
+  "all_phase_seconds_sum": 481.80639746499946,
+  "time_measurement": "sum of measured phase times, overlaps included; not a continuous budget; no old accounts reused",
+  "memory_peak_observed_bytes": 7492046848,
+  "minimum_free_observed_bytes": 26714968064,
+  "max_target_observed_bytes": 699748352,
+  "soft_monitor_not_hard_quota": true,
+  "known_groups_absent": 14,
+  "initial_failure": "de82 initial SQL2PASS1FAIL; incorrect previous-cycle Z captured; fixed framing-cycle correlation rather than weakeningassertion",
+  "lint_failure": "5strict test-target style diagnostics fixed without suppression; original logs retained",
+  "gates": "RetainOnly; NotRecorded/NotAttested; Ended/retire/wire/cleanup global remain closed",
+  "not_executed": [
+    "post-abort second collection timeout",
+    "CancelRequest send timeout",
+    "panic=abort containment",
+    "global Session/SQLnamespace disposal",
+    "PostgreSQL18.7",
+    "protocol3.2 or TLS relay",
+    "remoteCI or fullworkspace/release/daemon"
+  ],
+  "historical4bb1f7e": "uncertain untouched",
+  "publication": "none; no push/Space/PR/merge/tags/deploy",
+  "previous31_commits": "preserved unchanged ancestors",
+  "fixture_cleanup": {
+    "container_absent": true,
+    "image_absent": true,
+    "volumes_after": [],
+    "own_database_role_other_backend_counts": [
+      0,
+      0,
+      0
+    ],
+    "observed_free_increase_bytes": 4241838080
+  },
+  "output_cleanup": {
+    "target_removed": "/workspace/linux400-retainonly-reimplementation-20261110/target-postgres-wire-faults-20261112",
+    "file_count": 2422,
+    "allocated_target_file_bytes": 565231616,
+    "observed_free_increase_bytes": 546693120,
+    "nonempty_fixture_dirs_preserved": [
+      "/workspace/l4q-v6jf2owh"
+    ]
+  },
+  "previous_packet_sha256_unchanged": "d8524c9f6d9a6cf298dec0ac7e63e4e2768efae08d90dd0da5be266530265793"
+}

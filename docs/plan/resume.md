@@ -1,3 +1,21 @@
+## 2026-11-12 — real COMMIT wire ACK loss and actual stalled driver
+
+Rust **6a2f68f8a248df75766be0ca1ea598b13b629313**: **66 distinct PASS**
+(3new real-wire SQL +28related realSQL +35affected noSQL regressions), Cargo check,
+strict lib AND test-target Clippy, affected format PASS; independent scoped LGTM.
+[Contract, actual observations, limits and recovery](postgres-wire-faults-20261112.md).
+COMMIT marker0→1 with serverACK1/clientACK0 and clienterror/no replay was observed.
+Real pending response forced unchanged2s driver wait→abort/join with native cancelled
+JoinError; backend stillalive/idle until explicit own relay shutdown, then observed
+gone. Failed Box retains Original lock. No new production logic; exact deadline
+getter relocation and test/lint changes only. Testpanic=unwind, no abort containment.
+Final phases163.36s/all attempts481.81s accumulated (overlaps included), not a window.
+Own PG/container/image/volumes closed/removed; target/logs cleaned after verified
+sameCloud recovery, original failures archived. Previous31commits/backups intact.
+RetainOnly/NotRecorded/NotAttested and Ended/retire/wire/cleanup-global remain closed;
+post-abort second collection timeout and CancelRequest-send timeout unexecuted.
+No push/Space/merge/deploy. Historical4bb1f7e remains uncertain and untouched.
+
 ## 2026-11-12 — real PostgreSQL Original authority and local close
 
 Rust **43244441699bdc1f49c63aa353c7e7cc0b710454**: **526 distinct PASS**
