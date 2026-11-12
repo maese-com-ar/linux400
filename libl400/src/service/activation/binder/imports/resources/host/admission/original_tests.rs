@@ -243,7 +243,11 @@ fn same_original_providers_share_real_admission_and_revocation() {
 }
 #[test]
 fn a_new_root_lock_original_on_same_inode_does_not_inherit_admission() {
+    use std::os::unix::fs::MetadataExt;
     let mut f = Fixture::new();
+    let metadata = fs::metadata(f.root.path()).unwrap();
+    let namespace = (metadata.dev(), metadata.ino());
+    let identity = f.p().lifetime.downgrade();
     f.p().admit(f.s(), "QGPL/ADMIN", &f.catalog).unwrap();
     let mut shared = None;
     shared = Some(f.provider.as_mut().unwrap().share_admissions(&shared));
@@ -255,6 +259,9 @@ fn a_new_root_lock_original_on_same_inode_does_not_inherit_admission() {
     let session =
         Session::create_with_lifetime(f.root.path(), f.peer, None, original.lease().unwrap())
             .unwrap();
+    let metadata = fs::metadata(f.root.path()).unwrap();
+    assert_eq!((metadata.dev(), metadata.ino()), namespace);
+    assert!(!identity.matches(&session.lifetime));
     let mut next = Provisioner::new(&session, vec![candidate()]).unwrap();
     shared = Some(next.share_admissions(&shared));
     assert!(shared.as_ref().unwrap().original.matches(&next.lifetime));
@@ -280,4 +287,84 @@ fn metadata_provider_does_not_accept_a_different_original_by_namespace() {
         assert!(factory.metadata_provider(f.s()).is_err())
     })
     .unwrap();
+}
+
+#[test]
+fn surviving_provider_arc_keeps_original_lock_until_its_slots_are_destroyed() {
+    let mut f = Fixture::new();
+    let provider = Arc::new(f.provider.take().unwrap());
+    let surviving = provider.clone();
+    drop(provider);
+    f.session.take();
+    f.service.take();
+    crate::storage::close_sled_under(f.root.path()).unwrap();
+    assert!(crate::service::lifetime::Owner::acquire(f.root.path()).is_err());
+    drop(surviving);
+    assert!(crate::service::lifetime::Owner::acquire(f.root.path()).is_ok());
+}
+#[test]
+fn closed_original_cannot_be_rebound_from_its_structural_root() {
+    let mut f = Fixture::new();
+    f.service.take();
+    assert!(
+        ReviewedServices::new(vec![candidate()])
+            .unwrap()
+            .bind(f.root.path(), &f.s().lifetime)
+            .is_err()
+    );
+    assert!(Provisioner::new(f.s(), vec![candidate()]).is_err());
+}
+#[test]
+fn lock_substitution_revokes_admin_even_after_the_old_path_is_restored() {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = Fixture::new();
+    let path = f.root.path().join(".runtime.lock");
+    let old = f.root.path().join("original-lock");
+    fs::rename(&path, &old).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .unwrap();
+    assert!(f.p().admit(f.s(), "QGPL/ADMIN", &f.catalog).is_err());
+    assert_eq!(f.epoch(), 0);
+    fs::remove_file(&path).unwrap();
+    fs::rename(&old, &path).unwrap();
+    assert!(f.p().admit(f.s(), "QGPL/ADMIN", &f.catalog).is_err());
+    assert_eq!(f.epoch(), 0);
+}
+#[test]
+fn surviving_embedding_configuration_does_not_keep_lock_or_reuse_old_admission() {
+    let mut f = Fixture::new();
+    let (factory, job) = f.embedding();
+    let provider = f.s().own_services.clone().unwrap();
+    provider.admit(f.s(), "QGPL/ADMIN", &f.catalog).unwrap();
+    assert_eq!(provider.slots[0].epoch.load(Ordering::SeqCst), 1);
+    drop(provider);
+    drop(job);
+    f.provider.take();
+    f.session.take();
+    f.service.take();
+    crate::storage::close_sled_under(f.root.path()).unwrap();
+    // This is a fresh genuine root-lock Original for a finite metadata fixture,
+    // not Service::bind/restart acceptance or adoption of a retained real root.
+    let original = crate::service::lifetime::Owner::acquire(f.root.path()).unwrap();
+    let mut session =
+        Session::create_with_lifetime(f.root.path(), f.peer, None, original.lease().unwrap())
+            .unwrap();
+    assert!(factory.metadata_provider(&session).unwrap().is_none());
+    session.own_embedding = Some(factory);
+    let mut next = Job::for_channel();
+    next.prepare_embedding(&mut session).unwrap();
+    assert_eq!(
+        session.own_services.as_ref().unwrap().slots[0]
+            .epoch
+            .load(Ordering::SeqCst),
+        0
+    );
+    assert!(next.finish().is_none());
+    drop(next);
+    drop(session);
+    drop(original);
 }
