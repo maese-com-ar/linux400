@@ -344,7 +344,7 @@ pub(crate) fn change_text_as_original(
             "Catalog evidence retained; inspect before new mutation",
         ));
     }
-    let mut values = BTreeMap::from([
+    let mut values: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::from([
         (
             crate::object::L400_TEXT_ATTR.into(),
             Some(text.as_bytes().to_vec()),
