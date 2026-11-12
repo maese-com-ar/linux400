@@ -1,3 +1,20 @@
+## 2026-11-12 — actual SQL close reaches lifecycle; two controlled timeout branches
+
+Rust **800249f073c1b62e74e3cd34050f36d6c5c9e9bd**: **88 distinct PASS**
+(36 PostgreSQL-fixture, including2 controlled scheduling injections;52 noSQL),
+lib check, strict lib/tests Clippy, affected format/diff; independent scoped LGTM.
+[Contract, real observations and remaining transport gates](sql-lifecycle-timeouts-20261112.md).
+Actual root close→Session→Control→WRKJOB carries sealed original-scoped facts.
+Cancel scheduling timeout2.026s and post-abort collection scheduling timeout3.042s
+preserve error/unknown; retained actual handle may already be finished, late join
+never rewrites cached boundary. Pure PG-transport causes for those two timeouts
+remain pending. Backend/transaction/caller observations remain separate. Full
+threaded SQL worker/settlement not accepted by root-function coverage. RetainOnly,
+NotRecorded/NotAttested; Ended/retire/wire/global cleanup closed. Final175.77s,
+all attempts658.69s accumulated, not continuous window. Own fixture/image removed,
+0DB/roles/clients before teardown. SameCloud recovery verified; original failures
+preserved. No push/Space; historical4bb1f7e uncertain and untouched.
+
 ## 2026-11-12 — real COMMIT wire ACK loss and actual stalled driver
 
 Rust **6a2f68f8a248df75766be0ca1ea598b13b629313**: **66 distinct PASS**

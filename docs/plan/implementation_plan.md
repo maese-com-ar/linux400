@@ -1,3 +1,13 @@
+## D03/D05/F05 — SQL close real y consumidor lifecycle, 12/11/2026 (parcial)
+
+[Contrato y evidencia](sql-lifecycle-timeouts-20261112.md): Rust800249f0 conecta
+cierre real del root batch con Session/Control/WRKJOB,88 pruebas distintas PASS,
+Clippy/check/formato y LGTM acotado. Dos ramas timeout ejecutadas mediante inyección
+controlada de planificación con recursos PG reales; sus causas de transporte puro
+siguen pendientes. No aceptación de dispatch SQL threaded/global, backend/TX desde
+join, Ended/retiro/wire/cleanup. RetainOnly continúa. Este avance actualiza el
+preparado histórico siguiente sin eliminar su evidencia ni promover gates completos.
+
 ## D03/D05/F05 — PostgreSQL Original/close, 12/11/2026 (preparado, no aceptado)
 
 [Contrato pendiente y fixture real](postgres-original-lifetime-preparation-20261112.md):
