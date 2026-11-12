@@ -596,3 +596,98 @@ fn administrative_transaction_rollback_on_drop_is_observed_but_not_a_job_receipt
         .get(0);
     assert_eq!(n, 0);
 }
+
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn partial_job_constructor_retains_real_created_role_without_retry_or_adoption() {
+    let mut f = Fixture::new();
+    let engine = f.service.as_ref().unwrap().database.clone();
+    let lease = f.session.as_ref().unwrap().lifetime.clone();
+    let mut owner = f.service.take();
+    let prefix = format!("l400_{}_j_", f.oid);
+    let before: i64 = f
+        .control
+        .query_one(
+            "SELECT count(*) FROM pg_roles WHERE starts_with(rolname,$1)",
+            &[&prefix],
+        )
+        .unwrap()
+        .get(0);
+    let (channel, _peer) = UnixStream::pair().unwrap();
+    let result = crate::postgres::test_observers::with_observer(
+        move |stage, sql| {
+            if stage == "admin-after-sql"
+                && sql.starts_with("CREATE ROLE ")
+                && sql.contains(" LOGIN ")
+            {
+                owner.take();
+            }
+        },
+        || {
+            Session::create_with_lifetime(
+                &f.root,
+                peer_credentials(&channel).unwrap(),
+                engine,
+                lease,
+            )
+        },
+    );
+    assert!(result.is_err());
+    let after: i64 = f
+        .control
+        .query_one(
+            "SELECT count(*) FROM pg_roles WHERE starts_with(rolname,$1)",
+            &[&prefix],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(after, before + 1);
+    assert!(lock_catalog_root(&f.root).is_err());
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn original_root_replacement_rejects_new_sql_and_preserves_old_directory() {
+    let mut f = Fixture::new();
+    let retained = f._outer.path().join("original-root");
+    fs::rename(&f.root, &retained).unwrap();
+    private_directory(&f.root).unwrap();
+    assert!(
+        f.sql("INSERT INTO public.fixture_markers VALUES ('wrong-root')")
+            .is_err()
+    );
+    assert_eq!(f.marker_count(), 0);
+    assert!(retained.join(".runtime.lock").exists());
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn foreign_context_without_runtime_scope_cannot_borrow_authenticated_job() {
+    let mut f = Fixture::new();
+    let mut context = f.session.as_ref().unwrap().context.clone();
+    context.qtemp = f._outer.path().join("foreign-qtemp");
+    assert!(
+        crate::context::with_context(&context, || f
+            .sql("INSERT INTO public.fixture_markers VALUES ('foreign-context')"))
+        .is_err()
+    );
+    assert_eq!(f.marker_count(), 0);
+}
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn caught_unwind_after_real_sql_result_cannot_reuse_job_or_invent_close_success() {
+    let mut f = Fixture::new();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::postgres::test_observers::with_observer(
+            |stage, _| {
+                if stage == "job-after-result" {
+                    panic!("owned SQL result unwind");
+                }
+            },
+            || f.sql("INSERT INTO public.fixture_markers VALUES ('committed')"),
+        )
+    }));
+    assert!(result.is_err());
+    assert_eq!(f.marker_count(), 1);
+    assert!(f.sql("SELECT 1").is_err());
+    assert!(f.job.as_ref().unwrap().catalog_rows("QGPL", "").is_err());
+    f.job.as_mut().unwrap().close().unwrap();
+}

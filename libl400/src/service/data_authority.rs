@@ -50,14 +50,13 @@ impl DataAuthority {
                     if !caller.same_original(original) {
                         return Err(invalid("Database Job belongs to another Original"));
                     }
-                    if let (Some(current), Some(expected)) =
-                        (crate::context::current(), &self.context)
-                        && (current.root != expected.root
-                            || current.identity != expected.identity
-                            || current.qtemp != expected.qtemp)
-                    {
-                        return Err(invalid("Database Job authenticated context changed"));
-                    }
+                }
+                if let (Some(current), Some(expected)) = (crate::context::current(), &self.context)
+                    && (current.root != expected.root
+                        || current.identity != expected.identity
+                        || current.qtemp != expected.qtemp)
+                {
+                    return Err(invalid("Database Job authenticated context changed"));
                 }
                 Ok(())
             }

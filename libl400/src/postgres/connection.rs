@@ -161,6 +161,16 @@ impl JobConnection {
         ) -> std::pin::Pin<Box<dyn Future<Output = Result<T>> + 'a>>,
     ) -> Result<T> {
         self.check_entry()?;
+        struct UnwindFailure<'a>(&'a JobConnection);
+        impl Drop for UnwindFailure<'_> {
+            fn drop(&mut self) {
+                if std::thread::panicking() {
+                    self.0
+                        .note_failure("SQL unwound; effects/TX uncertain, no replay");
+                }
+            }
+        }
+        let _unwind = UnwindFailure(self);
         // One internal handle clone to the SAME physical connection, consumed by
         // the one pending future; no reconnect or second SQL context.
         let client = self
