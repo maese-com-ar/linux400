@@ -723,6 +723,28 @@ impl Provisioner {
             teardown: Default::default(),
         };
         super::lifecycle::verify_original(&session.lifetime, session).map_err(fail)?;
+        let lifetime = session.lifetime.clone();
+        let context = session.context.clone();
+        crate::storage::with_runtime_lifetime(&lifetime, || {
+            crate::context::with_context(&context, || {
+                self.start_in_original_scope(session, reference, catalog, sql_slot)
+            })
+        })
+        .map_err(|error| fail(Error::Io(error)))?
+    }
+    // Provisioning builders are real trusted callbacks too: no standalone
+    // storage/context fallback before the RunningJob constructor is reached.
+    fn start_in_original_scope(
+        &self,
+        session: &mut crate::service::Session,
+        reference: &str,
+        catalog: Arc<RwLock<()>>,
+        sql_slot: &mut Option<Parked>,
+    ) -> Result<Active, StartFailure> {
+        let fail = |error| StartFailure {
+            error,
+            teardown: Default::default(),
+        };
         let owner = self.owner(session).map_err(fail)?;
         let root = self
             .index(reference)
@@ -752,11 +774,15 @@ impl Provisioner {
             .iter()
             .map(|(i, e)| (self.slots[*i].epoch.clone(), *e))
             .collect();
+        let lifetime = session.lifetime.clone();
+        let root = session.context.root.clone();
         let guard: Arc<dyn Fn() -> Result<(), Error> + Send + Sync> = Arc::new(move || {
+            lifetime.check_root(&root)?;
             if pins
                 .iter()
                 .all(|(s, e)| *e != u64::MAX && e % 2 == 1 && s.load(Ordering::Acquire) == *e)
             {
+                lifetime.check_root(&root)?;
                 Ok(())
             } else {
                 Err(Error::Denied)
@@ -781,8 +807,15 @@ impl Provisioner {
             };
             match self.slots[index].candidate.provision(stage.path()) {
                 Ok(r) => {
+                    // Save ownership before the postcheck, so a revoked builder
+                    // cannot lose its code/stage or skip local error cleanup.
                     registrations.push(r);
                     stages.push(stage);
+                    if let Err(error) = guard().and_then(|()| {
+                        super::lifecycle::verify_original(&session.lifetime, session)
+                    }) {
+                        return Err(provision_failure(error, registrations, stages, true));
+                    }
                 }
                 Err(error) => {
                     stages.push(stage);
