@@ -391,3 +391,153 @@ fn actual_failed_disposal_retains_original_lock_until_retained_context_drop() {
     assert!(crate::service::lifetime::Owner::acquire(f.root.path()).is_ok());
     a.counts(1, 1, 1);
 }
+
+struct Builders {
+    armed: Arc<AtomicBool>,
+    observations: Arc<std::sync::Mutex<Vec<(bool, bool)>>>,
+    stop: Arc<AtomicBool>,
+}
+fn instrument_builders(f: &mut Fixture, a: &Active, cancel: bool, fail: bool) -> Builders {
+    let armed = Arc::new(AtomicBool::new(false));
+    let observations = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let expected = f.worker.as_ref().unwrap().context.clone();
+    let make = |root: bool, imports: Vec<Import>, probe: Arc<Probe>| {
+        let armed = armed.clone();
+        let observations = observations.clone();
+        let stop = stop.clone();
+        let expected = expected.clone();
+        move || {
+            if armed.load(Ordering::SeqCst) {
+                let scoped = crate::storage::runtime_lifetime().is_some();
+                let context = crate::context::current().is_some_and(|c| {
+                    c.root == expected.root
+                        && c.identity == expected.identity
+                        && c.qtemp == expected.qtemp
+                });
+                observations.lock().unwrap().push((scoped, context));
+                if root && cancel {
+                    stop.store(true, Ordering::SeqCst);
+                }
+                if root && fail {
+                    return Err(Error::Invalid("own finite builder failure"));
+                }
+            }
+            registry(root, imports.clone(), probe.clone(), false, false)
+        }
+    };
+    let leaf = ReviewedService::rust(
+        "QGPL/LEAF".into(),
+        "leaf-close-id".into(),
+        make(false, vec![], a.leaf.clone()),
+    )
+    .unwrap();
+    let pin = Import {
+        alias: "LEAF".into(),
+        service: "QGPL/LEAF".into(),
+        object_id: "leaf-close-id".into(),
+        artifact_sha256: crate::spool::digest(leaf.artifact()),
+        export: export(),
+    };
+    let root = ReviewedService::rust(
+        "QGPL/ACTIVE".into(),
+        "root-close-id".into(),
+        make(true, vec![pin], a.root.clone()),
+    )
+    .unwrap();
+    let provider = ReviewedServices::new(vec![root, leaf])
+        .unwrap()
+        .bind(f.root.path())
+        .unwrap();
+    let session = f.worker.as_mut().unwrap();
+    original_scope(session, || {
+        provider.admit(session, "QGPL/ACTIVE", &a.catalog)
+    })
+    .unwrap();
+    original_scope(session, || provider.admit(session, "QGPL/LEAF", &a.catalog)).unwrap();
+    session.own_services = Some(provider);
+    armed.store(true, Ordering::SeqCst);
+    Builders {
+        armed,
+        observations,
+        stop,
+    }
+}
+#[test]
+fn provisioning_builders_receive_original_scope_before_registration() {
+    let mut f = Fixture::new();
+    let a = Active::new(&mut f, false, false, false);
+    let builders = instrument_builders(&mut f, &a, false, false);
+    let mut active = active_start(&mut f, &a);
+    assert_eq!(
+        *builders.observations.lock().unwrap(),
+        [(true, true), (true, true)]
+    );
+    assert!(crate::storage::runtime_lifetime().is_none());
+    assert!(builders.armed.load(Ordering::SeqCst));
+    active
+        .enter(f.worker.as_mut().unwrap(), |v| {
+            invoke(v, &mut [165; 512]).map(|_| ())
+        })
+        .unwrap();
+    assert!(active.complete(Ok(())).teardown.succeeded());
+    a.counts(1, 1, 1);
+}
+#[test]
+fn provisioning_cancellation_stops_before_the_next_builder_or_job_creation() {
+    let mut f = Fixture::new();
+    let a = Active::new(&mut f, false, false, false);
+    let builders = instrument_builders(&mut f, &a, true, false);
+    let provider = f.worker.as_ref().unwrap().own_services.clone().unwrap();
+    crate::cancellation::scope(builders.stop.clone(), || {
+        assert!(
+            provider
+                .start(f.worker.as_mut().unwrap(), "QGPL/ACTIVE", a.catalog.clone())
+                .is_err()
+        );
+    });
+    assert_eq!(*builders.observations.lock().unwrap(), [(true, true)]);
+    assert!(f.worker.as_ref().unwrap().resource_job.is_none());
+    a.counts(0, 0, 0);
+    assert!(crate::storage::runtime_lifetime().is_none());
+}
+#[test]
+fn provisioning_builder_failure_restores_scope_and_runs_no_later_builder_or_state() {
+    let mut f = Fixture::new();
+    let a = Active::new(&mut f, false, false, false);
+    let builders = instrument_builders(&mut f, &a, false, true);
+    let provider = f.worker.as_ref().unwrap().own_services.clone().unwrap();
+    let before = crate::context::current();
+    assert!(
+        provider
+            .start(f.worker.as_mut().unwrap(), "QGPL/ACTIVE", a.catalog.clone())
+            .is_err()
+    );
+    assert_eq!(*builders.observations.lock().unwrap(), [(true, true)]);
+    assert!(f.worker.as_ref().unwrap().resource_job.is_none());
+    a.counts(0, 0, 0);
+    assert!(crate::storage::runtime_lifetime().is_none());
+    assert_eq!(
+        crate::context::current().map(|c| c.root),
+        before.map(|c| c.root)
+    );
+}
+#[test]
+fn provisioning_foreign_runtime_is_rejected_before_any_builder() {
+    let mut f = Fixture::new();
+    let a = Active::new(&mut f, false, false, false);
+    let builders = instrument_builders(&mut f, &a, false, false);
+    let other = Fixture::new();
+    let provider = f.worker.as_ref().unwrap().own_services.clone().unwrap();
+    crate::storage::with_runtime_lifetime(&other.viewer().lifetime, || {
+        assert!(
+            provider
+                .start(f.worker.as_mut().unwrap(), "QGPL/ACTIVE", a.catalog.clone())
+                .is_err()
+        );
+    })
+    .unwrap();
+    assert!(builders.observations.lock().unwrap().is_empty());
+    assert!(f.worker.as_ref().unwrap().resource_job.is_none());
+    a.counts(0, 0, 0);
+}
