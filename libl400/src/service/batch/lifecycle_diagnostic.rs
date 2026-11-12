@@ -37,17 +37,16 @@ impl Manager {
         if verify_binding(viewer, binding).is_err() {
             return Ok(false);
         }
-        if viewer.peer.uid != selected.context.uid {
-            if Self::authority(
+        if viewer.peer.uid != selected.context.uid
+            && Self::authority(
                 viewer,
                 &selected.queue,
                 "*JOBQ",
                 crate::auth::L400Authority::All,
             )
             .is_err()
-            {
-                return Ok(false);
-            }
+        {
+            return Ok(false);
         }
         Ok(true)
     }
