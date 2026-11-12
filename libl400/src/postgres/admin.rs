@@ -167,6 +167,10 @@ pub(super) struct Transaction<'a> {
     permit: Permit<'a>,
 }
 impl Transaction<'_> {
+    pub(super) fn rollback(self) -> Result<()> {
+        self.permit.check()?;
+        self.permit.finish(self.inner.rollback())
+    }
     pub(super) fn commit(self) -> Result<()> {
         self.permit.check()?;
         self.permit.finish(self.inner.commit())

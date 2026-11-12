@@ -438,7 +438,15 @@ impl Job {
             )?
             .ok_or_else(|| invalid("Job connection no longer exists"))?;
         let state: String = row.get(0);
-        Ok(state.contains("in transaction").then_some(state))
+        if state.contains("in transaction") {
+            Ok(Some(state))
+        } else if state == "idle" {
+            Ok(None)
+        } else {
+            Err(invalid(
+                "Transaction state active/unknown; autocommit not inferred",
+            ))
+        }
     }
 
     pub fn begin(&mut self) -> Result<()> {
@@ -834,9 +842,7 @@ impl Job {
     fn check_member(&self, file: &FileDefinition, member: &str) -> Result<()> {
         self.check_file(file)?;
         if self
-            .database
             .admin()?
-            .client
             .query_opt(
                 "SELECT 1 FROM l400_catalog.members WHERE object_id=$1 AND name=$2",
                 &[&file.physical_id(), &name(member)?],

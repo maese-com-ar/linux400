@@ -55,7 +55,7 @@ impl CloseOutcome {
 }
 
 pub(super) struct JobConnection {
-    client: std::cell::RefCell<Option<tokio_postgres::Client>>,
+    client: std::cell::RefCell<Option<std::sync::Arc<tokio_postgres::Client>>>,
     driver: std::cell::RefCell<Option<tokio::task::JoinHandle<DriverResult>>>,
     outcome: std::sync::Arc<std::sync::Mutex<Option<DriverResult>>>,
     first_failure: std::cell::RefCell<Option<String>>,
@@ -91,7 +91,7 @@ impl JobConnection {
             result
         });
         Ok(Self {
-            client: std::cell::RefCell::new(Some(client)),
+            client: std::cell::RefCell::new(Some(std::sync::Arc::new(client))),
             driver: std::cell::RefCell::new(Some(driver)),
             outcome,
             first_failure: std::cell::RefCell::new(None),
@@ -148,7 +148,7 @@ impl JobConnection {
     fn run<'a, T>(
         &'a self,
         operation: impl FnOnce(
-            tokio_postgres::Client,
+            std::sync::Arc<tokio_postgres::Client>,
         ) -> std::pin::Pin<Box<dyn Future<Output = Result<T>> + 'a>>,
     ) -> Result<T> {
         self.check_entry()?;
