@@ -13899,3 +13899,30 @@ acceptance. Source/evidence local only, externalLFbackup unchanged.
 See [contract/results/nextgate](catalog-intent-inspection-20261112.md).
 Next: explicit producer→inspector issuance/provenance before any disposition;
 never promote historical data from shape or matching current observations.
+
+
+### 2026-11-12: original producer→inspector live issuance, local only
+
+Rust bafcc3b6908880777c26cf46566626d5af394407:301 distinct tests PASS
+(19 new,282 affected regressions), production lib check/strictClippy/changed
+format/diff check0. Real locked/offline default-feature Cargo, Sled fixtures,
+jobs1/debug0/incremental0. Initial bd477d6 compile failed before tests because
+of internal re-export visibility; corrected. Scoped independent LGTM exact
+final Rust, P2 post-issuance fallible-check race corrected and reproduced.
+
+Actual CHGOBJD publication issues an ephemeral descriptor/context witness under
+the original owner. Read-only inspector reports matched issuance per entry;
+unknown/evicted/busy/poisoned/historical evidence stays NotAttested. Registry
+is bounded/advisory, no Lease cycle or reconstructed authority. Global aggregate
+provenance remains NotAttested, catalog identity/delivery NotRecorded, RetainOnly
+and NonAtomic. No disposition/effects/replay/continuous-integrity/global-close
+claim. Ended/retirement/normal wire remain closed. Raw Db/Tree and durable
+identity/issuance/effect evidence remain open.
+
+All processes owned by both qualification attempts closed; failures and exact
+receipts preserved. New source/evidence locally recoverable; external LF backup
+unchanged, no external writes or publication. Cleanup only own regenerable
+outputs after verification. See [contract/results/limits](catalog-publication-provenance-20261112.md).
+Next: a versioned producer contract for durable original identity/issuance and
+explicit disposition preconditions; never promote historical records or caller
+delivery from live samples or persisted metadata.
