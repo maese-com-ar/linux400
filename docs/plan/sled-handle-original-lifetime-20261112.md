@@ -61,6 +61,8 @@ directions. External callers using raw type annotations or unexposed sled APIs
 must migrate; source/ABI compatibility for those callers is not claimed. No
 wire, on-disk record/schema, lockfile or dependency pin format is changed.
 
+See the [migration guide and statically reviewed examples](../architecture/storage-sled-api-migration-20261112.md) for the inspected consumer map and explicit downstream limits.
+
 ## Real fixture evidence and preserved failures
 
 Nineteen distinct new tests use actual Service/Session-issued authority and real

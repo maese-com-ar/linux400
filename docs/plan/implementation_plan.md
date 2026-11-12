@@ -1,3 +1,13 @@
+## D03/D05/F05 — PostgreSQL Original/close, 12/11/2026 (preparado, no aceptado)
+
+[Contrato pendiente y fixture real](postgres-original-lifetime-preparation-20261112.md):
+Database/Job/driver aún no retienen Original; admin necesita guards por fase y
+el cierre actual descarta causas/no recoge driver. Sin PostgreSQL binario/imagen
+local y con nuevas credenciales excluidas, no se ejecutó SQL ni se modificó
+producción. Matriz y condiciones explícitas listas para siguiente incremento;
+no nuevo PASS. Migración API sled documentada con ejemplos y consumidores reales,
+sin prometer compatibilidad externa. RetainOnly y gates existentes conservados.
+
 ## D03/D05/F05 — handles sled escapados con autoridad original, 12/11/2026 (parcial)
 
 [Contrato, migración API y evidencia](sled-handle-original-lifetime-20261112.md):

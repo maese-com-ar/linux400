@@ -1,3 +1,17 @@
+## 2026-11-12 — PostgreSQL Database→Job prepared; real SQL not executed
+
+[Source inventory, blockers and exact acceptance matrix](postgres-original-lifetime-preparation-20261112.md).
+No PostgreSQL binaries/local image; Docker local28.4 works, but no pull/runtime
+started. Actual open_job creates LOGIN/password; current delegation excludes new
+credentials, so no SQL producer was run or replaced. Lease admission, admin-borrow
+checks, driver outcome, close receiver and active-TX uncertainty remain actual
+implementation/testing work. No SQL gate accepted, no new Rust tests/builds.
+[Finite sled API migration/examples](../architecture/storage-sled-api-migration-20261112.md)
+now map inspected consumers and external compatibility limits. Prior461 PASS are
+only Rustdfa7e132; no transfer to unimplemented SQL. RetainOnly/NotRecorded/
+NotAttested, Ended/retire/wire/cleanup closed; historical4bb1f7e untouched. New work
+is documentation/preparation only, local and recoverable; no external mutation.
+
 ## 2026-11-12 — escaping actual sled Db/Tree/Iter lifetime qualified locally
 
 Rustdfa7e132dc351ad04eef6ce10e9140b040eabaab passes461 distinct tests:19 new/442
