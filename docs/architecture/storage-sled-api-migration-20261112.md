@@ -69,8 +69,9 @@ fn keys(records: &SledTree) -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> 
 ```
 
 Do not use filter_map(Result::ok), unwrap_or_default or count alone to certify
-successful rows: count also counts an Err item. A revoked iterator produces an
-explicit Err once, then fuses in both directions. Even an exhausted iterator
+successful rows: count also counts an Err item. A non-exhausted iterator that observes revocation produces an
+explicit Err once, then fuses in both directions. An already exhausted/fused
+iterator stays fused; it does not perform another backend access or emit a new Err. Even an exhausted iterator
 retains its Backend owner until the iterator value is destroyed. A surviving clone
 retains ownership, not fresh authority; each use still checks closed/foreign scope,
 cancellation and captured identity. Passing a clone across a thread does not

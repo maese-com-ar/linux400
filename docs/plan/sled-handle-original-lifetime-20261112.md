@@ -56,8 +56,9 @@ Original closure; public flush needs admission. No cleanup/retirement is activat
 This is a deliberate source API change: open_sled_db now returns SledDb rather
 than sled::Db; open_tree returns SledTree, iter/scan_prefix return SledIter.
 len/is_empty/tree_names now return Result, so revocation cannot masquerade as
-zero, false, an empty list or EOF. Iterators emit one Err then fuse in both
-directions. External callers using raw type annotations or unexposed sled APIs
+zero, false, an empty list or EOF. A non-exhausted iterator emits one Err on
+rejected access then fuses in both directions; an already fused iterator stays
+fused while retaining its owner until Drop. External callers using raw type annotations or unexposed sled APIs
 must migrate; source/ABI compatibility for those callers is not claimed. No
 wire, on-disk record/schema, lockfile or dependency pin format is changed.
 
