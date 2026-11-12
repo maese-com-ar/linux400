@@ -279,6 +279,16 @@ pub fn rust_registry<S: 'static>(
         registry(descriptor, profile, requirements, source, exports, create)?,
         Language::Rust,
         invoke,
-        |_| Ok(()),
+        |state| {
+            // Contain each linked Rust disposal before the outer Vec<State>
+            // iterator can unwind and drop other states during that unwind.
+            // This is ordinary panic=unwind containment, not preemption or
+            // protection against panic=abort/double panic inside a destructor.
+            catch_unwind(AssertUnwindSafe(|| drop(state))).map_err(|_| {
+                Error::Invalid(
+                    "Linked Rust state disposal unwound; effects uncertain, never replayed",
+                )
+            })
+        },
     )
 }
