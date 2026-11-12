@@ -4,10 +4,15 @@ use crate::{
     dtaq::{DataQueue, KeyOrder, crtdtaq, crtdtaq_keyed},
     storage::with_runtime_lifetime,
 };
+#[cfg(feature = "berkeleydb")]
+use std::rc::Rc as Shared;
+#[cfg(not(feature = "berkeleydb"))]
+use std::sync::Arc as Shared;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+use std::time::Instant;
 
 struct Fixture {
     _outer: tempfile::TempDir,
@@ -72,7 +77,7 @@ fn queue_survives_session_but_owner_closure_refuses_fifo_without_consuming() {
     q.snddtaq(b"kept").unwrap();
     f.session.take();
     assert_eq!(q.read_all().unwrap()[0].1, b"kept");
-    let q = Arc::new(q);
+    let q = Shared::new(q);
     let survivor = q.clone();
     f.service.take();
     assert!(q.snddtaq(b"bad").is_err());
@@ -129,7 +134,7 @@ fn foreign_scope_and_foreign_root_do_not_borrow_queue_authority() {
 #[test]
 fn keyed_operations_and_shared_clones_refuse_revocation() {
     let mut f = Fixture::new();
-    let q = Arc::new(f.keyed());
+    let q = Shared::new(f.keyed());
     q.send_keyed(b"AA", b"kept").unwrap();
     let peer = q.clone();
     f.service.take();
