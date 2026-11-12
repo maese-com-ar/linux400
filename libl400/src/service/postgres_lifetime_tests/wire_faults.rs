@@ -707,3 +707,31 @@ fn actual_sql_close_from_another_session_cannot_fill_selected_lifecycle() {
         "RETURNED_SUCCESS"
     );
 }
+
+#[test]
+#[ignore = "explicit owned PostgreSQL container only"]
+fn actual_close_observation_rejects_foreign_ambient_original_scope() {
+    let mut f = Fixture::new_lifecycle(None);
+    f.job.as_mut().unwrap().close().unwrap();
+    let observation = f.job.as_ref().unwrap().close_observation().unwrap();
+    let viewer = f.session.as_ref().unwrap();
+    assert!(
+        observation
+            .diagnostic(viewer, &viewer.job_id, viewer.peer.uid)
+            .unwrap()
+            .is_some()
+    );
+    let root = tempfile::tempdir().unwrap();
+    let foreign = Service::bind(root.path(), &root.path().join("runtime.sock")).unwrap();
+    let foreign_lease = foreign.lifetime_owner.lease().unwrap();
+    let result = crate::storage::with_runtime_lifetime(&foreign_lease, || {
+        observation.diagnostic(viewer, &viewer.job_id, viewer.peer.uid)
+    });
+    assert!(result.unwrap().is_err());
+    assert!(
+        observation
+            .diagnostic(viewer, &viewer.job_id, viewer.peer.uid)
+            .unwrap()
+            .is_some()
+    );
+}

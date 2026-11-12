@@ -90,6 +90,13 @@ impl DataAuthority {
 impl DataOrigin {
     pub(super) fn matches(&self, viewer: &Session, job_id: &str, uid: u32) -> io::Result<bool> {
         viewer.lifetime.check_root(&viewer.context.root)?;
+        if let Some(current) = crate::storage::runtime_lifetime()
+            && !current.same_original(&viewer.lifetime)
+        {
+            return Err(invalid(
+                "SQL close observation belongs to another Original scope",
+            ));
+        }
         Ok(self.uid == uid && self.job_id == job_id && self.original.matches(&viewer.lifetime))
     }
 }
