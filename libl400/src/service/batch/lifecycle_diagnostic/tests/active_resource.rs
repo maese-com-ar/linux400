@@ -348,3 +348,6 @@ fn cancellation_during_actual_disposal_withholds_delivery_without_replaying_clos
     assert!(active.job.finish().is_none());
     active.counts(1, 1, 1);
 }
+
+#[path = "active_resource/lifetime.rs"]
+mod lifetime;
