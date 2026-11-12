@@ -13926,3 +13926,31 @@ outputs after verification. See [contract/results/limits](catalog-publication-pr
 Next: a versioned producer contract for durable original identity/issuance and
 explicit disposition preconditions; never promote historical records or caller
 delivery from live samples or persisted metadata.
+
+
+### 2026-11-12: recorded origin v2 and disabled disposition evaluation, local
+
+Rust e852a44ed95303063d947035a923f58f927b1334:327 distinct PASS
+(19 new,308 affected);22 final commands0 incllibcheck/strictClippy/format/diff.
+Independent static scopedLGTM exactSHA, noP1/P2 pending. All failures/redcases
+conserved, three P2 reproduced before correction; final enum-size Clippy issue
+fixed with Box and full rerun. Final115.48s, four attempts424.69s accumulated,
+all recorded own children/groups closed. Source/lock/dependencies fixed.
+
+Actual CHGOBJD producer writes required origin v2: original FD observations,
+real ID attribute vsMissing/fallback, library/target binding and fixed limits.
+Cross-checks before publication and strict reader reject inconsistent snapshots,
+unknown/null/duplicate/future metadata and path-prefix confusion. DSPAUD real
+reader projects mixedv1/v2 labels without executable actions or partial results.
+V1 stays historical without promotion; legacy replay continues rejectingv2.
+Per-entry recorded identity/sample and live provenance remain distinct.
+Disposition is only evaluation with explicit blockers; never Ready/Allow.
+RetainOnly, deliveryNotRecorded and effectsNotAttested persist; Ended/retirement/
+normal wire remain closed. No authenticated durable provenance, atomicity,
+global recovery, raw Db/Tree closure, SQL/nativeBDB/daemon/remoteCI acceptance.
+
+Local source/evidence recovery verified before own generated-output cleanup;
+externalLFbackup unchanged. No external writes/publication; historical4bb1f7e
+untouched/uncertain. See [contract/results/rollback limits](catalog-durable-contract-20261112.md).
+Next: separately typed writer-validation/effect evidence and readonly evaluation;
+never upgrade caller delivery or effective disposition from recorded metadata.
