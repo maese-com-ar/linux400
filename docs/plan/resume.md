@@ -13866,3 +13866,21 @@ no new publication or external writes; external LF backup unchanged.
 See [contract/inventory/results](pf-metadata-lifetime-20261112.md). Next gate:
 one original-owner filesystem::attributes producer with explicit partial-state
 evidence, not broad adoption of old roots or automatic repair.
+
+## 2026-11-12 — original CHGOBJD TEXT producer (local)
+
+Rustef13ad5fe63c321ccfb4373bae9417f77cc99b21:256 distinct PASS
+(34 new,222 affected), productionlib check/strictClippy/format/diff PASS.
+Actual filesystem CHGOBJD uses original Service catalogue anchors, object and
+logical-library descriptors, live All/Change and original context. Immutable
+pending before/plan, FD-relative exclusive/NOREPLACE journals, identity/bytes
+checks and sampled audit completion retain partial/uncertain outcomes.
+Independent LGTM exact source; Unicode and publication P2s corrected before
+execution. Initial E0282 compilation error preserved, no tests ran on that SHA.
+
+RetainOnly; no atomicIO/continuousintegrity/callerDelivery/globalclose,
+Ended/retirement/wire/rawDbTree/readers/generalquarantine/recovery/SQL/nativeBDB/
+CI acceptance. New source stays local; existing LF external backup unchanged.
+See [contract/results/nextgate](catalog-attributes-lifetime-20261112.md).
+Next: read-only typed inspection of retained intent under original authority,
+without replay/adoption or promotion of audit to delivered success.
