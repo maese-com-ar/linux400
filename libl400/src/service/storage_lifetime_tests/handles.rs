@@ -317,3 +317,26 @@ fn revocation_inside_real_insert_reports_partial_effect_without_rollback() {
         Some(&b"actual partial value"[..])
     );
 }
+
+#[test]
+fn ancestor_alias_outside_root_revokes_handles_even_with_same_final_inode() {
+    let f = Fixture::new();
+    let db = f.open();
+    let clone = db.clone();
+    let tree = db.open_tree(b"records").unwrap();
+    tree.insert(b"kept", b"value").unwrap();
+    let library = f.path().parent().unwrap().to_path_buf();
+    let moved = f.outer.path().join("moved-outside-root");
+    fs::rename(&library, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &library).unwrap();
+    let denied = db.get(b"a").is_err();
+    // Always restore this own fixture before assertions; no retained real roots.
+    fs::remove_file(&library).unwrap();
+    fs::rename(moved, &library).unwrap();
+    assert!(
+        denied,
+        "matching final inode does not authorize an escaped ancestor"
+    );
+    assert!(clone.get(b"a").is_err());
+    assert!(tree.get(b"kept").is_err());
+}
