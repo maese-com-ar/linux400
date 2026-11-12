@@ -44,7 +44,9 @@ impl Fixture {
         crate::catalog_object(&path, "*PGM", Some("C"), None).unwrap();
         crate::storage::write_toolchain_manifest(&path, "c400c", env!("CARGO_PKG_VERSION"), None)
             .unwrap();
-        let manager = original_scope(&viewer, || Manager::open(root.path())).unwrap();
+        // Service::bind already owns this Scheduler. Reuse that exact owner;
+        // an additional Manager::open must continue failing its exclusive lock.
+        let manager = service.batch.clone();
         let response = original_scope(&viewer, || {
             super::super::tests::request(
                 &manager,
@@ -108,14 +110,16 @@ impl Fixture {
         .unwrap();
     }
     fn query(&self) -> io::Result<Response> {
-        original_scope(self.viewer(), || {
-            super::super::tests::request(
-                self.manager(),
-                self.viewer(),
-                "WRKJOB",
-                &format!("JOB({})", self.number),
-            )
-        })
+        crate::storage::with_runtime_lifetime(&self.viewer().lifetime, || {
+            crate::context::with_context(&self.viewer().context, || {
+                super::super::tests::request(
+                    self.manager(),
+                    self.viewer(),
+                    "WRKJOB",
+                    &format!("JOB({})", self.number),
+                )
+            })
+        })?
     }
     fn fact(response: &Response, name: &str) -> String {
         response.tables[1]
@@ -307,4 +311,12 @@ fn changed_catalog_identity_does_not_expose_an_old_scope() {
         Fixture::fact(&f.query().unwrap(), "OWNED_PRIMARY_WAIT"),
         "UNAVAILABLE"
     );
+}
+
+#[test]
+fn closing_original_service_owner_withholds_the_live_diagnostic() {
+    let mut f = Fixture::new();
+    f.reap();
+    f.service.take();
+    assert!(f.query().is_err());
 }
