@@ -1,5 +1,6 @@
 //! One real CHGOBJD producer. No replay, authority import or namespace retirement.
 mod inspect;
+mod provenance;
 use super::*;
 pub(crate) use inspect::inspect_retained_attributes;
 #[cfg(test)]
@@ -7,6 +8,7 @@ pub(crate) use inspect::{
     Attribute, CatalogIdentity, Decision, Delivery, Inspection, Location, Match, Provenance,
     Relation, Sample, Snapshot, Status,
 };
+pub(super) use provenance::PublicationRegistry;
 use std::{
     ffi::{CStr, CString, OsStr, OsString},
     io::Write,
@@ -289,6 +291,8 @@ impl Guard {
         self.verify_record(audit, id, &file, payload)?;
         directory.sync_all()?;
         self.verify_record(audit, id, &file, payload)?;
+        self.check()?;
+        provenance::issue(self, audit, id, &file, payload);
         self.check()?;
         Ok(file)
     }

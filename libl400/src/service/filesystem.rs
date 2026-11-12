@@ -1,6 +1,7 @@
 //! Durable namespace and xattr changes. Only the daemon accesses this journal.
 pub(super) mod audit_view;
 mod owned_attributes;
+pub(super) use owned_attributes::PublicationRegistry;
 #[cfg(test)]
 pub(crate) use owned_attributes::with_attribute_observer;
 pub(crate) use owned_attributes::{change_text_as_original, inspect_retained_attributes};

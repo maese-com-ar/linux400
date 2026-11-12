@@ -17,6 +17,7 @@ fn denied(message: &str) -> io::Error {
 
 struct CatalogOrigins {
     text_gate: Mutex<()>,
+    publications: Mutex<super::filesystem::PublicationRegistry>,
     pending: File,
     audit: File,
 }
@@ -74,6 +75,7 @@ impl Owner {
         };
         let origins = CatalogOrigins {
             text_gate: Mutex::new(()),
+            publications: Mutex::new(Default::default()),
             pending: open(".catalog-pending")?,
             audit: open(".catalog-audit")?,
         };
@@ -134,6 +136,18 @@ impl Lease {
             }
         }
         self.check()
+    }
+
+    pub(super) fn original_catalog_publications(
+        &self,
+    ) -> io::Result<&Mutex<super::filesystem::PublicationRegistry>> {
+        self.check_catalog_origins()?;
+        Ok(&self
+            .original
+            .catalog
+            .get()
+            .ok_or_else(|| denied("Original catalog not bound"))?
+            .publications)
     }
 
     pub(super) fn original_catalog_text_gate(&self) -> io::Result<&Mutex<()>> {

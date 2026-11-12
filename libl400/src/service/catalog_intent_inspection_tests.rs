@@ -758,3 +758,381 @@ fn disappearing_named_intent_does_not_turn_refusal_into_permission() {
     assert_eq!(f.text(), b"old");
     assert!(f.files(true).is_empty());
 }
+
+fn issuance(result: &Inspection, location: Location, expected: Provenance) {
+    Fixture::policy(result);
+    assert_eq!(
+        result
+            .entries
+            .iter()
+            .find(|e| e.location == location)
+            .unwrap()
+            .provenance,
+        expected,
+        "{result:?}"
+    );
+}
+
+#[test]
+fn issuance_live_pending_is_observed_without_delivery_or_effect_permission() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let before = f.state();
+    let result = f.inspect(&f.name()).unwrap();
+    issuance(
+        &result,
+        Location::Pending,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+    assert_eq!(before, f.state());
+    assert_eq!(f.text(), b"old");
+    assert!(f.change().is_err());
+    assert_eq!(before, f.state());
+}
+
+#[test]
+fn issuance_audit_and_pending_have_separate_live_publication_witnesses() {
+    let f = Fixture::new();
+    f.retain("audit_published");
+    let result = f.inspect(&f.name()).unwrap();
+    for location in [Location::Pending, Location::Audit] {
+        issuance(
+            &result,
+            location,
+            Provenance::LiveOriginalPublicationObserved,
+        );
+    }
+    assert_eq!(result.relation, Relation::RecordedPlansAgree);
+}
+
+#[test]
+fn issuance_failure_after_rename_before_publish_return_is_not_attested() {
+    for stage in [
+        "intent_before_rename",
+        "intent_after_rename",
+        "audit_before_rename",
+        "audit_after_rename",
+    ] {
+        let f = Fixture::new();
+        f.retain(stage);
+        let result = f.inspect(&f.name()).unwrap();
+        let location = match stage {
+            "intent_before_rename" => Location::PendingTemporary,
+            "intent_after_rename" => Location::Pending,
+            "audit_before_rename" => Location::AuditTemporary,
+            _ => Location::Audit,
+        };
+        issuance(&result, location, Provenance::NotAttested);
+    }
+}
+
+#[test]
+fn issuance_identical_replacement_record_cannot_inherit_the_witness() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let path = f.pending_path();
+    let bytes = fs::read(&path).unwrap();
+    let replacement = f.outer.path().join("replacement");
+    fs::write(&replacement, bytes).unwrap();
+    fs::set_permissions(&replacement, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::rename(&replacement, path).unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
+    issuance(&result, Location::Pending, Provenance::NotAttested);
+}
+
+#[test]
+fn issuance_same_inode_rewrite_and_restore_does_not_restore_evidence() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let path = f.pending_path();
+    let bytes = fs::read(&path).unwrap();
+    fs::write(&path, b"changed").unwrap();
+    fs::write(&path, bytes).unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
+    issuance(&result, Location::Pending, Provenance::NotAttested);
+}
+
+#[test]
+fn issuance_copied_audit_plan_and_actor_labels_do_not_mint_issuance() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let path = f.pending_path();
+    let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    value["next"] = 1.into();
+    let copy = f
+        .root
+        .join(".catalog-audit")
+        .join(path.file_name().unwrap());
+    fs::write(&copy, serde_json::to_vec(&value).unwrap()).unwrap();
+    fs::set_permissions(&copy, fs::Permissions::from_mode(0o600)).unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    issuance(
+        &result,
+        Location::Pending,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+    issuance(&result, Location::Audit, Provenance::NotAttested);
+    assert_eq!(result.relation, Relation::RecordedPlansAgree);
+}
+
+#[test]
+fn issuance_changed_logical_objid_is_not_certified_by_physical_identity() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    xattr::set(
+        f.path(),
+        crate::object::L400_ID_ATTR,
+        b"different-current-id",
+    )
+    .unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
+    issuance(&result, Location::Pending, Provenance::NotAttested);
+}
+
+#[test]
+fn issuance_cancellation_and_owner_loss_still_block_a_live_witness() {
+    let mut f = Fixture::new();
+    f.retain("intent_published");
+    let name = f.name();
+    issuance(
+        &f.inspect(&name).unwrap(),
+        Location::Pending,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+    crate::cancellation::scope(Arc::new(AtomicBool::new(true)), || {
+        assert!(f.inspect(&name).is_err())
+    });
+    f.service.take();
+    assert!(f.inspect(&name).is_err());
+}
+
+#[test]
+fn issuance_unwind_keeps_real_evidence_but_cannot_clear_poisoned_mutator() {
+    let f = Fixture::new();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        f.observed("intent_published", || panic!("synthetic producer unwind"))
+    }));
+    assert!(result.is_err());
+    issuance(
+        &f.inspect(&f.name()).unwrap(),
+        Location::Pending,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+    assert!(f.change().is_err());
+}
+
+#[test]
+fn issuance_witness_follows_original_lease_across_a_real_thread() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let session = f.session.as_ref().unwrap();
+    let lease = session.lifetime.clone();
+    let context = session.context.clone();
+    let root = f.root.clone();
+    let path = f.path();
+    let name = f.name();
+    let id = filesystem::object_id(&path).unwrap();
+    let result = std::thread::spawn(move || {
+        crate::storage::with_runtime_lifetime(&lease, || {
+            crate::context::with_context(&context, || {
+                filesystem::inspect_retained_attributes(&root, &path, &id, "QGPL", &name)
+            })
+        })
+        .unwrap()
+        .unwrap()
+    })
+    .join()
+    .unwrap();
+    issuance(
+        &result,
+        Location::Pending,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+}
+
+#[test]
+fn issuance_bounded_registry_eviction_degrades_to_not_attested_only() {
+    let f = Fixture::new();
+    f.change().unwrap();
+    let oldest = f.files(true)[0].0.clone();
+    for _ in 0..33 {
+        f.change().unwrap();
+    }
+    let result = f.inspect(oldest.file_name().unwrap()).unwrap();
+    issuance(&result, Location::Audit, Provenance::NotAttested);
+    let mut witnessed = 0;
+    for (path, _) in f.files(true) {
+        let result = f.inspect(path.file_name().unwrap()).unwrap();
+        if result
+            .entries
+            .iter()
+            .any(|e| e.provenance == Provenance::LiveOriginalPublicationObserved)
+        {
+            witnessed += 1;
+        }
+    }
+    assert_eq!(witnessed, 32);
+}
+
+#[test]
+fn issuance_late_record_replacement_fails_closed() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let path = f.pending_path();
+    let name = f.name();
+    let result = filesystem::with_attribute_observer(
+        "inspection_observed",
+        move || {
+            let bytes = fs::read(&path)?;
+            let copy = path.with_extension("new");
+            fs::write(&copy, bytes)?;
+            fs::set_permissions(&copy, fs::Permissions::from_mode(0o600))?;
+            fs::rename(copy, path)
+        },
+        || f.inspect(&name),
+    )
+    .unwrap();
+    Fixture::status(&result, Location::Pending, Status::Unstable);
+    issuance(&result, Location::Pending, Provenance::NotAttested);
+}
+
+#[test]
+fn issuance_live_witness_never_bypasses_use_authority_revoked_during_read() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let path = f.path();
+    let profile = f.session.as_ref().unwrap().context.identity.profile.clone();
+    xattr::set(&path, crate::object::L400_OWNER_ATTR, b"OTHER").unwrap();
+    crate::auth::set_object_authorities(
+        &path,
+        &std::collections::HashMap::from([(profile.clone(), crate::auth::L400Authority::Use)]),
+    )
+    .unwrap();
+    let name = f.name();
+    issuance(
+        &f.inspect(&name).unwrap(),
+        Location::Pending,
+        Provenance::LiveOriginalPublicationObserved,
+    );
+    assert!(
+        filesystem::with_attribute_observer(
+            "inspection_observed",
+            move || {
+                crate::auth::set_object_authorities(
+                    &path,
+                    &std::collections::HashMap::from([(
+                        profile,
+                        crate::auth::L400Authority::Exclude,
+                    )]),
+                )
+                .map_err(io::Error::other)
+            },
+            || f.inspect(&name)
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn issuance_busy_registry_does_not_block_a_real_publisher_or_mint_later() {
+    let f = Fixture::new();
+    let lease = f.session.as_ref().unwrap().lifetime.clone();
+    let registry = lease
+        .original_catalog_publications()
+        .unwrap()
+        .lock()
+        .unwrap();
+    f.change().unwrap();
+    let name = f.name();
+    issuance(
+        &f.inspect(&name).unwrap(),
+        Location::Audit,
+        Provenance::NotAttested,
+    );
+    drop(registry);
+    issuance(
+        &f.inspect(&name).unwrap(),
+        Location::Audit,
+        Provenance::NotAttested,
+    );
+}
+
+#[test]
+fn issuance_poisoned_registry_remains_advisory_and_is_never_reset() {
+    let f = Fixture::new();
+    let lease = f.session.as_ref().unwrap().lifetime.clone();
+    assert!(
+        std::thread::spawn(move || {
+            let _held = lease
+                .original_catalog_publications()
+                .unwrap()
+                .lock()
+                .unwrap();
+            panic!("synthetic publication cache unwind");
+        })
+        .join()
+        .is_err()
+    );
+    f.change().unwrap();
+    issuance(
+        &f.inspect(&f.name()).unwrap(),
+        Location::Audit,
+        Provenance::NotAttested,
+    );
+    assert!(
+        f.session
+            .as_ref()
+            .unwrap()
+            .lifetime
+            .original_catalog_publications()
+            .unwrap()
+            .is_poisoned()
+    );
+}
+
+#[test]
+fn issuance_changed_server_context_does_not_inherit_identical_record_labels() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let session = f.session.as_ref().unwrap();
+    let mut context = session.context.clone();
+    context.current_library = "OTHER".into();
+    let id = filesystem::object_id(&f.path()).unwrap();
+    let result = crate::storage::with_runtime_lifetime(&session.lifetime, || {
+        crate::context::with_context(&context, || {
+            filesystem::inspect_retained_attributes(&f.root, &f.path(), &id, "QGPL", &f.name())
+        })
+    })
+    .unwrap()
+    .unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
+    issuance(&result, Location::Pending, Provenance::NotAttested);
+}
+
+#[test]
+fn issuance_registry_does_not_cycle_original_lock_after_real_consumers_drop() {
+    let mut f = Fixture::new();
+    f.retain("intent_published");
+    let lease = f.session.as_ref().unwrap().lifetime.clone();
+    f.service.take();
+    f.session.take();
+    assert!(lock_catalog_root(&f.root).is_err());
+    drop(lease);
+    drop(lock_catalog_root(&f.root).unwrap());
+}
+
+#[test]
+fn issuance_replaced_library_does_not_inherit_a_same_target_record() {
+    let f = Fixture::new();
+    f.retain("intent_published");
+    let old = f.root.join("OLDLIB");
+    fs::rename(f.root.join("QGPL"), &old).unwrap();
+    f.scope(|| crate::object::create_library(&f.root, "QGPL").unwrap());
+    fs::rename(old.join("NOTE"), f.path()).unwrap();
+    let result = f.inspect(&f.name()).unwrap();
+    Fixture::sample(&result, Location::Pending, Sample::BeforeObserved);
+    issuance(&result, Location::Pending, Provenance::NotAttested);
+}

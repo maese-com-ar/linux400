@@ -127,6 +127,7 @@ pub(crate) enum Status {
 pub(crate) struct Entry {
     pub location: Location,
     pub status: Status,
+    pub provenance: Provenance,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Relation {
@@ -142,6 +143,9 @@ pub(crate) enum Decision {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Provenance {
     NotAttested,
+    /// This named record matches a live, original producer publication witness.
+    /// No claim about effect, delivery, continuous integrity or recovery.
+    LiveOriginalPublicationObserved,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Delivery {
@@ -183,7 +187,7 @@ impl Inspection {
                     ),
                     status => format!("{status:?}"),
                 };
-                format!("{:?}={label}", entry.location)
+                format!("{:?}={label}/{:?}", entry.location, entry.provenance)
             })
             .collect::<Vec<_>>()
             .join(";");
@@ -203,7 +207,7 @@ impl Inspection {
 }
 
 #[derive(PartialEq, Eq)]
-struct Stamp {
+pub(super) struct Stamp {
     dev: u64,
     ino: u64,
     size: u64,
@@ -215,7 +219,7 @@ struct Stamp {
     ctime: i64,
     cnsec: i64,
 }
-fn stamp(file: &File) -> io::Result<Stamp> {
+pub(super) fn stamp(file: &File) -> io::Result<Stamp> {
     let m = file.metadata()?;
     Ok(Stamp {
         dev: m.dev(),
@@ -383,7 +387,11 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
         };
         guard.check()?;
         return Ok(Observed {
-            entry: Entry { location, status },
+            entry: Entry {
+                location,
+                status,
+                provenance: Provenance::NotAttested,
+            },
             record: None,
             witness: None,
         });
@@ -401,6 +409,7 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
             entry: Entry {
                 location,
                 status: Status::UnsafeFile,
+                provenance: Provenance::NotAttested,
             },
             record: None,
             witness: None,
@@ -416,6 +425,7 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
                 entry: Entry {
                     location,
                     status: Status::UnsafeFile,
+                    provenance: Provenance::NotAttested,
                 },
                 record: None,
                 witness: None,
@@ -436,6 +446,7 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
             entry: Entry {
                 location,
                 status: Status::Unstable,
+                provenance: Provenance::NotAttested,
             },
             record: None,
             witness: Some(witness),
@@ -445,7 +456,11 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
         Ok(record) => record,
         Err(status) => {
             return Ok(Observed {
-                entry: Entry { location, status },
+                entry: Entry {
+                    location,
+                    status,
+                    provenance: Provenance::NotAttested,
+                },
                 record: None,
                 witness: Some(witness),
             });
@@ -491,6 +506,14 @@ fn read_entry(guard: &Guard, location: Location, id: &str) -> io::Result<Observe
         entry: Entry {
             location,
             status: Status::Observed { sample, attributes },
+            provenance: provenance::observe_publication(
+                guard,
+                location.audit(),
+                location.temporary(),
+                id,
+                &witness.file,
+                &bytes,
+            )?,
         },
         record: Some(record),
         witness: Some(witness),
@@ -540,6 +563,7 @@ pub(crate) fn inspect_retained_attributes(
             && !witness.stable(&guard)?
         {
             item.entry.status = Status::Unstable;
+            item.entry.provenance = Provenance::NotAttested;
             item.record = None;
         }
     }
