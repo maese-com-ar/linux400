@@ -93,16 +93,21 @@ impl Fixture {
         let program =
             Program::from_service("QGPL/EMBED".into(), "embed-id".into(), c.artifact(), "RUN")
                 .unwrap();
-        let path = crate::object::create_object_with_metadata(
-            &root.path().join("QGPL"),
-            "EMBED",
-            "*SRVPGM",
-            Some("SRVPGM"),
-            None,
-        )
+        crate::storage::with_runtime_lifetime(&session.lifetime, || {
+            crate::context::with_context(&session.context, || {
+                let path = crate::object::create_object_with_metadata(
+                    &root.path().join("QGPL"),
+                    "EMBED",
+                    "*SRVPGM",
+                    Some("SRVPGM"),
+                    None,
+                )
+                .unwrap();
+                fs::write(&path, c.artifact()).unwrap();
+                xattr::set(&path, crate::object::L400_ID_ATTR, b"embed-id").unwrap();
+            })
+        })
         .unwrap();
-        fs::write(&path, c.artifact()).unwrap();
-        xattr::set(&path, crate::object::L400_ID_ATTR, b"embed-id").unwrap();
         Self {
             session: Some(session),
             service: Some(service),
