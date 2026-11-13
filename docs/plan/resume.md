@@ -1,3 +1,18 @@
+## 2026-11-13 — corrections after failed global lot47 review
+
+Rust **077db2167247911229984c080c0b8a58f5ff0a4b**: **120 distinct PASS**
+(48 private-PG fixture cases, including2 previously labeled scheduling injections;
+72 noSQL/abstract), lib check, strict lib/tests Clippy and format PASS. Four expected
+red failures preserve immediate-health defect; later public reuse already rejected.
+Both administrative BEGIN constructors now fence fatal errors immediately, preserve
+native causes and keep known23505 recoverable. Actual serve_connection retains both
+request/close errors in a typed wrapper. Threaded marker final1 is distinguished from
+separate wire0→1. [Exact scope, evidence and remaining gates](global-review-fixes-20261113.md).
+Frozen a1233b79 remains intact and has NO global LGTM. New documentary candidate
+requires its own final complete-lot review receipt. RetainOnly/NotRecorded/NotAttested;
+Ended/retire/wire/global cleanup closed. SameCloud recovery is not external backup.
+No push/Space/CI/protection retry; historical4bb1f7e remains uncertain and untouched.
+
 ## 2026-11-12 — actual threaded SQL batch and conservative settlement
 
 Rust **a3f3e51b7c3af4852171740535c633351293e4bf**: **113 distinct PASS**
