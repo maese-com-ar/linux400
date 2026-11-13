@@ -14,9 +14,11 @@ use std::time::Duration;
 
 pub mod activation;
 pub mod authority;
+mod connection_failure;
 mod interactive_log;
 mod messages;
 pub mod own_services;
+pub use connection_failure::RequestCloseFailure;
 mod peer_namespace;
 mod spool;
 #[derive(Clone)]
@@ -1821,14 +1823,7 @@ fn serve_connection(
         ))),
         _ => result,
     };
-    let result = match (result, session.close_database()) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(error), Ok(())) => Err(error),
-        (Ok(()), Err(close)) => Err(close),
-        (Err(error), Err(close)) => Err(invalid(format!(
-            "Request failed: {error}; SQL close failed without replay: {close}"
-        ))),
-    };
+    let result = connection_failure::merge(result, session.close_database());
     session.interactive_log.as_ref().unwrap().finish(
         &session,
         result.is_ok() && !session.interactive_history_failed,

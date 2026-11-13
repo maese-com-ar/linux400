@@ -53,7 +53,8 @@ NOT_RECORDED, not adopted from a job log or previous binding. RetainOnly is unch
   after join Interrupted with no process/exit, and historical close NOT_RECORDED.
 - Three real SQL statements BEGIN/INSERT/COMMIT through CL; relay receives server
   CommandComplete COMMIT but cuts it before client delivery. Independent observer
-  sees marker0→1, exactly one insert/COMMIT and one worker connection (plus the
+  sees the committed marker1 afterward (no explicit zero sample in this threaded
+  case; the earlier wire case separately samples0→1), exactly one insert/COMMIT and one worker connection (plus the
   fixture's pre-existing Job). Client/root error and local close error remain;
   failed Box retained at boundary, no replay or exactly-once claim.
 - Held real tagged response followed by external fixture stop: actual driver first

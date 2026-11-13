@@ -168,8 +168,7 @@ impl Borrow<'_> {
         let permit = self.permit;
         #[cfg(test)]
         super::test_observers::observe("admin-before-begin", "borrow");
-        let inner = self.guard.client.transaction()?;
-        permit.check()?;
+        let inner = permit.finish(self.guard.client.transaction())?;
         Ok(Transaction { inner, permit })
     }
     pub(super) fn build_transaction(&mut self) -> Builder<'_> {
@@ -197,8 +196,7 @@ impl<'a> Builder<'a> {
         self.permit.check()?;
         #[cfg(test)]
         super::test_observers::observe("admin-before-begin", "builder");
-        let inner = self.inner.start()?;
-        self.permit.check()?;
+        let inner = self.permit.finish(self.inner.start())?;
         Ok(Transaction {
             inner,
             permit: self.permit,
