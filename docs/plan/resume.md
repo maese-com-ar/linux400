@@ -1,3 +1,21 @@
+## 2026-11-21 — Andrex test ISO and runtime image, not RC/full
+
+Artifact source **298afc35f32112604ed18a7e6685b9535ccc3c3c**, local isolated
+published-pr17 from ac974bbc. Pinned Rust1.99.1/musl complete userspace build,
+installed C/COBOL ABI/indexed-decimal checks, and final offline Docker native
+C compile/CALL, catalog/data/rename and clean SIGTERM passed. Exact final ISO
+passed actual 2GiB UEFI/TCG install on a new16GiB qcow2 and independent disk-only
+authenticated menu after clean poweroff. No host disks, NIC, remote writes,
+Git tags, merge, public registry or Oracle deployment. Original checkouts intact.
+
+[Exact artifact hashes, source commits, red evidence and remaining limits](andrex-test-artifacts-20261121.md).
+SRC routing/transaction ownership stays fail-closed; full same-job MASTRUN still
+rejects legacy ELF with retained SQL. Business-data persistence, authenticated
+runtime setup in the ordinary ISO session, installed RPG/full/RC gates remain
+unaccepted. Prepared Library delivery was unavailable before transfer; only the
+four final user files were copied and hash-verified in Andrex Downloads. Private
+source/evidence recovery was independently verified; no private logs uploaded.
+
 ## 2026-11-13 — corrections after failed global lot47 review
 
 Rust **077db2167247911229984c080c0b8a58f5ff0a4b**: **120 distinct PASS**
