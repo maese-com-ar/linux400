@@ -1176,7 +1176,7 @@ fn restore_component(
                 let to =
                     std::ffi::CString::new(retained.as_os_str().as_bytes()).map_err(invalid)?;
                 if unsafe {
-                    libc::renameat2(
+                    crate::util::renameat2(
                         libc::AT_FDCWD,
                         from.as_ptr(),
                         libc::AT_FDCWD,

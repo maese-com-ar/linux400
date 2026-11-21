@@ -582,7 +582,7 @@ fn publish(parent: &File, staged: &Path, target: &std::ffi::OsStr) -> io::Result
     .map_err(invalid)?;
     let target = CString::new(target.as_bytes()).map_err(invalid)?;
     if unsafe {
-        libc::renameat2(
+        crate::util::renameat2(
             parent.as_raw_fd(),
             staged.as_ptr(),
             parent.as_raw_fd(),

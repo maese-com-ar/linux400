@@ -424,7 +424,7 @@ fn publish(staged: &Path, target: &Path) -> io::Result<()> {
     let source = CString::new(staged.as_os_str().as_bytes()).map_err(invalid)?;
     let target = CString::new(target.as_os_str().as_bytes()).map_err(invalid)?;
     if unsafe {
-        libc::renameat2(
+        crate::util::renameat2(
             libc::AT_FDCWD,
             source.as_ptr(),
             libc::AT_FDCWD,

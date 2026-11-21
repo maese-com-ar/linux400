@@ -762,7 +762,7 @@ fn publish(parent: &File, source: &Path, name: &std::ffi::OsStr) -> io::Result<(
     let source = CString::new(source.as_os_str().as_bytes()).map_err(invalid)?;
     let name = CString::new(name.as_bytes()).map_err(invalid)?;
     if unsafe {
-        libc::renameat2(
+        crate::util::renameat2(
             libc::AT_FDCWD,
             source.as_ptr(),
             parent.as_raw_fd(),

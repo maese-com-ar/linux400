@@ -284,7 +284,7 @@ impl Guard {
         self.check()?;
         self.verify_named_record(directory, &temporary, &file, payload)?;
         if unsafe {
-            libc::renameat2(
+            crate::util::renameat2(
                 directory.as_raw_fd(),
                 temporary.as_ptr(),
                 directory.as_raw_fd(),

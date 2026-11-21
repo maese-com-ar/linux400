@@ -146,7 +146,7 @@ pub(super) fn publish(directory: &Path, h: &History, index: usize) -> io::Result
             let from = std::ffi::CString::new(pending.0.as_os_str().as_bytes()).map_err(invalid)?;
             let to = std::ffi::CString::new(target.as_os_str().as_bytes()).map_err(invalid)?;
             if unsafe {
-                libc::renameat2(
+                crate::util::renameat2(
                     libc::AT_FDCWD,
                     from.as_ptr(),
                     libc::AT_FDCWD,

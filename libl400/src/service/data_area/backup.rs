@@ -451,7 +451,7 @@ fn publish_from(parent: &File, stage: &File, source: &str, name: &str) -> io::Re
     let name = CString::new(name).map_err(bad)?;
     let source = CString::new(source).map_err(bad)?;
     if unsafe {
-        libc::renameat2(
+        crate::util::renameat2(
             stage.as_raw_fd(),
             source.as_ptr(),
             parent.as_raw_fd(),
