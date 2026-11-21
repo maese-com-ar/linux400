@@ -69,6 +69,14 @@ del host. Esto limita la memoria de descompresión del guest de 2 GiB. La prueba
 de QEMU sólo califica ese hardware virtual; otros kernels, firmware y equipos
 requieren sus propias verificaciones.
 
+`test/test_ci_iso_install.py --iso <ISO> --work-dir <directorio-nuevo>
+--source-commit <SHA40>` verifica el asistente actual sobre un qcow2 nuevo y
+descartable de 16 GiB, y el arranque posterior sin ISO, con TCG/UEFI y sin red.
+Nunca recibe un disco del host. No equivale al gate RC completo ni demuestra
+recuperación de datos de usuario. La configuración opcional de una cuenta
+externa está desactivada por defecto (`SETUP_MEGA_IO=0`); requiere opt-in
+explícito y no forma parte de la instalación offline comprobada.
+
 ### Imagen de ejecución Docker, distinta de la ISO
 
 Docker no arranca una ISO. `build/build_container.sh` empaqueta el rootfs Alpine

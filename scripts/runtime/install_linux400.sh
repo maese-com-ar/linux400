@@ -10,7 +10,7 @@ EFI_LABEL="${EFI_LABEL:-L400EFI}"
 INSTALL_MODE="${INSTALL_MODE:-uefi}"
 AUTO_PARTITION="${AUTO_PARTITION:-1}"
 EFI_ACCESS_MODE="mount"
-SETUP_MEGA_IO="${SETUP_MEGA_IO:-1}"  # Set to 0 to skip mega.io setup for unattended installs
+SETUP_MEGA_IO="${SETUP_MEGA_IO:-0}"  # Optional external account setup requires explicit opt-in.
 
 # Colors for output
 RED='\033[0;31m'
@@ -622,7 +622,6 @@ main() {
     copy_rootfs
     bootstrap_l400_root
     install_boot_assets
-    setup_mega_io
     configure_installed_system
 
     # Setup mega.io only if enabled (set SETUP_MEGA_IO=0 for unattended installs)
