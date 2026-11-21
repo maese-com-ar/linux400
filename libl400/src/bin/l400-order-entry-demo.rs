@@ -4,7 +4,7 @@ use l400::service::{Response, RuntimeSession};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
-    fs,
+    env, fs,
     io::Read,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
@@ -102,13 +102,25 @@ fn command(
     Ok(response)
 }
 fn install(assets: &[Asset], with_search: bool) -> Result<(), String> {
-    let mut session = RuntimeSession::configured()
-        .ok_or("Authenticated configured runtime required; no local fallback")?;
-    // Read-only SQL availability, then own empty commitment unit. A caller's
-    // active unit fails STRCMTCTL and is never ended by this preflight.
-    command(&mut session, "STRSQL", &["SELECT 1".into()])?;
-    command(&mut session, "STRCMTCTL", &[])?;
-    command(&mut session, "ROLLBACK", &[])?;
+    // Installation spans two independently owned jobs. Never borrow an
+    // inherited channel or fall back to the socket when one is present.
+    if env::var_os("L400_RUNTIME_FD").is_some() {
+        return Err(
+            "Installation requires standalone runtime jobs; inherited job channel is not supported"
+                .into(),
+        );
+    }
+    let socket = PathBuf::from(
+        env::var_os("L400_RUNTIME_SOCKET")
+            .ok_or("Authenticated configured runtime required; no local fallback")?,
+    );
+    let mut sql = RuntimeSession::new(&socket);
+    // Check PostgreSQL and exercise an empty commitment unit we own, before
+    // any catalog mutation. ROLLBACK does not detach the retained SQL facade.
+    command(&mut sql, "STRSQL", &["SELECT 1".into()])?;
+    command(&mut sql, "STRCMTCTL", &[])?;
+    command(&mut sql, "ROLLBACK", &[])?;
+    let mut session = RuntimeSession::new(&socket);
     command(
         &mut session,
         "CRTLIB",
@@ -195,7 +207,7 @@ fn install(assets: &[Asset], with_search: bool) -> Result<(), String> {
         ),
     ] {
         command(
-            &mut session,
+            &mut sql,
             "CRTPF",
             &[
                 format!("FILE(ORDAPP/{name})"),
@@ -212,7 +224,7 @@ fn install(assets: &[Asset], with_search: bool) -> Result<(), String> {
             ("ORDCUST", "ORDHDR", "CID,OID"),
         ] {
             command(
-                &mut session,
+                &mut sql,
                 "CRTLF",
                 &[
                     format!("FILE(ORDAPP/{name})"),
@@ -227,7 +239,7 @@ fn install(assets: &[Asset], with_search: bool) -> Result<(), String> {
         "INSERT INTO ordapp.articles(sku,name,price,active,rev) VALUES('NUT','Reference nut',1.25,'Y',1),('TAPE','Reference tape',0.10,'Y',1),('WIDGET','Reference widget',19.99,'Y',1)",
         "INSERT INTO ordapp.stock(sku,qty) VALUES('NUT',100),('TAPE',100),('WIDGET',100)",
     ] {
-        command(&mut session, "STRSQL", &[statement.into()])?;
+        command(&mut sql, "STRSQL", &[statement.into()])?;
     }
     command(
         &mut session,

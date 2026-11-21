@@ -31,7 +31,9 @@ cierre ORDDEMO ni descontarlo otra vez.
 
 El instalador nuevo l400-order-entry-demo requiere --source-dir examples/order_entry.
 Sin --install sólo lee/valida siete fuentes y sus hashes. --install exige PostgreSQL
-configurado, preflight de unidad propia vacía y ORDAPP ausente. Crea ocho PF (maestros con REV, stock, movimientos de recepción y cuatro PF
+configurado, `L400_RUNTIME_SOCKET` y ORDAPP ausente. Rechaza canales de job
+heredados: usa un job propio para el preflight de unidad vacía y las operaciones
+PF/LF/SQL, y otro job dedicado a publicación de catálogo. Crea ocho PF (maestros con REV, stock, movimientos de recepción y cuatro PF
 de pedidos/estado terminal), importa C/CL y activa ORDRUN al final. No adopta
 bibliotecas, reemplaza objetos o reintenta instalaciones parciales. Un fallo
 conserva los objetos parciales para inspección; no hay rollback global del instalador.

@@ -17,6 +17,8 @@ import sys
 import tempfile
 import time
 
+from order_entry_search_support import parse_output, request
+from order_search_source_routing_probe import verify_source_routing
 from test_runtime_database import Session
 
 
@@ -196,13 +198,38 @@ def main():
         config.chmod(0o600)
         compilers.chmod(0o600)
         start_runtime()
+        verify_source_routing(endpoint, root, check)
         client_env = dict(env, L400_RUNTIME_SOCKET=str(endpoint))
+        install = [bins / "l400-order-entry-demo", "--source-dir", source,
+                   "--with-search", "--install"]
+        # Presence of an inherited capability prevents fallback even with a
+        # valid standalone socket available.
+        inherited = subprocess.run(list(map(str, install)),
+                                   env=dict(client_env, L400_RUNTIME_FD="invalid"),
+                                   capture_output=True, text=True, timeout=10)
+        (evidence / "install-inherited-refused.log").write_text(inherited.stderr)
+        check("importer refuses an inherited job without publishing ORDAPP",
+              inherited.returncode == 1
+              and "inherited job channel is not supported" in inherited.stderr
+              and not (root / "ORDAPP").exists())
         installed = json.loads(command(
-            [bins / "l400-order-entry-demo", "--source-dir", source,
-             "--with-search", "--install"], "install-search", extra_env=client_env))
+            install, "install-search", extra_env=client_env))
         check("actual authenticated importer installs the optional native search kit",
               installed["status"] == "INSTALLED" and installed["with_search"]
               and installed["search_driver"] == "ORDAPP/FINDRUN")
+        # A standalone read-only usability smoke is separate from the
+        # stronger retained-job and restart checks in the full probe below.
+        smoke = Session(endpoint)
+        try:
+            query = request("C", "Reference customer one", "", "10")
+            reply = smoke.call("CALL", "PGM(ORDAPP/FINDRUN)",
+                               "PARM(C 'Reference customer one' '' 10)")
+            page = parse_output(reply["message"], query)
+            check("standalone native FINDRUN resolves the seeded customer via LF",
+                  page["page"]["count"] == 1 and not page["page"]["more"]
+                  and [row["id"] for row in page["rows"]] == ["C1"])
+        finally:
+            smoke.close()
         probe = Path(__file__).with_name("test_order_search_database.py")
         previous = evidence / "native-initial.json"
         command([sys.executable, probe, "--runtime-socket", endpoint,

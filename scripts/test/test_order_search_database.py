@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""PREPARED, not yet run. Requires NEW ORDAPP installed with --with-search in an
-isolated PostgreSQL runtime. Never starts/configures services. Initial fixture
-writes are explicit; --verify-restart is read-only. Always use NEW evidence.
+"""Qualify native ORDAPP SEARCH and reopens using an isolated PostgreSQL runtime.
+Requires NEW ORDAPP installed with --with-search. Never starts/configures
+services. Initial writes are explicit; --verify-restart is read-only.
+Always use NEW evidence.
 """
 import argparse
 import hashlib
@@ -24,7 +25,7 @@ def main():
  mode=p.add_mutually_exclusive_group(required=True)
  mode.add_argument('--prepare-fixture',action='store_true',help='Explicitly mutate a NEW isolated ORDAPP via its existing C/CL writers')
  mode.add_argument('--verify-restart',type=Path,help='Read-only comparison with a successful previous report; requires new runtime PID')
- args=p.parse_args();session=None;other=None
+ args=p.parse_args();session=None;metadata=None;other=None
  report={'result':'FAIL','contract':CONTRACT,'checks':[],'commands':[],'cases':[],
          'scope':'C/CL LF lookup in a dedicated configured PG runtime; no SDK/installed/global recovery/RPG/DSPF acceptance'}
  with args.evidence.open('x') as evidence:
@@ -41,7 +42,9 @@ def main():
   def rows(sql,client=None):return call('STRSQL',sql,client=client)['tables'][0]['rows']
   def snapshot():
    result={k:rows(sql) for k,sql in QUERIES.items()}
-   result['ids']={name:call('DSPOBJD',f'OBJ(ORDAPP/{name})')['tables'][0]['rows'][0][11] for name in [*OBJECTS,*SEARCH_OBJECTS]}
+   # Read object identity via a separate catalog job, without unbinding or
+   # replacing the retained SQL/record context of the job under test.
+   result['ids']={name:call('DSPOBJD',f'OBJ(ORDAPP/{name})',client=metadata)['tables'][0]['rows'][0][11] for name in [*OBJECTS,*SEARCH_OBJECTS]}
    return result
   def lf_metadata():
    result={}
@@ -68,6 +71,7 @@ def main():
    return actual
   try:
    session=Session(args.runtime_socket);report['runtime_peer']=runtime_peer(session.socket)
+   metadata=Session(args.runtime_socket)
    root=Path(__file__).resolve().parents[2]
    report['client_sources']={name:hashlib.sha256((root/'examples/order_entry'/name).read_bytes()).hexdigest() for name in ['search.c','search.clp']}
    report['lf_metadata']=lf_metadata()
@@ -115,6 +119,7 @@ def main():
   except Exception as error:report['error']=repr(error)
   finally:
    if other is not None:other.close()
+   if metadata is not None:metadata.close()
    if session is not None:session.close()
    checkpoint()
  if report['result']!='PASS':raise SystemExit(report.get('error','FAIL'))
