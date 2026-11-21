@@ -63,6 +63,12 @@ El pipeline produce userspace, rootfs, initramfs e ISO, y exige el smoke de inst
 
 La construcción requiere kernel, herramientas de imagen y permisos adecuados. El perfil `full` requiere BPF LSM, BTF, cgroups v2 y xattrs persistentes; ZFS con `xattr=sa` es preferible. Un skip de host no acredita una prueba obligatoria.
 
+El initramfs incluye un conjunto explícito de drivers de arranque y el cierre
+de dependencias obtenido de los metadatos del kernel exacto, no todo el árbol
+del host. Esto limita la memoria de descompresión del guest de 2 GiB. La prueba
+de QEMU sólo califica ese hardware virtual; otros kernels, firmware y equipos
+requieren sus propias verificaciones.
+
 ### Imagen de ejecución Docker, distinta de la ISO
 
 Docker no arranca una ISO. `build/build_container.sh` empaqueta el rootfs Alpine

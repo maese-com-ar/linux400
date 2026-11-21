@@ -64,13 +64,43 @@ copy_modules() {
     echo ">> Copiando módulos del kernel..."
     mkdir -p "${INITRAMFS_DIR}/lib/modules"
 
+    # Finite disk/filesystem/console/network boot set, not the complete host
+    # module tree: a decompressed vendor tree plus embedded rootfs can exhaust
+    # the normal 2GiB guest before /init. modprobe -D supplies dependency closure
+    # from the exact vendor metadata without ever loading a host module.
+    local modules=(ahci ata_piix virtio_pci virtio_blk virtio_scsi nvme loop squashfs
+        overlay isofs udf ext4 fat nls_cp437 nls_cp850 nls_ascii nls_utf8 vfat
+        usb_storage uas xhci_pci ehci_pci ohci_pci usbhid hid_generic e1000 e1000e virtio_net)
+    printf '%s\n' "${modules[@]}" > "${INITRAMFS_DIR}/etc/l400-modules"
     if [ -d "/lib/modules/${KERNEL_VERSION}" ]; then
-        cp -a "/lib/modules/${KERNEL_VERSION}" "${INITRAMFS_DIR}/lib/modules/"
-        # BusyBox modprobe need not support Ubuntu's outer zstd compression.
-        # Expand only OUR copied modules, retaining the signed .ko bytes, then
-        # regenerate dependencies against their new names. Never alter the host.
+        command -v modprobe >/dev/null || return 1
         local staged="${INITRAMFS_DIR}/lib/modules/${KERNEL_VERSION}"
-        local module
+        local metadata module dependencies action path rest
+        mkdir -p "${staged}"
+        for metadata in modules.builtin modules.builtin.modinfo modules.order; do
+            if [ -f "/lib/modules/${KERNEL_VERSION}/${metadata}" ]; then
+                cp "/lib/modules/${KERNEL_VERSION}/${metadata}" "${staged}/"
+            fi
+        done
+        : > "${INITRAMFS_DIR}/etc/l400-module-dependencies.txt"
+        for module in "${modules[@]}"; do
+            dependencies="$(modprobe -C /dev/null -S "${KERNEL_VERSION}" --show-depends "${module}")" || return 1
+            printf '%s\n' "${dependencies}" >> "${INITRAMFS_DIR}/etc/l400-module-dependencies.txt"
+            while read -r action path rest; do
+                case "${action}" in
+                    builtin|'') continue ;;
+                    insmod)
+                        [[ "${path}" == "/lib/modules/${KERNEL_VERSION}/"* ]] || return 1
+                        [ -f "${path}" ] || return 1
+                        mkdir -p "${INITRAMFS_DIR}$(dirname "${path}")"
+                        cp -L "${path}" "${INITRAMFS_DIR}${path}"
+                        ;;
+                    *) echo "ERROR: unexpected module dependency declaration." >&2; return 1 ;;
+                esac
+            done <<< "${dependencies}"
+        done
+        # BusyBox modprobe need not support Ubuntu's outer zstd compression.
+        # Expand only OUR copied dependency set, retaining signed .ko bytes.
         if find "${staged}" -name '*.ko.zst' -print -quit | grep -q .; then
             command -v zstd >/dev/null || return 1
             while IFS= read -r -d '' module; do
@@ -236,9 +266,9 @@ load_kernel_modules() {
         load_builtin_module "${module}"
     done
 
-    for module in ahci ata_piix virtio_pci virtio_blk nvme ext4 loop squashfs overlay isofs udf fat nls_cp437 nls_cp850 nls_ascii nls_utf8 vfat; do
+    while IFS= read -r module; do
         modprobe "${module}" 2>/dev/null || true
-    done
+    done < /etc/l400-modules
 }
 
 load_l400_ebpf() {
