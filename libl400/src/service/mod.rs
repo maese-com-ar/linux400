@@ -2102,18 +2102,41 @@ fn execute_request_inner(
         return Response::status("CPF9898", "Execution cancelled");
     }
     let command = request.command.trim().to_ascii_uppercase();
+    // ADDPFM has two implementations. A catalog SRC member must use the
+    // existing source-command policy and journal, never the SQL PF facade.
+    let is_source_addpfm = |session: &Session, request: &Request| {
+        let raw = request.arguments.join(" ");
+        // The PG PF form accepts LIB explicitly and can resolve an
+        // unqualified file from the data library list. Do not reinterpret it
+        // as a separately resolved source object with the same basename.
+        let explicit_source_candidate = session.database.is_none()
+            || crate::cl::parse_fields(&raw).is_ok_and(|fields| {
+                !fields.contains_key("LIB")
+                    && fields
+                        .get("FILE")
+                        .and_then(|file| file.split_once('/'))
+                        .is_some_and(|(library, file)| {
+                            crate::object::validate_object_name(library).is_ok()
+                                && crate::object::validate_object_name(file).is_ok()
+                        })
+            });
+        explicit_source_candidate
+            && crate::context::with_context(&session.context, || source::manages(&raw))
+    };
+    let source_addpfm = command == "ADDPFM" && is_source_addpfm(session, &request);
     // Parked SQL owns its cursor/generation context. Do not allow other command
     // paths to mutate that physical session outside its single resource facade.
     if (resources.bound() || session.resource_job.is_some())
-        && !own_services::allowed_while_bound(&request)
+        && (source_addpfm || !own_services::allowed_while_bound(&request))
     {
         return Response::status(
             "CPF0001",
             "Active resource application accepts integrated CALL, data/context, metadata and admission routes; other publication paths are not integrated",
         );
     }
-    if let Some(result) =
-        own_services::data_route(resources, session, &request, catalog_lock, kernel_guard)
+    if !source_addpfm
+        && let Some(result) =
+            own_services::data_route(resources, session, &request, catalog_lock, kernel_guard)
     {
         return Response {
             session: Some(session.info()),
@@ -2386,6 +2409,9 @@ fn execute_request_inner(
         }
         if filesystem::pending(&root).unwrap_or(true) {
             return Response::status("CPF9898", "Catalog recovery required; restart the service");
+        }
+        if source_addpfm && !is_source_addpfm(session, &request) {
+            return Response::status("CPF0001", "Source ADDPFM target changed; not sent");
         }
         session.execute(request)
     };
