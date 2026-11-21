@@ -63,6 +63,38 @@ El pipeline produce userspace, rootfs, initramfs e ISO, y exige el smoke de inst
 
 La construcción requiere kernel, herramientas de imagen y permisos adecuados. El perfil `full` requiere BPF LSM, BTF, cgroups v2 y xattrs persistentes; ZFS con `xattr=sa` es preferible. Un skip de host no acredita una prueba obligatoria.
 
+### Imagen de ejecución Docker, distinta de la ISO
+
+Docker no arranca una ISO. `build/build_container.sh` empaqueta el rootfs Alpine
+de la distribución como una imagen local `dev`/`degraded`. El `Dockerfile` de la
+raíz sigue siendo el entorno de desarrollo, no esta imagen del producto.
+El rootfs debe haber superado `l400_toolchain_check.py`; se vuelven a comprobar
+sus hashes C/COBOL sobre el tar exacto consumido por Docker. `ROOTFS_ARCHIVE`
+admite un tar numeric-owner exportado por el constructor, sin cambiar los
+propietarios del rootfs original. No acepta `full`, no hace pull/login/push.
+
+```sh
+OUTPUT_DIR=/ruta/artefactos ROOTFS_ARCHIVE=/ruta/rootfs-validado.tar \
+  CONTAINER_IMAGE=linux400:local-degraded ./scripts/build/build_container.sh
+docker run -d --name l400 --pull=never --network=none \
+  --ulimit nofile=65536:65536 linux400:local-degraded
+docker exec -it -e L400_RUNTIME_SOCKET=/run/l400/runtime.sock l400 os400-tui
+docker stop l400
+```
+
+Por defecto inicia el runtime autenticado y usa datos dentro del contenedor,
+sin publicar puertos ni iniciar SSH. Son datos de desarrollo: eliminar el
+contenedor los pierde. Las rutas montadas necesitan propietario y permisos
+privados correctos de antemano; el launcher las rechaza antes del bootstrap y
+no las corrige silenciosamente. No es aislamiento frente a un volumen hostil
+con cambios concurrentes. El socket debe ser hijo directo de `L400_RUN_DIR`.
+El límite de descriptores evita el escaneo previo a exec de Python bajo
+contenedores con límites heredados de miles de millones de descriptores.
+
+Se deben validar por separado el runtime real en Docker y el arranque de la
+ISO con `test/test_ci_iso_boot.py`. Ese arranque live no acredita instalación,
+persistencia ni los gates completos de un release candidate.
+
 ## Mantenimiento y recuperación
 
 Para conservar artefactos de desarrollo detenidos sin repetir los archivos ya
