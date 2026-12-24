@@ -52,6 +52,12 @@ imágenes por digest y los paquetes estables de la distribución.
   Pasaron las 17 pruebas de mantenimiento y formato de imagen con esas dos
   versiones. La imagen conserva la ABI de Python y libcrypto de su rama
   firmada. Verificar el salto al cambiar la base de distribución.
+- El medio de rescate instala [python3-zstd 3.14.11-r0](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/python3-zstd)
+  y [zstd-libs 1.6.0-r1](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/zstd-libs).
+  Se comprobó el APK con las claves de la distribución y la instalación
+  contra su índice firmado. Las diez pruebas de lectura y escritura de imagen
+  pasaron también dentro de Alpine sin red. El constructor comprueba que la
+  extensión está disponible antes de generar la ISO.
 - La recuperación usa [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0)
   y `age-keygen` del mismo [paquete estable de Alpine](https://pkgs.alpinelinux.org/package/v3.25/community/x86_64/age).
   Se verificaron el paquete con el índice firmado, la versión del ejecutable y

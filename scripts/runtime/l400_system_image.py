@@ -4,6 +4,7 @@ The rescue UI owns device and mount selection. This module also works on
 ordinary files, which lets the corruption tests exercise the exact codec.
 """
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -14,11 +15,18 @@ import subprocess
 import tempfile
 import zlib
 
+try:
+    from compression import zstd
+except ImportError:
+    zstd = None  # Legacy development hosts can still read and write v1.
+
 AGE = ('/usr/bin/age',)
 ENV = {'PATH': '/usr/bin:/bin', 'HOME': '/', 'LANG': 'C'}
 BLOCK = 4 * 1024**2
 ZERO = bytes(BLOCK)
-MAGIC = b'L400SAVSYS\x00\x01'
+V1 = b'L400SAVSYS\x00\x01'
+V2 = b'L400SAVSYS\x00\x02'
+MAGIC = V2 if zstd else V1
 SIZE = struct.Struct('>I')
 FIELDS = {'disk_bytes', 'disk_guid', 'sector_bytes', 'profile', 'postgres_id', 'pool_guid'}
 MAX_SIZE = 16 * 1024**4
@@ -60,23 +68,70 @@ def spans(size):
         yield offset, min(BLOCK, size - offset)
 
 
-def write_image(source, stream, metadata):
+def encode(raw, version):
+    if raw == ZERO[:len(raw)]:
+        return b''
+    return zstd.compress(raw, level=1) if version == V2 else zlib.compress(raw, level=1)
+
+
+def decode(payload, version, length):
+    if not payload:
+        return ZERO[:length]
+    error = 'Tamaño o límite de bloque incorrecto.'
+    if version == V2:
+        try:
+            # One independent frame. Bound the history window as well as the
+            # output, even before authenticating the final image checksum.
+            info = zstd.get_frame_info(payload)
+            require(info.decompressed_size == length and not info.dictionary_id, error)
+            decoder = zstd.ZstdDecompressor(options={zstd.DecompressionParameter.window_log_max: 22})
+            raw = decoder.decompress(payload, length + 1)
+        except zstd.ZstdError as exc:
+            raise ValueError(error) from exc
+    else:
+        decoder = zlib.decompressobj()
+        try:
+            raw = decoder.decompress(payload, length + 1)
+        except zlib.error as exc:
+            raise ValueError(error) from exc
+    require(decoder.eof and not decoder.unused_data and len(raw) == length, error)
+    return raw
+
+
+def write_image(source, stream, metadata, version=MAGIC):
+    require(version == V1 or (version == V2 and zstd is not None), 'Compresión no disponible.')
     header = canonical(validate(metadata))
-    stream.write(MAGIC + SIZE.pack(len(header)) + header)
+    stream.write(version + SIZE.pack(len(header)) + header)
     checksum = hashlib.sha256(header)
     source.seek(0)
-    for _, length in spans(metadata['disk_bytes']):
-        raw = read_exact(source, length)
-        payload = b'' if raw == ZERO[:length] else zlib.compress(raw, level=1)
+
+    def blocks():
+        for _, length in spans(metadata['disk_bytes']):
+            raw = read_exact(source, length)
+            checksum.update(raw)
+            yield raw
+
+    def emit(payload):
         stream.write(SIZE.pack(len(payload)))
         stream.write(payload)
-        checksum.update(raw)
+
+    if version == V2:
+        # Python 3.14. Keep two blocks queued, preserve disk order and apply
+        # backpressure from the encryption pipe to the reader.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for payload in pool.map(lambda data: encode(data, V2), blocks(), buffersize=2):
+                emit(payload)
+    else:
+        for raw in blocks():
+            emit(encode(raw, V1))
     require(not source.read(1), 'El dispositivo cambió de tamaño.')
     stream.write(checksum.digest())
 
 
 def inspect_image(stream, geometry=None, consume=None):
-    require(read_exact(stream, len(MAGIC)) == MAGIC, 'Formato de sistema desconocido.')
+    version = read_exact(stream, len(MAGIC))
+    require(version in (V1, V2), 'Formato de sistema desconocido.')
+    require(version != V2 or zstd is not None, 'Use el medio de rescate con Zstandard para esta copia v2.')
     length, = SIZE.unpack(read_exact(stream, SIZE.size))
     require(1 <= length <= 4096, 'Inventario de tamaño inválido.')
     header = read_exact(stream, length)
@@ -89,13 +144,7 @@ def inspect_image(stream, geometry=None, consume=None):
     for offset, length in spans(metadata['disk_bytes']):
         size, = SIZE.unpack(read_exact(stream, SIZE.size))
         require(size <= length + 65536, 'Bloque comprimido demasiado grande.')
-        if size:
-            decoder = zlib.decompressobj()
-            raw = decoder.decompress(read_exact(stream, size), length + 1)
-            require(decoder.eof and not decoder.unused_data and len(raw) == length,
-                    'Tamaño o límite de bloque incorrecto.')
-        else:
-            raw = ZERO[:length]
+        raw = decode(read_exact(stream, size), version, length)
         checksum.update(raw)
         if consume:
             consume(offset, raw)

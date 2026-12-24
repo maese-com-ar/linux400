@@ -31,9 +31,15 @@ identidad privada como material confidencial. Conservarlas por separado.
    trabajos pendientes y los datos SQL. La réplica conserva UID, GUID e
    identidades del original. Nunca usar simultáneamente ambas instalaciones.
 
-El formato v1 cifra mediante age un encabezado canónico, bloques de hasta
-4 MiB comprimidos con zlib o marcados como cero y un SHA-256 del inventario y
-contenido original. Límite de disco de 16 TiB con sectores de 512 o 4096 bytes.
+El medio actual escribe el formato v2. Cada bloque de hasta 4 MiB forma una
+trama Zstandard independiente o una marca de ceros. El lector limita la
+ventana de descompresión y comprueba el tamaño exacto de cada bloque. Conserva
+la lectura de v1 con zlib. Un medio de rescate v1 no lee v2. Conservar la ISO
+usada para guardar, junto con su huella, y ensayar la recuperación antes de
+retirar una generación anterior.
+
+En ambas versiones age cifra el inventario, los bloques y el SHA-256 del
+inventario y contenido original. El límite es 16 TiB con sectores de 512 o 4096 bytes.
 La restauración comprueba la huella, autentica y recorre todo el contenido antes
 de escribir. Repite la lectura autenticada, sincroniza y coteja los datos
 escritos antes de publicar las tablas GPT. El volumen se abre en sólo lectura
@@ -380,11 +386,11 @@ cargo test -p l400 test_savobj
 cargo test -p l400 test_chkobjint
 ```
 
-## Limitations (V1)
+## Limitaciones de los archivos de objeto y biblioteca `*SAVF` de V1
 
 1. **No tape support**: Only `*SAVF` option available
 2. **No optical support**: No CD/DVD/Blu-ray backup/restore
-3. **No `*SAVSYS`**: Full system save not implemented (use `rsync` or `tar` manually)
+3. La copia de disco completo se crea con `SAVSYS` en el entorno de rescate.
 4. **No selective restore**: Restores entire library/object (no `*SELRST`)
 5. **mega.io only**: No other cloud providers supported (S3, GCS, etc.)
 6. **No encryption**: `*SAVF` files are not encrypted (use filesystem encryption)
@@ -393,7 +399,7 @@ cargo test -p l400 test_chkobjint
 
 - [ ] Add encryption support for `*SAVF` files
 - [ ] Support other cloud providers (S3, GCS, Azure)
-- [ ] Implement `*SAVSYS` for full system backup
+- [x] Copia cifrada de disco con `SAVSYS` y recuperación `RSTSYS` desde rescate.
 - [ ] Add selective restore (`*SELRST`)
 - [ ] Add compression options (zstd, lz4)
 - [ ] Implement incremental backups

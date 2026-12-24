@@ -231,6 +231,7 @@ maybe_install_extra_packages() {
         postgresql19
         postgresql19-client
         python3
+        python3-zstd
         gcc
         musl-dev
         gnucobol
@@ -440,6 +441,8 @@ validate_distribution_toolchain() {
             "/usr/libexec/postgresql19/$tool" --version
         done
     ' || return $?
+    chroot "${ROOTFS_DIR}" /usr/bin/python3 -I -B -c \
+        'from compression import zstd; assert zstd.decompress(zstd.compress(b"save")) == b"save"' || return $?
     # Check the exact installer applets without passing any account to chpasswd.
     printf 'fixture\n' | chroot "${ROOTFS_DIR}" /bin/busybox mkpasswd -m sha512 -S fixture -P 0 \
         | grep -q '^\$6\$fixture\$' || return $?

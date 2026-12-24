@@ -197,7 +197,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             for request in requests:
                 self.assertEqual(request[:2],['--root',str(root/'rootfs')])
             self.assertEqual(requests[0][-1],'update')
-            for package in ['gnucobol','gcc','musl-dev','postgresql19-client','python3']:
+            for package in ['gnucobol','gcc','musl-dev','postgresql19-client','python3','python3-zstd']:
                 self.assertIn(package,requests[1])
             repositories=(root/'rootfs/etc/apk/repositories').read_text()
             self.assertIn('/v3.25/community',repositories)

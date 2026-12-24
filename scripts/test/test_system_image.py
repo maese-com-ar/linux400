@@ -36,6 +36,37 @@ class ColdImageTests(unittest.TestCase):
         self.assertEqual([offset for offset, _ in blocks], [i * image.BLOCK for i in range(4)])
         self.assertEqual(b''.join(block for _, block in blocks), self.raw)
 
+    def test_old_disks_are_readable_without_zstd_and_have_the_same_inventory_and_digest(self):
+        legacy = io.BytesIO()
+        image.write_image(io.BytesIO(self.raw), legacy, self.inventory, image.V1)
+        self.assertTrue(legacy.getvalue().startswith(image.V1))
+        current = image.inspect_image(io.BytesIO(self.archive))
+        legacy.seek(0)
+        with patch.object(image, 'zstd', None):
+            self.assertEqual(image.inspect_image(legacy), current)
+            with self.assertRaisesRegex(ValueError, 'Zstandard'):
+                image.inspect_image(io.BytesIO(image.V2))
+
+    @unittest.skipUnless(image.zstd, 'Python 3.14 with compression.zstd required')
+    def test_one_bounded_zstd_frame_per_nonzero_block(self):
+        self.assertTrue(self.archive.startswith(image.V2))
+        raw = b'C' * 4096
+        frame = image.zstd.compress(raw)
+        self.assertEqual(image.decode(frame, image.V2, len(raw)), raw)
+        for invalid in [frame[:-1], frame * 2, frame + b'\0', zlib.compress(raw),
+                        image.zstd.compress(raw[:-1]), image.zstd.compress(bytes(image.BLOCK + 1))]:
+            with self.subTest(payload=len(invalid)), self.assertRaises(ValueError):
+                image.decode(invalid, image.V2, len(raw))
+
+    @unittest.skipUnless(image.zstd, 'Python 3.14 with compression.zstd required')
+    def test_worker_error_stops_the_image_without_a_final_digest(self):
+        stream = io.BytesIO()
+        with patch.object(image, 'encode', side_effect=OSError('short write')), self.assertRaises(OSError):
+            image.write_image(io.BytesIO(self.raw), stream, self.inventory)
+        self.assertLess(len(stream.getvalue()), 4096)
+        with self.assertRaises(ValueError):
+            image.inspect_image(io.BytesIO(stream.getvalue()))
+
     def test_conflicting_metadata_and_wrong_geometry_fail(self):
         for size in [(len(self.raw), 4096), (len(self.raw) + 512, 512)]:
             with self.subTest(size=size), self.assertRaises(ValueError):
