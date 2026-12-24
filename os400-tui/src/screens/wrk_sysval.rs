@@ -1,17 +1,20 @@
+//! System values belong to the authenticated service. The offline preview
+//! describes this terminal only and cannot claim authority over the host.
+use super::{Screen, ScreenResult, classic};
+use crate::{
+    session::SessionContext,
+    style::*,
+    widgets::{
+        help_bar::{CpfMessage, HelpAction, HelpBar},
+        subfile_table::SubfileTable,
+    },
+};
 use crossterm::event::{KeyCode, KeyEvent};
-use l400::{l400_run_dir, resolve_l400_root};
+use l400::service::ResultTable;
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
-    widgets::{Block, Borders, Paragraph},
+    layout::{Constraint, Layout},
 };
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-
-use crate::screens::{Screen, ScreenResult};
-use crate::style::*;
-use crate::widgets::help_bar::{CpfMessage, HelpAction, HelpBar};
-use crate::widgets::subfile_table::SubfileTable;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct SysVal {
@@ -21,33 +24,97 @@ struct SysVal {
     description: String,
 }
 
+const INVALID: &str = "CPF9898 Inconsistent system values. Refresh with F5.";
+
+fn decode(tables: &[ResultTable]) -> Result<(u64, Vec<SysVal>), String> {
+    let [table] = tables else {
+        return Err(INVALID.into());
+    };
+    if table.columns != ["SYSVAL", "VALUE", "CHANGE", "DESCRIPTION", "REVISION"]
+        || table.rows.is_empty()
+    {
+        return Err(INVALID.into());
+    }
+    let mut revision = None;
+    let mut values = Vec::<SysVal>::new();
+    for row in &table.rows {
+        let [
+            Some(name),
+            Some(value),
+            Some(change),
+            Some(description),
+            Some(number),
+        ] = row.as_slice()
+        else {
+            return Err(INVALID.into());
+        };
+        let number = number.parse::<u64>().map_err(|_| INVALID)?;
+        if revision.replace(number).is_some_and(|old| old != number)
+            || values.iter().any(|v| &v.name == name)
+            || !matches!(change.as_str(), "*NO" | "*YES")
+            || name.is_empty()
+            || name.len() > 10
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            || value.is_empty()
+            || value.len() > 64
+            || description.len() > 128
+            || value
+                .chars()
+                .chain(description.chars())
+                .any(char::is_control)
+        {
+            return Err(INVALID.into());
+        }
+        values.push(SysVal {
+            name: name.clone(),
+            value: value.clone(),
+            editable: change == "*YES"
+                && matches!(
+                    name.as_str(),
+                    "QSYSNAME" | "QDATEFMT" | "QTIMZON" | "QSTGLOWLMT"
+                ),
+            description: description.clone(),
+        });
+    }
+    Ok((revision.ok_or(INVALID)?, values))
+}
+
+#[derive(Default)]
+enum Action {
+    #[default]
+    Browse,
+    Edit(String),
+    Confirm(String),
+}
+
 pub struct WrkSysVal {
+    session: Option<SessionContext>,
+    revision: Option<u64>,
     values: Vec<SysVal>,
     table: SubfileTable,
-    store_path: PathBuf,
-    editing: bool,
-    edit_buffer: String,
-    detail: Option<String>,
+    action: Action,
     status: String,
 }
 
 impl WrkSysVal {
     pub fn new() -> Self {
-        Self::with_store(l400_run_dir().join("system_values.env"))
+        Self::create(None)
     }
-
-    fn with_store(store_path: PathBuf) -> Self {
+    pub fn with_session(session: SessionContext) -> Self {
+        Self::create(session.uses_runtime().then_some(session))
+    }
+    fn create(session: Option<SessionContext>) -> Self {
         let mut screen = Self {
-            values: Vec::new(),
+            session,
+            revision: None,
+            values: vec![],
             table: SubfileTable::new(
-                vec!["Opt", "Name", "Value", "Editable", "Description"],
-                vec![4, 14, 30, 10, 42],
-            )
-            .with_title("System values"),
-            store_path,
-            editing: false,
-            edit_buffer: String::new(),
-            detail: None,
+                vec!["Opt", "Name", "Value", "Change", "Description"],
+                vec![3, 10, 21, 6, 34],
+            ),
+            action: Action::Browse,
             status: String::new(),
         };
         screen.refresh();
@@ -55,22 +122,58 @@ impl WrkSysVal {
     }
 
     fn refresh(&mut self) {
-        self.values = load_system_values(&self.store_path);
+        self.action = Action::Browse;
+        if self.session.is_some() {
+            self.request("WRKSYSVAL", &[]);
+            return;
+        }
+        self.values = vec![SysVal {
+            name: "QMODE".into(),
+            value: crate::widgets::status_bar::current_mode().label().into(),
+            editable: false,
+            description: "Local terminal profile".into(),
+        }];
+        self.status = "Offline preview. Sign on to a runtime to view system values.".into();
         self.sync_table();
-        self.status = format!("{} system values loaded.", self.values.len());
+    }
+
+    fn request(&mut self, command: &str, args: &[String]) {
+        let result = self
+            .session
+            .as_ref()
+            .ok_or_else(|| INVALID.to_owned())
+            .and_then(|s| s.execute_runtime(command, args))
+            .and_then(|r| decode(&r.tables));
+        match result {
+            Ok((revision, values)) => {
+                self.revision = Some(revision);
+                self.values = values;
+                self.status = if command == "CHGSYSVAL" {
+                    format!("System value changed. Revision {revision}.")
+                } else {
+                    format!("{} system values. Revision {revision}.", self.values.len())
+                };
+            }
+            Err(error) => {
+                self.revision = None;
+                self.values.clear();
+                self.status = error;
+            }
+        }
+        self.sync_table();
     }
 
     fn sync_table(&mut self) {
         self.table.set_rows(
             self.values
                 .iter()
-                .map(|value| {
+                .map(|v| {
                     vec![
-                        " ".to_string(),
-                        value.name.clone(),
-                        value.value.clone(),
-                        if value.editable { "*YES" } else { "*NO" }.to_string(),
-                        value.description.clone(),
+                        "".into(),
+                        v.name.clone(),
+                        v.value.clone(),
+                        if v.editable { "*YES" } else { "*NO" }.into(),
+                        v.description.clone(),
                     ]
                 })
                 .collect(),
@@ -78,235 +181,72 @@ impl WrkSysVal {
     }
 
     fn selected(&self) -> Option<&SysVal> {
-        self.table
-            .selected()
-            .and_then(|index| self.values.get(index))
-            .or_else(|| self.values.first())
+        self.table.selected().and_then(|n| self.values.get(n))
     }
 
     fn begin_change(&mut self) {
-        let Some(value) = self.selected().cloned() else {
-            self.status = "No system value selected.".to_string();
+        let Some(value) = self.selected() else {
+            self.status = "No system value selected. Refresh with F5.".into();
             return;
         };
-        if !value.editable {
-            self.status = format!("{} is display-only.", value.name);
+        if !value.editable || self.revision.is_none() || self.session.is_none() {
+            self.status = format!("{} is display-only for this job.", value.name);
             return;
         }
-        self.editing = true;
-        self.edit_buffer = value.value.clone();
+        self.status = value.description.clone();
+        self.action = Action::Edit(String::new());
     }
 
-    fn finish_change(&mut self) {
-        let Some(selected) = self.selected().cloned() else {
-            self.status = "No system value selected.".to_string();
-            return;
+    fn change_args(&self, next: &str) -> Option<[String; 3]> {
+        let selected = self.selected()?;
+        if !selected.editable
+            || next.is_empty()
+            || next.len() > 10
+            || self.session.is_none()
+            || !next
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+-".contains(&b))
+        {
+            return None;
+        }
+        Some([
+            format!("SYSVAL({})", selected.name),
+            format!("VALUE({next})"),
+            format!("REVISION({})", self.revision?),
+        ])
+    }
+
+    fn edit(&mut self, key: KeyCode) {
+        let current = std::mem::take(&mut self.action);
+        self.action = match (current, key) {
+            (_, KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc) => {
+                self.status = "Change cancelled.".into();
+                Action::Browse
+            }
+            (Action::Edit(mut input), KeyCode::Char(c)) => {
+                if input.len() < 10 && (c.is_ascii_alphanumeric() || "+-".contains(c)) {
+                    input.push(c.to_ascii_uppercase());
+                }
+                Action::Edit(input)
+            }
+            (Action::Edit(mut input), KeyCode::Backspace) => {
+                input.pop();
+                Action::Edit(input)
+            }
+            (Action::Edit(input), KeyCode::Enter) if self.change_args(&input).is_some() => {
+                self.status =
+                    "Review both values. F10 changes the system for all operators.".into();
+                Action::Confirm(input)
+            }
+            (Action::Confirm(next), KeyCode::F(10)) => {
+                if let Some(args) = self.change_args(&next) {
+                    self.request("CHGSYSVAL", &args);
+                }
+                Action::Browse
+            }
+            (other, _) => other,
         };
-        self.editing = false;
-        if !selected.editable {
-            self.edit_buffer.clear();
-            self.status = format!("{} is display-only.", selected.name);
-            return;
-        }
-        let new_value = self.edit_buffer.trim().to_string();
-        self.edit_buffer.clear();
-        let mut overrides = read_overrides(&self.store_path);
-        overrides.insert(selected.name.clone(), new_value.clone());
-        match write_overrides(&self.store_path, &overrides) {
-            Ok(_) => {
-                self.status = format!("{} changed to {}.", selected.name, new_value);
-                self.refresh();
-            }
-            Err(error) => self.status = format!("Error changing {}: {error}", selected.name),
-        }
     }
-
-    fn show_detail(&mut self) {
-        self.detail = self.selected().map(|value| {
-            format!(
-                "{}\nValue: {}\nEditable: {}\n{}",
-                value.name,
-                value.value,
-                if value.editable { "*YES" } else { "*NO" },
-                value.description
-            )
-        });
-    }
-}
-
-impl Screen for WrkSysVal {
-    fn render(&mut self, frame: &mut Frame) {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(4),
-                Constraint::Min(0),
-                Constraint::Length(3),
-                Constraint::Length(3),
-            ])
-            .split(crate::screens::screen_area(frame));
-        self.render_header(frame, chunks[0]);
-        self.table.render(frame, chunks[1]);
-        self.render_status(frame, chunks[2]);
-        self.render_help(frame, chunks[3]);
-    }
-
-    fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
-        if self.editing {
-            return match key.code {
-                KeyCode::Enter => {
-                    self.finish_change();
-                    ScreenResult::none()
-                }
-                KeyCode::F(12) | KeyCode::Esc => {
-                    self.editing = false;
-                    self.edit_buffer.clear();
-                    ScreenResult::none()
-                }
-                KeyCode::Backspace => {
-                    self.edit_buffer.pop();
-                    ScreenResult::none()
-                }
-                KeyCode::Char(c) => {
-                    self.edit_buffer.push(c);
-                    ScreenResult::none()
-                }
-                _ => ScreenResult::none(),
-            };
-        }
-        match key.code {
-            KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => ScreenResult::back(),
-            KeyCode::F(4) => {
-                self.begin_change();
-                ScreenResult::none()
-            }
-            KeyCode::F(5) => {
-                self.refresh();
-                ScreenResult::none()
-            }
-            KeyCode::Up => {
-                self.table.select_prev();
-                ScreenResult::none()
-            }
-            KeyCode::Down => {
-                self.table.select_next();
-                ScreenResult::none()
-            }
-            KeyCode::Char('2') => {
-                self.begin_change();
-                ScreenResult::none()
-            }
-            KeyCode::Char('5') => {
-                self.show_detail();
-                ScreenResult::none()
-            }
-            _ => ScreenResult::none(),
-        }
-    }
-}
-
-impl WrkSysVal {
-    fn render_header(&self, frame: &mut Frame, area: Rect) {
-        let line = if self.editing {
-            format!("Change value: {}", self.edit_buffer)
-        } else {
-            "Options: 2=Change 5=Display".to_string()
-        };
-        frame.render_widget(
-            Paragraph::new(line).style(STYLE_NORMAL).block(
-                Block::default()
-                    .title(" WRKSYSVAL ")
-                    .style(STYLE_HEADER)
-                    .borders(Borders::ALL)
-                    .border_style(STYLE_BORDER),
-            ),
-            area,
-        );
-    }
-
-    fn render_status(&self, frame: &mut Frame, area: Rect) {
-        let message = self.detail.clone().unwrap_or_else(|| self.status.clone());
-        CpfMessage::info("CPF0000", message).render(frame, area);
-    }
-
-    fn render_help(&self, frame: &mut Frame, area: Rect) {
-        HelpBar::new()
-            .command("WRKSYSVAL")
-            .actions(vec![
-                HelpAction::new("F3", "Back"),
-                HelpAction::new("F5", "Refresh"),
-                HelpAction::new("2", "Change"),
-                HelpAction::new("5", "Display"),
-            ])
-            .render(frame, area);
-    }
-}
-
-fn load_system_values(path: &Path) -> Vec<SysVal> {
-    let overrides = read_overrides(path);
-    default_values()
-        .into_iter()
-        .map(|mut value| {
-            if value.editable
-                && let Some(saved) = overrides.get(&value.name)
-            {
-                value.value.clone_from(saved);
-            }
-            value
-        })
-        .collect()
-}
-
-fn default_values() -> Vec<SysVal> {
-    vec![
-        SysVal {
-            name: "QROOT".to_string(),
-            value: resolve_l400_root().display().to_string(),
-            editable: false,
-            description: "Linux/400 object root.".to_string(),
-        },
-        SysVal {
-            name: "QMODE".to_string(),
-            value: crate::widgets::status_bar::current_mode().label().into(),
-            editable: false,
-            description: "Runtime profile: DEV, DEGRADED or FULL.".to_string(),
-        },
-        SysVal {
-            name: "QAUTOCFG".to_string(),
-            value: "*YES".to_string(),
-            editable: true,
-            description: "Allow TUI/runtime to create missing support paths.".to_string(),
-        },
-        SysVal {
-            name: "QDATEFMT".to_string(),
-            value: "ISO".to_string(),
-            editable: true,
-            description: "Date display format used by operator panels.".to_string(),
-        },
-    ]
-}
-
-fn read_overrides(path: &Path) -> HashMap<String, String> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .map(|(key, value)| (key.trim().to_uppercase(), value.trim().to_string()))
-        .collect()
-}
-
-fn write_overrides(path: &Path, values: &HashMap<String, String>) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut rows = values.iter().collect::<Vec<_>>();
-    rows.sort_by(|left, right| left.0.cmp(right.0));
-    std::fs::write(
-        path,
-        rows.into_iter()
-            .map(|(key, value)| format!("{key}={value}\n"))
-            .collect::<String>(),
-    )
 }
 
 impl Default for WrkSysVal {
@@ -315,56 +255,120 @@ impl Default for WrkSysVal {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stored_overrides_cannot_claim_a_different_enforcement_mode() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let store = temp.path().join("sysvals.env");
-        std::fs::write(&store, "QMODE=FORGED\n").unwrap();
-        let mut screen = WrkSysVal::with_store(store.clone());
-        let idx = screen
+impl Screen for WrkSysVal {
+    fn contextual_help(&self) -> Vec<String> {
+        vec![
+            "WRKSYSVAL - Work with System Values".into(),
+            "Type 5 and Enter for details. F5 reloads values and the current revision.".into(),
+            "2 and Enter or F4 opens a change. Enter reviews, F10 applies, F12 cancels.".into(),
+            "Only the interactive service owner with authority may change values.".into(),
+            "QDATEFMT and QTIMZON format the operator clock. Job schedules stay in UTC.".into(),
+            "QSTGLOWLMT warns when free space falls below the selected percentage.".into(),
+            "Use WRKSYSSTS to inspect storage before releasing held output.".into(),
+            "After an error refresh first and check whether the change already took effect.".into(),
+        ]
+    }
+    fn render(&mut self, frame: &mut Frame) {
+        let area = super::screen_area(frame);
+        let name = self
             .values
             .iter()
-            .position(|value| value.name == "QMODE")
-            .expect("QMODE");
-        for _ in 0..idx {
-            screen.table.select_next();
-        }
-        screen.begin_change();
-        assert!(!screen.editing);
-        assert_eq!(
-            screen.values[idx].value,
-            crate::widgets::status_bar::current_mode().label()
+            .find(|v| v.name == "QSYSNAME")
+            .map_or("L400", |v| v.value.as_str());
+        classic::title_on(frame, area, "WRKSYSVAL", "Work with System Values", name);
+        let [_, table, entry, message, help] = Layout::vertical([
+            Constraint::Length(5),
+            Constraint::Min(2),
+            Constraint::Length(2),
+            Constraint::Length(1),
+            Constraint::Length(2),
+        ])
+        .areas(area);
+        classic::line(
+            frame,
+            area,
+            3,
+            1,
+            "Type 2=Change or 5=Display and press Enter.",
+            STYLE_NORMAL,
         );
-        screen.edit_buffer = "FULL".to_string();
-        screen.finish_change();
-        assert_eq!(std::fs::read_to_string(store).unwrap(), "QMODE=FORGED\n");
+        self.table.render(frame, table);
+        let mut actions = vec![HelpAction::new("F1", "Help")];
+        match &self.action {
+            Action::Browse => {
+                actions.extend([
+                    HelpAction::new("F3", "Exit"),
+                    HelpAction::new("F4", "Change"),
+                    HelpAction::new("F5", "Refresh"),
+                    HelpAction::new("F12", "Back"),
+                ]);
+            }
+            action => {
+                if let Some(v) = self.selected() {
+                    let prefix = format!("{}   Current  {}   New  ", v.name, v.value);
+                    let (input, review) = match action {
+                        Action::Edit(input) => (input, false),
+                        Action::Confirm(next) => (next, true),
+                        Action::Browse => unreachable!(),
+                    };
+                    classic::line(frame, entry, 0, 1, &prefix, STYLE_NORMAL);
+                    classic::line(
+                        frame,
+                        entry,
+                        0,
+                        1 + prefix.len() as u16,
+                        format!("{input:<10}"),
+                        STYLE_INPUT_ACTIVE,
+                    );
+                    if !review
+                        && entry.height > 0
+                        && entry.width > (prefix.len() + input.len() + 1) as u16
+                    {
+                        frame.set_cursor_position((
+                            entry.x + 1 + (prefix.len() + input.len()) as u16,
+                            entry.y,
+                        ));
+                    }
+                    actions.push(if review {
+                        HelpAction::new("F10", "Apply")
+                    } else {
+                        HelpAction::new("Enter", "Review")
+                    });
+                }
+                actions.push(HelpAction::new("F12", "Cancel"));
+            }
+        }
+        CpfMessage::from_status(self.status.clone()).render(frame, message);
+        HelpBar::new().actions(actions).render(frame, help);
     }
 
-    #[test]
-    fn changes_editable_system_value() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = temp.path().join("sysvals.env");
-        let mut screen = WrkSysVal::with_store(store.clone());
-        let idx = screen
-            .values
-            .iter()
-            .position(|v| v.name == "QAUTOCFG")
-            .unwrap();
-        for _ in 0..idx {
-            screen.table.select_next();
+    fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if !matches!(self.action, Action::Browse) {
+            self.edit(key.code);
+            return ScreenResult::none();
         }
-        screen.begin_change();
-        screen.edit_buffer = "0".into();
-        screen.finish_change();
-        assert!(
-            std::fs::read_to_string(store)
-                .unwrap()
-                .contains("QAUTOCFG=0")
-        );
-        assert_eq!(screen.values[idx].value, "0");
+        let Some(key) = self.table.confirm_option(key) else {
+            return ScreenResult::none();
+        };
+        match key.code {
+            KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => return ScreenResult::back(),
+            KeyCode::F(4) | KeyCode::Char('2') => self.begin_change(),
+            KeyCode::F(5) => self.refresh(),
+            KeyCode::Up => self.table.select_prev(),
+            KeyCode::Down => self.table.select_next(),
+            KeyCode::PageUp => self.table.page_up(),
+            KeyCode::PageDown => self.table.page_down(),
+            KeyCode::Char('5') => {
+                if let Some(v) = self.selected() {
+                    self.status = format!("{}  {}", v.name, v.description);
+                }
+            }
+            KeyCode::Char(_) | KeyCode::Null => self.status = "CPF0006 Use 2 or 5.".into(),
+            _ => {}
+        }
+        ScreenResult::none()
     }
 }
+
+#[cfg(test)]
+mod tests;

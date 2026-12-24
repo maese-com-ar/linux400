@@ -10,8 +10,19 @@ F12 = b'\x1b[24~'
 F10 = b'\x1b[21~'
 
 
-def steps(oid):
-    return [
+def steps(oid, operations=False):
+    administration = [
+        (b'WRKSYSVAL\r', 'Work with System Values', 'QSTGLOWLMT'),
+        (b'2\r', 'Current', 'Enter=Review'),
+        (b'DISCARD\r', 'New  DISCARD', 'F10=Apply'),
+        (F12, 'Change cancelled', 'F5=Refresh'),
+        (b'\x1bOSSYSOPER\r', 'New  SYSOPER', 'F10=Apply'),
+        (F10, 'System value changed', 'SYSOPER'),
+        (F12, 'Linux/400 Main Menu', 'Selection or command'),
+        (b'WRKSYSSTS\r', 'SYSTEM_NAME', 'SYSOPER'),
+        (F12, 'Linux/400 Main Menu', 'Selection or command'),
+    ]
+    return (administration if operations else []) + [
         (b'GO ORDAPP\r', 'Work with Orders', 'Install the sample order application'),
         (b'9\r', 'Create library ORDAPP', 'F10=Create'),
         (F12, 'Work with Orders', 'Install the sample order application'),
@@ -44,7 +55,7 @@ def exercise(disk_only, work, password, report, observed):
         console.see('order console menu', lambda text: stage_visible(text, 'menu'), 60)
         if report.get('catalog_pool_guid') and catalog_guid(console.serial) != report['catalog_pool_guid']:
             raise RuntimeError('Unexpected console catalog')
-        for keys, label, value in steps(oid):
+        for keys, label, value in steps(oid, operations=True):
             console.send(keys)
             console.see(label, lambda text: matches(text, label, value), 300 if keys == F10 else 75)
             positions.append(len(console.serial))
@@ -52,7 +63,8 @@ def exercise(disk_only, work, password, report, observed):
         console.poweroff()
     if original != digest(disk):
         raise RuntimeError('The console overlay changed its original disk')
-    report['console'] = dict(oid=oid, positions=positions, original_disk=original, argv=args)
+    report['console'] = dict(oid=oid, positions=positions, original_disk=original, argv=args, operations=True)
+    observed('Administrative console cancels a proposed value, confirms another and observes it in WRKSYSSTS')
     observed('ORDAPP installation, two-item order and SQL from the product console on an isolated overlay')
 
 
@@ -79,7 +91,7 @@ def verify(work, report):
             or item['oid'] != oid):
         raise ValueError('Changed console source or operator receipt')
     prior = 0
-    for (_, label, value), end in zip(steps(oid), item['positions'], strict=True):
+    for (_, label, value), end in zip(steps(oid, item.get('operations', False)), item['positions'], strict=True):
         if type(end) is not int or not prior < end <= len(raw) or not matches(raw[:end], label, value):
             raise ValueError(f'Missing order console step {label}')
         prior = end

@@ -573,7 +573,7 @@ impl App {
                 Box::new(ObjectAuthority::new(data.as_deref(), self.session.clone()))
             }
             ScreenId::UserProfiles => Box::new(WrkUsrPrf::new()),
-            ScreenId::WrkSysVal => Box::new(WrkSysVal::new()),
+            ScreenId::WrkSysVal => Box::new(WrkSysVal::with_session(self.session.clone())),
             ScreenId::PolicyAudit => Box::new(AdminCommandView::policy_audit(
                 data.as_deref(),
                 self.session.clone(),

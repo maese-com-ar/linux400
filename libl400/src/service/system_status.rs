@@ -29,6 +29,18 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     let mut add = |name: &str, value: Option<String>, meaning: &str| {
         settings.push(vec![Some(name.into()), value, Some(meaning.into())])
     };
+    match super::system_values::status(&session.context.root) {
+        Ok(observations) => {
+            for (name, value, description) in observations {
+                add(name, Some(value), description);
+            }
+        }
+        Err(_) => add(
+            "SYSTEM_VALUES",
+            None,
+            "Check WRKSYSVAL and recover the saved configuration before changing values.",
+        ),
+    }
     add(
         "SCOPE",
         Some("AUTHENTICATED_RUNTIME".into()),

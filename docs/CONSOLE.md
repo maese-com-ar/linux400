@@ -291,6 +291,37 @@ no se repite. Ver [contrato DTAQ](architecture/D05D-authenticated-data-queues.md
 
 La sesión cubre el error de BusyBox al consultar tamaño cero; el TUI inicializa las dimensiones faltantes del terminal controlador a80×24 y conserva tamaños válidos. Las pruebas PTY no sustituyen el arranque live de la ISO.
 
+### Valores de la instalación
+
+En `GO DEFINE` elegí 1 o usá `WRKSYSVAL`. La opción 5 muestra el
+detalle del valor. Para cambiarlo, escribí 2 y pulsá Enter, o usá F4.
+Ingresá el nuevo valor y pulsá Enter para revisar el anterior y el nuevo.
+F10 confirma y F12 descarta. F5 vuelve a consultar la revisión vigente.
+Sólo una sesión interactiva de la cuenta del servicio con autoridad
+`*ALL` sobre `CHGSYSVAL` puede confirmar cambios. En la instalación esa
+cuenta es QSECOFR.
+
+| Valor | Uso |
+| --- | --- |
+| `QSYSNAME` | Nombre visible en el estado del sistema, de 1 a 10 letras o dígitos, con letra inicial. |
+| `QDATEFMT` | Fecha del panel en ISO, DMY o MDY. |
+| `QTIMZON` | UTC o desplazamiento fijo entre `-1200` y `+1400`. El planificador y los plazos de retención mantienen UTC. |
+| `QSTGLOWLMT` | Avisar cuando el espacio disponible esté por debajo del porcentaje indicado, entre 1 y 50. |
+
+`WRKSYSSTS` muestra el reloj del operador y el espacio disponible del
+catálogo y de la base instalada. Si aparece LOW, revisá retención y
+capacidad antes de liberar salidas. Los indicadores de hora, espacio
+y protección son de consulta. La vista local sin conexión sólo informa
+el perfil de la terminal.
+
+Desde la línea de comandos, si la lectura actual muestra revisión 0,
+se puede ejecutar `CHGSYSVAL SYSVAL(QTIMZON) VALUE(-0300) REVISION(0)`.
+El servicio comprueba la revisión y la identidad de nuevo. Cerrá primero
+cualquier transacción pendiente. Si se interrumpe una confirmación,
+consultá `WRKSYSVAL` antes de decidir si hace falta volver a cambiarla.
+Ante una configuración dañada se rechaza la edición y se debe recuperar
+la configuración guardada.
+
 ### Desarrollo desde una sesión instalada
 
 En `WRKMBRPDM`, F6 crea un miembro. Indicá la extensión, por ejemplo

@@ -27,6 +27,7 @@ const COMMAND_BINARIES: &[&str] = &[
     "RLSJOB",
     "ENDJOB",
     "WRKSYSVAL",
+    "CHGSYSVAL",
     "DSPLOG",
     "DSPCMD",
     "WRKCMD",

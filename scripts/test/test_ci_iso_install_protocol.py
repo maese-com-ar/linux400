@@ -56,19 +56,21 @@ class InstallationProtocolTests(unittest.TestCase):
         oid = 'QA' + SQL_MARKER[:8]
         positions = []
         trace = ''
-        for _, title, value in steps(oid):
+        for _, title, value in steps(oid, operations=True):
             trace += f'\x1b[2J\x1b[H{title}\r\n{value}'
             positions.append(len(trace))
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             drive = 'if=virtio,format=qcow2,file=guest.qcow2'
             argv = ['-nic', 'none', '-drive', drive]
-            console = dict(oid=oid, positions=positions, original_disk='b' * 64,
+            console = dict(oid=oid, positions=positions, original_disk='b' * 64, operations=True,
                            argv=[*argv[:-1], drive + ',snapshot=on'])
             receipt = dict(console=console, sql_marker=SQL_MARKER, disk_only_argv=argv,
                            serial_sha256={LOG: hashlib.sha256(trace.encode()).hexdigest()})
             (work / LOG).write_bytes(trace.encode())
             verify(work, receipt)
+            with self.assertRaises(ValueError):
+                verify(work, dict(receipt, console=dict(console, operations=False)))
             with self.assertRaises(ValueError):
                 verify(work, dict(receipt, console=dict(console, argv=argv)))
             with self.assertRaises(ValueError):

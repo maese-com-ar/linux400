@@ -80,7 +80,8 @@ Referencias IBM i 7.6 usadas por las etiquetas de `ibm_source`:
 | HLDJOB | Work management | L3 operational | `l400cmd` -> `l400_hldjob` | Jobs | `cargo test -p l400` | work-management |
 | RLSJOB | Work management | L3 operational | `l400cmd` -> `l400_rlsjob` | Jobs | `cargo test -p l400` | work-management |
 | ENDJOB | Work management | L3 operational | `l400cmd` -> `l400_endjob` | Jobs | `cargo test -p l400` | work-management |
-| WRKSYSVAL | Interacting with the system | L3 operational | `l400cmd` -> `l400_wrksysval` | System values | `cargo test -p os400-tui` | runtime |
+| WRKSYSVAL | Interacting with the system | L3 operational | Authenticated runtime, operator clock, storage and revision | GO DEFINE, option 1 | `installed_operations_probe.py`, `cargo test -p os400-tui` | runtime |
+| CHGSYSVAL | Interacting with the system | L2 partial | Interactive service owner and command *ALL, explicit revision | WRKSYSVAL with F10 review | `cargo test -p l400 service::system_values`, `installed_console_probe.py` | runtime |
 | DSPLOG | Job message queues / logs | L3 operational | `l400cmd` -> `l400_dsplog` | Logs | `cargo test -p os400-tui` | runtime |
 | DSPCMD | IBM i commands | L3 operational | `l400cmd` -> `l400_dspcmd` | Command prompt/System panel | `cargo test -p l400` | command-surface |
 | WRKCMD | IBM i commands | L3 operational | `l400cmd` -> `l400_wrkcmd_spec` | Command prompt/System panel | `cargo test -p l400`, `test_no_v1_silent_stubs.sh` | command-surface |

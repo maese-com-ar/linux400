@@ -22,7 +22,7 @@ from test_ci_iso_install import verify_digest, verify_receipt
 
 TESTS = Path(__file__).resolve().parent
 FILES = ["installed_kernel_probe.py", "installed_order_probe.py", "installed_toolchain_probe.py", "installed_jobs_probe.py",
-         "installed_messages_probe.py", "installed_authority_probe.py", "installed_editor_probe.py",
+         "installed_messages_probe.py", "installed_authority_probe.py", "installed_editor_probe.py", "installed_operations_probe.py",
          "installed_order_display.py", "installed_order_faults.py", "installed_daily_probe.py", "installed_export_probe.py",
          "terminal_client.py", "test_ci_iso_boot.py",
          "order_report_probe.py", "test_runtime_database.py", "fixture_images.py", "runtime_g06_readiness.py"]

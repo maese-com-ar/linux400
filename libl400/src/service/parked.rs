@@ -9,6 +9,7 @@ use std::io;
 pub(super) enum Access {
     Inspect,
     Publish,
+    SystemValue,
 }
 
 pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> Option<Access> {
@@ -16,7 +17,7 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
     Some(match command {
         "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "CHKOBJINT" | "WRKMBRPDM" | "DSPCMD" | "WRKCMD"
         | "WRKACTJOB" | "WRKJOB" | "WRKUSRJOB" | "WRKJOBQ" | "L400WRKSBS" | "L400DSPSBS"
-        | "WRKPOOL" | "DSPJOBLOG" => Inspect,
+        | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL" | "WRKSYSSTS" => Inspect,
         "L400SRC" => {
             let fields = crate::cl::parse_fields(&args.join(" ")).ok()?;
             match fields.get("OP")?.as_str() {
@@ -27,6 +28,7 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         }
         // The PF overload goes through the existing SQL data facade.
         "ADDPFM" if source_addpfm => Publish,
+        "CHGSYSVAL" => SystemValue,
         "CRTSRCPF" | "CPYMBR" | "CPYSRCF" | "CHGMBRD" | "CHGPFM" | "DLTMBR" | "RMVM" | "CRTPGM"
         | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD" | "CRTCLPGM" | "CRTCBLPGM" | "CRTRPGPGM" => Publish,
         _ => return None,
@@ -40,16 +42,19 @@ impl Access {
         resources: &mut own_services::Job,
     ) -> io::Result<()> {
         resources.check_parked_job(session)?;
-        if self == Self::Publish
+        if self != Self::Inspect
             && !matches!(
                 resources.with_sql(session, |s| Ok(s.is_usable()
                     && s.transaction_state() == l400_sql_session::TransactionState::Idle)),
                 Ok(true)
             )
         {
-            return Err(invalid(
-                "Source publication requires an idle SQL job. Review COMMIT or ROLLBACK first.",
-            ));
+            let message = if self == Self::SystemValue {
+                "Changing system values requires an idle SQL job. Review COMMIT or ROLLBACK first."
+            } else {
+                "Source publication requires an idle SQL job. Review COMMIT or ROLLBACK first."
+            };
+            return Err(invalid(message));
         }
         Ok(())
     }
@@ -57,6 +62,10 @@ impl Access {
     pub(super) fn after_failure(self, error: io::Error) -> Response {
         match self {
             Self::Inspect => Response::status("CPF0001", error),
+            Self::SystemValue => Response::status(
+                "CPF9898",
+                "Job validation failed. Review WRKSYSVAL before retrying the change.",
+            ),
             Self::Publish => Response::status(
                 "CPF9898",
                 format!(

@@ -71,6 +71,7 @@ mod root_lock;
 mod service_program;
 pub(crate) mod source;
 mod system_status;
+mod system_values;
 use kernel_guard::KernelGuard;
 mod session_client;
 pub use root_lock::lock_catalog_root;
@@ -1627,6 +1628,10 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            "WRKSYSVAL" | "CHGSYSVAL" => match system_values::command(self, &command, &request) {
+                Ok(response) => response,
+                Err(error) => Response::status("CPF0001", error),
+            },
             "DSPPGM" => match program_view::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),
@@ -2503,6 +2508,7 @@ fn execute_request_inner(
     let exclusive = matches!(
         command.as_str(),
         "CRTLIB"
+            | "CHGSYSVAL"
             | "CRTPGM"
             | "CRTCMOD"
             | "CRTCLMOD"

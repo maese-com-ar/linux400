@@ -30,6 +30,10 @@ pub fn line(
 }
 
 pub fn title(frame: &mut Frame, area: Rect, code: &str, title: &str) {
+    title_on(frame, area, code, title, "L400")
+}
+
+pub fn title_on(frame: &mut Frame, area: Rect, code: &str, title: &str, system: &str) {
     frame.render_widget(Block::default().style(STYLE_NORMAL), area);
     if area.height == 0 {
         return;
@@ -41,7 +45,7 @@ pub fn title(frame: &mut Frame, area: Rect, code: &str, title: &str) {
         Rect::new(area.x, area.y, area.width, 1),
     );
     line(frame, area, 0, 1, code, STYLE_NORMAL);
-    let system = "System:   L400";
+    let system = format!("System:   {system}");
     line(
         frame,
         area,

@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 103;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 104;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -49,7 +49,7 @@ impl CommandMetadata {
             | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
             | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ"
             | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG"
-            | "CHGJOB" => "L2",
+            | "CHGJOB" | "CHGSYSVAL" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -75,6 +75,7 @@ impl CommandMetadata {
             "WRKOBJ" => &["WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)"],
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
             "DSPPOLICY" => &["DSPPOLICY SCOPE(*RUNTIME)"],
+            "CHGSYSVAL" => &["CHGSYSVAL SYSVAL(QDATEFMT) VALUE(DMY) REVISION(0)"],
             "DSPPGM" => &["DSPPGM PGM(QGPL/BOUND) DETAIL(*BINDING)"],
             "DSPAUD" => &[
                 "DSPAUD SCOPE(*CATALOG) USER(*CURRENT) LIMIT(20)",
@@ -3812,6 +3813,34 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: NO_PARAMS,
     },
     CommandMetadata {
+        name: "CHGSYSVAL",
+        text: "Change a system value using the current WRKSYSVAL revision",
+        authority: "interactive service owner and command *ALL",
+        parameters: &[
+            CommandParameter {
+                name: "SYSVAL",
+                type_: "CHAR",
+                required: true,
+                values: "QSYSNAME QDATEFMT QTIMZON QSTGLOWLMT",
+                default: "",
+            },
+            CommandParameter {
+                name: "VALUE",
+                type_: "CHAR",
+                required: true,
+                values: "System name, ISO/DMY/MDY, UTC or +/-HHMM, or 1..50 percent",
+                default: "",
+            },
+            CommandParameter {
+                name: "REVISION",
+                type_: "DEC",
+                required: true,
+                values: "Current nonnegative WRKSYSVAL revision",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "DSPLOG",
         text: "Display log",
         authority: "*USE",
@@ -5069,6 +5098,7 @@ mod tests {
         "RLSJOB",
         "ENDJOB",
         "WRKSYSVAL",
+        "CHGSYSVAL",
         "DSPLOG",
         "DSPCMD",
         "WRKCMD",

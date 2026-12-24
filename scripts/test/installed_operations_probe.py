@@ -1,0 +1,64 @@
+"""A11. Observe system values, a confirmed edit, denial, persistence and recovery."""
+from contextlib import closing
+
+from installed_order_display import console
+from order_report_probe import records
+
+F12 = b"\x1b[24~"
+
+
+def view(job):
+    values = records(job, "WRKSYSVAL")
+    revision, = {row["REVISION"] for row in values}
+    return int(revision), {row["SYSVAL"]: row for row in values}
+
+
+def change(job, field, text, rev, expected=True):
+    return job.call("CHGSYSVAL", f"SYSVAL({field})", f"VALUE({text})", f"REVISION({rev})", succeeds=expected)
+
+
+def exercise_values(runtime, terminal, credentials, check):
+    with runtime(), closing(terminal()) as admin, closing(terminal("operone")) as operator:
+        first, before = view(admin)
+        denied = view(operator)[1]
+        check("WRKSYSVAL grants changes only to the interactive owner",
+              before["QSYSNAME"]["CHANGE"] == "*YES" and all(row["CHANGE"] == "*NO" for row in denied.values()))
+        change(operator, "QSYSNAME", "BADNAME", first, False)
+        change(admin, "QSTGLOWLMT", "99", first, False)
+        change(admin, "QKRNGRD", "YES", first, False)
+        with closing(terminal()) as concurrent:
+            if view(concurrent)[0] != first:
+                raise AssertionError("Denied request changed system values")
+            change(concurrent, "QSYSNAME", "SYSOPER", first)
+        stale = change(admin, "QSYSNAME", "STALE", first, False)
+        check("one administrator changes values, stale competing update denied",
+              "Refresh WRKSYSVAL" in stale["message"] and view(operator)[1]["QSYSNAME"]["VALUE"] == "SYSOPER")
+        admin.call("STRSQL", "SELECT 1")
+        admin.call("STRCMTCTL")
+        change(admin, "QTIMZON", "-0300", first+1, False)
+        admin.call("ROLLBACK")
+        change(admin, "QTIMZON", "-0300", first+1)
+        status = {r["SETTING"]: r["VALUE"] for r in records(admin, "WRKSYSSTS")}
+        check("operator time and both available volumes are observed through the SQL job",
+              status["OPERATOR_TIME"].endswith("-0300") and status["SYSTEM_NAME"] == "SYSOPER"
+              and all("MiB" in status[key] for key in ("CATALOG_AVAILABLE", "DATABASE_AVAILABLE")))
+    with runtime(), closing(terminal()) as admin:
+        rev, current = view(admin)
+        check("system values and revision survive the service restart",
+              rev == first+2 and current["QTIMZON"]["VALUE"] == "-0300"
+              and current["QSYSNAME"]["VALUE"] == "SYSOPER")
+        with console("opertwo", 132, 27, credentials) as screen:
+            screen.see("standard operator", lambda text: "OPERTWO/" in text)
+            screen.send(b"WRKSYSVAL\r")
+            screen.see("read-only values", lambda text: "SYSOPER" in text and "QSYSNAME" in text)
+            screen.send(b"2\r")
+            screen.see("read-only profile", lambda text: "QSYSNAME is display-only" in text)
+            screen.send(F12)
+            screen.see("menu", lambda text: "Linux/400 Main Menu" in text)
+            screen.send(b"SIGNOFF\r")
+            if screen.proc.wait(timeout=15):
+                raise AssertionError("Second operator terminal signoff")
+        for i, field in enumerate(("QSYSNAME", "QTIMZON")):
+            change(admin, field, before[field]["VALUE"], rev+i)
+        check("132x27 display-only session denied and prior operator settings restored",
+              view(admin)[0] == rev+2 and view(admin)[1]["QSYSNAME"]["VALUE"] == before["QSYSNAME"]["VALUE"])

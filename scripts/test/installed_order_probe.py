@@ -233,6 +233,8 @@ def concurrent_orders():
 
 
 def exercise():
+    from installed_operations_probe import exercise_values
+    exercise_values(runtime, Terminal, credentials, check)
     exercise_jobs(runtime, SOCKET, check)
     exercise_messages(runtime, SOCKET, Terminal, check)
     with runtime():
