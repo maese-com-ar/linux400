@@ -100,7 +100,10 @@ la evidencia se agrega `--verify-only` al mismo comando. La prueba normal
 de mantenimiento usa su propio disco de 16 GiB.
 
 Con 4 vCPU y 8 GiB, instalar en 48 GiB y comprobar dos IPL. En una copia
-de trabajo preparar un área decimal, dos operadores, una cola, un receptor
+de trabajo verificar antes de la carga que el volumen tenga al menos 20 GiB
+y disponga de 16 GiB libres. La generación previa del conjunto puede durar
+hasta cuatro horas y se interrumpe con menos de 1 GiB libre. Preparar
+un área decimal, dos operadores, una cola, un receptor
 de diario y 163.840 registros de 65.536 bytes. Cada escritura abarca
 hasta 32 registros y cada lectura hasta 64. Se cambia de trabajo tras
 128 operaciones confirmadas para acotar el historial de cada uno. La

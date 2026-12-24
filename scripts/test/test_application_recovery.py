@@ -29,7 +29,9 @@ def observe(stage, disk, pool, accel, logs, phase, *, reference=False):
         configure(argv, stage)
     log = logs / f'application-{phase}.log'
     with log.open('xb') as output:
-        timeout = (7200 if phase == 'prepare' else 3600) if reference else 1200
+        # Bulk preparation precedes the last committed marker and the loss.
+        # Allow a slow host to finish it without changing either recovery limit.
+        timeout = (14400 if phase == 'prepare' else 3600) if reference else 1200
         subprocess.run(argv, timeout=timeout, stdin=subprocess.DEVNULL,
                        stdout=output, stderr=subprocess.STDOUT, check=True)
     text = log.read_text(errors='replace')

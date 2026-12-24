@@ -94,8 +94,16 @@ def scan():
     return digest.hexdigest()
 
 
+def check_volume(usage):
+    # Reject stale fixed-size (6 GiB) installers before writing any reference PF.
+    if usage.total < 20 * 1024**3 or usage.free < 16 * 1024**3:
+        raise RuntimeError(f"Insufficient reference volume before preparation {usage}")
+    print("N06 DATA VOLUME", usage.total, "AVAILABLE", usage.free, flush=True)
+
+
 def materialize(prepare):
     if prepare:
+        check_volume(shutil.disk_usage("/var/lib/l400"))
         with closing(Session(SOCKET)) as job:
             job.call("CRTPF", "FILE(QGPL/DRFILES)", f"FIELDS(K:INT,PAYLOAD:CHAR:{PAYLOAD})",
                      "KEY(K)", "UNIQUE(*YES)")
@@ -107,7 +115,7 @@ def materialize(prepare):
                 raise RuntimeError("Insufficient guest space for the recovery dataset")
             job.call("STRSQL", statement(start, end))
             if end % 8192 == 0:
-                print("N06 WRITE", end * PAYLOAD, flush=True)
+                print("N06 WRITE", end * PAYLOAD, "AVAILABLE", shutil.disk_usage("/var/lib/l400").free, flush=True)
 
         apply_ranges(WRITE_ROWS, insert)
     return scan()

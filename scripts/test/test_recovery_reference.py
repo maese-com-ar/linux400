@@ -22,6 +22,19 @@ class ReferenceRecovery(unittest.TestCase):
                             wall_us=sample['last_us'] + t*10**6)
                        for name, t in [('saving', 5), ('loss', 900), ('verified', 4500)]]
 
+    def test_reference_root_rejects_a_legacy_install_and_a_full_volume_before_writes(self):
+        import installed_disaster_probe as probe
+        from types import SimpleNamespace
+        with patch.object(probe, 'Session') as session:
+            for total, free in [(6, 4), (22, 15)]:
+                with patch.object(probe.shutil, 'disk_usage',
+                                  return_value=SimpleNamespace(total=total*1024**3, free=free*1024**3)):
+                    with self.assertRaisesRegex(RuntimeError, 'before preparation'):
+                        probe.materialize(True)
+            session.assert_not_called()
+        with patch('builtins.print'):
+            probe.check_volume(SimpleNamespace(total=21*1024**3, free=17*1024**3))
+
     def test_all_keys_are_exercised_once_in_bounded_statements(self):
         import installed_disaster_probe as probe
         self.assertEqual(probe.PAYLOAD * probe.COUNT, 10 * 1024**3)
