@@ -124,6 +124,7 @@ pub(super) fn rebind_backup(
 }
 pub(super) struct Store {
     directory: PathBuf,
+    mount_device: u64,
     state: Snapshot,
     active: BTreeSet<u64>,
     poisoned: bool,
@@ -131,6 +132,7 @@ pub(super) struct Store {
 impl Store {
     pub(super) fn open(directory: &Path) -> io::Result<Self> {
         let m = fs::symlink_metadata(directory)?;
+        let device = crate::persistence::directory_device(directory, &m)?;
         let state = match fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -152,15 +154,19 @@ impl Store {
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Snapshot {
                 version: 1,
-                device: m.dev(),
+                device,
                 inode: m.ino(),
                 next: 1,
                 attempts: vec![],
             },
             Err(e) => return Err(e),
         };
+        if state.device != device {
+            return Err(invalid("Wait registry catalog device changed"));
+        }
         let mut store = Self {
             directory: directory.into(),
+            mount_device: m.dev(),
             state,
             active: BTreeSet::new(),
             poisoned: false,
@@ -192,7 +198,7 @@ impl Store {
             || !m.is_dir()
             || m.uid() != unsafe { libc::geteuid() }
             || m.mode() & 0o077 != 0
-            || m.dev() != self.state.device
+            || m.dev() != self.mount_device
             || m.ino() != self.state.inode
         {
             return Err(invalid(

@@ -140,6 +140,7 @@ impl Record {
 }
 
 pub(super) struct Bindings {
+    mount_device: u64,
     directory: PathBuf,
     record: Record,
     poisoned: bool,
@@ -147,6 +148,7 @@ pub(super) struct Bindings {
 impl Bindings {
     pub(super) fn open(directory: &Path, state: &Snapshot) -> io::Result<Self> {
         let metadata = fs::symlink_metadata(directory)?;
+        let device = crate::persistence::directory_device(directory, &metadata)?;
         let path = directory.join("sessions.json");
         let record = match fs::OpenOptions::new()
             .read(true)
@@ -168,13 +170,17 @@ impl Bindings {
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Record {
                 version: 2,
-                device: metadata.dev(),
+                device,
                 inode: metadata.ino(),
                 bindings: vec![],
             },
             Err(e) => return Err(e),
         };
+        if record.device != device {
+            return Err(invalid("Session binding catalog changed"));
+        }
         let store = Self {
+            mount_device: metadata.dev(),
             directory: directory.into(),
             record,
             poisoned: false,
@@ -193,7 +199,7 @@ impl Bindings {
         if !m.is_dir()
             || m.uid() != unsafe { libc::geteuid() }
             || m.mode() & 0o077 != 0
-            || m.dev() != self.record.device
+            || m.dev() != self.mount_device
             || m.ino() != self.record.inode
         {
             return Err(invalid("Session binding catalog changed"));

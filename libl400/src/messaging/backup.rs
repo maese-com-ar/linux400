@@ -113,7 +113,7 @@ fn stamp(m: &fs::Metadata) -> Stamp {
 }
 fn binding(f: &File) -> io::Result<(u64, u64)> {
     let m = f.metadata()?;
-    Ok((m.dev(), m.ino()))
+    Ok((crate::persistence::bound_device(f)?, m.ino()))
 }
 fn same_dir(f: &File, path: &Path) -> io::Result<()> {
     let m = fs::symlink_metadata(path)?;

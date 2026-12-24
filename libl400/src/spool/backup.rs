@@ -553,9 +553,9 @@ fn restore_selected(
         .tempdir_in(root)?;
     let stage_dir = private_dir(stage.path())?;
     let m = stage_dir.metadata()?;
-    p.state.device = m.dev();
+    p.state.device = crate::persistence::bound_device(&stage_dir)?;
     p.state.inode = m.ino();
-    Store::validate_anchored(&p.state, m.dev(), m.ino())?;
+    Store::validate_anchored(&p.state, p.state.device, m.ino())?;
     let bytes = serde_json::to_vec(&p.state).map_err(invalid)?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err(invalid("Restored spool snapshot capacity exceeded"));

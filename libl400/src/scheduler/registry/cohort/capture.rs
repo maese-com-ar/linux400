@@ -132,6 +132,9 @@ impl Observed {
             return Err(invalid("Source changed during capture"));
         }
         let mut metadata = before;
+        if directory {
+            metadata.device = crate::persistence::bound_device(&f)?;
+        }
         metadata.attributes = attributes;
         if !directory {
             metadata.sha256 = Some(crate::spool::digest(&bytes));

@@ -96,6 +96,7 @@ struct State {
 }
 pub(super) struct Manager {
     directory: PathBuf,
+    mount_device: u64,
     device: u64,
     inode: u64,
     _lease: File,
@@ -108,8 +109,9 @@ impl Manager {
         let metadata = fs::symlink_metadata(&directory)?;
         let lease = lock_catalog_root(&directory)?;
         let manager = Self {
+            device: crate::persistence::directory_device(&directory, &metadata)?,
             directory,
-            device: metadata.dev(),
+            mount_device: metadata.dev(),
             inode: metadata.ino(),
             _lease: lease,
             state: Mutex::new(State {
@@ -167,7 +169,7 @@ impl Manager {
         let m = fs::symlink_metadata(&self.directory)?;
         if state.poisoned
             || !m.is_dir()
-            || m.dev() != self.device
+            || m.dev() != self.mount_device
             || m.ino() != self.inode
             || m.uid() != unsafe { libc::geteuid() }
             || m.mode() & 0o077 != 0

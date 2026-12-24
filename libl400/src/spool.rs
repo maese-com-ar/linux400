@@ -163,6 +163,7 @@ struct Snapshot {
 }
 pub struct Store {
     directory: PathBuf,
+    mount_device: u64,
     _lease: fs::File,
     state: Snapshot,
     poisoned: bool,
@@ -190,6 +191,7 @@ impl Store {
             return Err(invalid("Private service-owned spool directory required"));
         }
         let lease = crate::service::lock_catalog_root(directory)?;
+        let device = crate::persistence::directory_device(directory, &m)?;
         let state = match fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -210,7 +212,7 @@ impl Store {
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Snapshot {
                 version: 1,
-                device: m.dev(),
+                device,
                 inode: m.ino(),
                 next: 1,
                 next_claim: 1,
@@ -220,8 +222,12 @@ impl Store {
             },
             Err(e) => return Err(e),
         };
+        if state.device != device {
+            return Err(invalid("Spool catalog device changed"));
+        }
         let mut store = Self {
             directory: directory.into(),
+            mount_device: m.dev(),
             _lease: lease,
             state,
             poisoned: false,
@@ -377,7 +383,7 @@ impl Store {
             || !m.is_dir()
             || m.uid() != unsafe { libc::geteuid() }
             || m.mode() & 0o077 != 0
-            || m.dev() != self.state.device
+            || m.dev() != self.mount_device
             || m.ino() != self.state.inode
         {
             return Err(invalid(

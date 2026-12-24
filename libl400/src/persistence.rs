@@ -2,11 +2,66 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+// ZFS uses an anonymous st_dev on Linux. The same dataset can be mounted on
+// another number after an export. Keep its 56-bit filesystem ID in a separate
+// namespace for durable directory bindings. Live leases still use st_dev.
+const ZFS_MAGIC: u64 = 0x2fc1_2fc1;
+
+fn persistent_device(device: u64, kind: u64, fsid: u64) -> io::Result<u64> {
+    if kind != ZFS_MAGIC {
+        return Ok(device);
+    }
+    if fsid == 0 || fsid >> 56 != 0 {
+        return Err(io::Error::other("Invalid ZFS filesystem identity"));
+    }
+    Ok((1 << 63) | fsid)
+}
+
+pub(crate) fn directory_device(path: &Path, expected: &fs::Metadata) -> io::Result<u64> {
+    let directory = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)?;
+    let actual = directory.metadata()?;
+    if (expected.dev(), expected.ino()) != (actual.dev(), actual.ino()) {
+        return Err(io::Error::other(
+            "Persistent directory changed while opening",
+        ));
+    }
+    bound_device(&directory)
+}
+
+pub(crate) fn bound_device(directory: &fs::File) -> io::Result<u64> {
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: fstatfs fills the supplied buffer on success. Linux fsid_t is
+    // two adjacent 32-bit words. Include both, unlike musl's statvfs f_fsid.
+    if unsafe { libc::fstatfs(directory.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let stat = unsafe { stat.assume_init() };
+    let words = unsafe { std::mem::transmute::<libc::fsid_t, [u32; 2]>(stat.f_fsid) };
+    let fsid = u64::from(words[0]) | u64::from(words[1]) << 32;
+    persistent_device(directory.metadata()?.dev(), stat.f_type as u64, fsid)
+}
+
+#[test]
+fn persistent_dataset_keeps_both_words_across_mounts() {
+    let zfs = |dev, id| persistent_device(dev, ZFS_MAGIC, id);
+    let identity = zfs(29, 0x9cd89a0f3322f0).unwrap();
+    assert_eq!(identity, zfs(30, 0x9cd89a0f3322f0).unwrap());
+    assert_ne!(identity, zfs(29, 0x8cd89a0f3322f0).unwrap());
+    assert_ne!(identity, zfs(29, 0x9cd89a0f3322f1).unwrap());
+    assert_eq!(persistent_device(29, 0xef53, 123).unwrap(), 29);
+    assert!(zfs(29, 0).is_err());
+    assert!(zfs(29, 1 << 56).is_err());
+}
 
 #[cfg(test)]
 thread_local! {
