@@ -242,11 +242,13 @@ def ssh_command(ip, users):
     return ['/usr/sbin/sshd', '-f', '/dev/null', *[item for option in options for item in ('-o', option)]]
 
 
-def prepare_listener():
+def prepare_listener(override=None):
     from l400_installed_database import check_directory, read_config
     config = json.loads(read_config(CONFIG / ACCESS))
     if set(config) != {'address', 'mac', 'gateway', 'users', 'version'} or config['version'] != 1:
         raise ValueError('Invalid terminal configuration')
+    if override is not None:
+        config.update({key: override[key] for key in ('address', 'gateway', 'mac')})
     local = network(config['address'], config['gateway'])
     device, = [name for name, mac in interfaces().items() if mac == config['mac']]
     users = config['users']
@@ -268,30 +270,34 @@ def prepare_listener():
             raise ValueError('Invalid terminal key or key options')
         keys.add(key)
     run(*command, '-t')
+    configure_address(device, local, config['gateway'])
+    return command
+
+
+def configure_address(device, local, gateway):
     ip = '/sbin/ip'
     current = run(ip, 'addr', 'show', 'dev', device)
     addresses = re.findall(r'\binet (\S+)', current)
     if addresses and addresses != [str(local)]:
         raise RuntimeError('Interface already has other addresses')
+    existing = [line for line in run(ip, 'route', 'show').splitlines() if line.startswith('default ')]
+    if existing and (not gateway or any(line.split()[:5] != ['default', 'via', gateway, 'dev', device]
+                                        for line in existing)):
+        raise RuntimeError('Another default route exists')
     run(ip, 'link', 'set', 'dev', device, 'up')
     if not addresses:
         run(ip, 'addr', 'add', str(local), 'dev', device)
-    gateway = config['gateway']
     if gateway:
-        existing = [line for line in run(ip, 'route', 'show').splitlines() if line.startswith('default ')]
-        if existing and any(line.split()[:5] != ['default', 'via', gateway, 'dev', device] for line in existing):
-            raise RuntimeError('Another default route exists')
         if not existing:
             run(ip, 'route', 'add', 'default', 'via', gateway, 'dev', device)
-    return command
 
 
-def start():
+def start(override=None):
     """An unavailable peripheral must not prevent local administrative recovery."""
     if not os.path.lexists(CONFIG / ACCESS):
         return None
     try:
-        command = prepare_listener()
+        command = prepare_listener(override)
         return subprocess.Popen([*command, '-D', '-e'], stdin=subprocess.DEVNULL, env=ENV, cwd='/')
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f'SSH desactivado. Revise la interfaz y los perfiles ({type(exc).__name__}).',

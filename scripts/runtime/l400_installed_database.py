@@ -181,7 +181,7 @@ def ready(stream, endpoint):
 def supervise(account):
     # Only load the system-owned siblings, never the caller's working directory.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import l400_installed_access
+    from l400_operations import Operations
     import l400_maintenance
     config = Path('/') / ETC
     check_directory(config)
@@ -216,7 +216,7 @@ def supervise(account):
         child = subprocess.Popen(command, cwd='/', stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  env=dict(ENV, L400_ROOT='/l400', L400_RUN_DIR=str(RUN),
                                           L400_LIB_PATH='/lib/l400', L400_ZFS_CREATE_DATASETS='0'))
-        listener = None
+        operations = None
         next_health = 0
 
         def verify_platform():
@@ -240,14 +240,14 @@ def supervise(account):
                     if child.poll() is not None or postgres.poll() is not None or (loader and loader.poll() is not None):
                         raise RuntimeError('A service stopped during startup')
                     l400_maintenance.installed(confirm=True)
+                    operations = Operations(child, postgres, loader)
+                    operations.start()
                     os.chown(endpoint, 0, group, follow_symlinks=False)
                     published = True
-                    listener = l400_installed_access.start()
                 if loader and published and time.monotonic() >= next_health:
                     next_health = verify_platform()
-                if listener and listener.poll() is not None:
-                    print('SSH detenido. Revise /run/l400/runtime.log desde la consola.', flush=True)
-                    listener = None
+                if published:
+                    operations.check()
                 time.sleep(.2)
             if not stopping and not (RUN / "stopping").exists():
                 raise RuntimeError('Installed runtime, kernel policy or PostgreSQL stopped')
@@ -257,8 +257,8 @@ def supervise(account):
                     if loader:
                         (RUN / 'platform-live').unlink(missing_ok=True)
                 finally:
-                    if listener:
-                        stop(listener, signal.SIGTERM)
+                    if operations:
+                        operations.close()
             finally:
                 child.stdout.close()
                 stop(child, signal.SIGTERM)

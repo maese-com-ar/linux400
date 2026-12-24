@@ -88,7 +88,7 @@ def verify(work, report):
             or [arg.removesuffix(',snapshot=on') for arg in argv if arg.startswith('if=')]
             != [arg for arg in original if arg.startswith('if=')]
             or argv[argv.index('-nic') + 1] != 'none' or '-netdev' in argv
-            or item['oid'] != oid):
+            or item.get('operations') is not True or item['oid'] != oid):
         raise ValueError('Changed console source or operator receipt')
     prior = 0
     for (_, label, value), end in zip(steps(oid, item.get('operations', False)), item['positions'], strict=True):

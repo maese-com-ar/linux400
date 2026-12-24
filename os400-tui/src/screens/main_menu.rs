@@ -149,6 +149,7 @@ impl MainMenu {
             "COMM" => vec![
                 ("1", "Display data queue", "DSPDTAQ"),
                 ("2", "Display runtime session", "SESSION"),
+                ("3", "Display services and network", "L400OPS"),
             ],
             "DEFINE" => vec![
                 ("1", "Work with system values", "WRKSYSVAL"),
@@ -160,6 +161,7 @@ impl MainMenu {
                 ("2", "Display policy status", "DSPPOLICY"),
                 ("3", "Display audit", "DSPAUD"),
                 ("4", "Work with PTFs", "WRKPTF"),
+                ("5", "Display installed services", "L400OPS"),
             ],
             "MENUS" => vec![
                 ("1", "Main menu", "GO MAIN"),
@@ -223,9 +225,8 @@ impl MainMenu {
             "STRSQL" => ScreenResult::goto(ScreenId::StrSql),
             "PWRDWNSYS" => ScreenResult::goto(ScreenId::PowerDown),
             "WRKSYSVAL" => ScreenResult::goto(ScreenId::WrkSysVal),
-            "WRKSYSSTS" | "DSPCMD" | "WRKCMD" => {
-                ScreenResult::with_data(ScreenId::SystemPanel, command)
-            }
+            "WRKSYSSTS" | "DSPCMD" | "WRKCMD" | "L400OPS" | "L400OPS OP(STATUS)"
+            | "L400OPS OP(EVENTS)" => ScreenResult::with_data(ScreenId::SystemPanel, command),
             "WRKUSRPRF" => ScreenResult::goto(ScreenId::UserProfiles),
             "WRKWTR" | "L400DSPWTR" => ScreenResult::with_data(ScreenId::Writers, command),
             "WRKSPLF" | "WRKOUTQ" => ScreenResult::with_data(ScreenId::SpoolOutq, command),
@@ -417,6 +418,20 @@ impl Default for MainMenu {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn installed_actions_never_use_a_refreshable_panel() {
+        let root = tempfile::tempdir().unwrap();
+        let session =
+            SessionContext::with_runtime(700100, root.path().join("never-connected.sock"));
+        let menu = MainMenu::command_menu("COMM", session);
+        for cmd in ["L400OPS", "L400OPS OP(STATUS)", "L400OPS OP(EVENTS)"] {
+            assert_eq!(menu.route_command(cmd).next, Some(ScreenId::SystemPanel));
+        }
+        assert_eq!(
+            menu.route_command("L400OPS OP(ENDSSH) CONFIRM(*YES)").next,
+            Some(ScreenId::CommandLine)
+        );
+    }
     #[test]
     fn system_menu_opens_queue_dispatch_without_executing_it() {
         let root = tempfile::tempdir().unwrap();

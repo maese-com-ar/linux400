@@ -36,6 +36,8 @@ def catalog_guid(serial):
 
 
 def verify_terminals(work, report):
+    from installed_services_probe import verify as verify_services
+    verify_services(work, report)
     public, = re.findall(r'Clave de host: (ssh-ed25519 [a-zA-Z0-9/+]{68}) Linux400',
                          (work / 'install.log').read_text())
     sessions = report['terminal_sessions']
@@ -71,6 +73,7 @@ def verify_terminals(work, report):
             if (not re.fullmatch('[0-9a-fA-F]{8}', job) or job in seen
                     or any(text.splitlines().count(line) != 1 for line in [
                         f'PASS {name} {size} {job}', f'PASS QTEMP isolation and object authority {name}',
+                        f'PASS services visible and operator controls denied {name}',
                         f'PASS help, return, SESSION, signoff {name}'])):
                 raise ValueError('Missing or reused operator job')
             seen.add(job)
@@ -522,11 +525,16 @@ def main():
                     action, level = ('GRTOBJAUT', '*USE') if stage == 'create' else ('RVKOBJAUT', '*ALL')
                     runtime_command(guest, f'{action} OBJ(QGPL/RCBOOT) OBJTYPE(*DTAARA) USER(OPERONE) AUT({level})',
                                     'Object authorities changed')
+                    from installed_services_probe import exercise as service_control
+                    service_control(guest, evidence, stage)
                     evidence.setdefault('terminal_sessions', {})[stage] = pair.exercise(stage)
                     expected = marker if stage == 'create' else None
                     if evidence['terminal_sessions'][stage]['permitted_marker'] != expected:
                         raise RuntimeError('Unexpected remote object authority or data')
+                    service_control(guest, evidence, stage, after=True)
                     observed(f'SSH 80x24 and 132x27 independent sessions on {stage} boot')
+                    observed('Controlled SSH stop, restart and staged network' if stage == 'create'
+                             else 'Trial network confirmed after independent remote connections')
 
                 installed_session(guest, marker, sql_marker, stage == 'create', observed, exercise if pair else None,
                                   'FULL' if args.require_kernel else 'DEGRADED')

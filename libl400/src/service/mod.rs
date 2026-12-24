@@ -67,6 +67,7 @@ mod message_queue;
 mod policy_view;
 mod program_view;
 pub(crate) use program_view::verify_rpg_constructor;
+mod operations;
 mod root_lock;
 mod service_program;
 pub(crate) mod source;
@@ -1628,6 +1629,10 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            "L400OPS" => match operations::command(self, &request) {
+                Ok(response) => response,
+                Err(error) => Response::status("CPF0001", error),
+            },
             "WRKSYSVAL" | "CHGSYSVAL" => match system_values::command(self, &command, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),

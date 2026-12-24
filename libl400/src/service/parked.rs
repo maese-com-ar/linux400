@@ -10,6 +10,7 @@ pub(super) enum Access {
     Inspect,
     Publish,
     SystemValue,
+    Operator,
 }
 
 pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> Option<Access> {
@@ -29,6 +30,8 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         // The PF overload goes through the existing SQL data facade.
         "ADDPFM" if source_addpfm => Publish,
         "CHGSYSVAL" => SystemValue,
+        "L400OPS" if super::operations::inspect(args) => Inspect,
+        "L400OPS" => Operator,
         "CRTSRCPF" | "CPYMBR" | "CPYSRCF" | "CHGMBRD" | "CHGPFM" | "DLTMBR" | "RMVM" | "CRTPGM"
         | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD" | "CRTCLPGM" | "CRTCBLPGM" | "CRTRPGPGM" => Publish,
         _ => return None,
@@ -49,7 +52,9 @@ impl Access {
                 Ok(true)
             )
         {
-            let message = if self == Self::SystemValue {
+            let message = if self == Self::Operator {
+                "Operator changes require an idle SQL job. Review COMMIT or ROLLBACK first."
+            } else if self == Self::SystemValue {
                 "Changing system values requires an idle SQL job. Review COMMIT or ROLLBACK first."
             } else {
                 "Source publication requires an idle SQL job. Review COMMIT or ROLLBACK first."
@@ -62,6 +67,10 @@ impl Access {
     pub(super) fn after_failure(self, error: io::Error) -> Response {
         match self {
             Self::Inspect => Response::status("CPF0001", error),
+            Self::Operator => Response::status(
+                "CPF9898",
+                "Job validation failed. Review L400OPS before retrying the operation.",
+            ),
             Self::SystemValue => Response::status(
                 "CPF9898",
                 "Job validation failed. Review WRKSYSVAL before retrying the change.",

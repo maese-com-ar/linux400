@@ -19,6 +19,28 @@ def change(job, field, text, rev, expected=True):
 
 def exercise_values(runtime, terminal, credentials, check):
     with runtime(), closing(terminal()) as admin, closing(terminal("operone")) as operator:
+        def services(job):
+            return {row['ITEM']: row['VALUE'] for row in records(job, 'L400OPS')}
+        overview = services(operator)
+        check('installed supervisor identifies the live child and the database',
+              overview['RUNTIME'] == overview['POSTGRESQL'] == 'ACTIVE' and overview['SSH'] == 'STOPPED'
+              and 'REVISION' not in overview and services(admin)['REVISION'].isdigit())
+        before_actions = records(admin, 'L400OPS', 'OP(EVENTS)')
+        for request in ['OP(EVENTS)', 'OP(ENDSSH) CONFIRM(*YES)']:
+            reply = operator.call('L400OPS', *request.split(), succeeds=False)
+            if 'Only interactive QSECOFR' not in reply['message']:
+                raise AssertionError('Unprivileged service action not explicitly rejected')
+        admin.call('STRCMTCTL')
+        services(admin)
+        change_denied = admin.call('L400OPS', 'OP(ENDSSH)', 'CONFIRM(*YES)', succeeds=False)
+        admin.call('ROLLBACK')
+        if records(admin, 'L400OPS', 'OP(EVENTS)') != before_actions:
+            raise AssertionError('A denied operation reached the supervisor')
+        admin.call('L400OPS', 'OP(STARTSSH)', 'CONFIRM(*YES)', succeeds=False)
+        recent = records(admin, 'L400OPS', 'OP(EVENTS)')
+        check('network disabled by default, authority and idle SQL required, failed actions retained',
+              'idle SQL job' in change_denied['message'] and recent[0]['VALUE'] == 'STARTSSH FAILED'
+              and services(admin)['SSH'] == 'STOPPED')
         first, before = view(admin)
         denied = view(operator)[1]
         check("WRKSYSVAL grants changes only to the interactive owner",

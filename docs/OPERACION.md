@@ -1,0 +1,81 @@
+# Operación desde la terminal de Linux/400
+
+## Iniciar el turno
+
+1. Ingresá en la consola local o con una [terminal SSH enrolada](architecture/ssh-terminal-entry.md).
+   Verificá perfil, biblioteca y trabajo en la barra. `SESSION` muestra el
+   contexto actual. `SIGNOFF` termina ese trabajo.
+2. Abrí `WRKSYSSTS` y revisá el perfil efectivo, la hora y el espacio
+   disponible en el catálogo y en el volumen de datos. Si aparece una alerta
+   de espacio, revisá las salidas retenidas y su vencimiento antes de generar
+   más listados. No borres una salida sin autorización de su propietario.
+3. Ejecutá `L400OPS` directamente o entrá por `GO COMM`, opción 3.
+   Se muestran el servicio de trabajos, PostgreSQL, el supervisor de la
+   política del kernel, SSH, memoria disponible, carga y tiempo desde el IPL.
+   `NOT CONFIGURED` indica que falta ese componente en el perfil.
+   La existencia de un proceso por sí sola no certifica el perfil full.
+4. Revisá los trabajos con `WRKACTJOB`, las colas con `WRKJOBQ`, los mensajes
+   con `DSPMSG` y las salidas con `WRKSPLF`. F5 actualiza las vistas.
+   F12 vuelve a la pantalla anterior. Usá F1 para consultar ayuda y F4 en la
+   línea de comandos para completar los parámetros de una operación.
+
+## Cambiar valores
+
+En `GO DEFINE`, opción 1, o `WRKSYSVAL`, consultá los valores actuales.
+Los operadores estándar tienen acceso de lectura. En la consola administrativa
+seleccioná la opción 2 en un valor editable. Revisá la propuesta y usá F10
+para confirmar o F12 para cancelarla. Verificá el resultado en `WRKSYSSTS`.
+Si el valor cambió desde la consulta, actualizá la pantalla antes de decidir.
+
+`QSYSNAME` identifica al sistema ante el operador. `QDATEFMT` admite ISO,
+DMY y MDY. `QTIMZON` aplica un desplazamiento fijo entre -1200 y +1400 al
+reloj del operador. El reloj del equipo se configura en UTC al instalar.
+`QSTGLOWLMT` fija el umbral de advertencia entre 1 y 50 por ciento libre.
+Las marcas de auditoría y los vencimientos siguen en UTC.
+
+## Control de servicios y red
+
+Para consultar `DSPLOG` o cambiar servicios, usá una sesión interactiva
+QSECOFR en la consola local con autoridad `*ALL` sobre `QSYS/L400OPS`.
+Terminá la transacción SQL del trabajo antes de pedir un cambio. `DSPLOG`
+muestra hasta 64 eventos de operación en UTC. Para investigar un trabajo
+específico usá su job log. Ante un error o respuesta perdida, revisá el
+estado y los eventos antes de repetir la orden.
+
+- `L400OPS OP(ENDSSH) CONFIRM(*YES)` interrumpe nuevas conexiones hasta
+  `STARTSSH` o un IPL. Las sesiones establecidas terminan con `SIGNOFF`.
+- `L400OPS OP(STARTSSH) CONFIRM(*YES)` requiere la interfaz, las claves y
+  los perfiles registrados al instalar. Si falla, continuá por consola.
+- `L400OPS OP(STATUS)` muestra las interfaces locales y la revisión de red
+  vigente. La revisión de los valores del sistema es independiente.
+
+### Probar una dirección
+
+Mantené acceso a la consola local. El ejemplo usa una red de documentación.
+Sustituí interfaz, dirección y revisión por las que correspondan al equipo.
+Indicá una IPv4 para la puerta de enlace y el servidor DNS si hacen falta.
+`*NONE` omite el recurso. El producto conserva la configuración de un
+resolver ajeno y rechaza intentar reemplazarla.
+
+```text
+L400OPS OP(SETNET) IFC(ETH0) ADDRESS(192.0.2.10/24) GATEWAY(*NONE) DNS(*NONE) REVISION(0) CONFIRM(*YES)
+```
+
+1. Verificá `PENDING` y la nueva revisión. Para cancelar antes del reinicio
+   usá `L400OPS OP(CANCELNET) REVISION(1) CONFIRM(*YES)` con la revisión
+   que indica el equipo.
+2. Apagá con `PWRDWNSYS` después de revisar las sesiones activas y volvé
+   a iniciar. Comprobá `TRIAL` en `L400OPS`. Un reinicio del servicio en el
+   mismo IPL mantiene la prueba. Verificá conectividad y acceso con otro
+   operador antes de aceptar.
+3. Con la revisión que figura en pantalla, ejecutá por ejemplo
+   `L400OPS OP(ACCEPTNET) REVISION(2) CONFIRM(*YES)`. Comprobá
+   `CONFIRMED` y `ACCEPTNET COMPLETED` en el historial.
+4. Si falla la prueba, reiniciá desde la consola sin aceptar el cambio. El
+   siguiente IPL recupera la última configuración confirmada. Si todavía no
+   existía una, recupera la configuración del instalador. Verificá
+   `ROLLBACK` en el historial.
+
+La dirección se aplica en un único adaptador identificado por MAC. Cambiar
+la dirección no registra claves nuevas. Si al [recuperar el equipo](BACKUP_RESTORE.md)
+cambia la MAC, seleccioná la nueva interfaz desde la consola local.

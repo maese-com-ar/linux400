@@ -160,6 +160,15 @@ def main():
             else:
                 screen.execute('RTVDTAARA DTAARA(QGPL/RCBOOT)', 'Data area authority insufficient')
             print('PASS QTEMP isolation and object authority', name)
+            screen.send(b'L400OPS\r')
+            view = screen.see('operator status', lambda s: 'Command: L400OPS' in s and 'SSH' in s
+                              and 'POSTGRESQL' in s and 'CPF0000 L400OPS' in s)
+            if any(key in view for key in ('ADDRESS', 'GATEWAY', 'REVISION', 'INTERFACES')):
+                raise AssertionError('Privileged network details visible to regular operator')
+            screen.send(b'\x1b[24~')
+            screen.see('return after status', lambda s: 'Linux/400 Main Menu' in s)
+            screen.execute('L400OPS OP(ENDSSH) CONFIRM(*YES)', 'Only interactive QSECOFR')
+            print('PASS services visible and operator controls denied', name)
             screen.send(b'\x1bOP')
             screen.see('F1', lambda s: 'Help' in s and 'F12=Return' in s)
             screen.send(b'\x1b[24~')

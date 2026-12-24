@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 104;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 105;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -49,7 +49,7 @@ impl CommandMetadata {
             | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
             | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ"
             | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG"
-            | "CHGJOB" | "CHGSYSVAL" => "L2",
+            | "CHGJOB" | "CHGSYSVAL" | "L400OPS" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -75,6 +75,7 @@ impl CommandMetadata {
             "WRKOBJ" => &["WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)"],
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
             "DSPPOLICY" => &["DSPPOLICY SCOPE(*RUNTIME)"],
+            "L400OPS" => &["L400OPS OP(STATUS)", "L400OPS OP(EVENTS)"],
             "CHGSYSVAL" => &["CHGSYSVAL SYSVAL(QDATEFMT) VALUE(DMY) REVISION(0)"],
             "DSPPGM" => &["DSPPGM PGM(QGPL/BOUND) DETAIL(*BINDING)"],
             "DSPAUD" => &[
@@ -3813,6 +3814,62 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: NO_PARAMS,
     },
     CommandMetadata {
+        name: "L400OPS",
+        text: "Installed services, network and operator history",
+        authority: "*USE for status, interactive QSECOFR and *ALL for other actions",
+        parameters: &[
+            CommandParameter {
+                name: "OP",
+                type_: "CHAR",
+                required: false,
+                values: "STATUS EVENTS STARTSSH ENDSSH SETNET ACCEPTNET CANCELNET",
+                default: "STATUS",
+            },
+            CommandParameter {
+                name: "IFC",
+                type_: "CHAR",
+                required: false,
+                values: "SETNET interface from L400OPS OP(STATUS)",
+                default: "",
+            },
+            CommandParameter {
+                name: "ADDRESS",
+                type_: "CHAR",
+                required: false,
+                values: "SETNET static IPv4 with prefix length",
+                default: "",
+            },
+            CommandParameter {
+                name: "GATEWAY",
+                type_: "CHAR",
+                required: false,
+                values: "SETNET gateway IPv4 or *NONE",
+                default: "",
+            },
+            CommandParameter {
+                name: "DNS",
+                type_: "CHAR",
+                required: false,
+                values: "SETNET resolver IPv4 or *NONE",
+                default: "",
+            },
+            CommandParameter {
+                name: "REVISION",
+                type_: "DEC",
+                required: false,
+                values: "Current network revision for SETNET, ACCEPTNET or CANCELNET",
+                default: "",
+            },
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: false,
+                values: "*YES to confirm a change, leave blank to inspect",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "CHGSYSVAL",
         text: "Change a system value using the current WRKSYSVAL revision",
         authority: "interactive service owner and command *ALL",
@@ -5099,6 +5156,7 @@ mod tests {
         "ENDJOB",
         "WRKSYSVAL",
         "CHGSYSVAL",
+        "L400OPS",
         "DSPLOG",
         "DSPCMD",
         "WRKCMD",

@@ -227,7 +227,8 @@ fi
 echo """ + "a" * 40 + "\n")
         git.chmod(0o755)
         for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py", "test_installed_kernel.py",
-                       "system_image_probe.py", "installed_ptf_probe.py", "installed_console_probe.py"):
+                       "system_image_probe.py", "installed_ptf_probe.py", "installed_console_probe.py",
+                       "installed_services_probe.py"):
             shutil.copyfile(Path(__file__).with_name(script), source / "scripts/test" / script)
         gate = source / "scripts/test/test_release_rc.sh"
         gate.write_text(r'''#!/bin/bash
@@ -261,18 +262,27 @@ from installed_console_probe import LOG, steps
 offsets = []
 trace = ''
 oid = 'QA' + report['sql_marker'][:8]
-for _, label, result in steps(oid):
+for _, label, result in steps(oid, operations=True):
     trace += f'\x1b[2J\x1b[H{label}\r\n{result}'
     offsets.append(len(trace))
 record(LOG, trace)
 drive = 'if=virtio,format=qcow2,file=guest.qcow2'
 report['disk_only_argv'] = ['-nic', 'none', '-drive', drive]
-report['console'] = dict(oid=oid, positions=offsets, original_disk=hashlib.sha256(b'fixture').hexdigest(),
+report['console'] = dict(oid=oid, positions=offsets, operations=True, original_disk=hashlib.sha256(b'fixture').hexdigest(),
                          argv=['-nic', 'none', '-drive', drive + ',snapshot=on'])
 key = 'ssh-ed25519 ' + 'A' * 68
 record('install.log', f'Clave de host: {key} Linux400\n')
+from installed_services_probe import FILES, MENU, labels, steps as service_steps
+report['operator_controls'] = {}
 sessions = report['terminal_sessions'] = {}
 for index, stage in enumerate(['create', 'retrieve']):
+    trace = (directory / FILES[stage]).read_bytes().decode()
+    offsets = report['operator_controls'][stage] = []
+    for request, *parts in service_steps(stage, False) + service_steps(stage, True):
+        for expected in [labels(request, parts), MENU]:
+            trace += '\x1b[2J\x1b[H' + '\r\n'.join(expected)
+            offsets.append(len(trace))
+    record(FILES[stage], trace)
     jobs = dict(operone=f'{index}0000001', opertwo=f'{index}0000002')
     if os.environ.get('FAKE_DEFECT') == 'reused-job':
         jobs['opertwo'] = jobs['operone']
@@ -281,6 +291,7 @@ for index, stage in enumerate(['create', 'retrieve']):
     lines = []
     for name, size in zip(jobs, data['dimensions']):
         lines.extend([f'PASS {name} {size} {jobs[name]}', f'PASS QTEMP isolation and object authority {name}',
+                      f'PASS services visible and operator controls denied {name}',
                       f'PASS help, return, SESSION, signoff {name}'])
     record(f'ssh-{stage}.log', '\n'.join(lines + ['L400-SSH-OK ' + json.dumps(data), '']))
     sessions[stage] = dict(data, server_key_hash=hashlib.sha256(key.encode()).hexdigest())
@@ -294,7 +305,7 @@ checks = dict(save='PASS encrypted SAVSYS after a clean database checkpoint\n',
               restore='PASS mismatched pin and incorrect identity rejected before any target write\n'
                       'PASS RSTSYS on a blank disk with both partition tables verified\n')
 for phase in ['save', 'restore']:
-    entry = restore[phase] = dict(uuid=str(uuid.uuid4()), phase=phase, metadata=dict(pool_guid=None), pin='b' * 64)
+    entry = restore[phase] = dict(uuid=str(uuid.uuid4()), phase=phase, metadata=dict(pool_guid=None, disk_bytes=16 * 1024**3), pin='b' * 64)
     (logs / f'{phase}.log').write_text(checks[phase] + 'L400-IMAGE-OK ' + json.dumps(entry) + '\n')
 (logs / 'recovered-boot.log').write_text('AABBCCDDEEFF 001122334455\n')
 def application(receipt, phase):

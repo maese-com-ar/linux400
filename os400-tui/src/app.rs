@@ -507,6 +507,9 @@ impl App {
                 data.as_deref(),
                 self.session.clone(),
             )),
+            ScreenId::DspLog if self.session.uses_runtime() => {
+                Box::new(SystemPanel::new("L400OPS OP(EVENTS)", self.session.clone()))
+            }
             ScreenId::DspLog => Box::new(DspLog::new()),
             ScreenId::DspPolicy => Box::new(DspPolicy::with_command(
                 data.as_deref(),

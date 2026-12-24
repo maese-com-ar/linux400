@@ -1,0 +1,71 @@
+"""A11. Reconstruct local service control and trial/accept across UEFI boots."""
+from test_ci_iso_boot import stage_visible, visible_text
+
+F12 = b'\x1b[24~'
+MENU = ('Linux/400 Main Menu', 'Selection or command')
+FILES = {'create': 'installed-boot.log', 'retrieve': 'installed-reopen.log'}
+
+
+def steps(stage, after):
+    before_ssh = [
+        ('L400OPS', 'RUNTIME ACTIVE', 'POSTGRESQL ACTIVE', 'SSH ACTIVE', 'NETWORK CONFIRMED', 'REVISION 0'),
+        ('L400OPS OP(ENDSSH) CONFIRM(*YES)', 'SSH listener stopped'),
+        ('L400OPS', 'SSH STOPPED'),
+        ('L400OPS OP(STARTSSH) CONFIRM(*YES)', 'SSH listener started'),
+        ('L400OPS', 'SSH ACTIVE'),
+    ] if stage == 'create' else [
+        ('L400OPS', 'SSH ACTIVE', 'NETWORK TRIAL', 'REVISION 2', 'ADDRESS 192.0.2.10/24'),
+    ]
+    after_ssh = [
+        ('L400OPS OP(SETNET) IFC(ETH0) ADDRESS(192.0.2.10/24) GATEWAY(*NONE) DNS(*NONE) REVISION(0) CONFIRM(*YES)',
+         'Network staged for one trial IPL'),
+        ('L400OPS', 'NETWORK PENDING', 'REVISION 1'),
+        ('DSPLOG', 'SETNET COMPLETED', 'STARTSSH COMPLETED', 'ENDSSH COMPLETED'),
+    ] if stage == 'create' else [
+        ('L400OPS OP(ACCEPTNET) REVISION(2) CONFIRM(*YES)', 'Trial network accepted'),
+        ('L400OPS', 'NETWORK CONFIRMED', 'REVISION 3', 'SSH ACTIVE'),
+        ('DSPLOG', 'ACCEPTNET COMPLETED', 'TRIAL COMPLETED', 'SETNET COMPLETED'),
+    ]
+    return after_ssh if after else before_ssh
+
+
+def labels(request, parts):
+    if request == 'L400OPS':
+        return ('Command: L400OPS', 'CPF0000 L400OPS', *parts)
+    if request == 'DSPLOG':
+        return ('Command: L400OPS OP(EVENTS)', 'CPF0000 L400OPS OP(EVENTS)', *parts)
+    return ('Command Entry', 'CMD: '+request[:37], 'CPF0000 RESULT', *parts)
+
+
+def match(screen, expected):
+    lines = [' '.join(row.split()) for row in screen.splitlines()]
+    return all(any(part in row for row in lines) for part in expected)
+
+
+def exercise(guest, report, stage, after=False):
+    positions = report.setdefault('operator_controls', {}).setdefault(stage, [])
+    for request, *parts in steps(stage, after):
+        expected = labels(request, parts)
+        guest.send((request+'\r').encode('ascii'))
+        guest.see('service control '+request.split()[0], lambda serial: match(visible_text(serial), expected), 75)
+        positions.append(len(guest.serial))
+        guest.send(F12)
+        guest.see('return to operator menu', lambda serial: stage_visible(serial, 'menu'), 30)
+        positions.append(len(guest.serial))
+
+
+def verify(work, report):
+    controls = report['operator_controls']
+    if set(controls) != set(FILES):
+        raise ValueError('Missing service control on one boot')
+    for stage, name in FILES.items():
+        raw = (work / name).read_bytes().decode()
+        expected = []
+        for request, *parts in steps(stage, False) + steps(stage, True):
+            expected.extend((labels(request, parts), MENU))
+        previous = 0
+        for end, wanted in zip(controls[stage], expected, strict=True):
+            if (type(end) is not int or not previous < end <= len(raw)
+                    or not match(visible_text(raw[:end]), wanted)):
+                raise ValueError(f'Missing service observation on {stage} boot: {wanted}')
+            previous = end
