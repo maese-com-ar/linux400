@@ -1,6 +1,11 @@
 """Authenticated editor RPC and actual installed compilers, in a disposable catalog."""
 from contextlib import closing
+import hashlib
+import json
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 
 from order_report_probe import records, rows
 from test_runtime_database import Session
@@ -73,6 +78,71 @@ procedure division.
         check("six private compiler listings, including the failed build, held for review",
               len(listings) == 6 and all(r["NAME"] == "L4COMPILE" and r["STATE"] == "Held" for r in listings))
     binding_and_sql(endpoint, check)
+
+
+def service_bindings(terminal, check):
+    """The lab supplies a trusted construction package. The job never loads its bytes."""
+    abi = dict(operating_system="linux", architecture="x86_64", endian="little",
+               pointer_bits=64, environment="musl")
+    export = dict(name="PING", native_symbol="dev_ping_v1", semantic_version=1,
+                  parameters=[], result=None, context="none")
+    descriptor = dict(descriptor_version=1, abi="l400-service-text-static-v1", provider="DEVSRV",
+                      producer="c400c-service1", target=abi, exports=[export])
+    pkg = Path("/l400/QGPL/DEVPKG")
+    if (os.environ.get("L400_DISPOSABLE") != "installed-orders"
+            and "rdinit=/probe/init" not in Path("/proc/cmdline").read_text().split()):
+        raise RuntimeError("Expected disposable catalog")
+    if pkg.exists() or pkg.is_symlink():
+        raise RuntimeError("Expected a new service package in the disposable installation")
+    with tempfile.TemporaryDirectory(prefix="dev-service-") as work:
+        config, source = Path(work) / "service.json", Path(work) / "provider.c"
+        config.write_text(json.dumps(descriptor, separators=(",", ":")))
+        source.write_text('#include "l400_service_v1.h"\n'
+                          'uint32_t dev_ping_v1(void *state, const l400_service_call_v1 *call) {\n'
+                          '  (void)state; return call ? L400_SERVICE_OK : L400_SERVICE_ARGUMENT;\n}\n')
+        built = subprocess.run(["/opt/l400/bin/c400c", "--srvpgm", "--service-descriptor", config,
+                                "--input", source, "--output", pkg], stdout=subprocess.PIPE,
+                               timeout=90, text=True, check=True)
+        contract = hashlib.sha256(config.read_bytes()).hexdigest()
+        artifact = hashlib.sha256(pkg.read_bytes()).hexdigest()
+        check("installed c400c built a private, non-executable package for the declared service ABI",
+              "CONTRACT_SHA256=" + contract in built.stdout and pkg.stat().st_mode & 0o777 == 0o600)
+    with closing(terminal()) as job, closing(terminal("operone")) as peer:
+        service, directory = "SRVPGM(QGPL/DEVSRV)", "BNDDIR(QGPL/DEVLINK)"
+        spec = (service, "FROMFILE(QGPL/DEVPKG)")
+        job.call("CRTSRVPGM", *spec)
+        job.call("CRTSRVPGM", *spec, succeeds=False)
+        item, = records(job, "DSPSRVPGM", service)
+        check("published service preserves the contract, symbol and exact package",
+              bool(item["OBJID"]) and item["LANGUAGE"] == "c" and item["EXPORT"] == "PING"
+              and item["SYMBOL"] == export["native_symbol"] and item["VERSION"] == "1"
+              and item["CONTRACT_SHA256"] == contract
+              and item["ARTIFACT_SHA256"] == artifact)
+        job.call("L400BNDSRV", service, f"CONTRACT({contract})")
+        bad = "CONTRACT(" + "0" * 64 + ")"
+        job.call("L400BNDSRV", service, bad, succeeds=False)
+        job.call("CRTBNDDIR", directory, "ENTRY(QGPL/DEVSRV QGPL/DEVSRV)", succeeds=False)
+        job.call("CRTBNDDIR", directory, "ENTRY(QGPL/DEVSRV)")
+        row, = records(job, "DSPBNDDIR", directory)
+        pin = row["DIRECTORY_SHA256"]
+        job.call("L400BNDSRV", directory, bad, succeeds=False)
+        checked, = records(job, "L400BNDSRV", directory, f"CONTRACT({pin})")
+        check("a bad contract or duplicate entry leaves the pinned live directory unchanged",
+              checked == row and pin != contract
+              and all(row[k] == item[k] for k in ("SRVPGM", "OBJID", "ARTIFACT_SHA256", "CONTRACT_SHA256"))
+              and records(job, "DSPSRVPGM", service) == [item])
+        bind = (directory, f"CONTRACT({pin})")
+        peer.call("DSPSRVPGM", service, succeeds=False)
+        peer.call("DSPBNDDIR", directory, succeeds=False)
+        job.call("GRTOBJAUT", "OBJ(QGPL/DEVLINK)", "OBJTYPE(*FILE)", "USER(OPERONE)", "AUT(*USE)")
+        peer.call("L400BNDSRV", *bind, succeeds=False)
+        grant = ("OBJ(QGPL/DEVSRV)", "OBJTYPE(*SRVPGM)", "USER(OPERONE)")
+        job.call("GRTOBJAUT", *grant, "AUT(*USE)")
+        authorized, = records(peer, "L400BNDSRV", *bind)
+        job.call("RVKOBJAUT", *grant, "AUT(*ALL)")
+        peer.call("L400BNDSRV", *bind, succeeds=False)
+        check("live service permission is required in addition to access to the directory",
+              authorized == row and records(job, "L400BNDSRV", *bind) == [row])
 
 
 def binding_and_sql(endpoint, check):

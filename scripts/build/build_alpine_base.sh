@@ -192,6 +192,7 @@ userspace_inputs_available() {
     [ -s "${USERSPACE_DIR}/profile" ] && \
         [ -f "${USERSPACE_DIR}/lib/libl400.a" ] && \
         [ -f "${USERSPACE_DIR}/include/l400_runtime.h" ] && \
+        [ -f "${USERSPACE_DIR}/include/l400_service_v1.h" ] && \
         [ -f "${USERSPACE_DIR}/include/l400-runtime.cpy" ]
 }
 
@@ -381,6 +382,7 @@ install_userspace() {
         chmod 755 "${ROOTFS_DIR}/opt/l400/bin/${binary}"
     done
     cp "${USERSPACE_DIR}/include/l400_runtime.h" "${ROOTFS_DIR}/usr/include/"
+    cp "${USERSPACE_DIR}/include/l400_service_v1.h" "${ROOTFS_DIR}/usr/include/"
     cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/include/"
     cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/share/gnucobol/copy/"
     cp "${USERSPACE_DIR}/lib/libl400.a" "${ROOTFS_DIR}/lib/l400/"

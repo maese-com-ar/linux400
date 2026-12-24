@@ -90,7 +90,8 @@ report = json.loads(read('opt/l400/toolchain-validation.json', 65536))
 if report.get('result') != 'passed':
     raise SystemExit('ERROR: distribution toolchain validation has not passed.')
 artifacts = report.get('artifacts', {})
-required = {'/lib/l400/libl400.a', '/usr/include/l400_runtime.h', '/usr/include/l400-runtime.cpy'}
+required = {'/lib/l400/libl400.a', '/usr/include/l400_runtime.h', '/usr/include/l400-runtime.cpy',
+            '/usr/include/l400_service_v1.h'}
 required.update('/opt/l400/bin/' + name for name in ('c400c', 'cob400c', 'clc',
     'l400-pg-backup', 'l400-spool-backup', 'l400-dtaq-backup', 'l400-dtaara-backup', 'l400-message-backup'))
 if not isinstance(artifacts, dict) or not required.issubset(artifacts) or not 13 <= len(artifacts) <= 64:

@@ -232,7 +232,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             for name in ['os400-tui','l400-loader','c400c','cob400c','l400-dds','clc','l400cmd',
                          'l400-runtime','l400-session','sbmjob','l400-bootstrap']:
                 p=userspace/'bin'/name;p.write_text('#!/bin/sh\nexit 0\n');p.chmod(0o700)
-            for name in ['lib/libl400.a','include/l400_runtime.h','include/l400-runtime.cpy','profile']:
+            for name in ['lib/libl400.a','include/l400_runtime.h','include/l400_service_v1.h','include/l400-runtime.cpy','profile']:
                 (userspace/name).write_text('synthetic fixture')
             build=root/'source/scripts/build/build_userspace.sh';build.parent.mkdir(parents=True)
             build.write_text('#!/bin/sh\nexit 0\n');build.chmod(0o700)

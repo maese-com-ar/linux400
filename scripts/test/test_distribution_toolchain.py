@@ -21,7 +21,7 @@ class DistributionToolchainTests(unittest.TestCase):
         for directory in ['bin','lib','include']:(root/directory).mkdir()
         for name in ['c400c','cob400c','clc','l400-pg-backup','l400-spool-backup','l400-dtaq-backup','l400-dtaara-backup','l400-message-backup']:
             p=root/'bin'/name;p.write_text('#!/bin/sh\nexit 0\n');p.chmod(0o700)
-        for name in ['lib/libl400.a','include/l400_runtime.h','include/l400-runtime.cpy']:
+        for name in ['lib/libl400.a','include/l400_runtime.h','include/l400_service_v1.h','include/l400-runtime.cpy']:
             (root/name).write_text('Synthetic preflight fixture, not compiled artifacts')
         return argparse.Namespace(bin_dir=root/'bin',library_dir=root/'lib',include_dir=root/'include',
                                   cc=sys.executable,cobc=sys.executable,timeout=1)
@@ -43,6 +43,15 @@ class DistributionToolchainTests(unittest.TestCase):
             self.assertEqual(report['result'],'failed')
             self.assertIn('cob400c',report['error'])
             self.assertEqual(report['commands'],[])
+
+    def test_missing_service_header_stops_before_invoking_a_compiler(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            args = self.fixture(Path(temporary))
+            (args.include_dir / 'l400_service_v1.h').unlink()
+            report = CHECK.validate(args)
+            self.assertEqual(report['result'], 'failed')
+            self.assertIn('l400_service_v1.h', report['error'])
+            self.assertEqual(report['commands'], [])
 
     def test_missing_component_backup_fails_before_any_toolchain_command(self):
         for name in ['l400-spool-backup', 'l400-dtaq-backup', 'l400-message-backup']:

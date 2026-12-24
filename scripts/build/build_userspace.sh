@@ -229,6 +229,7 @@ copy_required "${TARGET_DIR}/l400-ptf-create" "${BIN_DIR}/l400-ptf-create"
 copy_required "${TARGET_DIR}/l400-ptf-server" "${BIN_DIR}/l400-ptf-server"
 copy_required "$(find_artifact libl400.a)" "${LIB_DIR}/libl400.a"
 copy_required "${L400_SRC_DIR}/libl400/include/l400_runtime.h" "${INCLUDE_DIR}/l400_runtime.h"
+copy_required "${L400_SRC_DIR}/libl400/include/l400_service_v1.h" "${INCLUDE_DIR}/l400_service_v1.h"
 copy_required "${L400_SRC_DIR}/libl400/include/l400-runtime.cpy" "${INCLUDE_DIR}/l400-runtime.cpy"
 if libl400_so="$(find_artifact libl400.so 2>/dev/null)"; then
     copy_optional "${libl400_so}" "${LIB_DIR}/libl400.so"

@@ -22,7 +22,7 @@ class ContainerInputsTests(unittest.TestCase):
             binary.write_text('#!/bin/sh\nexit 0\n')
             binary.chmod(0o700)
         artifacts = {}
-        required = ['/lib/l400/libl400.a', '/usr/include/l400_runtime.h', '/usr/include/l400-runtime.cpy',
+        required = ['/lib/l400/libl400.a', '/usr/include/l400_runtime.h', '/usr/include/l400_service_v1.h', '/usr/include/l400-runtime.cpy',
                     '/usr/bin/gcc', '/usr/bin/cobc']
         required.extend('/opt/l400/bin/' + name for name in ('c400c', 'cob400c', 'clc',
             'l400-pg-backup', 'l400-spool-backup', 'l400-dtaq-backup', 'l400-dtaara-backup', 'l400-message-backup'))

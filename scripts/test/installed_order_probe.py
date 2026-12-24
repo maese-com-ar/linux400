@@ -15,7 +15,7 @@ import time
 import uuid
 
 from order_report_probe import finish_close, plan_close, rows, snapshot
-from installed_toolchain_probe import development
+from installed_toolchain_probe import development, service_bindings
 from installed_editor_probe import editing
 from installed_jobs_probe import exercise_jobs
 from installed_messages_probe import exercise_messages
@@ -252,6 +252,7 @@ def exercise():
     with runtime():
         exercise_catalog(Terminal, check)
         development(SOCKET, check)
+        service_bindings(Terminal, check)
         editing(Terminal, credentials, check)
         configure()
         concurrent_orders()

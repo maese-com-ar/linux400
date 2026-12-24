@@ -35,7 +35,8 @@ def provision(root, level, image):
     for name in maintenance.Maintenance(root).allowed:
         put(name[1:], binary, 0o755)
     for name in (*upgrade.TOOLS, 'opt/l400/bin/l400-bootstrap', 'opt/l400/rpg/bin/rpg400c', 'lib/l400/libl400.a'):
-        put(name, binary, 0o755)
+        if level != 103 or name not in upgrade.ADDITIONS:
+            put(name, binary, 0o755)
     (root / 'opt/l400/bin/STATUS').symlink_to('/opt/l400/bin/l400cmd')
     maintenance.Maintenance(root).initialize(upgrade.BASE)
 
@@ -111,6 +112,19 @@ class SpareTests(unittest.TestCase):
         self.assertEqual((self.spare / 'etc/l400/installed').read_text(), 'upgrade-incomplete\n')
         with self.assertRaises(ValueError):
             self.start()
+
+    def test_existing_service_header_is_never_replaced(self):
+        target = self.spare / 'usr/include/l400_service_v1.h'
+        target.write_bytes(b'local')
+        with self.assertRaisesRegex(ValueError, 'cabecera'):
+            self.migrate()
+        self.assertEqual(target.read_bytes(), b'local')
+        self.assertEqual((self.spare / 'etc/l400/installed').read_text(), 'installed-pg19\n')
+        target.unlink()
+        target.symlink_to('missing')
+        with self.assertRaises(ValueError):
+            self.migrate()
+        self.assertTrue(target.is_symlink())
 
     def test_modified_payload_or_wrong_cluster_never_opens(self):
         self.migrate()

@@ -4,6 +4,25 @@
 crear/consultar/validar enlace catalogado y consumo por entradas preenlazadas.
 No es una implementación general de CRTSRVPGM/BNDDIR de IBM ni un loader.
 
+## Comprobación instalada del 24 de diciembre
+
+La imagen incluye `/usr/include/l400_service_v1.h`. El control de distribución
+compila con esta cabecera y conserva su huella en el inventario. La actualización
+desde el esquema 103 sólo la instala si la ruta está libre.
+
+`installed_toolchain_probe.py` prepara un proveedor C de prueba en un sistema
+descartable con el `c400c` de la imagen. Un trabajo autenticado crea
+`QGPL/DEVSRV` y el [directorio local](D07DP-language-service-packages-bnddir.md)
+`QGPL/DEVLINK`. Se cotejan el contrato serializado, la versión, el símbolo,
+el identificador y los bytes publicados. Se rechazan el reemplazo, una
+entrada duplicada y un contrato incorrecto en cada tipo de enlace.
+
+Un segundo usuario no puede consultar los objetos privados. El administrador
+concede acceso al directorio y luego al servicio. Al quitarle el acceso al
+servicio, el mismo trabajo pierde la posibilidad de validar el enlace.
+El control termina al validar las referencias vivas. El código del proveedor
+requiere vinculación estática de confianza para ejecutarse.
+
 ## Productor
 
 `c400c --srvpgm --service-descriptor descriptor.json --input producer.c

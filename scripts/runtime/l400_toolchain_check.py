@@ -15,6 +15,7 @@ C_SOURCE = r'''
 #include <stdio.h>
 #include <string.h>
 #include "l400_runtime.h"
+#include "l400_service_v1.h"
 int l400_toolchain_probe(void) {
     unsigned char value[8] = "KEEPKEEP";
     uint32_t length = 99;
@@ -115,7 +116,8 @@ def validate(args):
     library_dir = args.library_dir.resolve()
     include_dir = args.include_dir.resolve()
     try:
-        required = [library_dir / "libl400.a", include_dir / "l400_runtime.h", include_dir / "l400-runtime.cpy"]
+        required = [library_dir / "libl400.a", include_dir / "l400_runtime.h",
+                    include_dir / "l400_service_v1.h", include_dir / "l400-runtime.cpy"]
         tools = {name: binary_dir / name for name in ["c400c", "cob400c", "clc", "l400-pg-backup", "l400-spool-backup", "l400-dtaq-backup", "l400-dtaara-backup", "l400-message-backup"]}
         for name, value in [("cc", args.cc), ("cobc", args.cobc)]:
             resolved = shutil.which(value)

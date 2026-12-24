@@ -23,7 +23,8 @@ BASE = '0.2.0'
 HISTORY = Path(maintenance.DIRECTORY) / 'upgrade.json'
 PROFILE = Path('opt/l400/profile')
 TREES = ('opt/l400', 'lib/l400')
-TOOLS = ('usr/include/l400_runtime.h', 'usr/include/l400-runtime.cpy',
+ADDITIONS = ('usr/include/l400_service_v1.h',)
+TOOLS = (*ADDITIONS, 'usr/include/l400_runtime.h', 'usr/include/l400-runtime.cpy',
          'usr/share/gnucobol/copy/l400-runtime.cpy',
          'usr/local/sbin/l400-runtime-installed', 'usr/local/sbin/install-linux400',
          *(f'usr/local/bin/{name}' for name in (
@@ -108,7 +109,10 @@ def source_check(session, media):
                 'Arquitectura de la distribución incorrecta.')
     for path in TOOLS:
         directory(root, Path(path).parent)
-        trusted(root / path)
+        if path in ADDITIONS:
+            require(not os.path.lexists(root / path), 'La cabecera nueva ya existe en el destino.')
+        else:
+            trusted(root / path)
     for tree in TREES:
         directory(root, tree)
 
@@ -183,7 +187,12 @@ def install(session, media, spare_catalog, metadata, pin, template):
             sync_directory(path.parent)
         for name in TOOLS:
             path = root / name
-            (stage / name).replace(path)
+            if name in ADDITIONS:
+                # Keep exclusive creation even if the path appeared after preflight.
+                os.link(stage / name, path, follow_symlinks=False)
+                (stage / name).unlink()
+            else:
+                (stage / name).replace(path)
             sync_directory(path.parent)
         maintenance.atomic(root / 'etc/l400/toolchain.json', config)
         plan.apply()
