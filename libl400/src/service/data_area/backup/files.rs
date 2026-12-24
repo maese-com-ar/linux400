@@ -104,13 +104,24 @@ impl Save {
         )
     }
 
-    pub(super) fn decode(bytes: &[u8], revalidate: bool) -> io::Result<Self> {
+    pub(super) fn decode(
+        bytes: &[u8],
+        revalidate: bool,
+        mapping: Option<&remap::Mapping>,
+    ) -> io::Result<Self> {
         let data = bytes
             .strip_prefix(MAGIC)
             .ok_or_else(|| bad("Missing file header"))?;
-        let package: Self = serde_json::from_slice(data).map_err(bad)?;
+        let mut package: Self = serde_json::from_slice(data).map_err(bad)?;
         if serde_json::to_vec(&package).map_err(bad)? != data {
             return Err(bad("File save encoding differs"));
+        }
+        if let Some(mapping) = mapping {
+            mapping.files(
+                &package.library,
+                &mut package.file_domain,
+                &mut package.snapshot,
+            )?;
         }
         package.snapshot.validate().map_err(bad)?;
         package.verify_domain(revalidate)?;

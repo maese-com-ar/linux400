@@ -47,6 +47,52 @@ pub(crate) struct Identity {
     groups: Vec<(u32, Option<String>)>,
 }
 impl Identity {
+    /// Rebind a single private account pair in a selective save. The caller
+    /// subsequently compares the whole result to a fresh NSS observation.
+    /// Never use this for a cold catalog or a PostgreSQL cluster archive.
+    pub(crate) fn rebind_private_pair(&mut self, profile: &str, old: u32, new: u32) -> Result<()> {
+        let invalid_pair = || invalid("Identity is not an isolated user and private group");
+        let expected = profile.to_ascii_lowercase();
+        if old == new
+            || !self.users.windows(2).all(|w| w[0].uid < w[1].uid)
+            || !self.groups.windows(2).all(|w| w[0].0 < w[1].0)
+            || self.users.iter().any(|u| {
+                u.uid == new || u.groups.contains(&new) || (u.uid != old && u.groups.contains(&old))
+            })
+            || self.groups.iter().any(|g| g.0 == new)
+        {
+            return Err(invalid_pair());
+        }
+        let user = self
+            .users
+            .iter_mut()
+            .find(|u| u.uid == old)
+            .ok_or_else(invalid_pair)?;
+        let group = self
+            .groups
+            .iter_mut()
+            .find(|g| g.0 == old)
+            .ok_or_else(invalid_pair)?;
+        if user.name.as_ref() != Some(&expected)
+            || group.1.as_ref() != Some(&expected)
+            || !user.groups.windows(2).all(|w| w[0] < w[1])
+        {
+            return Err(invalid_pair());
+        }
+        let private = user
+            .groups
+            .iter_mut()
+            .find(|id| **id == old)
+            .ok_or_else(invalid_pair)?;
+        *private = new;
+        user.uid = new;
+        group.0 = new;
+        user.groups.sort_unstable();
+        self.users.sort_unstable_by_key(|u| u.uid);
+        self.groups.sort_unstable_by_key(|g| g.0);
+        Ok(())
+    }
+
     /// Only an explicitly requested interactive recovery may rebind the
     /// volatile boot ID. Numeric maps, namespace and every NSS subject must
     /// still match. Offline formats retain their strict equality check.
@@ -843,6 +889,49 @@ pub fn restore(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selective_uid_mapping_preserves_peers_and_secondary_groups() {
+        let fixture = || Identity {
+            boot: "fixture".into(),
+            namespace: "ns".into(),
+            uid_map: "u".into(),
+            gid_map: "g".into(),
+            users: vec![
+                User {
+                    uid: 1001,
+                    name: Some("alice".into()),
+                    groups: vec![80, 1001, 8000],
+                },
+                User {
+                    uid: 1002,
+                    name: Some("bob".into()),
+                    groups: vec![80, 1002],
+                },
+            ],
+            groups: vec![
+                (80, Some("l400users".into())),
+                (1001, Some("alice".into())),
+                (1002, Some("bob".into())),
+                (8000, Some("sales".into())),
+            ],
+        };
+        let mut mapped = fixture();
+        mapped.rebind_private_pair("ALICE", 1001, 9500).unwrap();
+        assert_eq!(mapped.users[0], fixture().users[1]);
+        assert_eq!(mapped.users[1].groups, vec![80, 8000, 9500]);
+        assert_eq!(mapped.groups[3], (9500, Some("alice".into())));
+        assert!(!mapped.matches_for_save(&fixture(), true));
+        for (name, id) in [("ALICE", 1002), ("ALICE", 8000), ("BOB", 9500)] {
+            assert!(fixture().rebind_private_pair(name, 1001, id).is_err());
+        }
+        let mut shared = fixture();
+        shared.users[1].groups.insert(1, 1001);
+        assert!(shared.rebind_private_pair("ALICE", 1001, 9500).is_err());
+        let mut unrelated = fixture();
+        unrelated.groups[1].1 = Some("unrelated".into());
+        assert!(unrelated.rebind_private_pair("ALICE", 1001, 9500).is_err());
+    }
+
     #[test]
     fn client_version_must_match_the_tool_and_server_major() {
         for (version, major, other) in [("18.7", 18, 19), ("19.0", 19, 18)] {

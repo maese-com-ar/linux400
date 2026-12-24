@@ -130,6 +130,14 @@ Enter. F12 cancela. La terminal vuelve a verificar el trabajo, el perfil
 QSECOFR y la autoridad sobre el comando en el momento de confirmar.
 `PWRDWNSYS OPTION(*RESTART)` solicita el reinicio ordenado.
 
+### Recuperar un permiso después de cambiar de UID
+
+Si el mismo operador tiene un UID nuevo, verificá el nombre y los dos
+números antes de restaurar. Usá primero `DSPSAVF` con `IDENTITY(*MAPUID)`
+y `MAPUSER(perfil:anterior:nuevo)`. Seguí los
+[controles de identidad](BACKUP_RESTORE.md#recuperar-permisos-de-un-perfil-que-cambió-de-uid).
+Si se trata de otra persona, revisá las autorizaciones por separado.
+
 ## Actualizar desde rescate
 
 Con el servicio detenido y una copia `SAVSYS` verificada, seguí el

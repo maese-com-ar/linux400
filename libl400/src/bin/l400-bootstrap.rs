@@ -62,6 +62,12 @@ fn main() -> ExitCode {
         };
     }
 
+    // Provision like the authenticated service, even when a rescue or
+    // installation shell uses 0022. Never chmod an existing library.
+    unsafe {
+        let inherited = libc::umask(0o077);
+        libc::umask(inherited | 0o077);
+    }
     match bootstrap_l400_root(&root) {
         Ok(report) => {
             if !args.quiet {

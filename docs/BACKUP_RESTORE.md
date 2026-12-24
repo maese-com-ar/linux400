@@ -7,6 +7,10 @@ QSYS, el comando, la biblioteca y el área a guardar, usar F4 o la línea de
 comandos. Terminar primero la transacción del propio trabajo. Otros trabajos
 pueden seguir conectados, incluso con transacciones independientes abiertas.
 El servicio serializa el acceso al catálogo durante la operación.
+La biblioteca y el catálogo deben ser privados (modo `0700`), propiedad
+del servicio. La inicialización crea las nuevas bibliotecas privadas.
+Se conservan los permisos de bibliotecas anteriores, incluida QGPL.
+Si una de ellas no cumple el requisito, el servicio rechaza su guardado.
 
 ```text
 SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1)
@@ -76,6 +80,39 @@ con el mismo espacio de usuarios, mapas UID/GID, perfiles y grupos. Las
 herramientas en frío conservan su contrato original. La validación no
 permite cambiar propietarios ni transferir permisos a otra cuenta.
 
+### Recuperar permisos de un perfil que cambió de UID
+
+Para un operador registrado otra vez con el **mismo nombre**, cotejar
+el UID anterior en el registro de origen y el nuevo con `WRKUSRPRF`.
+En este ejemplo OPER01 pasó de 42010 a 42011. Usar la huella del archivo
+original. El propietario interactivo del servicio debe conservar *ALL sobre
+QSYS, los comandos de recuperación y la biblioteca de destino.
+
+```text
+DSPSAVF SAVF(LUN1) SHA256(huella) IDENTITY(*MAPUID) MAPUSER(OPER01:42010:42011)
+RSTOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1) SHA256(huella) IDENTITY(*MAPUID) MAPUSER(OPER01:42010:42011) CONFIRM(*YES)
+```
+
+1. Revisar el objeto, perfil y ambos UID en la consulta. Se admite un solo
+   perfil por copia, con UID y grupo primario privado de igual número entre
+   1000 y 59999. Los números anteriores deben estar libres. Se comprueba
+   la identidad de la cuenta de destino, su acceso instalado y la igualdad
+   de grupos adicionales, espacio de usuarios y mapas de identificadores.
+2. Se pueden trasladar permisos privados *USE o *CHANGE del área, un PF o
+   los PF y LF de una biblioteca de datos. Para `RSTLIB` usar los mismos
+   dos parámetros. No se reasignan propietarios, permisos de la biblioteca,
+   grupos, *ALL, *EXCLUDE, *PUBLIC ni autorizaciones por lista. Tampoco se
+   reescriben actores históricos. Una colisión impide publicar el destino.
+3. Comprobar con `DSPOBJAUT`, lectura y una operación denegada. La huella
+   corresponde siempre al archivo sin modificar. En el directorio privado
+   `.save-files`, los comprobantes `.mapuid-*` registran operador, trabajo,
+   destino, huella y asignación. Si falta el cierre `RESTORED` o figura
+   `REVIEW`, inspeccionar el estado del destino antes de volver a actuar.
+
+La restauración completa `RSTSYS` y las copias en frío mantienen sus
+identidades originales. Este procedimiento se limita a copias selectivas
+comprobadas por el servicio.
+
 ## Disco completo desde la consola de rescate
 
 Esta operación trabaja sin red y con los servicios detenidos. La copia contiene
@@ -124,7 +161,7 @@ sin reproducir su journal. La prueba aislada se activa con
 
 ### Actualización con vuelta atrás
 
-1. Para migrar de comandos 103 y catálogo SQL 7 a comandos 112 y catálogo 8,
+1. Para migrar de comandos 103 y catálogo SQL 7 a comandos 113 y catálogo 8,
    conservar la copia verificada y el disco original desconectado. Arrancar
    el medio nuevo de confianza del mismo perfil. La transición admite el
    nivel inicial 0.2.0 con PostgreSQL 19 y sin PTF cargadas o activas.

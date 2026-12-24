@@ -1,6 +1,9 @@
 # Linux/400 command matrix
 
-## Servicio instalado · catálogo 112
+## Servicio instalado · catálogo 113
+
+El catálogo 113 incorpora [cambio explícito de UID](BACKUP_RESTORE.md#recuperar-permisos-de-un-perfil-que-cambió-de-uid)
+en `DSPSAVF`, `RSTOBJ` y `RSTLIB` para un permiso privado del mismo perfil.
 
 Esta tabla distingue las rutas autenticadas de las entradas históricas de
 `l400cmd`. Los niveles describen la ruta indicada. [Guía del operador](OPERACION.md).
@@ -9,7 +12,7 @@ Esta tabla distingue las rutas autenticadas de las entradas históricas de
 | --- | --- | --- |
 | `CRTAUTL`, `DSPAUTL`, `DLTAUTL` | L2. [Lista privada en QSYS o PostgreSQL](architecture/D03B-authorization-lists.md), `DOMAIN(*DATABASE)` para PF y LF, revisión confirmada para el borrado sin destinos. | `installed_catalog_probe.py` |
 | `ADDAUTLE`, `CHGAUTLE`, `RMVAUTLE` | L2. Miembros por perfil y UID. `GRTOBJAUT` y `RVKOBJAUT` con AUTL enlazan y separan objetos. | `installed_catalog_probe.py`, `installed_authority_probe.py` |
-| `SAVOBJ`, `DSPSAVF`, `RSTOBJ` | L2. Un área permanente o PF en un archivo privado. Administrador interactivo con autoridad y SQL inactivo. SHA-256 y restauración confirmada sin reemplazo. [Procedimiento](BACKUP_RESTORE.md#área-de-datos-con-el-servicio-activo). | `installed_save_probe.py`, `installed_file_save_probe.py` |
+| `SAVOBJ`, `DSPSAVF`, `RSTOBJ` | L2. Un área permanente o PF en un archivo privado. Administrador interactivo con autoridad y SQL inactivo. SHA-256 y restauración confirmada sin reemplazo. [Procedimiento](BACKUP_RESTORE.md#área-de-datos-con-el-servicio-activo). | `installed_save_probe.py`, `installed_file_save_probe.py`, `installed_uid_probe.py` |
 | `SAVLIB`, `RSTLIB` | L2. Una [biblioteca PostgreSQL](BACKUP_RESTORE.md#archivos-y-bibliotecas-de-datos) formada por PF y LF con dependencias internas. Requiere el contenedor original vacío al restaurar. | `installed_file_save_probe.py` |
 | `DSPUSRPRF`, `CRTUSRPRF` | L2. Mostrar por USRPRF o crear por WRKUSRPRF F6 y F10. Se exige la consola de QSECOFR y *ALL sobre el comando, WRKUSRPRF y L400OPS. | `installed_services_probe.py`, `installed_profile_probe.py` |
 | `CHGUSRPRF`, `DLTUSRPRF` | L2. USRPRF, UID y CONFIRM(*YES). Cambiar STATUS(*DISABLED/*ENABLED) o contraseña local por F7. La baja lógica permanente exige un perfil previamente deshabilitado. Se conservan jobs, titularidad e historial. | `test_profiles.py`, `installed_profile_probe.py`, `installed_services_probe.py` |

@@ -2,6 +2,7 @@
 //! the root lease. Interactive commands also require a catalog writer guard.
 pub(in crate::service) mod commands;
 mod files;
+mod remap;
 use super::{Area, Kind, VALUE_ATTR, catalog};
 use crate::{
     component_backup::{CatalogEntry, ProfileBindings, observed_identity},
@@ -382,12 +383,23 @@ fn read_verified(input: &Path, expected: &str, limit: u64) -> io::Result<Vec<u8>
 }
 
 fn decode(bytes: &[u8], revalidate: bool) -> io::Result<Package> {
+    decode_authorized(bytes, revalidate, None)
+}
+
+fn decode_authorized(
+    bytes: &[u8],
+    revalidate: bool,
+    mapping: Option<&remap::Mapping>,
+) -> io::Result<Package> {
     if bytes.len() as u64 > LIMIT {
         return Err(bad("Oversized data-area save"));
     }
     let mut p: Package = serde_json::from_slice(bytes).map_err(bad)?;
     if serde_json::to_vec(&p).map_err(bad)? != bytes {
         return Err(bad("Noncanonical or ambiguous component JSON"));
+    }
+    if let Some(mapping) = mapping {
+        mapping.area(&mut p)?;
     }
     if revalidate {
         let (live, _) = observed_identity(&p.catalog, &[])?;

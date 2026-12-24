@@ -36,6 +36,7 @@ struct Selection {
     target: Option<String>,
     kind: &'static str,
     revalidate: bool,
+    mapping: Option<super::remap::Mapping>,
     sha256: Option<String>,
 }
 
@@ -88,10 +89,14 @@ fn parse(command: &str, args: &[String]) -> io::Result<Selection> {
         _ => return Err(bad(USAGE)),
     };
     let saving = matches!(command, "SAVOBJ" | "SAVLIB");
-    let revalidate = match fields.remove("IDENTITY").as_deref() {
-        None => false,
-        Some("*SAMEBOOT") if !saving => false,
-        Some("*REVALIDATE") if !saving => true,
+    let (revalidate, mapping) = match fields.remove("IDENTITY").as_deref() {
+        None => (false, None),
+        Some("*SAMEBOOT") if !saving => (false, None),
+        Some("*REVALIDATE") if !saving => (true, None),
+        Some("*MAPUID") if !saving => {
+            let value = fields.remove("MAPUSER").ok_or_else(|| bad(USAGE))?;
+            (true, Some(super::remap::Mapping::parse(&value)?))
+        }
         _ => return Err(bad(USAGE)),
     };
     let sha256 = if saving {
@@ -122,6 +127,7 @@ fn parse(command: &str, args: &[String]) -> io::Result<Selection> {
         target,
         kind,
         revalidate,
+        mapping,
         sha256,
     })
 }
@@ -181,6 +187,26 @@ impl From<Summary> for Receipt {
     }
 }
 
+fn publish<T>(
+    session: &Session,
+    command: &str,
+    selected: &Selection,
+    target: &str,
+    pin: &str,
+    action: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    let audit = selected
+        .mapping
+        .as_ref()
+        .map(|m| super::remap::Audit::begin(session, command, &selected.save, pin, target, m))
+        .transpose()?;
+    let result = action();
+    if let Some(audit) = audit {
+        audit.finish(result.is_ok())?;
+    }
+    result
+}
+
 fn process(
     session: &Session,
     command: &str,
@@ -215,6 +241,9 @@ fn process(
         same_dir(&rootfd, root)?;
         same_dir(&pinned, &dir)?;
         authorize(session, command)?;
+        if let Some(mapping) = &selected.mapping {
+            mapping.live(root)?;
+        }
         crate::service::require_component_catalog_ready(root)?;
         if crate::cancellation::requested() {
             return Err(bad("Service is stopping."));
@@ -236,23 +265,28 @@ fn process(
         };
     };
     let bytes = super::read_verified(&path, pin, files::MAX_SIZE)?;
+    let mapping = selected.mapping.as_ref();
     if bytes.starts_with(files::MAGIC) {
-        let package = files::Save::decode(&bytes, selected.revalidate)?;
+        let package = files::Save::decode(&bytes, selected.revalidate, mapping)?;
         let receipt = package.receipt(pin.clone());
         if let Some(target) = &selected.target {
             if *target != receipt.object || selected.kind != receipt.kind {
                 return Err(bad(CHECK));
             }
-            package.restore(session, selected.revalidate, recheck)?;
+            publish(session, command, selected, target, pin, || {
+                package.restore(session, selected.revalidate, recheck)
+            })?;
         }
         Ok(receipt)
     } else {
-        let package = super::decode(&bytes, selected.revalidate)?;
+        let package = super::decode_authorized(&bytes, selected.revalidate, mapping)?;
         if let Some(target) = &selected.target {
             if *target != package.area || selected.kind != "*DTAARA" {
                 return Err(bad(CHECK));
             }
-            restore_locked(root, package, pin.clone(), false, |_| recheck()).map(Receipt::from)
+            publish(session, command, selected, target, pin, || {
+                restore_locked(root, package, pin.clone(), false, |_| recheck()).map(Receipt::from)
+            })
         } else {
             super::summary(&package, pin.clone()).map(Receipt::from)
         }
@@ -273,8 +307,13 @@ pub(in crate::service) fn execute(
         "RSTOBJ" | "RSTLIB" => "Restored",
         _ => "Verified",
     };
+    let mapping = selected
+        .mapping
+        .as_ref()
+        .map(|m| format!("\nMAPUSER {}", m.description()))
+        .unwrap_or_default();
     let message = format!(
-        "{operation} {} {} ({})  SAVF({})\nSHA256 {}",
+        "{operation} {} {} ({})  SAVF({})\nSHA256 {}{mapping}",
         info.object, info.kind, info.description, selected.save, info.sha256
     );
     let mut response = Response::status("CPF0000", message);
@@ -295,6 +334,9 @@ pub(in crate::service) fn execute(
                 .into(),
             ],
         });
+        if let Some(mapping) = selected.mapping {
+            response.tables.push(mapping.table());
+        }
     }
     Ok(response)
 }
@@ -341,6 +383,62 @@ mod tests {
         );
         assert!(parse("DSPSAVF", &fields(&format!("SAVF(MON1) SHA256({pin})"))).is_ok());
         assert!(parse("DSPSAVF", &fields(&format!("{good} SHA256({pin})"))).is_err());
+    }
+
+    #[test]
+    fn mapping_requires_an_explicit_ordered_pair_on_verify_or_restore_only() {
+        let hash = "a".repeat(64);
+        let verify = format!("SAVF(FRIDAY) SHA256({hash})");
+        let restore = format!("LIB(ORDERS) {verify} CONFIRM(*YES)");
+        let pair = "IDENTITY(*MAPUID) MAPUSER(EXTUSER:42001:42002)";
+        for (command, args) in [("DSPSAVF", &verify), ("RSTLIB", &restore)] {
+            let request = parse(command, &fields(&format!("{args} {pair}"))).unwrap();
+            assert!(request.revalidate);
+            assert_eq!(
+                request.mapping.unwrap().description(),
+                "EXTUSER UID 42001 -> 42002"
+            );
+            for value in [
+                "",
+                "ROOT:1200:1201",
+                "QSECOFR:1200:1201",
+                "POSTGRES:1200:1201",
+                "*PUBLIC:1200:1201",
+                "GROUP/OTHER:1200:1201",
+                "A:0:1201",
+                "A:1200:999",
+                "A:1200:60000",
+                "A:1200:1200",
+                "A:1200:1201:1300",
+                "A:1200:+1201",
+                "A:01200:1201",
+                "A:1200:1201,A:1202:1203",
+            ] {
+                assert!(
+                    parse(
+                        command,
+                        &fields(&format!("{args} IDENTITY(*MAPUID) MAPUSER({value})"))
+                    )
+                    .is_err(),
+                    "{value}"
+                );
+            }
+            for option in [
+                "IDENTITY(*MAPUID)",
+                "MAPUSER(A:1200:1201)",
+                "IDENTITY(*REVALIDATE) MAPUSER(A:1200:1201)",
+                "IDENTITY(*MAPUID) MAPUSER(A:1200:1201) MAPUSER(B:1202:1203)",
+            ] {
+                assert!(parse(command, &fields(&format!("{args} {option}"))).is_err());
+            }
+        }
+        assert!(
+            parse(
+                "SAVLIB",
+                &fields(&format!("LIB(ORDERS) SAVF(FRIDAY) {pair}"))
+            )
+            .is_err()
+        );
     }
 
     #[test]

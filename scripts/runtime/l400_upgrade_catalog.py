@@ -16,7 +16,7 @@ from l400_system_image import require, sync_directory
 # Frozen, public command definitions from the previous 0.2.0 installation.
 # No account names, clock values, grants or object IDs enter this digest.
 PREVIOUS = (103, 173, '7254f89f1e5b37c4ed9f70632654e3ef86fbb2d8f3f3704398acabeadb332add')
-CURRENT = (112, 190, '4e8250e03c3a89d274987fe618e3a99ef9d9cec481f425adfc2cead44980914f')
+CURRENT = (113, 190, '218da63742c379939beabdb4f0fa067944e6eddd6516c052f7a1b289f3b7a925')
 COMMAND = 'user.l400.cmd.'
 DEFINITIONS = {COMMAND + field for field in ('authority', 'params', 'schema', 'status', 'text')}
 

@@ -270,6 +270,8 @@ def exercise():
         with closing(Terminal(USERS[1])) as peer:
             peer.call("STRSQL", "SELECT * FROM ordapp.stock", succeeds=False)
             check("revocation survives database and service restart", True)
+    from installed_uid_probe import exercise as uid_transfer
+    uid_transfer(runtime, Terminal, check)
 
 
 if __name__ == "__main__":

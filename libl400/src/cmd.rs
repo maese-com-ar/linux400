@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 112;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 113;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2076,8 +2076,15 @@ const SAVE_IDENTITY: CommandParameter = CommandParameter {
     name: "IDENTITY",
     type_: "CHAR",
     required: false,
-    values: "*SAMEBOOT|*REVALIDATE (unchanged mappings after IPL)",
+    values: "*SAMEBOOT|*REVALIDATE|*MAPUID (requires MAPUSER)",
     default: "*SAMEBOOT",
+};
+const SAVE_MAPPING: CommandParameter = CommandParameter {
+    name: "MAPUSER",
+    type_: "CHAR",
+    required: false,
+    values: "PROFILE:OLDUID:NEWUID for a private *USE or *CHANGE grant",
+    default: "",
 };
 const SAVE_CONFIRM: CommandParameter = CommandParameter {
     name: "CONFIRM",
@@ -4110,7 +4117,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         name: "DSPSAVF",
         text: "Verify a local save against the original SHA256 receipt",
         authority: "interactive service owner with *ALL",
-        parameters: &[SAVE_NAME, SAVE_HASH, SAVE_IDENTITY],
+        parameters: &[SAVE_NAME, SAVE_HASH, SAVE_IDENTITY, SAVE_MAPPING],
     },
     CommandMetadata {
         name: "RSTOBJ",
@@ -4122,6 +4129,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
             SAVE_NAME,
             SAVE_HASH,
             SAVE_IDENTITY,
+            SAVE_MAPPING,
             SAVE_CONFIRM,
         ],
     },
@@ -4140,6 +4148,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
             SAVE_NAME,
             SAVE_HASH,
             SAVE_IDENTITY,
+            SAVE_MAPPING,
             SAVE_CONFIRM,
         ],
     },

@@ -29,9 +29,9 @@ class CommandTransitionTests(unittest.TestCase):
         self.old = self.destination / 'GRTOBJAUT'
         self.added = self.destination / 'DSPAUTL'
         self.write(self.old, 103, b'a', b'*PUBLIC:*EXCLUDE')
-        self.write(self.template / self.old.name, 112, b'b')
-        self.write(self.template / self.added.name, 112, b'c')
-        for name, place, version in [('PREVIOUS', self.destination, 103), ('CURRENT', self.template, 112)]:
+        self.write(self.template / self.old.name, 113, b'b')
+        self.write(self.template / self.added.name, 113, b'c')
+        for name, place, version in [('PREVIOUS', self.destination, 103), ('CURRENT', self.template, 113)]:
             records = {p.name: catalog.read_entry(p) for p in place.iterdir()}
             digest = catalog.fingerprint(catalog.definitions(records))
             self.enterContext(patch.object(catalog, name, (version, len(records), digest)))

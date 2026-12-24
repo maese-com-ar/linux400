@@ -2,7 +2,7 @@
 
 La transición admitida parte de Linux/400 0.2.0 con 173 comandos de
 sistema (esquema 103) y catálogo PostgreSQL 7. El destino contiene 190
-comandos (esquema 112) y catálogo 8. Los dos medios deben corresponder
+comandos (esquema 113) y catálogo 8. Los dos medios deben corresponder
 al mismo perfil, `degraded` o `full`. La versión 0.2.0 por sí sola no
 identifica el nivel. Se cotejan las definiciones completas de los comandos.
 
