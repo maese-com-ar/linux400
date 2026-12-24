@@ -386,7 +386,9 @@ install_userspace() {
     cp "${RUNTIME_DIR}/l400-runtime-installed.sh" "${ROOTFS_DIR}/usr/local/sbin/l400-runtime-installed"
     cp "${RUNTIME_DIR}/install_linux400.sh" "${ROOTFS_DIR}/usr/local/sbin/install-linux400"
 
-    cp -r "${L400_SRC_DIR}/scripts/"* "${ROOTFS_DIR}/opt/l400/scripts/"
+    # Keep build tooling, test guests and their synthetic accounts off the medium.
+    mkdir -p "${ROOTFS_DIR}/opt/l400/scripts/runtime"
+    cp "${RUNTIME_DIR}"/*.{sh,py,json} "${ROOTFS_DIR}/opt/l400/scripts/runtime/"
     mkdir -p "${ROOTFS_DIR}/opt/l400/examples"
     cp -r "${L400_SRC_DIR}/examples/"{order_entry,order_close} "${ROOTFS_DIR}/opt/l400/examples/"
 

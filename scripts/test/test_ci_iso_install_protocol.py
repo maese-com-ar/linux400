@@ -51,6 +51,17 @@ class SerialFixture:
 
 
 class InstallationProtocolTests(unittest.TestCase):
+    def test_read_preserves_utf8_across_arbitrary_serial_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch('test_ci_iso_install.subprocess.Popen'), \
+                mock.patch('test_ci_iso_install.os.read', side_effect=[b'aplicaci\xc3', b'\xb3n']):
+            log = Path(directory) / 'install.log'
+            with Guest([], log, 'private') as guest:
+                guest.read()
+                guest.read()
+                self.assertEqual(guest.serial, 'aplicación')
+            self.assertEqual(log.read_text(), 'aplicación')
+
     def test_same_private_disk_without_iso_or_network(self):
         files = [Path('/test') / name for name in ('candidate.iso', 'code', 'vars', 'guest.qcow2')]
         install = install_arguments(*files)

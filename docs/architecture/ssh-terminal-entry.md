@@ -1,5 +1,44 @@
 # Entrada SSH a la terminal Linux/400
 
+## Instalación con operadores locales y remotos
+
+En la instalación de disco, QSECOFR define una clave para la consola.
+El asistente muestra la hora UTC. Enter conserva el reloj. Un cambio
+requiere escribir `UTC` antes de ajustar el reloj del sistema y el RTC.
+El campo de perfil admite de una a diez letras o dígitos, con una letra
+inicial. Enter sin nombre termina el alta. Cada operador recibe un UID,
+una clave local y acceso al socket del servicio mediante `l400users`.
+El grupo de aplicación se puede compartir entre operadores creados
+durante la misma instalación. Los grupos preexistentes quedan reservados.
+
+La consola principal muestra el ingreso de QSECOFR. Un operador local
+puede ingresar por las consolas virtuales tty2 a tty6. Para autorizar la
+terminal remota de un operador, pegue únicamente su clave pública
+`ssh-ed25519` y compruebe la huella. Elija una interfaz con MAC única,
+una IPv4 con prefijo y, si hace falta, la puerta de enlace. La confirmación
+`SSH` habilita el puerto 22 de esa dirección en el siguiente IPL. Anote la
+huella y la clave pública del equipo que muestra el instalador. Verifique
+esa identidad antes de aceptar la conexión desde el cliente.
+
+El supervisor prepara el acceso remoto después de validar la base y
+publicar el socket del servicio. Si faltan la interfaz o la configuración,
+la consola local sigue disponible. El SSH del producto requiere clave de
+un perfil admitido y una PTY. El comando forzado lleva a la terminal del
+producto y rechaza comandos del cliente. El perfil se obtiene del UID ya
+autenticado, nunca del texto de la conexión. El servicio verifica a su vez
+las credenciales del proceso. La barra muestra perfil, biblioteca, prefijo
+del trabajo y estado efectivo. `SIGNOFF` cierra la conexión. Cada ingreso
+inicia otro trabajo. Ninguna cuenta remota obtiene UID 0.
+
+El ensayo `scripts/test/test_ci_iso_install.py --terminal-pair` agrega dos
+sesiones simultáneas desde un segundo invitado sin disco. Sólo los invitados
+comparten un par de sockets anónimos. No hay interfaces TAP, reenvío al
+host ni servidor externo. El invitado instalado arranca desde UEFI y el
+cliente carga claves efímeras en memoria. Los registros de ambos arranques
+identifican la clave pública del equipo, dimensiones y trabajos.
+
+## Antecedentes y alcance
+
 Actualización 23/10/2026: [R16/R17 fueron diferidos por el usuario](../plan/future-client-features.md). El100% de Code for IBM i oficial y TN5250 TCP/IP real son features futuros, fuera del cierre de la versión actual. Este documento conserva el **perfil SSH interactivo vigente**, con rechazo de exec/SFTP/shell. La futura extensión exige otros canales y cliente tn5250; esas decisiones de arquitectura/acceso siguen abiertas y no se activan ahora. La evidencia SSH/TUI siguiente no prueba TN5250.
 
 Decisión de Andrés, 2026-10-10T14:26:51.868Z: experiencia tipo5250 por SSH,

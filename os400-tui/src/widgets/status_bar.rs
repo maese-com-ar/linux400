@@ -11,8 +11,7 @@ use crate::style::*;
 
 /// A global status bar displayed at the bottom of every screen.
 ///
-/// Shows system name, user, current library, job ID, enforcement mode,
-/// and the last CPF message. Modeled after the 5250 status line.
+/// Shows the authenticated job, enforcement mode and last CPF message.
 pub struct StatusBar {
     session: SessionContext,
 }
@@ -30,11 +29,21 @@ impl StatusBar {
         let mode_label = mode.label();
 
         let mode = format!("{mode_label:>8}");
+        let identity = state
+            .runtime_job_id
+            .as_ref()
+            .map(|job| {
+                format!(
+                    "{:.10}/{:.10} {:.8}  ",
+                    state.user_profile, state.current_library, job
+                )
+            })
+            .unwrap_or_default();
         let message = state.last_message.as_deref().unwrap_or("");
-        let available = usize::from(area.width).saturating_sub(mode.len() + 3);
+        let available = usize::from(area.width).saturating_sub(mode.len() + 3 + identity.len());
         let text: String = message.chars().take(available).collect();
         let spans = vec![Span::styled(
-            format!(" {text:<available$}  {mode}"),
+            format!(" {identity}{text:<available$}  {mode}"),
             STYLE_STATUS_BAR,
         )];
         frame.render_widget(

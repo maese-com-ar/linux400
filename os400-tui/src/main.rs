@@ -91,7 +91,11 @@ where
     T: ratatui::backend::Backend,
     T::Error: std::error::Error + Send + Sync + 'static,
 {
-    let mut app = os400_tui::App::new();
+    let mut app = match std::env::args_os().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => os400_tui::App::new(),
+        [flag] if flag == "--account-terminal" => os400_tui::App::installed_account()?,
+        _ => anyhow::bail!("Invalid terminal arguments."),
+    };
     app.run(terminal)?;
     Ok(())
 }

@@ -127,6 +127,9 @@ impl SessionContext {
     pub fn sign_on(&self, user_profile: &str) -> Result<(), String> {
         if self.uses_runtime() {
             let response = self.execute_runtime("SESSION", &[])?;
+            if !response.succeeded() {
+                return Err("Runtime refused the session.".into());
+            }
             let info = response.session.ok_or("Runtime omitted session identity")?;
             if info.uid != l400::identity::current_uid()
                 || !info.profile.eq_ignore_ascii_case(user_profile)

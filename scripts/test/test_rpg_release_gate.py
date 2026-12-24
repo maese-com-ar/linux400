@@ -244,7 +244,36 @@ if [[ "$L400_RELEASE_GATE" == all ]]; then
  "serial_sha256":{"install.log":"$sum","installed-boot.log":"$sum","installed-reopen.log":"$sum"},
  "completed_stages":["install","create","retrieve"]}
 EOF
+    python3 - "$evidence" <<'CLIENT'
+import hashlib, json, os, sys
+from pathlib import Path
+directory = Path(sys.argv[1])
+receipt = directory / 'summary.json'
+report = json.loads(receipt.read_text())
+def record(name, text):
+    (directory / name).write_text(text)
+    report['serial_sha256'][name] = hashlib.sha256(text.encode()).hexdigest()
+key = 'ssh-ed25519 ' + 'A' * 68
+record('install.log', f'Clave de host: {key} Linux400\n')
+sessions = report['terminal_sessions'] = {}
+for index, stage in enumerate(['create', 'retrieve']):
+    jobs = dict(operone=f'{index}0000001', opertwo=f'{index}0000002')
+    if os.environ.get('FAKE_DEFECT') == 'reused-job':
+        jobs['opertwo'] = jobs['operone']
+    data = dict(jobs=jobs, denied=['different-key', 'admin', 'no-pty', 'exec'],
+                dimensions=['80x24', '132x27'], permitted_marker=None if index else report['dtaara_marker'])
+    lines = []
+    for name, size in zip(jobs, data['dimensions']):
+        lines.extend([f'PASS {name} {size} {jobs[name]}', f'PASS QTEMP isolation and object authority {name}',
+                      f'PASS help, return, SESSION, signoff {name}'])
+    record(f'ssh-{stage}.log', '\n'.join(lines + ['L400-SSH-OK ' + json.dumps(data), '']))
+    sessions[stage] = dict(data, server_key_hash=hashlib.sha256(key.encode()).hexdigest())
+receipt.write_text(json.dumps(report, separators=(',', ':')) + '\n')
+CLIENT
     case "${FAKE_DEFECT:-}" in
+        missing-ssh) rm "$evidence/ssh-create.log" ;;
+        changed-ssh) echo altered >> "$evidence/ssh-retrieve.log" ;;
+        wrong-key) sed -i 's/"server_key_hash":"/"server_key_hash":"0/' "$evidence/summary.json" ;;
         missing) rm "$evidence/summary.json" ;;
         interrupted) sed -i 's/,"retrieve"//' "$evidence/summary.json" ;;
         altered) echo changed >> "$L400_RC_ISO_PATH" ;;
@@ -339,7 +368,7 @@ exit "${FAKE_GATE_STATUS:-0}"
 
     def test_altered_iso_or_incomplete_install_receipt_never_qualifies(self):
         for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
-                       "duplicate-marker", "wrong-report"):
+                       "duplicate-marker", "wrong-report", "missing-ssh", "changed-ssh", "wrong-key", "reused-job"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 result = self.run_wrapper(self.environment(root, FAKE_DEFECT=defect))

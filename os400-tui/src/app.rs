@@ -76,6 +76,7 @@ pub struct App {
     current_screen_id: ScreenId,
     current_screen_data: Option<String>,
     should_exit: bool,
+    account_terminal: bool,
     help_visible: bool,
     /// Navigation stack for back-navigation (LIFO).
     /// Each entry records the screen we came from and the data it was created with.
@@ -104,10 +105,52 @@ impl App {
             current_screen_id: screen_id,
             current_screen_data: None,
             should_exit: false,
+            account_terminal: false,
             help_visible: false,
             nav_stack: Vec::new(),
             session: SessionContext::new(std::process::id() as u64),
         }
+    }
+
+    /// getty/login or sshd has already changed to the enrolled operator's UID.
+    /// Never select a profile from an environment variable or a client argument.
+    pub fn installed_account() -> Result<Self> {
+        let uid = l400::identity::current_uid();
+        anyhow::ensure!(
+            uid >= 1000
+                && uid == unsafe { libc::getuid() }
+                && std::fs::read_to_string("/etc/l400/installed")? == "installed-pg19\n"
+                && l400::identity::current_groups()?
+                    .iter()
+                    .any(|g| g == "L400USERS"),
+            "An enrolled operator is required."
+        );
+        let account =
+            l400::identity::user_name(uid)?.ok_or_else(|| anyhow::anyhow!("Unknown operator."))?;
+        let mut app = Self::new();
+        app.open_account(&account)?;
+        Ok(app)
+    }
+
+    fn open_account(&mut self, account: &str) -> Result<()> {
+        anyhow::ensure!(
+            self.current_screen_id == ScreenId::SignOn
+                && self.session.uses_runtime()
+                && (1..=10).contains(&account.len())
+                && account.as_bytes()[0].is_ascii_lowercase()
+                && account
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                && !matches!(account, "qsecofr" | "root"),
+            "Invalid terminal or profile."
+        );
+        self.switch_screen(ScreenId::MainMenu, Some(account.to_ascii_uppercase()));
+        anyhow::ensure!(
+            self.current_screen_id == ScreenId::MainMenu,
+            "Runtime refused the operator identity."
+        );
+        self.account_terminal = true;
+        Ok(())
     }
 
     pub fn run<T>(&mut self, terminal: &mut Terminal<T>) -> Result<()>
@@ -342,6 +385,10 @@ impl App {
         if next == ScreenId::SignOn {
             self.session.sign_off();
             self.nav_stack.clear();
+            if self.account_terminal {
+                self.should_exit = true;
+                return;
+            }
         }
 
         let mut target = next;
@@ -730,6 +777,34 @@ mod tests {
                 library_list: vec!["QTEMP".into(), "QGPL".into(), "QSYS".into()],
             }),
             ..crate::screens::job_test_support::status("CPF0000", message)
+        }
+    }
+
+    #[test]
+    fn installed_account_is_bound_to_the_session_and_exits_on_signoff() {
+        use crate::screens::job_test_support::server;
+        for profile in ["operone", "opertwo"] {
+            let mut reply = session_response("Session context");
+            reply.session.as_mut().unwrap().profile = "OPERONE".into();
+            let (_dir, session, worker) = server(vec![reply]);
+            let mut app = App::new();
+            app.session = session;
+            for denied in ["root", "qsecofr", "bad/profile", "", "1", "toolongname"] {
+                assert!(app.open_account(denied).is_err());
+            }
+            let accepted = app.open_account(profile);
+            if profile == "operone" {
+                accepted.unwrap();
+                assert_eq!(app.current_screen_id, ScreenId::MainMenu);
+                assert_eq!(app.session.snapshot().user_profile, "OPERONE");
+                app.switch_screen(ScreenId::SignOn, None);
+                assert!(app.should_exit);
+            } else {
+                assert!(accepted.is_err());
+                assert_eq!(app.current_screen_id, ScreenId::SignOn);
+            }
+            assert!(app.session.snapshot().runtime_job_id.is_none());
+            assert_eq!(worker.join().unwrap()[0].command, "SESSION");
         }
     }
 

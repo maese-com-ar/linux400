@@ -34,12 +34,18 @@ imágenes por digest y los paquetes estables de la distribución.
   espacio de usuario. La construcción eBPF con nightly es independiente.
 - Alpine 3.25.1, GnuCOBOL 3.2 y PostgreSQL 19.0. La imagen de prueba inicial
   usó el paquete Rust de Alpine 1.100.1. El SDK oficial 1.101.0 tiene un
-  triple distinto, `x86_64-unknown-linux-musl`. Recompilar las bibliotecas de
-  RPG y el productor con el mismo SDK que se instala.
+  triple distinto, `x86_64-unknown-linux-musl`. El 24 de diciembre se
+  recompilaron productor y bibliotecas de RPG con el SDK oficial. Pasaron
+  `scripts/build/rpg_native.sh build` y `gate` sobre el mismo paquete.
   La copia lógica identifica la versión principal del servidor y exige que
   herramientas, origen y destino coincidan. Se probó también con 18.7.
   Las imágenes de ensayos están identificadas en
   `scripts/test/fixture_images.py` y `scripts/test/test_private_pg_lifetime.sh`.
+- [OpenSSH 10.6_p2-r0](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/openssh)
+  coincide con el paquete del índice firmado de Alpine v3.25, comprobado el
+  24 de diciembre. El [perfil de terminal](architecture/ssh-terminal-entry.md)
+  usa el cliente, el servidor y `ssh-keygen` del medio. No requiere un servicio
+  SSH en el anfitrión de las pruebas.
 
 ## 2026-12-23 · Rust 1.100.1 y Aya eBPF 0.3.0
 

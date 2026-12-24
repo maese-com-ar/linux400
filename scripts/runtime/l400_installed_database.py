@@ -165,6 +165,9 @@ def request_stop(_signal, _frame):
 
 
 def supervise(account):
+    # Only load the system-owned siblings, never the caller's working directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import l400_installed_access
     config = Path('/') / ETC
     check_directory(config)
     if ((RUN / 'boot-mode').read_text().strip() != 'installed'
@@ -182,8 +185,6 @@ def supervise(account):
     profile = read_config(Path('/opt/l400/profile'), private=False).strip()
     storage = nullcontext()
     if profile == 'artifact_profile=full':
-        # -I excludes the working directory. Resolve the system-owned sibling.
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
         import l400_installed_storage
         storage = l400_installed_storage.installed()
         command += ['--kernel-status', RUN / 'loader-status', '--job-cgroups']
@@ -198,6 +199,7 @@ def supervise(account):
         child = subprocess.Popen(command, cwd='/', stdin=subprocess.DEVNULL,
                                  env=dict(ENV, L400_ROOT='/l400', L400_RUN_DIR=str(RUN),
                                           L400_LIB_PATH='/lib/l400', L400_ZFS_CREATE_DATASETS='0'))
+        listener = None
         try:
             published = False
             while (not stopping and not (RUN / "stopping").exists()
@@ -211,11 +213,19 @@ def supervise(account):
                     if stat.S_IMODE(info.st_mode) == 0o660:
                         os.chown(endpoint, 0, group, follow_symlinks=False)
                         published = True
+                        listener = l400_installed_access.start()
+                if listener and listener.poll() is not None:
+                    print('SSH detenido. Revise /run/l400/runtime.log desde la consola.', flush=True)
+                    listener = None
                 time.sleep(.2)
             if not stopping and not (RUN / "stopping").exists():
                 raise RuntimeError('Installed runtime, kernel policy or PostgreSQL stopped')
         finally:
-            stop(child, signal.SIGTERM)
+            try:
+                if listener:
+                    stop(listener, signal.SIGTERM)
+            finally:
+                stop(child, signal.SIGTERM)
 
 
 def main():

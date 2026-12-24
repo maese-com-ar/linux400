@@ -60,6 +60,15 @@ def provision():
 
 
 def enroll():
+    existing = {item.pw_name: item for item in pwd.getpwall() if item.pw_name in USERS}
+    if existing:
+        terminals = grp.getgrnam("l400users").gr_mem
+        if set(existing) != set(USERS) or not all(
+            item.pw_uid >= 1000 and item.pw_gid != 0 and item.pw_shell == "/usr/local/bin/l400-session"
+            and item.pw_name in terminals for item in existing.values()
+        ):
+            raise RuntimeError("Unexpected terminal enrollment")
+        return
     for index, user in enumerate(USERS, start=1001):
         subprocess.run(["adduser", "-D", "-H", "-s", "/usr/local/bin/l400-session",
                         "-u", str(index), user], check=True)
@@ -175,7 +184,7 @@ def concurrent_orders():
           closing(Terminal(USERS[1])) as two, ThreadPoolExecutor(max_workers=2) as pool):
         jobs = [uuid.UUID(t.info["job_id"]).hex for t in (one, two)]
         actors = [one.info["uid"], two.info["uid"]]
-        check("different UID and job per operator", actors == [1001, 1002] and len(set(jobs)) == 2)
+        check("different UID and job per operator", min(actors) >= 1000 and len(set(actors)) == len(set(jobs)) == 2)
         query = "SELECT qty FROM ordapp.stock WHERE sku='TAPE'"
         check("both operators see the starting stock", all(rows(t, query) == [["100"]] for t in (one, two)))
         owner.call("STRCMTCTL")

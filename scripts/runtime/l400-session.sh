@@ -31,6 +31,12 @@ fi
 
 # SSH and installed terminals never bootstrap a catalog or fall back to a shell.
 if [ "$installed" = 1 ] || [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINAL_COMMAND:-}" ]; then
+    # A configured sshd invokes the login shell with this fixed ForceCommand.
+    # An actual client command is still rejected below, even when identical.
+    if [ "$installed" = 1 ] && [ -n "${SSH_CONNECTION:-}" ] &&
+       [ "$#" = 2 ] && [ "$1" = -c ] && [ "$2" = /usr/local/bin/l400-session ]; then
+        shift 2
+    fi
     if [ "$#" -ne 0 ] || [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
         echo "Linux/400: esta conexión sólo admite la terminal del producto." >&2
         exit 1
@@ -71,6 +77,12 @@ if [ "$installed" = 1 ] || [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINA
     export L400_TUI_ACTIVE=1
     # exec preserves the SSH UID and closes the connection on exit/failure.
     # L400_NO_TUI and local rescue options cannot select a shell here.
+    if [ "$installed" = 1 ]; then
+        if [ "$(id -u)" != 0 ]; then
+            exec "${os400_tui_bin}" --account-terminal
+        fi
+        [ -z "${SSH_CONNECTION:-}${SSH_CLIENT:-}" ] || exit 1
+    fi
     exec "${os400_tui_bin}"
 fi
 

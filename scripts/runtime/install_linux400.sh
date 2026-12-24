@@ -609,6 +609,10 @@ install_admin_password() {
     unset l400_admin_hash
 }
 
+provision_terminals() {
+    /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_installed_access.py "$TARGET_MNT"
+}
+
 provision_database() {
     info "Inicializando la base de datos y los compiladores del sistema..."
     /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_installed_database.py provision "$TARGET_MNT"
@@ -710,6 +714,7 @@ main() {
     trap cleanup_mounts EXIT
     copy_rootfs
     install_admin_password
+    provision_terminals
     bootstrap_l400_root
     provision_database
     install_boot_assets

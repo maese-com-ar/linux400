@@ -2,6 +2,8 @@
 """Offline x86_64 UEFI install, two disk boots and persistent DTAARA and PostgreSQL records."""
 
 import argparse
+import codecs
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -32,7 +34,39 @@ def catalog_guid(serial):
     return guids[0]
 
 
-def verify_receipt(work, iso, digest, commit, require_kernel=False):
+def verify_terminals(work, report):
+    public, = re.findall(r'Clave de host: (ssh-ed25519 [a-zA-Z0-9/+]{68}) Linux400',
+                         (work / 'install.log').read_text())
+    sessions = report['terminal_sessions']
+    if set(sessions) != {'create', 'retrieve'}:
+        raise ValueError('Expected SSH evidence from both boots')
+    seen = set()
+    for stage, expected_marker in [('create', report['dtaara_marker']), ('retrieve', None)]:
+        log = work / f'ssh-{stage}.log'
+        text = log.read_text().replace('\r', '')
+        if (report['serial_sha256'][log.name] != hashlib.sha256(log.read_bytes()).hexdigest()
+                or text.count('L400-SSH-OK ') != 1 or 'L400-SSH-FAIL' in text):
+            raise ValueError('Missing or changed SSH client trace')
+        summary = json.loads(text.split('L400-SSH-OK ')[1].splitlines()[0])
+        jobs = summary['jobs']
+        if (summary['dimensions'] != ['80x24', '132x27']
+                or summary['denied'] != ['different-key', 'admin', 'no-pty', 'exec']
+                or summary['permitted_marker'] != expected_marker
+                or set(jobs) != {'operone', 'opertwo'}
+                or sessions[stage]['server_key_hash'] != hashlib.sha256(public.encode()).hexdigest()
+                or any(sessions[stage][key] != value for key, value in summary.items())):
+            raise ValueError('Missing enrollment, terminal or authority checks')
+        for name, size in zip(('operone', 'opertwo'), summary['dimensions']):
+            job = jobs[name]
+            if (not re.fullmatch('[0-9a-fA-F]{8}', job) or job in seen
+                    or any(text.splitlines().count(line) != 1 for line in [
+                        f'PASS {name} {size} {job}', f'PASS QTEMP isolation and object authority {name}',
+                        f'PASS help, return, SESSION, signoff {name}'])):
+                raise ValueError('Missing or reused operator job')
+            seen.add(job)
+
+
+def verify_receipt(work, iso, digest, commit, require_kernel=False, require_terminals=False):
     report = json.loads((work / 'summary.json').read_text())
     if (report.get('status') != 'passed'
             or report.get('iso_path') != str(iso)
@@ -50,6 +84,8 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False):
         if name != 'install.log' and (require_kernel or report.get('catalog_pool_guid')):
             if catalog_guid((work / name).read_text()) != report.get('catalog_pool_guid'):
                 raise ValueError("Installed ZFS pool identity changed")
+    if require_terminals or 'terminal_sessions' in report:
+        verify_terminals(work, report)
 
 
 def install_arguments(iso, firmware, variables, disk):
@@ -67,10 +103,13 @@ def disk_only_arguments(iso, firmware, variables, disk):
 
 
 class Guest:
-    def __init__(self, args, log, password):
+    def __init__(self, args, log, password, pass_fds=()):
         self.args = args
         self.log = log
         self.password = password
+        self.secrets = [password]
+        self.pass_fds = pass_fds
+        self.decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
         self.serial = ''
 
     def __enter__(self):
@@ -78,7 +117,7 @@ class Guest:
         try:
             self.process = subprocess.Popen(
                 self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, bufsize=0)
+                stderr=subprocess.STDOUT, bufsize=0, pass_fds=self.pass_fds)
         except BaseException:
             self.stream.close()
             raise
@@ -98,12 +137,15 @@ class Guest:
             self.process.stdout.close()
             # Redact across split serial reads, including failure paths.
             with self.stream:
-                self.stream.write(self.serial.replace(self.password, '[redacted]').encode())
+                protected = self.serial
+                for secret in self.secrets:
+                    protected = protected.replace(secret, '[redacted]')
+                self.stream.write(protected.encode())
 
     def read(self):
         data = os.read(self.process.stdout.fileno(), 65536)
-        self.serial += data.decode('utf-8', errors='replace')
-        if self.password in self.serial:
+        self.serial += self.decoder.decode(data, final=not data)
+        if any(secret in self.serial for secret in self.secrets):
             raise RuntimeError('Guest echoed the disposable account password')
         if len(self.serial) > 2 * 1024 * 1024:
             raise RuntimeError('Guest serial exceeded 2MiB')
@@ -157,7 +199,7 @@ def runtime_command(guest, command, expected, row=None):
     guest.see('return to main menu', lambda text: stage_visible(text, 'menu'), 30)
 
 
-def installed_session(guest, marker, sql_marker, create, observed):
+def installed_session(guest, marker, sql_marker, create, observed, exercise=None):
     guest.see('installed sign-on', lambda text: stage_visible(text, 'sign-on'))
     guest.send(f'QSECOFR\t{guest.password}\r'.encode('ascii'))
     guest.see('installed main menu', lambda text: stage_visible(text, 'menu'), 60)
@@ -178,6 +220,8 @@ def installed_session(guest, marker, sql_marker, create, observed):
     runtime_command(guest, "RUNSQL SQL('SELECT trim(data) AS val FROM qgpl.rcsql')",
                     'Query completed', sql_marker)
     observed('SQL returned the record marker on ' + ('first boot' if create else 'disk-only restart'))
+    if exercise:
+        exercise()
     guest.send(b'PWRDWNSYS\r')
     guest.see('poweroff confirmation', lambda text: 'Confirm power down of Linux/400?' in visible_text(text), 30)
     guest.send(b'\r')
@@ -188,6 +232,8 @@ def installed_session(guest, marker, sql_marker, create, observed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--accel', choices=('tcg', 'kvm'), default='tcg')
+    parser.add_argument('--terminal-pair', action='store_true',
+                        help='Two simultaneous SSH sessions from another isolated QEMU guest')
     parser.add_argument('--iso', type=Path, required=True)
     parser.add_argument('--iso-sha256', required=True)
     parser.add_argument('--verify-only', action='store_true', help='Recheck existing evidence without booting')
@@ -204,7 +250,7 @@ def main():
     iso = args.iso.resolve(strict=True)
     verify_digest(iso, args.iso_sha256)
     if args.verify_only:
-        verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit, args.require_kernel)
+        verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit, args.require_kernel, args.terminal_pair)
         return
     firmware = args.firmware_dir.resolve() / 'OVMF_CODE_4M.fd'
     template = args.firmware_dir.resolve() / 'OVMF_VARS_4M.fd'
@@ -238,6 +284,7 @@ def main():
         evidence['checks'].append(label)
         print(label, flush=True)
 
+    resources = ExitStack()
     try:
         subprocess.run(['qemu-img', 'create', '-f', 'qcow2', str(disk), '16G'],
                        check=True, timeout=15, capture_output=True)
@@ -245,8 +292,13 @@ def main():
         disk_only = disk_only_arguments(iso, firmware, variables, disk)
         for command in (install, disk_only):
             command[command.index('-accel') + 1] = args.accel
-        evidence.update(install_argv=install, disk_only_argv=disk_only)
-        with Guest(install, work / 'install.log', password) as guest:
+        pair = None
+        if args.terminal_pair:
+            from installed_terminal_link import TerminalLink
+            pair = TerminalLink(resources, work, iso, args.accel)
+        with (pair.server(install, work / 'install.log', password)
+              if pair else Guest(install, work / 'install.log', password)) as guest:
+            evidence['install_argv'] = guest.args
             guest.see('GRUB install entry', lambda text: 'Linux/400 Install' in text, 90)
             guest.send(b'\x1b[B\x1b[B\r')
             guest.see('disk selection', lambda text: 'Linux/400 Installation Manager' in text
@@ -262,6 +314,15 @@ def main():
             for prompt in ('Nueva clave QSECOFR: ', 'Confirmar clave QSECOFR: '):
                 guest.see(prompt, lambda text: prompt in text, 30)
                 guest.send((password + '\r').encode('ascii'))
+            guest.see('installer clock', lambda text: '(AAAA-MM-DD hh:mm:ss o Enter): ' in text)
+            guest.send(b'\r')
+            if pair:
+                pair.enroll(guest)
+                observed('Provisioned two separate operator profiles and pinned the SSH host key')
+            else:
+                guest.see('operator enrollment', lambda text: 'Perfil de operador (Enter para terminar): ' in text)
+                guest.send(b'\r')
+                guest.see('no SSH by default', lambda text: 'Acceso remoto desactivado.' in text)
             guest.see('successful install and power-off menu',
                       lambda text: '=== Linux/400 instalado ===' in text
                       and 'Instalacion completada.' in text and '[P]oweroff' in text)
@@ -272,8 +333,26 @@ def main():
 
         evidence['completed_stages'].append('install')
         for stage, logfile in [('create', 'installed-boot.log'), ('retrieve', 'installed-reopen.log')]:
-            with Guest(disk_only, work / logfile, password) as guest:
-                installed_session(guest, marker, sql_marker, stage == 'create', observed)
+            with (pair.server(disk_only, work / logfile, password)
+                  if pair else Guest(disk_only, work / logfile, password)) as guest:
+                evidence['disk_only_argv'] = guest.args
+                evidence[stage + '_argv'] = guest.args
+                def exercise():
+                    # Finish the record/SQL application before changing authorities.
+                    guest.send(b'SIGNOFF\r')
+                    guest.see('end data job', lambda text: stage_visible(text, 'sign-on'), 30)
+                    guest.send(f'QSECOFR\t{password}\r'.encode('ascii'))
+                    guest.see('new authority job', lambda text: stage_visible(text, 'menu'), 60)
+                    action, level = ('GRTOBJAUT', '*USE') if stage == 'create' else ('RVKOBJAUT', '*ALL')
+                    runtime_command(guest, f'{action} OBJ(QGPL/RCBOOT) OBJTYPE(*DTAARA) USER(OPERONE) AUT({level})',
+                                    'Object authorities changed')
+                    evidence.setdefault('terminal_sessions', {})[stage] = pair.exercise(stage)
+                    expected = marker if stage == 'create' else None
+                    if evidence['terminal_sessions'][stage]['permitted_marker'] != expected:
+                        raise RuntimeError('Unexpected remote object authority or data')
+                    observed(f'SSH 80x24 and 132x27 independent sessions on {stage} boot')
+
+                installed_session(guest, marker, sql_marker, stage == 'create', observed, exercise if pair else None)
                 if args.require_kernel:
                     guid = catalog_guid(guest.serial)
                     if evidence.setdefault('catalog_pool_guid', guid) != guid:
@@ -283,11 +362,14 @@ def main():
         verify_digest(iso, args.iso_sha256)
         evidence['serial_sha256'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                      for p in work.glob('*.log')}
+        if pair:
+            verify_terminals(work, evidence)
         evidence['status'] = 'passed'
     except Exception as error:
         evidence['error'] = str(error)
         raise
     finally:
+        resources.close()
         (work / 'summary.json').write_text(json.dumps(evidence, indent=2) + '\n')
 
 

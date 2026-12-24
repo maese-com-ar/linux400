@@ -24,6 +24,7 @@ require_device() { :; }
 cat() { [ "$1" = /opt/l400/profile ] && echo "$TEST_PROFILE"; }
 read_admin_password() { echo ASK_PASSWORD; }
 install_admin_password() { :; }
+provision_terminals() { :; }
 resolve_parts() { EFI_PART=/dev/TESTONLY1; ROOT_PART=/dev/TESTONLY2; }
 format_parts() { :; }
 mount_target() { :; }
