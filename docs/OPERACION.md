@@ -96,6 +96,24 @@ DLTAUTL AUTL(VENTAS) REV(5) CONFIRM(*YES)
 Volvé a comprobar el acceso efectivo. Puede existir un permiso privado,
 de grupo o público. Consultá la [precedencia y los límites de las listas](architecture/D03B-authorization-lists.md).
 
+Para archivos PF o LF del servicio SQL, agregá `DOMAIN(*DATABASE)` a
+cada operación de lista y calificá el archivo. Por ejemplo
+
+```text
+CRTAUTL AUTL(PEDIDOS) DOMAIN(*DATABASE)
+ADDAUTLE AUTL(PEDIDOS) DOMAIN(*DATABASE) USER(OPER01) AUT(*USE) REV(1)
+GRTOBJAUT OBJ(VENTAS/CAB) OBJTYPE(*FILE) AUTL(PEDIDOS) DOMAIN(*DATABASE)
+DSPAUTL AUTL(PEDIDOS) DOMAIN(*DATABASE)
+DSPOBJAUT OBJ(VENTAS/CAB) OBJTYPE(*FILE)
+```
+
+Podés hacerlo en el mismo trabajo que usaste para SQL. Si la transacción
+sigue abierta, revisá los cambios y decidí si corresponde `COMMIT` o
+`ROLLBACK` antes de administrar objetos, colas y autorizaciones.
+
+Antes de reducir permisos, coordiná con el operador. El servicio cerrará
+las sesiones SQL afectadas y se perderán sus cambios sin confirmar.
+
 ### Revisar soporte y apagar
 
 En la consola de QSECOFR, `GO PROBLEM`, opción 6, o

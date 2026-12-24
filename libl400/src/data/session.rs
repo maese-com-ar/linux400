@@ -119,6 +119,12 @@ pub(crate) trait JobSession: CatalogLookup + Send {
             "Shared data commands unsupported; not sent",
         ))
     }
+    fn authorization_list(
+        &self,
+        _request: &crate::service::catalog::autl::database::Request,
+    ) -> Result<CommandOutput> {
+        Err(super::Error::Invalid("Database lists unavailable".into()))
+    }
     fn manages_authority(&self, raw: &str) -> Result<bool>;
     fn embedded_exchange(&mut self, request: wire::Request, library: &str) -> wire::Envelope;
     fn catalog_rows(&self, library: &str, filter: &str) -> Result<Vec<CatalogRow>>;

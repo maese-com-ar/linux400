@@ -21,6 +21,12 @@ impl Engine for Database {
     }
 }
 impl JobSession for Job {
+    fn authorization_list(
+        &self,
+        request: &crate::service::catalog::autl::database::Request,
+    ) -> Result<CommandOutput> {
+        Job::authorization_list(self, request)
+    }
     fn close(&mut self) -> Result<()> {
         Job::close(self)
     }

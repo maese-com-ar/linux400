@@ -112,7 +112,7 @@ def exercise(owner, factory, runtime, database, password, run, admin, check, art
         with os.fdopen(fd, "wb") as stream:
             subprocess.run(["docker", "exec", runtime, "cat", package + "/" + filename], stdout=stream, stderr=subprocess.PIPE, check=True)
     assert hashlib.sha256((artifacts / "database.dump").read_bytes()).hexdigest() == manifest["archive_sha256"]
-    check("PostgreSQL backup records one snapshot catalog7 structure and all table digests", manifest["catalog"] == 7 and len(manifest["archive_sha256"]) == 64 and len(manifest["tables"]) > 10)
+    check("PostgreSQL backup records one snapshot catalog8 structure and all table digests", manifest["catalog"] == 8 and len(manifest["archive_sha256"]) == 64 and len(manifest["tables"]) > 10)
 
     def failure(*args, contains):
         result = subprocess.run(["docker", "exec", runtime, cli, *args], capture_output=True, text=True, timeout=120)

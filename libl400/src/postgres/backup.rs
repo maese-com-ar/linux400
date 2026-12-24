@@ -240,6 +240,49 @@ fn session(tx: &mut ::postgres::Transaction<'_>) -> Result<()> {
     tx.batch_execute("SET LOCAL search_path=pg_catalog; SET LOCAL TimeZone='UTC'; SET LOCAL DateStyle='ISO,YMD'; SET LOCAL extra_float_digits=3; SET LOCAL bytea_output='hex'; SET LOCAL intervalstyle='postgres'; SET LOCAL statement_timeout=30000; SET LOCAL lock_timeout=5000")?;
     Ok(())
 }
+fn catalog_identity(tx: &mut ::postgres::Transaction<'_>, catalog: i32) -> Result<Identity> {
+    let mut uids = Vec::new();
+    for row in tx.query(
+        "SELECT owner_uid FROM l400_catalog.objects
+         UNION SELECT subject_id FROM l400_catalog.authorities WHERE kind='USER'",
+        &[],
+    )? {
+        uids.push(
+            u32::try_from(row.get::<_, i64>(0)).map_err(|_| invalid("Invalid authority UID"))?,
+        );
+    }
+    if catalog == 8 {
+        for row in tx.query(
+            "SELECT DISTINCT uid, profile FROM l400_catalog.list_users
+             UNION SELECT owner_uid, NULL FROM l400_catalog.authorization_lists",
+            &[],
+        )? {
+            let uid = u32::try_from(row.get::<_, i64>(0))
+                .map_err(|_| invalid("Invalid database list UID"))?;
+            if let Some(profile) = row.get::<_, Option<String>>(1)
+                && !crate::identity::user_name(uid)?
+                    .is_some_and(|name| name.to_ascii_uppercase() == profile)
+            {
+                return Err(invalid("Stale authorization list profile and UID"));
+            }
+            uids.push(uid);
+        }
+    }
+    uids.push(unsafe { libc::geteuid() });
+    uids.sort_unstable();
+    uids.dedup();
+    let gids = tx
+        .query(
+            "SELECT DISTINCT subject_id FROM l400_catalog.authorities
+         WHERE kind='GROUP' ORDER BY subject_id",
+            &[],
+        )?
+        .iter()
+        .map(|r| u32::try_from(r.get::<_, i64>(0)).map_err(|_| invalid("Invalid authority GID")))
+        .collect::<Result<Vec<_>>>()?;
+    identity(&uids, &gids)
+}
+
 fn structure(tx: &mut ::postgres::Transaction<'_>) -> Result<Vec<Definition>> {
     if extra_state(tx)? {
         return Err(invalid(
@@ -579,20 +622,17 @@ pub fn capture(
             &[],
         )?
         .get(0);
-    if catalog != 7 {
-        return Err(invalid("Backup requires catalog7; no implicit migration"));
+    if !matches!(catalog, 7 | 8) {
+        return Err(invalid(
+            "Backup requires catalog 7 or 8 without implicit migration",
+        ));
     }
     let snapshot: String = tx.query_one("SELECT pg_export_snapshot()", &[])?.get(0);
     println!("PostgreSQL snapshot captured");
     std::io::stdout().flush()?;
     let structure = structure(&mut tx)?;
     sequences(&mut tx)?;
-    let mut uids=tx.query("SELECT DISTINCT uid FROM (SELECT owner_uid AS uid FROM l400_catalog.objects UNION SELECT subject_id FROM l400_catalog.authorities WHERE kind='USER') u ORDER BY uid",&[])?.iter().map(|r|u32::try_from(r.get::<_,i64>(0)).map_err(|_|invalid("Invalid authority UID"))).collect::<Result<Vec<_>>>()?;
-    uids.push(unsafe { libc::geteuid() });
-    uids.sort_unstable();
-    uids.dedup();
-    let gids=tx.query("SELECT DISTINCT subject_id FROM l400_catalog.authorities WHERE kind='GROUP' ORDER BY subject_id",&[])?.iter().map(|r|u32::try_from(r.get::<_,i64>(0)).map_err(|_|invalid("Invalid authority GID"))).collect::<Result<Vec<_>>>()?;
-    let identity = identity(&uids, &gids)?;
+    let identity = catalog_identity(&mut tx, catalog)?;
     let tables = tables(&mut tx, limits.max_bytes)?;
     let mut archive = create_file(&stage.path().join("database.dump"))?;
     let mut error = tempfile::tempfile_in(stage.path())?;
@@ -681,7 +721,7 @@ pub fn verify(input: &Path) -> Result<Manifest> {
     }
     let manifest: Manifest = serde_json::from_slice(&json)?;
     if manifest.format != FORMAT
-        || manifest.catalog != 7
+        || !matches!(manifest.catalog, 7 | 8)
         || !SUPPORTED_MAJORS.contains(&manifest.server_major)
         || manifest.archive_bytes > MAX_BYTES
         || manifest.archive_bytes < 5
@@ -780,7 +820,15 @@ pub fn restore(
         .read_only(true)
         .start()?;
     session(&mut tx)?;
-    if structure(&mut tx)? != manifest.structure
+    let catalog: i32 = tx
+        .query_one(
+            "SELECT version FROM l400_catalog.version WHERE singleton",
+            &[],
+        )?
+        .get(0);
+    if catalog != manifest.catalog
+        || catalog_identity(&mut tx, catalog)? != manifest.identity
+        || structure(&mut tx)? != manifest.structure
         || tables(&mut tx, limits.max_bytes)? != manifest.tables
     {
         return Err(invalid(

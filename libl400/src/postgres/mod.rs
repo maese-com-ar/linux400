@@ -35,7 +35,7 @@ mod connection;
 pub(crate) use connection::CloseWitness;
 mod embedded_sql;
 
-const CATALOG_VERSION: i32 = 7;
+const CATALOG_VERSION: i32 = 8;
 const OWNER_LOCK: i64 = 0x4c34303044415441;
 pub use crate::data::FIRST_MEMBER;
 use crate::data::name;
@@ -349,6 +349,11 @@ impl Database {
         if version <= 6 {
             Self::check_binding(lifetime.as_ref())?;
             transaction.batch_execute(include_str!("catalog_v7.sql"))?;
+            Self::check_binding(lifetime.as_ref())?;
+        }
+        if version <= 7 {
+            Self::check_binding(lifetime.as_ref())?;
+            transaction.batch_execute(include_str!("catalog_v8.sql"))?;
             Self::check_binding(lifetime.as_ref())?;
         }
         Self::check_binding(lifetime.as_ref())?;

@@ -1,7 +1,7 @@
 """A02. Use real installed identities and preserve the first matching type."""
 from contextlib import closing
 
-from order_report_probe import records
+from order_report_probe import records, rows
 
 
 def exercise_catalog(terminal, check):
@@ -50,6 +50,7 @@ def exercise_catalog(terminal, check):
               and read(second)['message'] == '4002')
 
         exercise_lists(admin, first, second, check)
+    exercise_database_lists(terminal, check)
 
 
 def exercise_lists(admin, first, second, check):
@@ -99,3 +100,72 @@ def exercise_lists(admin, first, second, check):
     check('list removal revokes both objects in existing jobs and detaches without residual user grants',
           all(row['TYPE'] in {'OWNER', 'PUBLIC'} for target in [queue, area]
               for row in records(admin, 'DSPOBJAUT', *target)))
+
+
+def exercise_database_lists(terminal, check):
+    # SQL roles see libraries at login. Use fresh jobs after creating MIDCAT.
+    listing = ['AUTL(DBTEAM)', 'DOMAIN(*DATABASE)']
+    target = ['OBJ(MIDCAT/DATAA)', 'OBJTYPE(*FILE)']
+    file = 'FILE(MIDCAT/DATAA)'
+    sql = 'SELECT k,v FROM midcat.dataa ORDER BY k'
+    with closing(terminal()) as admin:
+        admin.call('CRTPF', file, 'FIELDS(K:INT,V:INT)', 'KEY(K)', 'UNIQUE(*YES)')
+        admin.call('STRSQL', 'INSERT INTO midcat.dataa(k,v) VALUES (1,40)')
+        admin.call('STRCMTCTL')
+        admin.call('STRSQL', 'UPDATE midcat.dataa SET v=42 WHERE k=1')
+        for command, args in [('GRTOBJAUT', [*target, 'USER(*PUBLIC)', 'AUT(*USE)']),
+                              ('CRTAUTL', listing), ('CRTDTAQ', ['DTAQ(MIDCAT/NOTNOW)'])]:
+            result = admin.call(command, *args, succeeds=False)
+            assert 'idle SQL job' in result['message'], result
+        assert rows(admin, sql) == [['1', '42']]
+        admin.call('ROLLBACK')
+        admin.call('GRTOBJAUT', *target, 'USER(*PUBLIC)', 'AUT(*EXCLUDE)')
+        admin.call('CRTAUTL', *listing)
+        check('catalog requests wait for rollback and preserve the same SQL job',
+              rows(admin, sql) == [['1', '40']] and records(admin, 'DSPAUTL', *listing)[0]['REVISION'] == '1')
+        admin.call('DSPAUTL', listing[0], succeeds=False)
+        admin.call('ADDAUTLE', *listing, 'USER(OPERONE)', 'AUT(*ALL)', succeeds=False)
+        admin.call('ADDAUTLE', *listing, 'USER(OPERONE)', 'AUT(*CHANGE)', 'REV(1)')
+        admin.call('ADDAUTLE', *listing, 'USER(OPERTWO)', 'AUT(*USE)', 'REV(1)', succeeds=False)
+        with closing(terminal('operone')) as writer, closing(terminal('opertwo')) as denied:
+            writer.call('CRTAUTL', 'AUTL(OTHER)', listing[1], succeeds=False)
+            writer.call('DSPAUTL', *listing, succeeds=False)
+            writer.call('STRSQL', sql, succeeds=False)
+            admin.call('GRTOBJAUT', *target, *listing, 'REV(2)')
+            admin.call('DLTAUTL', *listing, 'REV(3)', 'CONFIRM(*YES)', succeeds=False)
+            admin.call('SAVOBJ', *target, 'SAVF(NOLINK)', succeeds=False)
+            denied.call('DSPPFM', file, succeeds=False)
+            denied.call('STRSQL', sql, succeeds=False)
+            linked = records(admin, 'DSPAUTL', *listing)
+            entries = records(admin, 'DSPOBJAUT', *target)
+            check('database list projects a grant to an existing job for both records and SQL',
+                  linked[0]['REVISION'] == '3' and linked[1]['ID'] == str(writer.info['uid'])
+                  and linked[2]['NAME'] == 'MIDCAT/DATAA'
+                  and any(e['TYPE'] == 'AUTL' and e['PROFILE'] == 'DBTEAM' for e in entries)
+                  and any(e['TYPE'] == 'AUTLE' and e['PROFILE'] == 'OPERONE' for e in entries)
+                  and rows(writer, sql) == [['1', '40']] and '40' in writer.call('DSPPFM', file)['message'])
+            writer.call('STRCMTCTL')
+            writer.call('STRSQL', 'UPDATE midcat.dataa SET v=99 WHERE k=1')
+            assert rows(writer, sql) == [['1', '99']]
+            admin.call('CHGAUTLE', *listing, 'USER(OPERONE)', 'AUT(*EXCLUDE)', 'REV(3)')
+        with closing(terminal('operone')) as denied, closing(terminal()) as audit:
+            denied.call('STRSQL', sql, succeeds=False)
+            denied.call('DSPPFM', file, succeeds=False)
+            check('list revocation rolls back a pending write and denies a fresh job',
+                  rows(audit, sql) == [['1', '40']])
+        admin.call('GRTOBJAUT', *target, 'USER(OPERONE)', 'AUT(*EXCLUDE)')
+        admin.call('CHGAUTLE', *listing, 'USER(OPERONE)', 'AUT(*USE)', 'REV(4)')
+        with closing(terminal('operone')) as reader:
+            reader.call('STRSQL', sql, succeeds=False)
+            admin.call('RVKOBJAUT', *target, 'USER(OPERONE)', 'AUT(*ALL)')
+            reader.call('STRSQL', 'UPDATE midcat.dataa SET v=99 WHERE k=1', succeeds=False)
+            check('a private exclusion shadows the SQL list until explicitly removed',
+                  rows(reader, sql) == [['1', '40']])
+        admin.call('RVKOBJAUT', *target, *listing, 'REV(5)')
+        admin.call('RMVAUTLE', *listing, 'USER(OPERONE)', 'REV(6)')
+        admin.call('DLTAUTL', *listing, 'REV(7)', 'CONFIRM(*YES)')
+        admin.call('DSPAUTL', *listing, succeeds=False)
+        with closing(terminal('operone')) as denied:
+            denied.call('STRSQL', sql, succeeds=False)
+            check('unlinking a database list clears only inherited SQL authorities',
+                  all(row['TYPE'] not in {'AUTLE', 'AUTL'} for row in records(admin, 'DSPOBJAUT', *target)))

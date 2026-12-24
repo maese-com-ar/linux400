@@ -1380,6 +1380,30 @@ impl Session {
                 ..Response::status("CPF0001", error)
             };
         }
+        if autl && catalog::autl::database::selected(&raw) {
+            let result = crate::context::with_context(&self.context, || {
+                let database = self.database.as_deref().ok_or_else(|| {
+                    crate::data::Error::Invalid(
+                        "Database lists require the configured data service".into(),
+                    )
+                })?;
+                catalog::autl::database::execute(database, &command, &raw)
+            });
+            return Response {
+                session: Some(self.info()),
+                ..match result {
+                    Ok(output) => Response {
+                        tables: if request.structured {
+                            output.tables
+                        } else {
+                            Vec::new()
+                        },
+                        ..Response::status("CPF0000", output.message)
+                    },
+                    Err(e) => Response::status("CPF0001", e.detail()),
+                }
+            };
+        }
         // The newly configured DTAQ bound requires its current shared CMD;
         // legacy parameterless creation keeps the existing dispatch contract.
         if command == "CRTDTAQ"
@@ -2315,7 +2339,13 @@ fn execute_request_inner(
         };
     }
     if data_queue_wait::handles(&request) {
-        return data_queue_wait::execute(session, &request, catalog_lock, kernel_guard);
+        let response = data_queue_wait::execute(session, &request, catalog_lock, kernel_guard);
+        if let Some(access) = extra
+            && let Err(error) = resources.check_parked_job(session)
+        {
+            return access.after_failure(error);
+        }
+        return response;
     }
     if service_program::handles(&command) {
         let borrowed = match own_services::prepare_admission_embedding(

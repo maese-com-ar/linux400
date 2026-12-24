@@ -20,6 +20,17 @@ fn read_image(
     remaining_bytes: &mut usize,
 ) -> Result<FileImage> {
     let file = FileDefinition::from_row(&row)?;
+    if tx
+        .query_opt(
+            "SELECT 1 FROM l400_catalog.list_objects WHERE object_id=$1",
+            &[&file.id],
+        )?
+        .is_some()
+    {
+        return Err(invalid(
+            "A file secured by a list requires coordinated database backup",
+        ));
+    }
     let grants = tx
         .query(
             "SELECT kind, subject_id, subject_name, authority FROM l400_catalog.authorities

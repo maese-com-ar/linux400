@@ -191,6 +191,12 @@ def main():
                        "psql", "-h", "/probe", "-U", "postgres", "-d", "linux400", "-XqAt",
                        "-v", "ON_ERROR_STOP=1", "-c", sql).stdout.strip()
 
+        def downgrade_catalog(sql):
+            # This private, stopped cluster has no V8 lists at these checkpoints.
+            # A real V7 shape must not contain the tables or identity sequences.
+            admin("DROP TABLE l400_catalog.list_users, l400_catalog.list_objects, "
+                  "l400_catalog.list_audit, l400_catalog.authorization_lists; " + sql)
+
         def disconnect_retaining_role(session):
             job_id = uuid.UUID(hex=session.info["job_id"]).hex
             role = f"'l400_' || (SELECT oid FROM pg_database WHERE datname=current_database()) || '_j_{job_id}'"
@@ -367,41 +373,41 @@ def main():
                 child.terminate()
                 child.wait(timeout=40)
                 # Reconstruct an actual v6 schema before receiver creation.
-                admin("DROP TABLE l400_catalog.journal_receiver_entries,l400_catalog.journal_receivers,l400_catalog.journal_receiver_events; DROP INDEX l400_catalog.journal_object_sequence; UPDATE l400_catalog.version SET version=6")
+                downgrade_catalog("DROP TABLE l400_catalog.journal_receiver_entries,l400_catalog.journal_receivers,l400_catalog.journal_receiver_events; DROP INDEX l400_catalog.journal_object_sequence; UPDATE l400_catalog.version SET version=6")
                 runtime_log.write_text("")
                 start()
                 first, second = connect(), connect()
                 check("version-6 receiver migration preserves exact journal images actor and records",
-                      admin("SELECT version FROM l400_catalog.version") == "7" and
+                      admin("SELECT version FROM l400_catalog.version") == "8" and
                       admin("SELECT jsonb_agg(j ORDER BY sequence)::text FROM l400_catalog.journal j JOIN l400_catalog.objects o ON o.id=j.object_id WHERE o.name='JRNV6'") == legacy and
                       "preserved before migration" in first.call("DSPPFM", "FILE(QGPL/JRNV6)")["message"])
             if args.authorities:
                 check("version-1 migration preserves typed file data", "preserved" in first.call("DSPPFM", "FILE(QGPL/MIGRATED)")["message"] and "preserved" in first.sql("SELECT * FROM qgpl.migrated"))
             if args.catalog and args.authorities:
                 # Reconstruct the exact v2 metadata shape to exercise the direct
-                # v2 -> v7 path, retaining data and a persisted private grant.
+                # v2 -> v8 path, retaining data and a persisted private grant.
                 first.close()
                 second.close()
                 child.terminate()
                 child.wait(timeout=40)
-                admin("DROP TABLE l400_catalog.object_audit; ALTER TABLE l400_catalog.objects DROP COLUMN text,DROP COLUMN created_at,DROP COLUMN changed_at,DROP COLUMN dds_source,DROP COLUMN descending_json; ALTER TABLE l400_catalog.journal ADD CONSTRAINT journal_object_id_fkey FOREIGN KEY(object_id) REFERENCES l400_catalog.objects(id) ON DELETE CASCADE; UPDATE l400_catalog.version SET version=2; INSERT INTO l400_catalog.authorities VALUES(1,'USER',65534,'NOBODY',1)")
+                downgrade_catalog("DROP TABLE l400_catalog.object_audit; ALTER TABLE l400_catalog.objects DROP COLUMN text,DROP COLUMN created_at,DROP COLUMN changed_at,DROP COLUMN dds_source,DROP COLUMN descending_json; ALTER TABLE l400_catalog.journal ADD CONSTRAINT journal_object_id_fkey FOREIGN KEY(object_id) REFERENCES l400_catalog.objects(id) ON DELETE CASCADE; UPDATE l400_catalog.version SET version=2; INSERT INTO l400_catalog.authorities VALUES(1,'USER',65534,'NOBODY',1)")
                 runtime_log.write_text("")
                 start()
                 first, second = connect(), connect()
                 first.call("CHKOBJAUT","OBJ(QGPL/MIGRATED)","OBJTYPE(*FILE)","USER(NOBODY)","AUT(*USE)")
-                check("version-2 migration preserves data and private authority", "preserved" in first.sql("SELECT * FROM qgpl.migrated") and admin("SELECT version FROM l400_catalog.version")=="7")
+                check("version-2 migration preserves data and private authority", "preserved" in first.sql("SELECT * FROM qgpl.migrated") and admin("SELECT version FROM l400_catalog.version")=="8")
                 if args.dds:
                     first.close()
                     second.close()
                     child.terminate()
                     child.wait(timeout=40)
-                    admin("ALTER TABLE l400_catalog.objects DROP COLUMN dds_source,DROP COLUMN descending_json; UPDATE l400_catalog.version SET version=3")
+                    downgrade_catalog("ALTER TABLE l400_catalog.objects DROP COLUMN dds_source,DROP COLUMN descending_json; UPDATE l400_catalog.version SET version=3")
                     runtime_log.write_text("")
                     start()
                     first, second = connect(), connect()
                     check("version-3 migration preserves data and private grants",
                           "preserved" in first.sql("SELECT * FROM qgpl.migrated") and
-                          admin("SELECT version FROM l400_catalog.version")=="7" and
+                          admin("SELECT version FROM l400_catalog.version")=="8" and
                           admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
             if args.dds and args.catalog and args.authorities:
                 first.call("CRTPF", "FILE(QGPL/MIGRKEY)", "FIELDS(ID:INT)", "KEY(ID)")
@@ -410,28 +416,42 @@ def main():
                 second.close()
                 child.terminate()
                 child.wait(timeout=40)
-                admin("ALTER TABLE l400_catalog.objects DROP COLUMN descending_json; UPDATE l400_catalog.version SET version=4")
+                downgrade_catalog("ALTER TABLE l400_catalog.objects DROP COLUMN descending_json; UPDATE l400_catalog.version SET version=4")
                 runtime_log.write_text("")
                 start()
                 first, second = connect(), connect()
                 rows=first.call("DSPPFM", "FILE(QGPL/MIGRKEY)", structured=True)["tables"][0]["rows"]
                 check("version-4 migration preserves ascending order, data and grants",
                       [r[1] for r in rows]==["1","2"] and
-                      admin("SELECT version FROM l400_catalog.version")=="7" and
+                      admin("SELECT version FROM l400_catalog.version")=="8" and
                       admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
             if args.dds and args.catalog and args.authorities:
                 first.close()
                 second.close()
                 child.terminate()
                 child.wait(timeout=40)
-                admin("UPDATE l400_catalog.version SET version=5")
+                downgrade_catalog("UPDATE l400_catalog.version SET version=5")
                 runtime_log.write_text("")
                 start()
                 first, second = connect(), connect()
                 check("version-5 migration preserves pre-temporal data and grants",
                       "preserved" in first.sql("SELECT * FROM qgpl.migrated") and
-                      admin("SELECT version FROM l400_catalog.version")=="7" and
+                      admin("SELECT version FROM l400_catalog.version")=="8" and
                       admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534")=="1")
+            if args.catalog and args.authorities:
+                first.close()
+                second.close()
+                child.terminate()
+                child.wait(timeout=40)
+                downgrade_catalog("UPDATE l400_catalog.version SET version=7")
+                runtime_log.write_text("")
+                start()
+                first, second = connect(), connect()
+                check("version-7 migration preserves private grants and starts without list links",
+                      admin("SELECT version FROM l400_catalog.version") == "8" and
+                      admin("SELECT count(*) FROM l400_catalog.list_objects") == "0" and
+                      admin("SELECT count(*) FROM l400_catalog.authorities WHERE object_id=1 AND subject_id=65534") == "1" and
+                      "preserved" in first.sql("SELECT * FROM qgpl.migrated"))
             if authority_peers:
                 from runtime_authority_probe import exercise
                 exercise(first, runtime_socket, binaries, admin, check, blocked=blocked)
@@ -830,7 +850,7 @@ def main():
             if authority_peers:
                 crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*USE)")
                 crash_job.call("CHKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*CHANGE)", succeeds=False)
-                check("catalog authorities survive runtime restart", admin("SELECT version FROM l400_catalog.version"), "7")
+                check("catalog authorities survive runtime restart", admin("SELECT version FROM l400_catalog.version"), "8")
                 exercise(crash_job, runtime_socket, binaries, admin, check, restarted=True, blocked=blocked)
             check("orderly shutdown rolls back an active job", "77.77" in crash_job.sql("SELECT bal FROM qgpl.accounts"))
             recovered = restart_with_retained_qtemp(crash_job, index_query, index_identity)
@@ -889,7 +909,7 @@ def main():
                 admin("UPDATE l400_catalog.version SET version=999")
                 failed = subprocess.run([str(binaries / "l400-runtime"), "--root", str(root), "--socket", str(runtime_socket), "--database-config", str(config)], capture_output=True, text=True, timeout=15)
                 check("unknown catalog version rejected without migration", failed.returncode != 0 and "Unsupported catalog version" in failed.stderr and admin("SELECT version FROM l400_catalog.version") == "999")
-                admin("UPDATE l400_catalog.version SET version=7")
+                admin("UPDATE l400_catalog.version SET version=8")
                 runtime_log.write_text("")
                 start()
                 restored = connect()

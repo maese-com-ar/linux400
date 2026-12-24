@@ -2,6 +2,7 @@
 //! of a specific target explicitly binds it. Every mutation publishes both
 //! sides under one catalog intent. The kernel reads the same effective ACL as
 //! the service, including explicit exclusions. No peer supplies a UID or path.
+pub(crate) mod database;
 use super::*;
 use crate::auth::{self, GroupAuthorities, L400Authority as Level};
 use crate::service::filesystem;

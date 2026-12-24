@@ -12,6 +12,8 @@ pub(super) enum Access {
     SystemValue,
     Operator,
     Recovery,
+    Catalog,
+    Authority,
 }
 
 pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> Option<Access> {
@@ -19,7 +21,14 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
     Some(match command {
         "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "CHKOBJINT" | "WRKMBRPDM" | "DSPCMD" | "WRKCMD"
         | "WRKACTJOB" | "WRKJOB" | "WRKUSRJOB" | "WRKJOBQ" | "L400WRKSBS" | "L400DSPSBS"
-        | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL" | "WRKSYSSTS" => Inspect,
+        | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL" | "WRKSYSSTS" | "DSPPOLICY" | "DSPAUD" => Inspect,
+        // These commands use the caller's original catalog handle or the
+        // filesystem. None of them can use the parked SQL facade for data.
+        "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => Authority,
+        name if super::catalog::autl::handles(name) => Authority,
+        "CRTLIB" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ" | "CRTDTAQ" | "SNDDTAQ"
+        | "RCVDTAQ" | "DSPDTAQ" | "L400DSPJRN" | "L400JRNRCV" => Catalog,
+        name if super::data_area::handles(name) => Catalog,
         "L400SRC" => {
             let fields = crate::cl::parse_fields(&args.join(" ")).ok()?;
             match fields.get("OP")?.as_str() {
@@ -58,6 +67,8 @@ impl Access {
         {
             let message = if self == Self::Operator {
                 "Operator changes require an idle SQL job. Review COMMIT or ROLLBACK first."
+            } else if matches!(self, Self::Authority | Self::Catalog) {
+                "Catalog and authority requests require an idle SQL job. Review COMMIT or ROLLBACK first."
             } else if self == Self::Recovery {
                 "Selective backup requires an idle SQL job. Review COMMIT or ROLLBACK first."
             } else if self == Self::SystemValue {
@@ -76,6 +87,10 @@ impl Access {
             Self::Operator => Response::status(
                 "CPF9898",
                 "Job validation failed. Review L400OPS before retrying the operation.",
+            ),
+            Self::Authority | Self::Catalog => Response::status(
+                "CPF9898",
+                "Job validation failed. Check object and authority changes before retrying.",
             ),
             Self::Recovery => Response::status(
                 "CPF9898",
@@ -107,16 +122,13 @@ mod tests {
         for name in ["CRTSRCPF", "CRTRPGPGM", "CRTCLPGM", "CHGMBRD"] {
             assert_eq!(classify(name, &[], false), Some(Publish));
         }
-        for name in [
-            "GRTOBJAUT",
-            "DLTOBJ",
-            "SBMJOB",
-            "CHGJOB",
-            "ENDJOB",
-            "CRTPF",
-            "ADDPFM",
-            "L400SRC",
-        ] {
+        for name in ["GRTOBJAUT", "DSPOBJAUT", "CRTAUTL", "CHGAUTLE", "DSPAUTL"] {
+            assert_eq!(classify(name, &[], false), Some(Authority));
+        }
+        for name in ["DLTOBJ", "CRTDTAQ", "CHGDTAARA", "L400JRNRCV"] {
+            assert_eq!(classify(name, &[], false), Some(Catalog));
+        }
+        for name in ["SBMJOB", "CHGJOB", "ENDJOB", "CRTPF", "ADDPFM", "L400SRC"] {
             assert_eq!(classify(name, &[], false), None);
         }
         assert_eq!(classify("ADDPFM", &[], true), Some(Publish));

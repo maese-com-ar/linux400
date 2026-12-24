@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 111;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 112;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -607,11 +607,18 @@ const OBJ_INTEGRITY_PARAMS: &[CommandParameter] = &[
         default: "*NO",
     },
 ];
+const AUTH_LIST_DOMAIN: CommandParameter = CommandParameter {
+    name: "DOMAIN",
+    type_: "CHAR",
+    required: false,
+    values: "*DATABASE for SQL lists, omit for catalog",
+    default: "",
+};
 const AUTH_LIST_NAME: CommandParameter = CommandParameter {
     name: "AUTL",
     type_: "NAME",
     required: true,
-    values: "authorization list in QSYS",
+    values: "list in QSYS or the database domain",
     default: "",
 };
 const AUTH_LIST_USER: CommandParameter = CommandParameter {
@@ -630,6 +637,7 @@ const AUTH_LIST_REV: CommandParameter = CommandParameter {
 };
 const AUTH_LIST_ENTRY: &[CommandParameter] = &[
     AUTH_LIST_NAME,
+    AUTH_LIST_DOMAIN,
     AUTH_LIST_USER,
     CommandParameter {
         name: "AUT",
@@ -667,6 +675,8 @@ const GRANT_AUTH_PARAMS: &[CommandParameter] = &[
         values: "list, exclusive with USER or GROUP",
         ..AUTH_LIST_NAME
     },
+    AUTH_LIST_DOMAIN,
+    AUTH_LIST_REV,
     CommandParameter {
         name: "USER",
         type_: "NAME",
@@ -716,6 +726,8 @@ const REVOKE_AUTH_PARAMS: &[CommandParameter] = &[
         values: "list, exclusive with USER or GROUP",
         ..AUTH_LIST_NAME
     },
+    AUTH_LIST_DOMAIN,
+    AUTH_LIST_REV,
     CommandParameter {
         name: "USER",
         type_: "NAME",
@@ -4962,13 +4974,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         name: "CRTAUTL",
         text: "Create authorization list",
         authority: "QSYS *ALL",
-        parameters: &[AUTH_LIST_NAME],
+        parameters: &[AUTH_LIST_NAME, AUTH_LIST_DOMAIN],
     },
     CommandMetadata {
         name: "DSPAUTL",
         text: "Display list entries and secured objects",
         authority: "*USE",
-        parameters: &[AUTH_LIST_NAME],
+        parameters: &[AUTH_LIST_NAME, AUTH_LIST_DOMAIN],
     },
     CommandMetadata {
         name: "ADDAUTLE",
@@ -4986,7 +4998,12 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         name: "RMVAUTLE",
         text: "Remove authorization list entry",
         authority: "*ALL",
-        parameters: &[AUTH_LIST_NAME, AUTH_LIST_USER, AUTH_LIST_REV],
+        parameters: &[
+            AUTH_LIST_NAME,
+            AUTH_LIST_DOMAIN,
+            AUTH_LIST_USER,
+            AUTH_LIST_REV,
+        ],
     },
     CommandMetadata {
         name: "DLTAUTL",
@@ -4994,6 +5011,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         authority: "QSYS and list *ALL",
         parameters: &[
             AUTH_LIST_NAME,
+            AUTH_LIST_DOMAIN,
             CommandParameter {
                 required: true,
                 ..AUTH_LIST_REV

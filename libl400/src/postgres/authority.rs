@@ -1,5 +1,6 @@
 //! File authorities and their effective PostgreSQL role privileges. PostgreSQL
 //! PUBLIC is never used: explicit exclusions must override public/group access.
+mod lists;
 use super::admin::Sql as GenericClient;
 use super::*;
 
@@ -20,7 +21,9 @@ fn label(level: i16) -> &'static str {
     }
 }
 fn entries(client: &mut impl GenericClient, id: i64) -> Result<Vec<Entry>> {
-    Ok(client.query("SELECT kind,subject_id,subject_name,authority FROM l400_catalog.authorities WHERE object_id=$1 ORDER BY kind,subject_id", &[&id])?.into_iter().map(|row| Entry {
+    Ok(client.query("SELECT kind,subject_id,subject_name,authority FROM l400_catalog.authorities WHERE object_id=$1
+        UNION ALL SELECT 'AUTLE',m.uid,m.profile,m.authority FROM l400_catalog.list_objects b
+        JOIN l400_catalog.list_users m ON m.list_id=b.list_id WHERE b.object_id=$1 ORDER BY kind,subject_id", &[&id])?.into_iter().map(|row| Entry {
         kind: row.get(0), id: row.get(1), label: row.get(2), level: row.get(3),
     }).collect())
 }
@@ -37,6 +40,11 @@ fn effective(owner: i64, uid: u32, groups: &[u32], entries: &[Entry]) -> i16 {
         entries
             .iter()
             .find(|e| e.kind == "USER" && e.id == i64::from(uid))
+            .or_else(|| {
+                entries
+                    .iter()
+                    .find(|e| e.kind == "AUTLE" && e.id == i64::from(uid))
+            })
             .map(|e| authority(e.level)),
         entries
             .iter()
@@ -166,6 +174,18 @@ pub(super) fn project_principal(
     database_id: i64,
 ) -> Result<()> {
     let mut transaction = client.transaction()?;
+    let bound = transaction.query(
+        "SELECT DISTINCT profile FROM l400_catalog.list_users WHERE uid=$1",
+        &[&i64::from(uid)],
+    )?;
+    if !bound.is_empty() {
+        let account = crate::identity::user_name(uid)?
+            .ok_or_else(|| invalid("Unknown database list UID"))?
+            .to_ascii_uppercase();
+        if bound.iter().any(|row| row.get::<_, String>(0) != account) {
+            return Err(invalid("Database list profile changed for UID"));
+        }
+    }
     for row in transaction.query("SELECT * FROM l400_catalog.objects WHERE scope=''", &[])? {
         let level = effective(
             row.get("owner_uid"),
@@ -190,6 +210,30 @@ pub(super) fn project_principal(
     Ok(())
 }
 
+fn reproject(
+    transaction: &mut admin::Transaction<'_>,
+    row: &Row,
+    principals: &HashMap<u32, Vec<u32>>,
+    database_id: i64,
+    before: &[Entry],
+    after: &[Entry],
+) -> Result<()> {
+    let owner: i64 = row.get("owner_uid");
+    for (&uid, groups) in principals {
+        let old = effective(owner, uid, groups, before);
+        let new = effective(owner, uid, groups, after);
+        let principal = format!("l400_{database_id}_u_{uid}");
+        if new < old {
+            // Close open cursors and pending writes before publishing the change.
+            terminate_principal(transaction, database_id, &principal)?;
+        }
+        if new != old {
+            project(transaction, row, &principal, new)?;
+        }
+    }
+    Ok(())
+}
+
 impl Job {
     pub(super) fn check_authority(&self, file: &FileDefinition, required: i16) -> Result<()> {
         self.check_file(file)?;
@@ -209,7 +253,11 @@ impl Job {
             Some("*OWNER".into()),
             Some("*ALL".into()),
         ]];
-        for entry in entries(&mut self.admin()?, file.id)? {
+        let mut admin = self.admin()?;
+        if let Some(list)=admin.query_opt("SELECT a.id,a.name FROM l400_catalog.authorization_lists a JOIN l400_catalog.list_objects b ON a.id=b.list_id WHERE b.object_id=$1",&[&file.id])?{
+            rows.push(vec![Some("AUTL".into()),Some(list.get::<_,i64>(0).to_string()),Some(list.get(1)),None]);
+        }
+        for entry in entries(&mut admin, file.id)? {
             rows.push(vec![
                 Some(entry.kind),
                 Some(entry.id.to_string()),
@@ -305,19 +353,14 @@ impl Job {
             transaction.execute("DELETE FROM l400_catalog.authorities WHERE object_id=$1 AND kind=$2 AND subject_id=$3", &[&file.id,&kind,&id])?;
         }
         let after = entries(&mut transaction, file.id)?;
-        for (uid, groups) in principals {
-            let old = effective(file.owner_uid, uid, &groups, &before);
-            let new = effective(file.owner_uid, uid, &groups, &after);
-            let principal = format!("l400_{database_id}_u_{uid}");
-            if new < old {
-                // Wait for termination so open cursors and pending writes cannot
-                // outlive a successful revocation. Only this database's job roles.
-                terminate_principal(&mut transaction, database_id, &principal)?;
-            }
-            if new != old {
-                project(&mut transaction, &row, &principal, new)?;
-            }
-        }
+        reproject(
+            &mut transaction,
+            &row,
+            &principals,
+            database_id,
+            &before,
+            &after,
+        )?;
         transaction.execute("INSERT INTO l400_catalog.authority_audit(object_id,library,name,actor_uid,job_id,kind,subject_id,before_authority,after_authority) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", &[&file.id,&file.library,&file.name,&i64::from(self.uid),&self.job_id,&kind,&id,&previous,&value])?;
         transaction.commit()?;
         Ok(())
@@ -347,6 +390,21 @@ mod tests {
         assert_eq!(effective(99, 12, &[], &entries), 3);
         assert_eq!(effective(99, 99, &[7], &entries), 3);
         assert_eq!(effective(99, 12, &[], &[]), 0);
+    }
+    #[test]
+    fn private_grants_precede_database_lists_which_precede_groups() {
+        let entries = [
+            entry("PUBLIC", 0, 3),
+            entry("GROUP", 7, 2),
+            entry("AUTLE", 10, 0),
+            entry("AUTLE", 11, 2),
+            entry("AUTLE", 12, 1),
+            entry("USER", 11, 0),
+        ];
+        assert_eq!(effective(99, 10, &[7], &entries), 0);
+        assert_eq!(effective(99, 11, &[7], &entries), 0);
+        assert_eq!(effective(99, 12, &[7], &entries), 1);
+        assert_eq!(effective(10, 10, &[7], &entries), 3);
     }
     #[test]
     fn groups_accumulate_independent_of_order() {

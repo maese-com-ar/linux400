@@ -5,7 +5,7 @@ One snapshot during an open transaction, three restores across two independent c
 No existing cluster, filesystem checkpoint, UID remapping or replay.
 """
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import json
 import os
@@ -135,8 +135,23 @@ def main():
                 report.setdefault("clusters", {})[label] = identity
                 yield identity
 
+        def create_list(owner):
+            listing = ("AUTL(BKTEAM)", "DOMAIN(*DATABASE)")
+            owner.call("CRTAUTL", *listing)
+            owner.call("ADDAUTLE", *listing, "USER(NOBODY)", "AUT(*EXCLUDE)", "REV(1)")
+            owner.call("GRTOBJAUT", *listing, "OBJ(QGPL/BKB)", "OBJTYPE(*FILE)", "REV(2)")
+
+        def check_list(name, recovered):
+            listing = recovered.call("DSPAUTL", "AUTL(BKTEAM)", "DOMAIN(*DATABASE)", structured=True)["tables"][0]
+            rows = [dict(zip(listing["columns"], row, strict=True)) for row in listing["rows"]]
+            check(name + " database authorization list retains revision, profile, target and audit",
+                  rows[0]["REVISION"] == "3" and rows[1]["NAME"] == "NOBODY" and
+                  rows[1]["AUTHORITY"] == "*EXCLUDE" and rows[2]["NAME"] == "QGPL/BKB" and
+                  sql(name, "SELECT count(*) FROM l400_catalog.list_audit WHERE name='BKTEAM'") == "3")
+
         def verify_target(name, number):
             with runtime(name) as recovered:
+                check_list(name, recovered)
                 for obj in ("BKA", "BKB", "BKTYPES", "BKLF"):
                     recovered.call("CHKOBJINT", "OBJ(QGPL/" + obj + ")")
                 rows = recovered.call("DSPPFM", "FILE(QGPL/BKTYPES)", structured=True)["tables"][0]["rows"]
@@ -162,6 +177,8 @@ def main():
             check("three distinct database identities", len(set(report["databases"].values())) == 3)
             with runtime("origin_db") as source:
                 typed = create_backup_data(source)
+                with closing(Session(root / "origin_db.sock")) as admin:
+                    create_list(admin)
                 original_id = sql("origin_db", retained_private_file(source))
                 source.call("STRCMTCTL")
                 source.sql("UPDATE qgpl.bka SET value=1")
@@ -202,7 +219,7 @@ def main():
                     "--pg-restore", pg / "pg_dump", refused=f"Matching PostgreSQL {server_major} pg_restore")
                 report.update(archive_sha256=manifest["archive_sha256"], tables=len(manifest["tables"]),
                               definitions=len(manifest["structure"]), archive_bytes=manifest["archive_bytes"])
-                check("verified catalog 7 package and exact archive digest", manifest["catalog"] == 7 and
+                check("verified catalog 8 package and exact archive digest", manifest["catalog"] == 8 and
                       hashlib.sha256((package / "database.dump").read_bytes()).hexdigest() == manifest["archive_sha256"])
                 run(*capture, package, refused="already exists")
                 too_small = root / "too-small"
