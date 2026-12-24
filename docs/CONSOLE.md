@@ -291,6 +291,33 @@ no se repite. Ver [contrato DTAQ](architecture/D05D-authenticated-data-queues.md
 
 La sesión cubre el error de BusyBox al consultar tamaño cero; el TUI inicializa las dimensiones faltantes del terminal controlador a80×24 y conserva tamaños válidos. Las pruebas PTY no sustituyen el arranque live de la ISO.
 
+### Desarrollo desde una sesión instalada
+
+En `WRKMBRPDM`, F6 crea un miembro. Indicá la extensión, por ejemplo
+`CALC.RPGLE`, `DRIVER.CLP`, `FIX.C`, `SAY.CBL`, `INPUT.DSPF`,
+`LIST.PRTF` o `TOTAL.SQL`. La opción 2 abre SEU. F14 solicita la
+compilación y F15 salta al diagnóstico siguiente con línea y columna.
+La opción 16 ejecuta programas. Los formatos DDS requieren un nombre
+disponible y nunca invocan un programa homónimo.
+
+Para probar un buffer RPG puro, F22 abre el depurador local. Elegí el
+formato, marcá una parada con F9 y continuá con F5. Tab cambia el panel
+de inspección. F12 regresa al editor. Esta ejecución local cubre el
+subconjunto descrito en D07CR.
+
+Para SQL, las opciones 14 y 16 abren SEU. F14 pide confirmación, F12
+vuelve a la edición y F10 guarda, comprueba la revisión y envía el
+miembro completo al trabajo actual. Una sentencia puede cambiar datos.
+Si hay una transacción pendiente, revisá COMMIT o ROLLBACK antes de
+publicar cambios en fuentes o compilar.
+
+En los resultados de STRSQL, F19 prepara una copia tabulada con
+encabezados. Escribí la cola calificada, por ejemplo `EDLIB/EDOUT`,
+y pulsá Enter para revisarla. F12 cancela y F10 envía la copia. El
+servicio comprueba la autoridad y devuelve el número de spool.
+Repetir el mismo contenido en la misma cola y trabajo recupera el
+comprobante. Usá WRKSPLF para revisarlo.
+
 ### Demo live PostgreSQL aislada (opt-in; WIP)
 
 Estado confirmado 2026-10-10: fuente adf9d67/CI38010042737 pasa live default,

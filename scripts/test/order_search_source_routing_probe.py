@@ -48,17 +48,31 @@ def verify_source_routing(endpoint, root, check):
               ["SECOND", "*NO", "0", "0"] in data.call(
                   "DSPFD", pf, "TYPE(*MBR)", structured=True)["tables"][0]["rows"])
 
+        def backend():
+            return data.call("STRSQL", "SELECT pg_backend_pid()", structured=True)["tables"]
+
+        original = backend()
         data.call("STRCMTCTL")
+        readable = data.call("L400SRC", "OP(READ)", src, "MBR(FRESH)", structured=True)["tables"][0]
+        rev = "REVISION(" + readable["rows"][0][1] + ")"
+        data.call("WRKMBRPDM", src)
         active = data.call("ADDPFM", src, "MBR(ACTIVE)", succeeds=False)
-        check("bound SQL job rejects SRC ADDPFM before publication",
-              "other publication paths are not integrated" in active["message"])
+        write = ("OP(WRITE)", src, "MBR(FRESH)", rev, "CONTENT('int main(void){return 0;}')")
+        editing = data.call("L400SRC", *write, succeeds=False)
+        check("source reads preserve the transaction and publication is refused until it ends",
+              "idle SQL job" in active["message"] and "idle SQL job" in editing["message"]
+              and backend() == original)
         data.call("ROLLBACK")
-        idle = data.call("ADDPFM", src, "MBR(IDLE)", succeeds=False)
-        check("rollback retains the bound job's SRC publication restriction",
-              "other publication paths are not integrated" in idle["message"])
+        data.call("ADDPFM", src, "MBR(IDLE)", "SRCTYPE(CLP)")
+        data.call("L400SRC", *write)
+        data.call("L400SRC", *write, succeeds=False)
+        check("source editing on an idle PostgreSQL job preserves the physical connection",
+              backend() == original and data.call(
+                  "L400SRC", "OP(READ)", src, "MBR(FRESH)", structured=True)["tables"][0]["rows"][0][0]
+              == "int main(void){return 0;}")
         rows = catalog.call("WRKMBRPDM", src, structured=True)["tables"][0]["rows"]
-        check("only unbound SRC ADDPFM published a member, with its source type",
-              [row[:2] for row in rows] == [["FRESH", "C"]])
+        check("only committed source changes are visible in PDM with their correct type",
+              [row[:2] for row in rows] == [["FRESH", "C"], ["IDLE", "CLP"]])
     finally:
         data.close()
         catalog.close()

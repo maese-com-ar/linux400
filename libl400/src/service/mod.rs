@@ -18,6 +18,7 @@ mod connection_failure;
 mod interactive_log;
 mod messages;
 pub mod own_services;
+mod parked;
 pub use connection_failure::RequestCloseFailure;
 mod peer_namespace;
 mod spool;
@@ -2182,13 +2183,16 @@ fn execute_request_inner(
         };
     }
     let bound = resources.bound() || session.resource_job.is_some();
-    // These routes inspect the catalog via the existing job's admin handle.
-    // No data SQL, cursor, authority mutation or repair can enter here.
-    let parked_catalog = bound
-        && matches!(
-            command.as_str(),
-            "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "CHKOBJINT"
-        );
+    let extra = if bound {
+        parked::classify(&command, &request.arguments, source_addpfm)
+    } else {
+        None
+    };
+    if let Some(access) = extra
+        && let Err(error) = access.admit(session, resources)
+    {
+        return Response::status("CPF0001", error);
+    }
     // Spool has its own durable store. It cannot take part in an unfinished
     // PostgreSQL transaction or borrow a second database connection.
     let parked_spool = bound
@@ -2202,6 +2206,8 @@ fn execute_request_inner(
                 | "CHGSPLFA"
                 | "DLTSPLF"
                 | "L400SPOOL"
+                | "CRTDSPF"
+                | "CRTPRTF"
                 | "L400DSPDSP"
                 | "L400DSPPRT"
                 | "L400PRTF"
@@ -2215,6 +2221,8 @@ fn execute_request_inner(
         if matches!(
             command.as_str(),
             "L400SPOOL"
+                | "CRTDSPF"
+                | "CRTPRTF"
                 | "L400DSPDSP"
                 | "L400DSPPRT"
                 | "L400PRTF"
@@ -2232,6 +2240,8 @@ fn execute_request_inner(
                 "CPF0001",
                 if command == "L400DSPDSP" {
                     "Display admission requires an idle SQL job"
+                } else if matches!(command.as_str(), "CRTDSPF" | "CRTPRTF") {
+                    "Format creation requires an idle SQL job"
                 } else {
                     "Spool admission requires an idle SQL job"
                 },
@@ -2241,7 +2251,7 @@ fn execute_request_inner(
     // Parked SQL owns its cursor/generation context. Do not allow other command
     // paths to mutate that physical session outside its single resource facade.
     if bound
-        && !parked_catalog
+        && extra.is_none()
         && !parked_spool
         && (source_addpfm || !own_services::allowed_while_bound(&request))
     {
@@ -2435,6 +2445,11 @@ fn execute_request_inner(
                 .ok_or_else(|| io::Error::other("Scheduler is not configured"))
                 .and_then(|owner| owner.command(session, &request))
         })();
+        if extra.is_some()
+            && let Err(error) = resources.check_parked_job(session)
+        {
+            return Response::status("CPF0001", error);
+        }
         let response = Response {
             session: Some(session.info()),
             ..match result {
@@ -2540,12 +2555,16 @@ fn execute_request_inner(
         if source_addpfm && !is_source_addpfm(session, &request) {
             return Response::status("CPF0001", "Source ADDPFM target changed; not sent");
         }
-        if parked_catalog && let Err(error) = resources.check_parked_job(session) {
+        if extra.is_some()
+            && let Err(error) = resources.check_parked_job(session)
+        {
             return Response::status("CPF0001", error);
         }
         let response = session.execute(request);
-        if parked_catalog && let Err(error) = resources.check_parked_job(session) {
-            return Response::status("CPF0001", error);
+        if let Some(access) = extra
+            && let Err(error) = resources.check_parked_job(session)
+        {
+            return access.after_failure(error);
         }
         response
     };

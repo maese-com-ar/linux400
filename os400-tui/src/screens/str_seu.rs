@@ -16,6 +16,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 mod buffer;
 mod line_commands;
 mod record_view;
+mod sql;
 
 pub struct StrSeu {
     read_only: bool,
@@ -40,6 +41,7 @@ pub struct StrSeu {
     column_mode: bool,
     line_command_mode: bool,
     compile_prompt: Option<super::source_compile::CompilePrompt>,
+    sql: Option<sql::MemberSql>,
     references: Option<super::source_references::SourceReferences>,
     symbols: Option<l400_source_tools::RpgReferences>,
     local_debug_request: Option<l400_source_tools::debugger::dialog::Request>,
@@ -98,6 +100,7 @@ impl StrSeu {
             column_mode: false,
             line_command_mode: false,
             compile_prompt: None,
+            sql: None,
             references: None,
             symbols: None,
             local_debug_request: None,
@@ -649,6 +652,9 @@ impl Screen for StrSeu {
         });
     }
     fn contextual_help(&self) -> Vec<String> {
+        if self.sql.is_some() || self.member_type() == "SQL" && !self.read_only {
+            return sql::help();
+        }
         if let Some(view) = &self.symbols {
             return view.help();
         }
@@ -713,6 +719,10 @@ impl Screen for StrSeu {
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        if let Some(sql::MemberSql::Results(view)) = &mut self.sql {
+            view.render(frame);
+            return;
+        }
         if let Some(view) = &mut self.symbols {
             let area = crate::screens::screen_area(frame);
             frame.render_widget(view, area);
@@ -838,6 +848,10 @@ impl Screen for StrSeu {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if self.sql.is_some() {
+            self.sql_key(key);
+            return ScreenResult::none();
+        }
         if self.local_debug_request.is_some() {
             return ScreenResult::none();
         }
@@ -1003,6 +1017,10 @@ impl Screen for StrSeu {
                 } else {
                     self.reload();
                 }
+                ScreenResult::none()
+            }
+            KeyCode::F(14) if self.member_type() == "SQL" => {
+                self.confirm_sql();
                 ScreenResult::none()
             }
             KeyCode::F(14) => {
@@ -1401,6 +1419,15 @@ impl StrSeu {
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
+        if matches!(self.sql, Some(sql::MemberSql::Confirm)) {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("F10", "Save and run SQL"),
+                    HelpAction::new("F12", "Keep editing"),
+                ])
+                .render(frame, area);
+            return;
+        }
         if self.pending_discard.is_some() {
             HelpBar::new()
                 .actions(vec![
@@ -1440,6 +1467,18 @@ impl StrSeu {
                     HelpAction::new("F22", "Debug"),
                     HelpAction::new("F20", "Dates"),
                     HelpAction::new("F16", "Find"),
+                    HelpAction::new("F12", "Cancel"),
+                ])
+                .render(frame, area);
+            return;
+        }
+        if self.member_type() == "SQL" {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("F3", "Save"),
+                    HelpAction::new("F5", "Reload"),
+                    HelpAction::new("F6", "Lines"),
+                    HelpAction::new("F14", "Run SQL"),
                     HelpAction::new("F12", "Cancel"),
                 ])
                 .render(frame, area);

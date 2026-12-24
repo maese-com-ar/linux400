@@ -28,11 +28,9 @@ fn fields(command: &str) -> Result<(String, BTreeMap<String, String>), String> {
         .to_ascii_uppercase();
     if !matches!(
         name.as_str(),
-        "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM" | "CRTCBLMOD" | "CRTRPGPGM"
+        "CRTPGM" | "CRTCLPGM" | "CRTCBLPGM" | "CRTCBLMOD" | "CRTRPGPGM" | "CRTDSPF" | "CRTPRTF"
     ) {
-        return Err(
-            "Options prompt supports C/CL/COBOL/RPG programs and explicit COBOL modules".into(),
-        );
+        return Err("Options support programs, COBOL modules and DDS display/printer files".into());
     }
     let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).map_err(|e| e.to_string())?;
     let meta =
@@ -70,7 +68,7 @@ fn validate_options(name: &str, fields: &BTreeMap<String, String>) -> Result<(),
                     .len()
                     != names.len()
             {
-                return Err(format!("{key} requires1..8 distinct explicit names"));
+                return Err(format!("{key} requires 1..8 distinct explicit names"));
             }
         }
     }
@@ -185,6 +183,8 @@ pub(super) fn command(
     let (command, parameter) = match source_type.to_ascii_uppercase().as_str() {
         "PF" => ("CRTPF", "FILE"),
         "LF" => ("CRTLF", "FILE"),
+        "DSPF" => ("CRTDSPF", "FILE"),
+        "PRTF" => ("CRTPRTF", "FILE"),
         "CLP" | "CLLE" => ("CRTCLPGM", "PGM"),
         "C" => ("CRTPGM", "PGM"),
         "RPGLE" => ("CRTRPGPGM", "PGM"),
@@ -301,7 +301,7 @@ mod tests {
                     .ends_with(" REPLACE(*YES)")
             );
         }
-        for kind in ["PF", "LF"] {
+        for kind in ["PF", "LF", "PRTF", "DSPF"] {
             assert!(
                 !command("QGPL", "SRC", "MAIN", kind)
                     .unwrap()
@@ -309,6 +309,21 @@ mod tests {
             );
         }
         assert!(command("QGPL", "SRC", "MAIN", "UNKNOWN").is_none());
+    }
+
+    #[test]
+    fn typed_dds_creates_formats_without_guessing_or_replacing() {
+        for kind in ["DSPF", "PRTF"] {
+            let raw = command("LEARN", "QDDSSRC", "EDIT.DDS", kind).unwrap();
+            let (name, opts) = fields(&raw).unwrap();
+            validate_options(&name, &opts).unwrap();
+            assert_eq!(name, format!("CRT{kind}"));
+            assert_eq!(opts["FILE"], "LEARN/EDIT");
+            assert_eq!(opts["SRCFILE"], "LEARN/QDDSSRC");
+            assert_eq!(opts["SRCMBR"], "EDIT.DDS");
+            assert!(fields(&(raw + " REPLACE(*YES)")).is_err());
+        }
+        assert!(command("LEARN", "QDDSSRC", "EDIT.DDS", "DDS").is_none());
     }
 }
 

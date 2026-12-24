@@ -11,6 +11,7 @@ use crate::screens::{Screen, ScreenId, ScreenResult};
 use crate::session::SessionContext;
 use crate::style::*;
 use crate::widgets::help_bar::{HelpAction, HelpBar};
+mod output;
 
 pub struct StrSql {
     input: String,
@@ -27,6 +28,8 @@ pub struct StrSql {
     return_to: ScreenId,
     return_data: Option<String>,
     session: SessionContext,
+    spool: Option<output::Prompt>,
+    member_results: bool,
 }
 
 impl StrSql {
@@ -87,6 +90,8 @@ impl StrSql {
             return_to,
             return_data,
             session,
+            spool: None,
+            member_results: false,
         }
     }
 
@@ -119,39 +124,62 @@ impl StrSql {
             } else {
                 statement
             };
-            match self.session.execute_runtime("STRSQL", &[statement]) {
-                Ok(mut response) => {
-                    let result_count = response.tables.len();
-                    if let Some(table) = response.tables.pop() {
-                        self.columns = table.columns;
-                        self.results = table
-                            .rows
-                            .into_iter()
-                            .map(|row| {
-                                row.into_iter()
-                                    .map(|value| value.unwrap_or_else(|| "<NULL>".into()))
-                                    .collect()
-                            })
-                            .collect();
-                        if !self.results.is_empty() {
-                            self.table_state.select(Some(0));
-                        }
-                    }
-                    self.status_message = Some(format!(
-                        "CPF0000: {} rows; {} result set(s).",
-                        self.results.len(),
-                        result_count
-                    ));
-                }
-                Err(error) => {
-                    self.error = Some(error.clone());
-                    self.status_message = Some(error);
-                }
-            }
+            self.execute_runtime(statement);
             self.input.clear();
             self.cursor = 0;
             return;
         }
+        self.execute_local(statement);
+    }
+
+    // The caller has already confirmed and revalidated the exact SQL source.
+    // Do not apply interactive aliases or add it to the command history.
+    pub(super) fn from_member(session: SessionContext, statement: String) -> Self {
+        let mut view = Self::with_session(None, ScreenId::Back, None, session);
+        view.member_results = true;
+        view.execute_runtime(statement);
+        view
+    }
+
+    pub(super) fn output_prompt_active(&self) -> bool {
+        self.spool.is_some()
+    }
+
+    fn execute_runtime(&mut self, statement: String) {
+        match self.session.execute_runtime("STRSQL", &[statement]) {
+            Ok(mut response) => {
+                let result_count = response.tables.len();
+                if let Some(table) = response.tables.pop() {
+                    self.columns = table.columns;
+                    self.results = table
+                        .rows
+                        .into_iter()
+                        .map(|row| {
+                            row.into_iter()
+                                .map(|value| value.unwrap_or_else(|| "<NULL>".into()))
+                                .collect()
+                        })
+                        .collect();
+                    if !self.results.is_empty() {
+                        self.table_state.select(Some(0));
+                    }
+                }
+                self.status_message = Some(if result_count == 0 {
+                    format!("{} {}", response.code, response.message)
+                } else {
+                    let n = self.results.len();
+                    let label = if n == 1 { "row" } else { "rows" };
+                    format!("CPF0000: {n} {label} in result {result_count}.")
+                });
+            }
+            Err(error) => {
+                self.error = Some(error.clone());
+                self.status_message = Some(error);
+            }
+        }
+    }
+
+    fn execute_local(&mut self, statement: String) {
         self.session.apply_env();
         let snapshot = self.session.snapshot();
         let default_library = self
@@ -298,6 +326,11 @@ impl StrSql {
     }
 
     fn copy_result(&mut self) {
+        if self.session.uses_runtime() {
+            self.status_message =
+                Some("Use F19 for authorized output in an installed session.".into());
+            return;
+        }
         let path = l400::l400_run_dir().join("strsql.clipboard");
         match std::fs::write(&path, self.result_text()) {
             Ok(_) => {
@@ -309,8 +342,10 @@ impl StrSql {
 
     fn export_spool(&mut self) {
         if self.session.uses_runtime() {
-            self.status_message =
-                Some("CPF9898: SQL spool output is not yet available through the runtime.".into());
+            match output::Prompt::new(&self.session, self.result_text()) {
+                Ok(prompt) => self.spool = Some(prompt),
+                Err(error) => self.status_message = Some(error),
+            }
             return;
         }
         let spool_dir = std::env::var_os("L400_SPOOL_DIR")
@@ -342,6 +377,10 @@ impl Default for StrSql {
 
 impl Screen for StrSql {
     fn render(&mut self, frame: &mut Frame) {
+        if let Some(prompt) = &self.spool {
+            prompt.render(frame);
+            return;
+        }
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -354,11 +393,29 @@ impl Screen for StrSql {
 
         self.render_header(frame, chunks[0]);
         self.render_results(frame, chunks[1]);
-        self.render_input(frame, chunks[2]);
-        self.render_help(frame, chunks[3]);
+        if self.member_results {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("Up/Down", "Rows"),
+                    HelpAction::new("F7/F8", "Cols"),
+                    HelpAction::new("F19", "Spool"),
+                    HelpAction::new("F12", "Editor"),
+                ])
+                .render(frame, chunks[3]);
+        } else {
+            self.render_input(frame, chunks[2]);
+            self.render_help(frame, chunks[3]);
+        }
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(prompt) = &mut self.spool {
+            if let Some(status) = prompt.handle(key, &self.session) {
+                self.status_message = Some(status);
+                self.spool = None;
+            }
+            return ScreenResult::none();
+        }
         match key.code {
             KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => self.back_result(),
             KeyCode::F(5) => {
@@ -589,6 +646,19 @@ impl StrSql {
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
+        if self.session.uses_runtime() {
+            HelpBar::new()
+                .actions(vec![
+                    HelpAction::new("F3", "Exit"),
+                    HelpAction::new("F5", "Clear"),
+                    HelpAction::new("F7/F8", "Cols"),
+                    HelpAction::new("F19", "Spool"),
+                    HelpAction::new("Enter", "Run"),
+                    HelpAction::new("Up/Down", "Rows or history"),
+                ])
+                .render(frame, area);
+            return;
+        }
         HelpBar::new()
             .command("STRSQL")
             .actions(vec![

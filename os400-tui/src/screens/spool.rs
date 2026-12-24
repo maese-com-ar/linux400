@@ -189,6 +189,30 @@ impl Change {
         }
     }
 }
+pub(super) fn sql_receipt(
+    response: &Response,
+    job: &str,
+    queue: &str,
+    queue_id: &str,
+    payload: &str,
+) -> Result<String, String> {
+    let rows = Row::decode(response)?;
+    if let [r] = rows.as_slice()
+        && r.name == "STRSQL"
+        && r.session == job
+        && r.queue == queue
+        && r.queue_id == queue_id
+        && r.bytes == payload.len()
+        && r.digest == l400::spool::digest(payload.as_bytes())
+    {
+        return Ok(format!(
+            "CPF0000 Spool {} in {} ({})",
+            r.number, r.queue, r.state
+        ));
+    }
+    Err("CPF9898 Review WRKSPLF. SQL output receipt could not be verified.".into())
+}
+
 pub(super) fn job_spool_lines(
     response: &Response,
     job: &l400::service::JobView,

@@ -22,16 +22,22 @@ pub struct SessionContext {
     require_runtime: bool,
 }
 
-fn present_sql_result(command: &str, response: &mut l400::service::Response) {
-    // The SQL client also exposes a text rendering for non-table consumers.
-    // The terminal displays the actual cells below the status line.
-    if response.succeeded()
-        && matches!(command.to_ascii_uppercase().as_str(), "RUNSQL" | "STRSQL")
-        && !response.tables.is_empty()
-        && response.message.contains('\n')
-    {
-        response.message = "Query completed".into();
+fn present_result(command: &str, response: &mut l400::service::Response) {
+    // The wire format includes text projections for clients without table
+    // support. Never copy a source member or its revision into the status bar.
+    if !response.succeeded() || response.tables.is_empty() {
+        return;
     }
+    let summary = match command.to_ascii_uppercase().as_str() {
+        "RUNSQL" | "STRSQL" if response.message.contains('\n') => "Query completed",
+        "WRKMBRPDM" => "Member list refreshed",
+        "L400SRC" => "Source member synchronized",
+        "ADDPFM" if response.tables[0].columns == ["CONTENT", "REVISION", "SRCTYPE", "TEXT"] => {
+            "Source member added"
+        }
+        _ => return,
+    };
+    response.message = summary.into();
 }
 
 impl SessionContext {
@@ -235,6 +241,10 @@ impl SessionContext {
                 | "CRTCMOD"
                 | "CRTCLMOD"
                 | "CRTCBLMOD"
+                | "CRTPF"
+                | "CRTLF"
+                | "CRTDSPF"
+                | "CRTPRTF"
         );
         if compilation && let Ok(mut records) = self.compiler_diagnostics.lock() {
             records.clear();
@@ -248,7 +258,7 @@ impl SessionContext {
             .map_err(|_| "Runtime connection unavailable")?
             .structured(command, arguments)
             .map_err(|e| e.to_string())?;
-        present_sql_result(command, &mut response);
+        present_result(command, &mut response);
         {
             let mut state = self
                 .inner
@@ -268,7 +278,11 @@ impl SessionContext {
                 state.library_list = info.library_list.clone();
                 state.runtime_job_id = Some(info.job_id.clone());
             }
-            state.last_message = Some(format!("{} {}", response.code, response.message));
+            state.last_message = Some(format!(
+                "{} {}",
+                response.code,
+                response.message.lines().next().unwrap_or_default()
+            ));
         }
         if compilation && let Ok(mut records) = self.compiler_diagnostics.lock() {
             let tables: Vec<_> = response
@@ -565,13 +579,44 @@ mod tests {
                 rows: vec![vec![Some("SATURN".into())]],
             }],
         };
-        present_sql_result("runsql", &mut response);
+        present_result("runsql", &mut response);
         assert_eq!(response.message, "Query completed");
         assert_eq!(response.tables[0].display(), "val\nSATURN");
         response.code = "CPF0001".into();
         response.message = "SQLSTATE 42501\nPermission denied".into();
-        present_sql_result("STRSQL", &mut response);
+        present_result("STRSQL", &mut response);
         assert_eq!(response.message, "SQLSTATE 42501\nPermission denied");
+    }
+
+    #[test]
+    fn member_contents_and_revisions_are_not_status_text() {
+        let mut response = l400::service::Response {
+            version: l400::service::PROTOCOL_VERSION,
+            code: "CPF0000".into(),
+            session: None,
+            message: String::new(),
+            tables: vec![l400::service::ResultTable {
+                columns: ["CONTENT", "REVISION", "SRCTYPE", "TEXT"]
+                    .map(String::from)
+                    .into(),
+                rows: vec![vec![
+                    Some("private code".into()),
+                    Some("revision".into()),
+                    None,
+                    None,
+                ]],
+            }],
+        };
+        for request in ["addpfm", "L400SRC", "WRKMBRPDM"] {
+            response.message = response.tables[0].display();
+            present_result(request, &mut response);
+            assert!(!response.message.contains("private"));
+            assert!(!response.message.contains("revision"));
+            assert_eq!(
+                response.tables[0].rows[0][0].as_deref(),
+                Some("private code")
+            );
+        }
     }
 
     struct EnvGuard {

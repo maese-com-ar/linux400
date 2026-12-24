@@ -18,6 +18,19 @@ pub struct MemberInfo {
     pub text: String,
 }
 
+impl MemberInfo {
+    fn is_sql(&self) -> bool {
+        self.type_.eq_ignore_ascii_case("SQL")
+    }
+
+    fn is_file(&self) -> bool {
+        matches!(
+            self.type_.to_ascii_uppercase().as_str(),
+            "PF" | "LF" | "DDS" | "DSPF" | "PRTF"
+        )
+    }
+}
+
 #[derive(Clone, Copy)]
 enum MemberActionKind {
     Copy,
@@ -189,6 +202,7 @@ impl WrkMbrPdm {
         self.table
             .selected()
             .and_then(|index| self.members.get(index))
+            .filter(|member| !member.is_sql() && !member.is_file())
             .map(|member| {
                 let stem = member.file_name.split('.').next().unwrap_or(&member.name);
                 format!("{}/{}", self.library, stem.to_uppercase())
@@ -211,7 +225,11 @@ impl WrkMbrPdm {
         if self.session.uses_runtime() {
             let tokens = crate::cl_parser::tokenize_cl_command(&command);
             let result = self.session.execute_runtime(&tokens[0], &tokens[1..]);
-            let diagnostics = self.session.source_diagnostics().len();
+            let diagnostics = if tokens[0] == "CALL" {
+                0
+            } else {
+                self.session.source_diagnostics().len()
+            };
             self.refresh();
             let success = result.is_ok();
             self.status_message = Some(match result {
@@ -295,6 +313,21 @@ impl WrkMbrPdm {
             }
             self.select_member_by_file_name(&member.file_name);
             match option.as_str() {
+                "14" | "16" if member.is_sql() => {
+                    // Always present the text for confirmation. Never infer a
+                    // CALL target for a same-named program from a SQL member.
+                    self.queued_options.clear();
+                    return ScreenResult::with_data(
+                        ScreenId::StrSeu,
+                        format!("{}/{}/{}", self.library, self.file, member.file_name),
+                    );
+                }
+                "16" if member.is_file() => {
+                    self.status_message =
+                        Some("File source cannot be called. Use 14 to compile.".into());
+                    self.queued_options.clear();
+                    return ScreenResult::none();
+                }
                 "2" | "5" => {
                     return ScreenResult::with_data(
                         if option == "5" {
@@ -708,6 +741,16 @@ impl Screen for WrkMbrPdm {
                 self.status_message = Some("New member: type a name and press Enter.".to_string());
                 ScreenResult::none()
             }
+            KeyCode::F(14) | KeyCode::F(16)
+                if self
+                    .table
+                    .selected()
+                    .and_then(|index| self.members.get(index))
+                    .is_some_and(MemberInfo::is_sql) =>
+            {
+                self.queued_options.clear();
+                ScreenResult::with_data(ScreenId::StrSeu, self.selected_member_spec().unwrap())
+            }
             KeyCode::F(16) => {
                 if let Some(pgm) = self.selected_program_spec() {
                     self.run_toolchain_command(format!("CALL PGM({pgm})"));
@@ -913,6 +956,30 @@ mod tests {
                 .collect(),
         );
         screen
+    }
+
+    #[test]
+    fn sql_options_open_the_source_and_never_call_an_unrelated_program() {
+        for action in ["14", "16"] {
+            let mut screen = member_screen();
+            screen.members[0].file_name = "FIRST.SQL".into();
+            screen.members[0].type_ = "SQL".into();
+            screen
+                .queued_options
+                .push_back((screen.members[0].clone(), action.into()));
+            screen
+                .queued_options
+                .push_back((screen.members[1].clone(), "16".into()));
+            let r = screen.process_options();
+            assert_eq!(r.next, Some(ScreenId::StrSeu));
+            assert_eq!(r.data.as_deref(), Some("QGPL/QCLSRC/FIRST.SQL"));
+            assert!(screen.queued_options.is_empty());
+            assert!(screen.selected_program_spec().is_none());
+            for kind in ["PF", "LF", "DSPF", "PRTF", "DDS"] {
+                screen.members[0].type_ = kind.into();
+                assert!(screen.selected_program_spec().is_none());
+            }
+        }
     }
 
     #[test]

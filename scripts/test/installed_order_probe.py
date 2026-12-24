@@ -15,6 +15,7 @@ import uuid
 
 from order_report_probe import finish_close, plan_close, rows, snapshot
 from installed_toolchain_probe import development
+from installed_editor_probe import editing
 from installed_jobs_probe import exercise_jobs
 from installed_messages_probe import exercise_messages
 from installed_order_display import submit_pair
@@ -236,6 +237,7 @@ def exercise():
     exercise_messages(runtime, SOCKET, Terminal, check)
     with runtime():
         development(SOCKET, check)
+        editing(Terminal, credentials, check)
         configure()
         concurrent_orders()
         with closing(Terminal()) as admin, closing(Terminal()) as app:
