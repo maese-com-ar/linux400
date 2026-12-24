@@ -43,7 +43,23 @@ else:
     denied(lambda: os.read(fd, 1))
     os.close(direct())
     os.close(fd)
-    print('REOPENED')
+    print('REOPENED', flush=True)
+    if input() != 'list':
+        raise AssertionError()
+    fd = direct()
+    os.read(fd, 1)
+    print('LIST-OPEN', flush=True)
+    if input() != 'exclude':
+        raise AssertionError()
+    denied(lambda: os.read(fd, 1))
+    denied(direct)
+    print('LIST-EXCLUDED', flush=True)
+    if input() != 'include':
+        raise AssertionError()
+    denied(lambda: os.read(fd, 1))
+    os.close(direct())
+    os.close(fd)
+    print('LIST-REOPENED', flush=True)
 """
 
 
@@ -96,7 +112,29 @@ def verify_direct_authority():
                 child.stdin.flush()
                 reply(b'REOPENED')
                 allowed.call('RTVDTAARA', 'DTAARA(AUTCASE/AMOUNT)')
-                check('regrant requires a new ZFS open and keeps protected xattrs private', child.wait(timeout=10) == 0)
+                check('regrant requires a new ZFS open and keeps protected xattrs private',
+                      area.stat().st_ino == before.st_ino)
+                autl = 'AUTL(ZFSUSERS)'
+                admin.call('CRTAUTL', autl)
+                admin.call('ADDAUTLE', autl, 'USER(OPERONE)', 'AUT(*USE)')
+                admin.call('GRTOBJAUT', *spec, autl)
+                admin.call('RVKOBJAUT', *spec, 'USER(OPERONE)', 'AUT(*ALL)')
+                allowed.call('RTVDTAARA', 'DTAARA(AUTCASE/AMOUNT)')
+                child.stdin.write(b'list\n')
+                child.stdin.flush()
+                reply(b'LIST-OPEN')
+                admin.call('CHGAUTLE', autl, 'USER(OPERONE)', 'AUT(*EXCLUDE)')
+                allowed.call('RTVDTAARA', 'DTAARA(AUTCASE/AMOUNT)', succeeds=False)
+                child.stdin.write(b'exclude\n')
+                child.stdin.flush()
+                reply(b'LIST-EXCLUDED')
+                admin.call('CHGAUTLE', autl, 'USER(OPERONE)', 'AUT(*USE)')
+                child.stdin.write(b'include\n')
+                child.stdin.flush()
+                reply(b'LIST-REOPENED')
+                allowed.call('RTVDTAARA', 'DTAARA(AUTCASE/AMOUNT)')
+                check('authorization list changes affect the job and require a new open after regrant',
+                      area.stat().st_ino == before.st_ino and child.wait(timeout=10) == 0)
             finally:
                 if child.poll() is None:
                     child.kill()

@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 110;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 111;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -50,6 +50,7 @@ impl CommandMetadata {
             | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ"
             | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG"
             | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF" | "DSPUSRPRF" | "CRTUSRPRF"
+            | "CRTAUTL" | "DSPAUTL" | "ADDAUTLE" | "CHGAUTLE" | "RMVAUTLE" | "DLTAUTL"
             | "CHGUSRPRF" | "DLTUSRPRF" | "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => {
                 "L2"
             }
@@ -114,7 +115,16 @@ impl CommandMetadata {
             "PWRDWNSYS" => &["PWRDWNSYS OPTION(*RESTART) CONFIRM(*YES)"],
             "CRTPF" => &["CRTPF FILE(QGPL/CUST) RCDLEN(80)"],
             "STRSQL" => &["STRSQL SELECT * FROM QGPL/CUST"],
-            "GRTOBJAUT" => &["GRTOBJAUT OBJ(QGPL/HELLO) USER(QPGMR) AUT(*USE)"],
+            "GRTOBJAUT" => &[
+                "GRTOBJAUT OBJ(QGPL/HELLO) OBJTYPE(*PGM) USER(QPGMR) AUT(*USE)",
+                "GRTOBJAUT OBJ(APP/ORDERS) OBJTYPE(*DTAQ) AUTL(SALES)",
+            ],
+            "CRTAUTL" => &["CRTAUTL AUTL(SALES)"],
+            "DSPAUTL" => &["DSPAUTL AUTL(SALES)"],
+            "ADDAUTLE" => &["ADDAUTLE AUTL(SALES) USER(OPERATOR) AUT(*USE)"],
+            "CHGAUTLE" => &["CHGAUTLE AUTL(SALES) USER(OPERATOR) AUT(*CHANGE) REV(2)"],
+            "RMVAUTLE" => &["RMVAUTLE AUTL(SALES) USER(OPERATOR) REV(3)"],
+            "DLTAUTL" => &["DLTAUTL AUTL(SALES) REV(4) CONFIRM(*YES)"],
             "ENDJOB" => &["ENDJOB PID(1234) CONFIRM(*YES)"],
             _ => &[],
         }
@@ -597,6 +607,39 @@ const OBJ_INTEGRITY_PARAMS: &[CommandParameter] = &[
         default: "*NO",
     },
 ];
+const AUTH_LIST_NAME: CommandParameter = CommandParameter {
+    name: "AUTL",
+    type_: "NAME",
+    required: true,
+    values: "authorization list in QSYS",
+    default: "",
+};
+const AUTH_LIST_USER: CommandParameter = CommandParameter {
+    name: "USER",
+    type_: "NAME",
+    required: true,
+    values: "local profile",
+    default: "",
+};
+const AUTH_LIST_REV: CommandParameter = CommandParameter {
+    name: "REV",
+    type_: "DEC",
+    required: false,
+    values: "current DSPAUTL revision",
+    default: "",
+};
+const AUTH_LIST_ENTRY: &[CommandParameter] = &[
+    AUTH_LIST_NAME,
+    AUTH_LIST_USER,
+    CommandParameter {
+        name: "AUT",
+        type_: "CHAR",
+        required: true,
+        values: "*USE,*CHANGE,*EXCLUDE",
+        default: "*USE",
+    },
+    AUTH_LIST_REV,
+];
 const GRANT_AUTH_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "OBJ",
@@ -616,8 +659,13 @@ const GRANT_AUTH_PARAMS: &[CommandParameter] = &[
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: "*PGM,*FILE,*DTAQ,*DTAARA,*CMD,*LIB,*OUTQ,*AUTL,*ALL",
         default: "*ALL",
+    },
+    CommandParameter {
+        required: false,
+        values: "list, exclusive with USER or GROUP",
+        ..AUTH_LIST_NAME
     },
     CommandParameter {
         name: "USER",
@@ -629,9 +677,9 @@ const GRANT_AUTH_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "AUT",
         type_: "CHAR",
-        required: true,
-        values: "*USE,*CHANGE,*ALL,*EXCLUDE",
-        default: "*USE",
+        required: false,
+        values: "*USE,*CHANGE,*ALL,*EXCLUDE,*AUTL",
+        default: "",
     },
     CommandParameter {
         name: "GROUP",
@@ -660,8 +708,13 @@ const REVOKE_AUTH_PARAMS: &[CommandParameter] = &[
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: "*PGM,*FILE,*DTAQ,*DTAARA,*CMD,*LIB,*OUTQ,*AUTL,*ALL",
         default: "*ALL",
+    },
+    CommandParameter {
+        required: false,
+        values: "list, exclusive with USER or GROUP",
+        ..AUTH_LIST_NAME
     },
     CommandParameter {
         name: "USER",
@@ -4906,6 +4959,55 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: OBJ_AUTH_PARAMS,
     },
     CommandMetadata {
+        name: "CRTAUTL",
+        text: "Create authorization list",
+        authority: "QSYS *ALL",
+        parameters: &[AUTH_LIST_NAME],
+    },
+    CommandMetadata {
+        name: "DSPAUTL",
+        text: "Display list entries and secured objects",
+        authority: "*USE",
+        parameters: &[AUTH_LIST_NAME],
+    },
+    CommandMetadata {
+        name: "ADDAUTLE",
+        text: "Add user to authorization list",
+        authority: "*ALL",
+        parameters: AUTH_LIST_ENTRY,
+    },
+    CommandMetadata {
+        name: "CHGAUTLE",
+        text: "Change authorization list entry",
+        authority: "*ALL",
+        parameters: AUTH_LIST_ENTRY,
+    },
+    CommandMetadata {
+        name: "RMVAUTLE",
+        text: "Remove authorization list entry",
+        authority: "*ALL",
+        parameters: &[AUTH_LIST_NAME, AUTH_LIST_USER, AUTH_LIST_REV],
+    },
+    CommandMetadata {
+        name: "DLTAUTL",
+        text: "Delete unattached authorization list",
+        authority: "QSYS and list *ALL",
+        parameters: &[
+            AUTH_LIST_NAME,
+            CommandParameter {
+                required: true,
+                ..AUTH_LIST_REV
+            },
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: true,
+                values: "*YES,*NO",
+                default: "*NO",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "GRTOBJAUT",
         text: "Grant object authority",
         authority: "*ALL",
@@ -5366,6 +5468,12 @@ mod tests {
         "DSPOBJD",
         "CHGOBJD",
         "DSPOBJAUT",
+        "CRTAUTL",
+        "DSPAUTL",
+        "ADDAUTLE",
+        "CHGAUTLE",
+        "RMVAUTLE",
+        "DLTAUTL",
         "GRTOBJAUT",
         "RVKOBJAUT",
         "CHKOBJAUT",

@@ -1,4 +1,5 @@
 //! Authorized catalog queries shared by terminal clients and program commands.
+pub(crate) mod autl;
 use super::{CommandOutput, ResultTable};
 use crate::auth::{L400Authority, L400Identity, check_authority_for_identity};
 use crate::data::{Error, JobSession, Result};
@@ -239,6 +240,9 @@ pub(crate) fn execute(
             return Err(invalid("Object not found or ambiguous"));
         }
         let row = &rows[0];
+        if row[2].as_deref() == Some("*AUTL") && matches!(command, "DLTOBJ" | "RNMOBJ" | "CPYOBJ") {
+            return Err(invalid("Use managed authorization list commands"));
+        }
         if row[2].as_deref() == Some("*OUTQ") && matches!(command, "DLTOBJ" | "RNMOBJ") {
             return Err(invalid(
                 "OUTQ namespace changes require its reviewed lifecycle; no generic deletion or rename",
@@ -431,11 +435,14 @@ fn require_filesystem(path: &std::path::Path, authority: L400Authority) -> Resul
     Ok(())
 }
 pub(crate) fn filesystem_authority(command: &str, raw: &str) -> Result<CommandOutput> {
+    if autl::handles(command) {
+        return autl::execute(command, raw);
+    }
     let fields = crate::cl::parse_fields(raw).map_err(failure)?;
     let allowed: &[&str] = if command == "DSPOBJAUT" {
         &["OBJ", "OBJTYPE"]
     } else {
-        &["OBJ", "OBJTYPE", "USER", "GROUP", "AUT"]
+        &["OBJ", "OBJTYPE", "USER", "GROUP", "AUT", "AUTL"]
     };
     if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err(invalid("Unsupported filesystem authority parameter"));
@@ -485,7 +492,11 @@ pub(crate) fn filesystem_authority(command: &str, raw: &str) -> Result<CommandOu
     require_filesystem(&path, L400Authority::Use)?;
     let mut authorities = crate::auth::get_object_authorities(&path).map_err(failure)?;
     let mut groups = crate::auth::get_group_authorities(&path).map_err(failure)?;
+    if fields.contains_key("AUTL") {
+        return autl::link(command, &fields, &qualified, &path, authorities, &groups);
+    }
     if command == "DSPOBJAUT" {
+        let attachment = autl::binding(&path)?;
         let owner = rows[0][5].clone().unwrap_or_default();
         let uid = crate::storage::read_string_attr(&path, object::L400_OWNER_UID_ATTR)
             .map_err(failure)?;
@@ -495,6 +506,14 @@ pub(crate) fn filesystem_authority(command: &str, raw: &str) -> Result<CommandOu
             Some(owner),
             Some("*ALL".into()),
         ]];
+        if let Some(link) = &attachment {
+            entries.push(vec![
+                Some("AUTL".into()),
+                None,
+                Some(link.list.clone()),
+                None,
+            ]);
+        }
         let mut profiles = authorities.keys().cloned().collect::<Vec<_>>();
         profiles.sort();
         for profile in profiles {
@@ -505,7 +524,19 @@ pub(crate) fn filesystem_authority(command: &str, raw: &str) -> Result<CommandOu
                 crate::identity::named_account(&profile)?.map(|(uid, _)| uid.to_string())
             };
             entries.push(vec![
-                Some(if public { "PUBLIC" } else { "USER" }.into()),
+                Some(
+                    if public {
+                        "PUBLIC"
+                    } else if attachment
+                        .as_ref()
+                        .is_some_and(|link| link.applied.contains_key(&profile))
+                    {
+                        "AUTLE"
+                    } else {
+                        "USER"
+                    }
+                    .into(),
+                ),
                 uid,
                 Some(profile.clone()),
                 Some(authorities[&profile].to_string()),
@@ -555,6 +586,7 @@ pub(crate) fn filesystem_authority(command: &str, raw: &str) -> Result<CommandOu
         return Ok("Authority verified".to_string().into());
     }
     require_filesystem(&path, L400Authority::All)?;
+    let overlay = autl::Overlay::begin(&path, &qualified, &mut authorities)?;
     if command == "RVKOBJAUT" && authority != L400Authority::All {
         return Err(invalid("RVKOBJAUT requires AUT(*ALL)"));
     }
@@ -594,11 +626,15 @@ pub(crate) fn filesystem_authority(command: &str, raw: &str) -> Result<CommandOu
             authorities.insert(user, authority);
         }
     }
-    let values = crate::auth::authority_attributes_with_groups(&path, &authorities, &groups)
-        .map_err(failure)?
-        .into_iter()
-        .map(|(key, value)| (key, Some(value)))
-        .collect();
+    let values = if let Some(overlay) = overlay {
+        overlay.changed(&path, &authorities, &groups)?
+    } else {
+        crate::auth::authority_attributes_with_groups(&path, &authorities, &groups)
+            .map_err(failure)?
+            .into_iter()
+            .map(|(key, value)| (key, Some(value)))
+            .collect()
+    };
     super::filesystem::attributes(&object::resolve_l400_root(), &path, command, values)?;
     Ok("Object authorities changed".to_string().into())
 }

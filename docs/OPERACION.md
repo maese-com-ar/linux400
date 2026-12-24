@@ -71,6 +71,31 @@ abierta y autoridad *ALL sobre el comando, WRKUSRPRF y L400OPS. Consultá los
 eventos de operación si se corta la conexión. Usá F5 para comprobar el
 resultado antes de reintentar. Nunca ingreses una contraseña en un comando.
 
+### Administrar permisos compartidos
+
+Para dar lectura a OPER01 en un área privada existente, con acceso a su
+biblioteca, ejecutá como responsable de la lista y del objeto
+
+```text
+CRTAUTL AUTL(VENTAS)
+ADDAUTLE AUTL(VENTAS) USER(OPER01) AUT(*USE) REV(1)
+GRTOBJAUT OBJ(QGPL/ZONA) OBJTYPE(*DTAARA) AUTL(VENTAS)
+DSPAUTL AUTL(VENTAS)
+DSPOBJAUT OBJ(QGPL/ZONA) OBJTYPE(*DTAARA)
+```
+
+Comprobá el perfil, UID, destino y revisión antes de cada cambio. El ejemplo
+supone que nadie más modificó la lista. Para quitar el permiso y el vínculo
+
+```text
+RMVAUTLE AUTL(VENTAS) USER(OPER01) REV(3)
+RVKOBJAUT OBJ(QGPL/ZONA) OBJTYPE(*DTAARA) AUTL(VENTAS)
+DLTAUTL AUTL(VENTAS) REV(5) CONFIRM(*YES)
+```
+
+Volvé a comprobar el acceso efectivo. Puede existir un permiso privado,
+de grupo o público. Consultá la [precedencia y los límites de las listas](architecture/D03B-authorization-lists.md).
+
 ### Revisar soporte y apagar
 
 En la consola de QSECOFR, `GO PROBLEM`, opción 6, o

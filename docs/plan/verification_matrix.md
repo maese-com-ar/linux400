@@ -15,7 +15,7 @@ exclusivamente en copias de laboratorio.
 | --- | --- | --- | --- | --- |
 | R01 | Terminal | D02, D08. `os400-tui/src`, `scripts/runtime/l400-session.sh` | A01, A03, A11. `terminal_client.py`, `installed_console_probe.py` | Dos geometrías, fin de sesión y pasos de usuario. |
 | R02 | Catálogo | D01. `libl400/src/object.rs` y `service/catalog.rs` | A02. `installed_catalog_probe.py`, `test_named_user_jobs.py` | Homónimos, QTEMP y reglas de colisión en una sola biblioteca. |
-| R03 | Seguridad | D02, D03. `libl400/src/auth.rs`, `service/operations`, `l400-ebpf` | A02, A08. `installed_authority_probe.py`, `installed_profile_probe.py`, `test_installed_kernel.py` | Revocación, listas y cobertura por vía de acceso. Verificar límites del perfil degradado. |
+| R03 | Seguridad | D02, D03, [D03B](../architecture/D03B-authorization-lists.md). `libl400/src/auth.rs`, `service/operations`, `l400-ebpf` | A02, A08. `installed_catalog_probe.py`, `installed_authority_probe.py`, `installed_profile_probe.py`, `test_installed_kernel.py` | Revocación, listas y cobertura por vía de acceso. Verificar límites del perfil degradado. |
 | R04 | CL y terminal | D06. `libl400/src/cl.rs`, `cmd.rs`, `service/command_catalog.rs` | A03, A06. `test_command_schema.py`, `test_named_user_jobs.py` | Comparar F4, prompt, CL, mensajes y niveles del [catálogo](../COMMAND_MATRIX.md). |
 | R05 | Operación | D05. `libl400/src/service/batch`, `l400-loader` | A05, A06. `installed_jobs_probe.py`, `installed_kernel_probe.py` | Revisar reserva, contención, fin efectivo y estado incierto. |
 | R06 | Runtime | D05, D06. `libl400/src/service/messages.rs`, `data_area.rs`, `dtaq` | A05, A06. `installed_messages_probe.py`, `installed_backup_probe.py` | Respuestas privadas, espera y expiración. |

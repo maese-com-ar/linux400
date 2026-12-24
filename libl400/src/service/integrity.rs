@@ -191,7 +191,7 @@ fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Resu
     ensure(
         matches!(
             object.objtype.as_str(),
-            "*LIB" | "*PGM" | "*SRVPGM" | "*CMD"
+            "*LIB" | "*PGM" | "*SRVPGM" | "*CMD" | "*AUTL"
         ),
         "Content verification unavailable for this object type",
     )?;
@@ -250,7 +250,21 @@ fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Resu
         "Manifest and runtime/kernel projections agree",
     );
     let metadata = path.symlink_metadata()?;
-    if object.objtype == "*LIB" {
+    if object.objtype == "*AUTL" {
+        ensure(
+            metadata.is_file()
+                && read(object::L400_SIZE_ATTR)?
+                    .parse::<u64>()
+                    .map_err(failure)?
+                    == metadata.len(),
+            "Invalid list carrier",
+        )?;
+        super::catalog::autl::check_integrity(path)?;
+        report.pass(
+            "CONTENT",
+            "List membership, identities, reverse links and effective grants agree",
+        );
+    } else if object.objtype == "*LIB" {
         ensure(metadata.is_dir(), "Library is not a directory")?;
         report.pass(
             "NAMESPACE",

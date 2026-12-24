@@ -48,3 +48,54 @@ def exercise_catalog(terminal, check):
         check('revocation stops lookup at the denied object and retains the caller-only failure code',
               errors[-1]['COMMAND'] == 'RTVDTAARA' and errors[-1]['CODE'] == result['code']
               and read(second)['message'] == '4002')
+
+        exercise_lists(admin, first, second, check)
+
+
+def exercise_lists(admin, first, second, check):
+    autl = 'AUTL(ORDTEAM)'
+    area = ['OBJ(MIDCAT/TOTAL)', 'OBJTYPE(*DTAARA)']
+    queue = ['OBJ(TOPCAT/TOTAL)', 'OBJTYPE(*DTAQ)']
+    admin.call('GRTOBJAUT', *queue, 'USER(*PUBLIC)', 'AUT(*EXCLUDE)')
+    first.call('CRTAUTL', autl, succeeds=False)
+    admin.call('CRTAUTL', autl)
+    admin.call('ADDAUTLE', autl, 'USER(OPERONE)', 'AUT(*USE)', 'REV(1)')
+    admin.call('ADDAUTLE', autl, 'USER(OPERTWO)', 'AUT(*CHANGE)', 'REV(1)', succeeds=False)
+    first.call('ADDAUTLE', autl, 'USER(OPERONE)', 'AUT(*CHANGE)', succeeds=False)
+    first.call('DSPAUTL', autl, succeeds=False)
+    admin.call('GRTOBJAUT', *area, 'USER(OPERTWO)', autl, succeeds=False)
+    admin.call('GRTOBJAUT', *area, autl)
+    admin.call('GRTOBJAUT', *queue, autl)
+    admin.call('DLTAUTL', autl, 'REV(4)', 'CONFIRM(*YES)', succeeds=False)
+    first.call('SNDDTAQ', 'DTAQ(TOPCAT/TOTAL)', 'MSG(denied)', succeeds=False)
+    second.call('RTVDTAARA', 'DTAARA(MIDCAT/TOTAL)', succeeds=False)
+    admin.call('CHKOBJINT', 'OBJ(QSYS/ORDTEAM)', 'OBJTYPE(*AUTL)')
+    targets = records(admin, 'DSPAUTL', autl)
+    check('one managed authorization list protects two typed objects with an exact UID and revision',
+          targets[0]['REVISION'] == '4' and targets[1]['ID'] == str(first.info['uid'])
+          and {row['TYPE'] for row in targets[2:]} == {'*DTAQ', '*DTAARA'}
+          and first.call('RTVDTAARA', 'DTAARA(MIDCAT/TOTAL)')['message'] == '4001'
+          and any(row['TYPE'] == 'AUTLE' and row['PROFILE'] == 'OPERONE'
+                  for row in records(admin, 'DSPOBJAUT', *area)))
+
+    admin.call('GRTOBJAUT', *area, 'USER(OPERONE)', 'AUT(*EXCLUDE)')
+    admin.call('CHGAUTLE', autl, 'USER(OPERONE)', 'AUT(*CHANGE)', 'REV(4)')
+    first.call('RTVDTAARA', 'DTAARA(MIDCAT/TOTAL)', succeeds=False)
+    first.call('SNDDTAQ', 'DTAQ(TOPCAT/TOTAL)', 'MSG(allowed)')
+    admin.call('RVKOBJAUT', *area, 'USER(OPERONE)', 'AUT(*ALL)')
+    admin.call('CHKOBJAUT', *area, 'USER(OPERONE)', 'AUT(*CHANGE)')
+    admin.call('CHKOBJINT', *area)
+    check('private exclusion shadows a list, removal exposes the updated list authority',
+          'allowed' in admin.call('RCVDTAQ', 'DTAQ(TOPCAT/TOTAL)', 'WAIT(0)')['message']
+          and first.call('RTVDTAARA', 'DTAARA(MIDCAT/TOTAL)')['message'] == '4001')
+
+    admin.call('RMVAUTLE', autl, 'USER(OPERONE)', 'REV(5)')
+    first.call('RTVDTAARA', 'DTAARA(MIDCAT/TOTAL)', succeeds=False)
+    first.call('SNDDTAQ', 'DTAQ(TOPCAT/TOTAL)', 'MSG(denied)', succeeds=False)
+    admin.call('RVKOBJAUT', *area, autl)
+    admin.call('RVKOBJAUT', *queue, autl)
+    admin.call('DLTAUTL', autl, 'REV(8)', 'CONFIRM(*YES)')
+    admin.call('DSPAUTL', autl, succeeds=False)
+    check('list removal revokes both objects in existing jobs and detaches without residual user grants',
+          all(row['TYPE'] in {'OWNER', 'PUBLIC'} for target in [queue, area]
+              for row in records(admin, 'DSPOBJAUT', *target)))

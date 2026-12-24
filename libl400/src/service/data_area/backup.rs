@@ -107,7 +107,8 @@ fn attributes(f: &File) -> io::Result<BTreeMap<String, Vec<u8>>> {
             .get_xattr(&name)?
             .ok_or_else(|| bad("Attribute disappeared"))?;
         total += name.len() + value.len();
-        if !name.starts_with("user.l400.")
+        if name == crate::auth::L400_AUTH_LIST_ATTR
+            || !name.starts_with("user.l400.")
             || name.len() > 255
             || value.len() > 65536
             || total > 128 * 1024
@@ -258,7 +259,8 @@ fn shape(p: &Package) -> io::Result<Area> {
         let mut total = 0;
         for (key, value) in &e.attributes {
             total += key.len() + value.len();
-            if !key.starts_with("user.l400.")
+            if key == crate::auth::L400_AUTH_LIST_ATTR
+                || !key.starts_with("user.l400.")
                 || key.len() > 255
                 || key.contains('\0')
                 || value.len() > 65536

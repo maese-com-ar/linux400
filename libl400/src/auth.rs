@@ -107,6 +107,7 @@ pub const L400_AUTH_VERSION_ATTR: &str = "user.l400.auth.version";
 pub const L400_AUTH_MANIFEST_ATTR: &str = "user.l400.auth.manifest";
 pub const L400_AUTH_MANIFEST_VERSION: u32 = 2;
 
+pub(crate) const L400_AUTH_LIST_ATTR: &str = "user.l400.auth.autl";
 pub const L400_GROUP_AUTH_ATTR: &str = "user.l400.auth.groups";
 pub const MAX_GROUP_AUTHORITIES: usize = 32;
 
@@ -270,6 +271,11 @@ pub fn set_object_authorities(
     path: &Path,
     auths: &HashMap<String, L400Authority>,
 ) -> Result<(), AuthError> {
+    if xattr::get(path, L400_AUTH_LIST_ATTR)?.is_some() {
+        return Err(AuthError::InvalidManifest(
+            "Use service authority commands for a list-bound object".into(),
+        ));
+    }
     for (name, value) in authority_attributes(path, auths)? {
         xattr::set(path, name, &value)?;
     }
@@ -429,7 +435,7 @@ pub fn check_authority(
     user: &str,
     required: L400Authority,
 ) -> Result<bool, AuthError> {
-    check_authority_with_groups(path, user, &[], required)
+    check_authority_with_groups(path, user, None, &[], required)
 }
 
 pub fn check_authority_for_identity(
@@ -443,12 +449,19 @@ pub fn check_authority_for_identity(
     if crate::service::authority::active(path)? {
         return crate::service::authority::legacy(path, identity, required);
     }
-    check_authority_with_groups(path, &identity.profile, &identity.group_ids, required)
+    check_authority_with_groups(
+        path,
+        &identity.profile,
+        Some(identity.uid),
+        &identity.group_ids,
+        required,
+    )
 }
 
 fn check_authority_with_groups(
     path: &Path,
     user: &str,
+    uid: Option<u32>,
     groups: &[u32],
     required: L400Authority,
 ) -> Result<bool, AuthError> {
@@ -462,6 +475,10 @@ fn check_authority_with_groups(
         })
         .transpose()?
         .is_some_and(|owner| owner.eq_ignore_ascii_case(user));
+    if !owner && let Some(bytes) = xattr::get(path, L400_AUTH_LIST_ATTR)? {
+        crate::service::catalog::autl::verify_link(path, &bytes, &auths, user, uid)
+            .map_err(|err| AuthError::InvalidManifest(err.to_string()))?;
+    }
     let result = effective_authority(
         owner,
         auths.get(&user.to_uppercase()).copied(),

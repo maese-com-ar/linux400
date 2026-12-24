@@ -1,5 +1,11 @@
 ## 2026-12-24 · Auditoría de componentes
 
+Las revisiones del catálogo de autorizaciones y de PostgreSQL a las
+20:54 y 21:13 UTC comprobaron Rust 1.101.0, las 30 dependencias directas
+y los 13 archivos de bloqueo. Los cambios reutilizan las bibliotecas de
+xattrs, serialización y acceso a PostgreSQL ya verificadas. Siguen vigentes
+las restricciones de resolución y de paquetes de distribución de este corte.
+
 Desde la raíz, con acceso a los registros oficiales, ejecutar al tomar un
 componente y al cambiar su grafo de dependencias
 

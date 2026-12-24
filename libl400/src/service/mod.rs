@@ -1371,6 +1371,15 @@ impl Session {
                 }
             };
         }
+        let autl = catalog::autl::handles(&command)
+            || (matches!(command.as_str(), "GRTOBJAUT" | "RVKOBJAUT")
+                && crate::cl::parse_fields(&raw).is_ok_and(|fields| fields.contains_key("AUTL")));
+        if autl && let Err(error) = command_catalog::authorize_compiled(self, &command) {
+            return Response {
+                session: Some(self.info()),
+                ..Response::status("CPF0001", error)
+            };
+        }
         // The newly configured DTAQ bound requires its current shared CMD;
         // legacy parameterless creation keeps the existing dispatch contract.
         if command == "CRTDTAQ"
@@ -1663,7 +1672,12 @@ impl Session {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),
             },
-            "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => {
+            _ if autl
+                || matches!(
+                    command.as_str(),
+                    "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT"
+                ) =>
+            {
                 match crate::context::with_context(&self.context, || {
                     catalog::filesystem_authority(&command, &raw)
                 }) {
@@ -2552,6 +2566,11 @@ fn execute_request_inner(
                 | "RNMOBJ"
                 | "DLTOBJ"
                 | "CPYOBJ"
+                | "CRTAUTL"
+                | "ADDAUTLE"
+                | "CHGAUTLE"
+                | "RMVAUTLE"
+                | "DLTAUTL"
                 | "GRTOBJAUT"
                 | "RVKOBJAUT"
         );

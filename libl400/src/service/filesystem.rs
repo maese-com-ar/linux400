@@ -406,8 +406,30 @@ pub(crate) fn attributes(
     root: &Path,
     path: &Path,
     command: &str,
-    mut values: BTreeMap<String, Option<Vec<u8>>>,
+    values: BTreeMap<String, Option<Vec<u8>>>,
 ) -> io::Result<()> {
+    commit(root, command, vec![attribute_action(root, path, values)?])
+}
+type AttributeChange = (PathBuf, BTreeMap<String, Option<Vec<u8>>>);
+pub(super) fn list_attributes(
+    root: &Path,
+    command: &str,
+    changes: Vec<AttributeChange>,
+) -> io::Result<()> {
+    let actions = changes
+        .into_iter()
+        .map(|(path, values)| attribute_action(root, &path, values))
+        .collect::<io::Result<_>>()?;
+    commit(root, command, actions)
+}
+pub(super) fn delete_list(root: &Path, path: &Path) -> io::Result<()> {
+    commit(root, "DLTAUTL", movement_actions(root, path, None)?)
+}
+fn attribute_action(
+    root: &Path,
+    path: &Path,
+    mut values: BTreeMap<String, Option<Vec<u8>>>,
+) -> io::Result<Action> {
     let identity = Identity::read(path)?;
     if xattr::get(path, ID_ATTR)?.is_none() {
         values.insert(ID_ATTR.into(), Some(object_id(path)?.into_bytes()));
@@ -421,19 +443,15 @@ pub(crate) fn attributes(
         crate::object::L400_CHANGED_ATTR.into(),
         Some(now.into_bytes()),
     );
-    commit(
-        root,
-        command,
-        vec![Action::Attributes {
-            path: relative(root, path)?,
-            identity,
-            before: values
-                .keys()
-                .map(|key| Ok((key.clone(), xattr::get(path, key)?)))
-                .collect::<io::Result<_>>()?,
-            values,
-        }],
-    )
+    Ok(Action::Attributes {
+        path: relative(root, path)?,
+        identity,
+        before: values
+            .keys()
+            .map(|key| Ok((key.clone(), xattr::get(path, key)?)))
+            .collect::<io::Result<_>>()?,
+        values,
+    })
 }
 pub(crate) fn create_library(root: &Path, name: &str, text: &str) -> io::Result<()> {
     let target = root.join(name);
@@ -467,6 +485,11 @@ pub(crate) fn move_or_delete(
     path: &Path,
     destination: Option<&Path>,
 ) -> io::Result<()> {
+    if xattr::get(path, crate::auth::L400_AUTH_LIST_ATTR)?.is_some() {
+        return Err(invalid(
+            "Detach the authorization list before renaming or deleting this object",
+        ));
+    }
     let actions = movement_actions(root, path, destination)?;
     commit(
         root,
@@ -671,6 +694,14 @@ pub(super) fn publish_program(
     use std::{io::Write, os::unix::fs::PermissionsExt};
     if !matches!(metadata.object_type, "*PGM" | "*MODULE") {
         return Err(invalid("Unsupported compiled catalog object type"));
+    }
+    if replacing
+        && destination.try_exists()?
+        && xattr::get(destination, crate::auth::L400_AUTH_LIST_ATTR)?.is_some()
+    {
+        return Err(invalid(
+            "Detach the authorization list before replacing this program",
+        ));
     }
     let stage = root.join(STAGE).join(random_id()?);
     fs::create_dir(&stage)?;

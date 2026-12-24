@@ -115,6 +115,11 @@ fn attributes(f: &File) -> io::Result<BTreeMap<String, Vec<u8>>> {
             .get_xattr(name)?
             .ok_or_else(|| invalid("Component attribute changed"))?;
         total += name.len() + value.len();
+        if name == crate::auth::L400_AUTH_LIST_ATTR {
+            return Err(invalid(
+                "A linked queue requires a coordinated catalog backup",
+            ));
+        }
         if total > MAX_MANIFEST as usize || result.len() >= 128 {
             return Err(invalid("Component attribute capacity exceeded"));
         }
@@ -890,7 +895,7 @@ fn missing_library_eligible(entry: &CatalogEntry) -> io::Result<()> {
         || entry
             .attributes
             .keys()
-            .any(|key| !key.starts_with("user.l400."))
+            .any(|key| key == crate::auth::L400_AUTH_LIST_ATTR || !key.starts_with("user.l400."))
     {
         return Err(invalid(
             "Missing library requires private0700 current UID/GID and user.l400 metadata; QSYS/QTEMP independent",

@@ -221,6 +221,16 @@ pub fn permits(
         load(path)?.effective(identity)
     } else {
         let users = auth::get_object_authorities(path)?;
+        if let Some(bytes) = xattr::get(path, auth::L400_AUTH_LIST_ATTR)? {
+            super::catalog::autl::verify_link(
+                path,
+                &bytes,
+                &users,
+                &identity.profile,
+                Some(identity.uid),
+            )
+            .map_err(|err| AuthError::InvalidManifest(err.to_string()))?;
+        }
         let groups = auth::get_group_authorities(path)?;
         let owner = xattr::get(path, object::L400_OWNER_ATTR)?
             .map(|b| String::from_utf8(b).map_err(invalid))
