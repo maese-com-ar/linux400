@@ -234,6 +234,8 @@ def concurrent_orders():
 
 def exercise():
     from installed_operations_probe import exercise_values
+    from installed_profile_probe import retry_enrollment
+    retry_enrollment(runtime, Terminal, check)
     exercise_values(runtime, Terminal, credentials, check)
     exercise_jobs(runtime, SOCKET, check)
     exercise_messages(runtime, SOCKET, Terminal, check)

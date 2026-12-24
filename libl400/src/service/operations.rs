@@ -15,6 +15,8 @@ use std::{
     time::Duration,
 };
 
+pub(super) mod profiles;
+
 #[cfg(test)]
 mod tests;
 

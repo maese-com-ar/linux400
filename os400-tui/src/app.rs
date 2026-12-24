@@ -575,6 +575,9 @@ impl App {
             ScreenId::ObjectAuthority => {
                 Box::new(ObjectAuthority::new(data.as_deref(), self.session.clone()))
             }
+            ScreenId::UserProfiles if self.session.uses_runtime() => Box::new(
+                crate::screens::installed_profiles::InstalledProfiles::new(self.session.clone()),
+            ),
             ScreenId::UserProfiles => Box::new(WrkUsrPrf::new()),
             ScreenId::WrkSysVal => Box::new(WrkSysVal::with_session(self.session.clone())),
             ScreenId::PolicyAudit => Box::new(AdminCommandView::policy_audit(

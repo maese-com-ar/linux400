@@ -17,15 +17,18 @@ import time
 import l400_installed_access as access
 from l400_installed_database import RUN, check_directory, read_config, stop
 import l400_network as network
+import l400_profiles as profiles
 from l400_maintenance import atomic
 from l400_ptf_payload import version
 
 EVENTS = Path('/var/lib/l400/operator-events.json')
 PROBLEMS = (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError)
-COMMANDS = {'STATUS', 'EVENTS', 'SUPPORT', 'STARTSSH', 'ENDSSH', 'SETNET', 'ACCEPTNET', 'CANCELNET'}
-MUTATING = COMMANDS - {'STATUS', 'EVENTS', 'SUPPORT'}
+COMMANDS = {'STATUS', 'EVENTS', 'SUPPORT', 'PROFILES', 'NEWPROFILE', 'STARTSSH', 'ENDSSH', 'SETNET', 'ACCEPTNET', 'CANCELNET'}
+MUTATING = COMMANDS - {'STATUS', 'EVENTS', 'SUPPORT', 'PROFILES'}
 REASONS = {
     'STATUS': 'Check supervisor and storage. Retry STATUS.',
+    'PROFILES': 'Check the enrolled users and application groups on the console.',
+    'NEWPROFILE': 'Check WRKUSRPRF. Resume a pending profile with its original name and group.',
     'SUPPORT': 'Check installed versions, operator history and storage.',
     'EVENTS': 'Check the integrity of the saved operator history.',
     'STARTSSH': 'Check enrolled keys, interface and port availability.',
@@ -53,6 +56,12 @@ def validate(fields, admin):
         required.add('REVISION')
         if not re.fullmatch(r'(0|[1-9][0-9]{0,18})', fields['REVISION']):
             raise ValueError('Expected network revision')
+    if op == 'NEWPROFILE':
+        required.update({'USER', 'GROUP', 'PID'})
+        if (not re.fullmatch(r'[1-9][0-9]{0,8}', fields['PID'])
+                or not access.valid_name(fields['USER'].lower())
+                or (fields['GROUP'] != '*NONE' and not access.valid_name(fields['GROUP'].lower()))):
+            raise ValueError('Invalid profile request')
     if op == 'SETNET':
         required.update({'IFC', 'ADDRESS', 'GATEWAY', 'DNS'})
     if set(fields) != required:
@@ -236,6 +245,15 @@ class Operations:
         return report
 
     def execute(self, op, fields, admin):
+        if op == 'PROFILES' and admin:
+            return profiles.view()
+        if op == 'NEWPROFILE' and admin:
+            record(op, 'REQUESTED')
+            result = profiles.create(fields['USER'].lower(),
+                                     '' if fields['GROUP'] == '*NONE' else fields['GROUP'].lower(),
+                                     int(fields['PID']))
+            note(op, 'COMPLETED')
+            return result
         if op == 'SUPPORT' and admin:
             return self.support()
         if op == 'STATUS':

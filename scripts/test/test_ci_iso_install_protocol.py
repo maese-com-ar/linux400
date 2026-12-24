@@ -52,7 +52,7 @@ class SerialFixture:
 
 class InstallationProtocolTests(unittest.TestCase):
     def test_service_history_rejects_a_failed_trial_or_missing_acceptance(self):
-        from installed_services_probe import FILES, MENU, labels, steps, verify
+        from installed_services_probe import FILES, MENU, labels, profile_steps, steps, verify
         controls = {}
         receipt = dict(operator_controls=controls)
         with tempfile.TemporaryDirectory() as directory:
@@ -60,6 +60,9 @@ class InstallationProtocolTests(unittest.TestCase):
             for stage, log in FILES.items():
                 trace = ''
                 offsets = controls[stage] = []
+                for _, lines in profile_steps(stage):
+                    trace += '\x1b[2J\x1b[H' + '\r\n'.join(lines)
+                    offsets.append(len(trace))
                 for cmd, *parts in steps(stage, False) + steps(stage, True):
                     for lines in [labels(cmd, parts), MENU]:
                         trace += '\x1b[2J\x1b[H' + '\r\n'.join(lines)
@@ -69,7 +72,8 @@ class InstallationProtocolTests(unittest.TestCase):
             second = work / FILES['retrieve']
             saved = second.read_bytes()
             for original, changed in [(b'TRIAL COMPLETED', b'TRIAL CANCELLED'),
-                                      (b'REVISION 3', b'REVISION 2'), (b'SSH ACTIVE', b'SSH HALTED')]:
+                                      (b'REVISION 3', b'REVISION 2'), (b'SSH ACTIVE', b'SSH HALTED'),
+                                      (b'NEWOPER', b'UNKNOWN')]:
                 second.write_bytes(saved.replace(original, changed))
                 with self.assertRaises(ValueError):
                     verify(work, receipt)

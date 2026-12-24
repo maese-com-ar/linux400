@@ -19,7 +19,10 @@ imágenes por digest y los paquetes estables de la distribución.
   Rust 1.101.0 (4fe83d837). Se actualizaron el proyecto, la imagen de desarrollo
   y `cargo-platform` 0.3.5 de la cadena de compilación de Aya. Se verificaron
   el compilador GNU, el destino musl y el compilador nativo musl de Rust.
-  La auditoría pasó para 29 de 29 crates directos y los 13 locks.
+  La auditoría inicial pasó para 29 de 29 crates directos y los 13 locks.
+  La pantalla de alta de operadores usa `zeroize` 1.9.2 para limpiar los
+  dos campos de contraseña al salir del formulario. Con ese cambio pasaron
+  los 30 crates directos y 13 locks (19:12 UTC).
   Al volver a revisar la TUI durante el desarrollo, Cargo detectó
   `line-clipping` 0.3.9. Se actualizó desde 0.3.8 y se repitió la resolución
   de los 13 locks sin más actualizaciones compatibles. La dependencia

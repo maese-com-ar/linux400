@@ -19,12 +19,12 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 106;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 107;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
         match self.name {
-            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" | "WRKUSRPRF" => "L1",
+            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" => "L1",
             "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV" | "CRTBNDDIR" | "DSPBNDDIR" | "DSPPGM"
             | "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM"
             | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA"
@@ -49,7 +49,7 @@ impl CommandMetadata {
             | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
             | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ"
             | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG"
-            | "CHGJOB" | "CHGSYSVAL" | "L400OPS" => "L2",
+            | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -1997,8 +1997,22 @@ const USER_PROFILE_PARAMS: &[CommandParameter] = &[
         name: "ACTION",
         type_: "CHAR",
         required: false,
-        values: "*LIST,*DISPLAY",
+        values: "*LIST,*DISPLAY,*CREATE (F6 on the installed console)",
         default: "*LIST",
+    },
+    CommandParameter {
+        name: "GROUP",
+        type_: "NAME",
+        required: false,
+        values: "F6 only, application group or *NONE",
+        default: "",
+    },
+    CommandParameter {
+        name: "CONFIRM",
+        type_: "CHAR",
+        required: false,
+        values: "F6 only, confirm with F10 on the local console",
+        default: "",
     },
 ];
 const WRITER_CREATE_PARAMS: &[CommandParameter] = &[
@@ -3945,8 +3959,8 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "WRKUSRPRF",
-        text: "Work with user profiles",
-        authority: "*USE",
+        text: "Work with installed terminal profiles",
+        authority: "installed interactive QSECOFR and command *ALL",
         parameters: USER_PROFILE_PARAMS,
     },
     CommandMetadata {

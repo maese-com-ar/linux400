@@ -582,7 +582,7 @@ impl CommandLine {
             "WRKJOBQ" => Some(ScreenResult::with_data(ScreenId::WrkJobQueue, command)),
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
             "WRKOBJ" => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
-            "WRKUSRPRF" => Some(ScreenResult::goto(ScreenId::UserProfiles)),
+            "WRKUSRPRF" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::UserProfiles)),
             "DSPMSG" => Some(ScreenResult::with_data(ScreenId::MessageQueue, command)),
             "DSPDTAQ" => Some(ScreenResult::with_data(ScreenId::DataQueueViewer, command)),
             "DSPLOG" => Some(ScreenResult::goto(ScreenId::DspLog)),

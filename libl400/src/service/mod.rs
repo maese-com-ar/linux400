@@ -1629,6 +1629,10 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            "WRKUSRPRF" => match operations::profiles::command(self, &request) {
+                Ok(response) => response,
+                Err(error) => Response::status("CPF0001", error),
+            },
             "L400OPS" => match operations::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),

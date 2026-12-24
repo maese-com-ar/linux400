@@ -153,7 +153,7 @@ def account_names(root, name):
     return {line.split(':')[0] for line in (root / 'etc' / name).read_text().splitlines()}
 
 
-def enroll(root):
+def enroll(root, registered_groups=None):
     """Create local profiles in a fresh target. Existing groups are never selectable."""
     command = ['/bin/busybox', 'chroot', str(root), '/bin/busybox']
     reserved = account_names(root, 'passwd') | account_names(root, 'group')
@@ -191,6 +191,13 @@ def enroll(root):
         reserved.add(user)
         total += 1
         print(f'Perfil {user.upper()} creado.')
+    if registered_groups is not None:
+        for row in (root / 'etc/group').read_text().splitlines():
+            name, _, gid, _ = row.split(':')
+            if name in groups:
+                registered_groups[name] = int(gid)
+        if set(registered_groups) != groups:
+            raise RuntimeError('No se pudo confirmar la identidad de los grupos.')
     return keys
 
 
@@ -206,13 +213,17 @@ def provision(root):
     if os.path.lexists(config):
         raise RuntimeError('No se admite sobrescribir los accesos de otra instalación.')
     configure_clock()
-    keys = enroll(root)
+    groups = {}
+    keys = enroll(root, groups)
     settings = ask_network() if keys else None
+    if groups or settings:
+        config.mkdir()
+        config.chmod(0o755)
+    if groups:
+        write_config(config / 'application-groups.json', json.dumps(groups, sort_keys=True))
     if not settings:
         print('Acceso remoto desactivado.')
         return
-    config.mkdir()
-    config.chmod(0o755)
     directory = config / KEY_DIR
     directory.mkdir()
     directory.chmod(0o755)

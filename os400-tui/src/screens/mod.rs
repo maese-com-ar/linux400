@@ -7,6 +7,7 @@ pub mod dsp_pfm;
 pub mod dsp_policy;
 pub mod dtaq_viewer;
 pub mod install_summary;
+pub mod installed_profiles;
 #[cfg(test)]
 pub(crate) mod job_test_support;
 pub mod main_menu;

@@ -168,6 +168,12 @@ def main():
             screen.send(b'\x1b[24~')
             screen.see('return after status', lambda s: 'Linux/400 Main Menu' in s)
             screen.execute('L400OPS OP(ENDSSH) CONFIRM(*YES)', 'Only interactive QSECOFR')
+            screen.send(b'WRKUSRPRF\r')
+            profiles = screen.see('profile authority', lambda s: 'Work with Installed Profiles' in s and 'CPF22' in s)
+            if any(field in profiles for field in ('LOCAL+KEY', 'F6=Create', 'NEWOPER')):
+                raise AssertionError('Operator could read protected profile state')
+            screen.send(b'\x1b[24~')
+            screen.see('return after profiles', lambda s: 'Linux/400 Main Menu' in s)
             print('PASS services visible and operator controls denied', name)
             screen.send(b'\x1bOP')
             screen.see('F1', lambda s: 'Help' in s and 'F12=Return' in s)

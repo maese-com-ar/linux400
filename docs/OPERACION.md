@@ -19,6 +19,28 @@
    F12 vuelve a la pantalla anterior. Usá F1 para consultar ayuda y F4 en la
    línea de comandos para completar los parámetros de una operación.
 
+### Dar de alta un operador
+
+Desde la consola local con `QSECOFR`, abrí `WRKUSRPRF`. La lista incluye el
+UID, estado, vía de acceso y grupo de aplicación. Para buscar un único
+perfil usá, por ejemplo, `WRKUSRPRF USRPRF(OPER01)`.
+
+1. Pulsá F6, ingresá el nombre del operador y, si corresponde, un grupo de
+   aplicación nuevo o registrado. Usá nombres distintos de hasta diez letras
+   o dígitos que empiecen con una letra. Tab avanza al siguiente campo.
+2. Escribí dos veces una contraseña de 12 a 128 caracteres ASCII imprimibles
+   sin espacios. Enter permite revisar los datos. F12 cancela el alta.
+3. Confirmá con F10 y verificá el estado `ENABLED`. Comprobá el ingreso por
+   otra terminal. Para habilitar objetos usá `GRTOBJAUT` y verificá el acceso
+   con ese operador. El alta da acceso local. `LOCAL+KEY` identifica a los
+   operadores con clave de SSH registrada durante la instalación.
+
+El equipo admite hasta 32 operadores además de `QSECOFR`. El alta rechaza
+nombres reservados y cuentas existentes. Si el proceso se interrumpió, usá
+F5 y buscá el estado `PENDING`. Repetí F6 con el mismo perfil y grupo para
+completar esa alta antes de iniciar otra. Si ya se activó la contraseña, se
+conserva la original. Esta opción no permite restablecerla ni borrar cuentas.
+
 ### Revisar soporte y apagar
 
 En la consola de QSECOFR, `GO PROBLEM`, opción 6, o

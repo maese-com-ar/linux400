@@ -1,4 +1,6 @@
 """A11. Reconstruct local service control and trial/accept across UEFI boots."""
+import secrets
+
 from test_ci_iso_boot import stage_visible, visible_text
 
 F12 = b'\x1b[24~'
@@ -43,8 +45,35 @@ def match(screen, expected):
     return all(any(part in row for row in lines) for part in expected)
 
 
+def profile_steps(stage):
+    header = 'Work with Installed Profiles'
+    first = ('OPERONE', 'OPERTWO', 'LOCAL+KEY FRONTEND')
+    new = ('NEWOPER', 'ENABLED LOCAL BACKROOM')
+    if stage == 'retrieve':
+        return [(b'WRKUSRPRF\r', (header, *first, *new)), (F12, MENU)]
+    return [
+        (b'WRKUSRPRF\r', (header, *first)),
+        (b'\x1b[17~', ('Create Local Operator', 'Local password')),
+        (b'DISCARD\tEXAMPLE\t', ('DISCARD', 'EXAMPLE')),
+        (F12, ('Enrollment cancelled.', header)),
+        (b'\x1b[17~', ('Create Local Operator', 'Repeat password')),
+        (None, ('NEWOPER', 'BACKROOM', 'F10=Create')),
+        (b'\x1b[21~', (header, 'Operator enrolled.', *new)),
+        (F12, MENU),
+    ]
+
+
 def exercise(guest, report, stage, after=False):
     positions = report.setdefault('operator_controls', {}).setdefault(stage, [])
+    if not after:
+        for keys, expected in profile_steps(stage):
+            if keys is None:
+                password = 'QA1' + secrets.token_hex(10)
+                guest.secrets.append(password)
+                keys = f'NEWOPER\tBACKROOM\t{password}\t{password}\r'.encode('ascii')
+            guest.send(keys)
+            guest.see('installed operator profiles', lambda s: match(visible_text(s), expected), 75)
+            positions.append(len(guest.serial))
     for request, *parts in steps(stage, after):
         expected = labels(request, parts)
         guest.send((request+'\r').encode('ascii'))
@@ -61,7 +90,7 @@ def verify(work, report):
         raise ValueError('Missing service control on one boot')
     for stage, name in FILES.items():
         raw = (work / name).read_bytes().decode()
-        expected = []
+        expected = [screen for _, screen in profile_steps(stage)]
         for request, *parts in steps(stage, False) + steps(stage, True):
             expected.extend((labels(request, parts), MENU))
         previous = 0

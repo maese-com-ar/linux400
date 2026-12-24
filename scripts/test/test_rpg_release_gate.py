@@ -272,12 +272,15 @@ report['console'] = dict(oid=oid, positions=offsets, operations=True, original_d
                          argv=['-nic', 'none', '-drive', drive + ',snapshot=on'])
 key = 'ssh-ed25519 ' + 'A' * 68
 record('install.log', f'Clave de host: {key} Linux400\n')
-from installed_services_probe import FILES, MENU, labels, steps as service_steps
+from installed_services_probe import FILES, MENU, labels, profile_steps, steps as service_steps
 report['operator_controls'] = {}
 sessions = report['terminal_sessions'] = {}
 for index, stage in enumerate(['create', 'retrieve']):
     trace = (directory / FILES[stage]).read_bytes().decode()
     offsets = report['operator_controls'][stage] = []
+    for _, expected in profile_steps(stage):
+        trace += '\x1b[2J\x1b[H' + '\r\n'.join(expected)
+        offsets.append(len(trace))
     for request, *parts in service_steps(stage, False) + service_steps(stage, True):
         for expected in [labels(request, parts), MENU]:
             trace += '\x1b[2J\x1b[H' + '\r\n'.join(expected)

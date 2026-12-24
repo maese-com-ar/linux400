@@ -1,5 +1,19 @@
 # Linux/400 command matrix
 
+## Servicio instalado · catálogo 107
+
+Esta tabla distingue las rutas autenticadas de las entradas históricas de
+`l400cmd`. Los niveles describen la ruta indicada. [Guía del operador](OPERACION.md).
+
+| Comando | Ruta, autoridad y límite | Prueba en los perfiles instalados |
+| --- | --- | --- |
+| `WRKUSRPRF` | L2. Lista o `USRPRF(nombre)` para el administrador interactivo con *ALL sobre WRKUSRPRF y L400OPS. En la consola de QSECOFR, F6 y F10 crean un operador local con grupo opcional. La contraseña viaja por un canal privado fuera del comando. | `installed_services_probe.py`, `installed_profile_probe.py`, `terminal_client.py` |
+| `WRKSYSVAL`, `CHGSYSVAL` | Consulta L3. Cambio L2 con autoridad, revisión vigente y trabajo SQL inactivo. | `installed_operations_probe.py`, `installed_console_probe.py` |
+| `L400OPS`, `DSPLOG` | L2. Estado para operadores. Historial, diagnóstico, inicio y fin de SSH y prueba de red para la consola autorizada. Un segundo IPL descarta una prueba sin confirmar. | `installed_services_probe.py`, `installed_operations_probe.py` |
+| `PWRDWNSYS` | Acción de terminal instalada. Requiere la sesión local de QSECOFR y *ALL sobre el comando. El supervisor revalida la sesión al confirmar. | `test_ci_iso_install.py`, `terminal_client.py` |
+| `CPYSPLF`, `CHGSPLFA` | L2. La exportación exige acceso al spool y al PF de destino. La retención impide la eliminación antes del vencimiento. | `installed_export_probe.py` |
+
+
 Metadata78/D07U: `DSPPGM PGM(LIB/PGM) DETAIL(*BINDING)` consulta fuentes y
 módulos capturados con versiones/IDs/hashes, sin resolución actual. Requiere
 *ALL del PGM y *USE de biblioteca/CMD, nivelL2/partial; sin cambios/reparación.
