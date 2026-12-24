@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from command_schema import command_schema, stale_command_schema
 from local_runtime_fixture import PrivateRuntime
 
 
@@ -70,7 +71,7 @@ def main():
                 return f'MODULE-VALUE={expected}' in call('CALL', f'PGM(QGPL/{name})')['message']
 
             params = runtime.metadata('CRTCMOD'); pgm_params = runtime.metadata('CRTPGM')
-            check('current schema87 catalogs CRTCMOD required MODULE and optional CRTPGM dependencies', os.getxattr(runtime.root / 'QSYS/CRTCMOD', 'user.l400.cmd.schema') == b'87' and [p['PARAMETER'] for p in params][:3] == ['MODULE', 'SRCFILE', 'SRCMBR'] and not any(p['PARAMETER'] == 'PGM' for p in params) and any(p['PARAMETER'] == 'MODULE' and p['REQUIRED'] == 'false' and p['DEFAULT'] == '' for p in pgm_params))
+            check('current schema catalogs CRTCMOD required MODULE and optional CRTPGM dependencies', os.getxattr(runtime.root / 'QSYS/CRTCMOD', 'user.l400.cmd.schema') == command_schema() and [p['PARAMETER'] for p in params][:3] == ['MODULE', 'SRCFILE', 'SRCMBR'] and not any(p['PARAMETER'] == 'PGM' for p in params) and any(p['PARAMETER'] == 'MODULE' and p['REQUIRED'] == 'false' and p['DEFAULT'] == '' for p in pgm_params))
             source('VALUE', '#define VALUE 40\n'); source('ANSWER', '#include "VALUE"\nint answer(void){return VALUE;}\n'); source('OTHER', 'int other(void){return 2;}\n'); source('MAIN', MAIN)
             prompted = runtime.prompted('CRTCMOD', MODULE='QGPL/ANSWER', SRCFILE='QGPL/MSRC', SRCMBR='ANSWER', INCSRCFILE='QGPL/MSRC', INCSRCMBR='VALUE')
             call('CRTCMOD', *prompted); module('OTHER', 'OTHER')
@@ -121,12 +122,10 @@ def main():
             check('CL compiler rejects C module keyword rather than silently ignoring it', 'only to CRTPGM or CRTCBLPGM' in mismatch['message'] and not (runtime.root / 'QGPL/WRONG').exists())
             call('CRTCMOD', 'MODULE(QGPL/WRONG)', 'PGM(QGPL/IGNORED)', 'SRCFILE(QGPL/MSRC)', 'SRCMBR(OTHER)', success=False)
             check('CRTCMOD rejects ambiguous PGM destination', not (runtime.root / 'QGPL/WRONG').exists() and not (runtime.root / 'QGPL/IGNORED').exists())
-            cmd = runtime.root / 'QSYS/CRTCMOD'; os.setxattr(cmd, 'user.l400.cmd.schema', b'75')
-            try:
+            cmd = runtime.root / 'QSYS/CRTCMOD'
+            with stale_command_schema(cmd, b'75'):
                 result = module('WRONG', 'OTHER', success=False)
                 check('stale compiled command schema denies new module without repairing metadata', result['code'] != 'CPF0000' and os.getxattr(cmd, 'user.l400.cmd.schema') == b'75' and not (runtime.root / 'QGPL/WRONG').exists())
-            finally:
-                os.setxattr(cmd, 'user.l400.cmd.schema', b'87')
             listing = module('LISTMOD', 'OTHER', 'OUTPUT(*PRINT)', 'OUTQ(QUSRSYS/QPRINT)')
             match = re.search(r'Compiler listing: SPLF\((\d+)\)', listing['message'])
             row = call('DSPSPLF', f'SPLF({match.group(1)})')['tables'][0]['rows'][0] if match else []

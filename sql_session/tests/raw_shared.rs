@@ -1,7 +1,7 @@
 //! Finite driver contract, no SQL engine or network.
+use l400_rpg_frontend::sql::{HostType, Mode, Parameter, SqlProgram};
 use l400_sql_session::*;
-use l400_rpg_frontend::sql::{HostType, Mode, SqlProgram, Parameter};
-use std::{cell::RefCell, rc::Rc, collections::BTreeMap};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 struct Mock {
     tx: TransactionState,
     log: Rc<RefCell<Vec<String>>>,

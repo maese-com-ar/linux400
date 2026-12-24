@@ -35,7 +35,7 @@ fn valid_date(value: u32) -> bool {
     (1970..=9999).contains(&year) && day > 0 && day <= days
 }
 pub(crate) fn utc_today() -> io::Result<u32> {
-    let seconds: libc::time_t = SystemTime::now()
+    let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| invalid("Clock predates supported source dates"))?
         .as_secs()

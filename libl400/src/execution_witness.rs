@@ -1,6 +1,7 @@
 //! Test-only passive evidence, never a cancellation token or authority source.
 //! Writers use bounded atomics and a nonblocking eventfd; no callback or wait.
 #![cfg(test)]
+use crate::compiler::cl_dynamic::Step;
 use std::{
     cell::{Cell, RefCell},
     io,
@@ -197,7 +198,7 @@ struct Binding {
 }
 thread_local! {
     static CURRENT: RefCell<Option<Binding>> = const { RefCell::new(None) };
-    static IN_CHECKPOINT: Cell<bool> = const { Cell::new(false) };
+    static CURRENT_CHECKPOINT: Cell<Option<Step>> = const { Cell::new(None) };
 }
 pub(crate) struct Scope {
     previous: Option<Binding>,
@@ -223,24 +224,27 @@ pub(crate) fn current(kind: Kind, detail: u64) {
     });
 }
 pub(crate) struct Checkpoint {
-    previous: bool,
+    previous: Option<Step>,
     _thread: PhantomData<Rc<()>>,
 }
 impl Drop for Checkpoint {
     fn drop(&mut self) {
-        IN_CHECKPOINT.with(|v| v.set(self.previous));
+        CURRENT_CHECKPOINT.with(|v| v.set(self.previous));
     }
 }
-pub(crate) fn checkpoint() -> Checkpoint {
+pub(crate) fn checkpoint(step: Step) -> Checkpoint {
     Checkpoint {
-        previous: IN_CHECKPOINT.with(|v| v.replace(true)),
+        previous: CURRENT_CHECKPOINT.with(|v| v.replace(Some(step))),
         _thread: PhantomData,
     }
+}
+pub(crate) fn current_checkpoint() -> Option<Step> {
+    CURRENT_CHECKPOINT.with(Cell::get)
 }
 /// This records an actual reason observation during the engine's real checkpoint;
 /// it does not reinterpret a generic Host error or acknowledge cancellation.
 pub(crate) fn cancellation_observed(reason: crate::cancellation::Reason) {
-    if IN_CHECKPOINT.with(Cell::get) {
+    if current_checkpoint().is_some() {
         current(
             match reason {
                 crate::cancellation::Reason::ExplicitCancellation => Kind::EngineObservedExplicit,
@@ -355,9 +359,15 @@ mod tests {
         cancellation_observed(crate::cancellation::Reason::ExplicitCancellation);
         assert!(trace.snapshot().unwrap().is_empty());
         {
-            let _checkpoint = checkpoint();
+            let _checkpoint = checkpoint(Step::Statement);
+            {
+                let _nested = checkpoint(Step::Expression);
+                assert_eq!(current_checkpoint(), Some(Step::Expression));
+            }
+            assert_eq!(current_checkpoint(), Some(Step::Statement));
             cancellation_observed(crate::cancellation::Reason::ExplicitCancellation);
         }
+        assert_eq!(current_checkpoint(), None);
         let events = trace.snapshot().unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].kind, Kind::EngineObservedExplicit);

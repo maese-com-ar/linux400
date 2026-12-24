@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     report = {"result": "FAIL", "contract": CONTRACT, "checks": [], "commands": [],
               "scope": "Bounded ORDAPP configured PostgreSQL/C/CL test only; no private fallback, global checkpoint, multiUID, RPG/DSPF/PRTF or installed/full acceptance"}
-    session = None
+    session = metadata = None
     with args.evidence.open("x") as evidence:
         def checkpoint():
             # This newly reserved file remains FAIL until the entire phase ends.
@@ -33,8 +33,12 @@ def main():
             checkpoint()
             if not value: raise AssertionError(label)
         def call(command, *arguments, success=True):
-            response = session.call(command, *arguments, succeeds=success, structured=True)
-            report["commands"].append({"command": command, "arguments": arguments, "response": response})
+            # Keep a fixed, unbound catalog observer. All data, calls and transaction
+            # controls must continue to use the original SQL job, even on error.
+            client = metadata if command == "DSPOBJD" else session
+            response = client.call(command, *arguments, succeeds=success, structured=True)
+            report["commands"].append({"command": command, "arguments": arguments, "response": response,
+                                       "job": "catalog" if client is metadata else "application"})
             return response
         def rows(statement): return call("STRSQL", statement)["tables"][0]["rows"]
         def snapshot():
@@ -60,6 +64,9 @@ def main():
         try:
             session = Session(args.runtime_socket)
             report["runtime_peer"] = runtime_peer(session.socket)
+            metadata = Session(args.runtime_socket)
+            check("catalog observer and application use the same runtime",
+                  runtime_peer(metadata.socket) == report["runtime_peer"])
             if args.verify_restart:
                 prior = json.loads(args.verify_restart.read_text())
                 if prior.get("result")!="PASS" or prior.get("contract")!=CONTRACT: raise ValueError("Same successful contract required")
@@ -172,6 +179,7 @@ def main():
             report["result"]="PASS"
         except Exception as error: report["error"]=repr(error)
         finally:
+            if metadata is not None: metadata.close()
             if session is not None: session.close()
             checkpoint()
     if report["result"]!="PASS": raise SystemExit(report.get("error","FAIL"))

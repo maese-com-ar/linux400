@@ -1,14 +1,14 @@
 # Política de objetos en el kernel
 
-Estado: política v2.3 de apertura, ejecución, atributos reservados y nombres de objetos verificada en una VM. El perfil completo de la distribución permanece pendiente.
+El contrato compartido vigente es **v2.6**. La lista de veinte tipos conserva
+los índices de `*JOBD` (15), `*CLS` (16), `*RTGE` (17) y `*MSGF` (18).
+Se incorpora `*MODULE` (19) como objeto no ejecutable. Sólo `*PGM` admite
+ejecución. El runtime que exige `--kernel-status` rechaza las versiones anteriores.
 
-La extensión de allowlist *JOBD/*CLS/*RTGE tiene contrato **v2.5**. Se conservan
-los índices históricos (JOBD15, CLS16); RTGE17 se añade al final. El guard exige
-v2.5 y rechaza loaders v2.3/v2.4 aunque el resto del status coincida. Pruebas
-userspace verifican el contrato, no attachment ni aplicación kernel de RTGE.
-La evidencia histórica de VM v2.3 no califica esta extensión. No se cambia un
-status real para aparentar actualización, ni se instala/adjunta un loader aquí.
-Attachment/proveniencia del binario y perfil full siguen pendientes.
+La prueba histórica en VM cubrió la política v2.3. Para aceptar v2.6 quedan
+pendientes la identificación del binario cargado, el verificador del kernel,
+los trece hooks en una VM, las pruebas de tipos nuevos y la calificación de
+la distribución instalada.
 
 ## Reglas
 
@@ -58,17 +58,42 @@ El reporte activo identifica el arranque del sistema, namespace PID, PID y tiemp
 
 `l400-loader --status` consulta el estado efectivo sin escribirlo ni cargar hooks. Un lock exclusivo impide que otro loader de la misma instancia sustituya el reporte vigente. La TUI usa el perfil efectivo; un attachment parcial en alcance nunca se presenta como `FULL`.
 
+`l400-support-report` consulta una sola vez `l400-loader --status-report`.
+Descarta la salida de una ejecución fallida. Comprueba el formato, las
+coincidencias de hooks y versión v2.6, la confianza en el estado y la fase
+activa. El campo `phase3_enforcement_ready` requiere además que coincidan la
+raíz del catálogo y el UID del servicio. Al cambiar la versión compartida,
+actualizar también la comprobación del script y su prueba de compatibilidad.
+
+El perfil `full` requiere kernel 6.11 o posterior, BTF, BPF LSM, catálogo
+persistente sobre ZFS con `xattr=sa`, cgroups v2 con control por trabajo y
+autorización del loader sin brechas pendientes. El control de cgroups por
+trabajo sigue en `not_integrated`, por lo que `required_for_full=no`.
+
 ## Vinculación con el runtime
 
 El reporte activo incluye `service_uid`, `catalog_device` y `catalog_inode`. El runtime puede exigirlo mediante `--kernel-status`; rechaza reportes de otra raíz o cuenta, fuentes modificables por clientes y procesos loader que hayan terminado. Verifica de nuevo la dependencia antes de ejecutar comandos y durante la espera de conexiones.
 
-La pérdida del loader cancela las esperas DTAQ y las consultas PostgreSQL de los jobs, cierra las sesiones y provoca salida con error. El cierre de las conexiones revierte transacciones pendientes, sin deshacer efectos confirmados. No se admite un reinicio con el reporte obsoleto. Quedan pendientes los límites de cierre de las demás operaciones y la integración obligatoria de esta dependencia en el arranque de la distribución.
+La pérdida del loader cancela las esperas DTAQ y las consultas PostgreSQL de los jobs, cierra las sesiones y provoca salida con error. El cierre de las conexiones revierte transacciones pendientes, sin deshacer efectos confirmados. No se admite un reinicio con el reporte obsoleto.
+
+El arranque instalado con `artifact_profile=full` exige el reporte en
+`/run/l400/loader-status`. Sigue pendiente iniciar el loader contra el
+catálogo definitivo ya montado y con el UID de servicio correcto, probar el
+orden de arranque y acotar el cierre de las demás operaciones. La instalación
+ext4 actual conserva el perfil degradado.
 
 ## Verificación
 
 La suite `scripts/test/test_kernel_policy_vm.py` arranca una VM KVM sin discos ni red, con BPF LSM habilitado. Compila una sonda de syscalls, verifica concesiones y exclusiones con credenciales reales y comprueba ejecución, metadata inválida, grupos, cuenta de servicio, atributos reservados, cambios de nombre, reemplazos, enlaces, borrado, altas en bibliotecas, reconstrucción del registro, exclusión durante la carga, propiedad del bloqueo, retiro de hooks, exclusión de procesos duplicados y recuperación del estado tras SIGKILL. Un fallo devuelve estado distinto de cero.
 
-La ejecución actual utiliza kernel `7.0.0-22-generic`, xattrs en tmpfs y artefactos identificados por SHA-256. Incluye la pérdida del loader mientras una sesión del runtime bajo UID 1001 espera una DTAQ. Los resultados y la consola se guardan en `output/validation/kernel-vm/`. Esta prueba no acredita ZFS, instalación, recuperación del sistema ni rendimiento sostenido.
+La ejecución histórica utilizó kernel `7.0.0-22-generic`, xattrs en tmpfs y artefactos identificados por SHA-256. Incluyó la pérdida del loader mientras una sesión del runtime bajo UID 1001 esperaba una DTAQ. Los resultados y la consola se guardan en `output/validation/kernel-vm/`. Esta prueba no acredita ZFS, instalación, recuperación del sistema ni rendimiento sostenido.
+
+Sin privilegios, `scripts/test/test_support_profile.sh` comprueba estados
+inactivos, pérdida del loader y respuestas inconsistentes. El ensayo de
+`scripts/test/test_platform_support_status.py --basic` cubre además la
+consulta de metadatos propios con un UID distinto de cero. La compilación
+opcional de eBPF sólo verifica la generación del objeto cuando se ejecuta
+la toolchain. Una omisión deja esa comprobación pendiente.
 
 Quedan pendientes el ciclo de vida del registro de padres, clasificación de inodes sin permiso de lectura, atributos nativos y ACL, descriptores retenidos, mmap, revocación de accesos ya abiertos, firma de programas e integración de la cuenta del servicio. Falta completar la cancelación y recuperación de operaciones en curso cuando se pierde enforcement. Los límites de autoridades del catálogo deben converger con los de la proyección kernel.
 

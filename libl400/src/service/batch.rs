@@ -2791,13 +2791,26 @@ mod tests {
             );
         }
         let cmd = root.path().join("QSYS/DSPJOBLOG");
+        let version = xattr::get(&cmd, "user.l400.cmd.schema").unwrap().unwrap();
+        assert_eq!(
+            version,
+            crate::cmd::COMMAND_METADATA_SCHEMA_VERSION
+                .to_string()
+                .as_bytes()
+        );
         xattr::set(&cmd, "user.l400.cmd.schema", b"86").unwrap();
-        assert!(request(&manager, &session, "DSPJOBLOG", &format!("JOB({number})")).is_err());
+        let stale =
+            request(&manager, &session, "DSPJOBLOG", &format!("JOB({number})")).unwrap_err();
+        assert!(
+            stale
+                .to_string()
+                .contains("Command definition differs from current shared catalog")
+        );
         assert_eq!(
             xattr::get(&cmd, "user.l400.cmd.schema").unwrap().as_deref(),
             Some(b"86".as_slice())
         );
-        xattr::set(&cmd, "user.l400.cmd.schema", b"87").unwrap();
+        xattr::set(&cmd, "user.l400.cmd.schema", &version).unwrap();
         let response = request(
             &manager,
             &session,
@@ -4169,26 +4182,41 @@ int main(int argc, char **argv) {
         manager.join().unwrap();
     }
     #[test]
-    fn real_executor_preserves_result_log_and_cleans_independent_qtemp() {
+    fn real_executor_preserves_result_log_and_retains_independent_qtemp() {
         if crate::isolated_process_test(
-            "service::batch::tests::real_executor_preserves_result_log_and_cleans_independent_qtemp",
+            "service::batch::tests::real_executor_preserves_result_log_and_retains_independent_qtemp",
         ) {
             return;
         }
         let (root, manager, session) = fixture();
-        let number = submit(&manager, &session, "TRUE");
+        let jobs = root.path().join(".jobs");
+        let qtemp_identity = |path: &Path| {
+            let metadata = fs::symlink_metadata(path).unwrap();
+            assert!(metadata.is_dir());
+            (metadata.dev(), metadata.ino())
+        };
+        let worker_qtemp = |manager: &Manager, number| {
+            let store = manager.store.lock().unwrap();
+            let binding = store.session_binding(number).unwrap().unwrap();
+            qtemp_identity(&jobs.join(binding.session.as_str()).join("QTEMP"))
+        };
+        let submitter = qtemp_identity(&session.context.qtemp);
+        let first = submit(&manager, &session, "TRUE");
         tick(&manager, Arc::new(AtomicBool::new(false)));
-        wait(&manager, number, JobState::Completed);
+        wait(&manager, first, JobState::Completed);
         manager.join().unwrap();
-        assert_eq!(fs::read_dir(root.path().join(".jobs")).unwrap().count(), 1);
+        // RetainOnly preserves each worker's namespace after its process exits.
+        assert_eq!(fs::read_dir(&jobs).unwrap().count(), 2);
+        let completed = worker_qtemp(&manager, first);
+        assert_ne!(completed, submitter);
         assert!(
-            fs::read_to_string(root.path().join(format!(".scheduler/logs/{number}.log")))
+            fs::read_to_string(root.path().join(format!(".scheduler/logs/{first}.log")))
                 .unwrap()
                 .contains("CPF0000")
         );
         drop(manager);
         let manager = Manager::open(root.path()).unwrap();
-        assert_eq!(state(&manager, number), JobState::Completed);
+        assert_eq!(state(&manager, first), JobState::Completed);
         let number = submit(&manager, &session, "FALSE");
         tick(&manager, Arc::new(AtomicBool::new(false)));
         wait(&manager, number, JobState::Failed);
@@ -4197,6 +4225,12 @@ int main(int argc, char **argv) {
             manager.store.lock().unwrap().snapshot().unwrap().jobs[&number].result,
             Some(JobResult::Exit(1))
         );
+        assert_eq!(fs::read_dir(&jobs).unwrap().count(), 3);
+        assert_eq!(qtemp_identity(&session.context.qtemp), submitter);
+        assert_eq!(worker_qtemp(&manager, first), completed);
+        let failed = worker_qtemp(&manager, number);
+        assert_ne!(failed, submitter);
+        assert_ne!(failed, completed);
     }
     #[test]
     fn native_hold_release_and_immediate_end_have_observed_effects() {

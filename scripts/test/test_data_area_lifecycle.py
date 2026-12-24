@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import struct
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 from test_runtime_database import Session
 
@@ -85,7 +86,7 @@ def main():
                 check(name + ' destination collision and nonDB DATA NO refuse without effects', snapshot(copied) == saved and not (root / (name + 'NODATA')).exists() and snapshot(p) == before)
                 expected_after_restart[name + 'COPY'] = saved
 
-            check('existing command metadata schema87 remains unchanged', all(os.getxattr(rt.root / 'QSYS' / n, 'user.l400.cmd.schema') == b'87' for n in ['CPYOBJ', 'CHKOBJINT']))
+            check('command metadata matches the source schema', all(os.getxattr(rt.root / 'QSYS' / n, 'user.l400.cmd.schema') == command_schema() for n in ['CPYOBJ', 'CHKOBJINT']))
             call('CPYOBJ', 'OBJ(QGPL/AMOUNT)', 'OBJTYPE(*ALL)', 'TOOBJ(QGPL/ANYCOPY)')
             any_check = call('CHKOBJINT', 'OBJ(QGPL/ANYCOPY)')
             check('generic existing object selection routes typed data-area copy and integrity', bool(any_check['tables']) and os.getxattr(root / 'ANYCOPY', ATTR) == os.getxattr(root / 'AMOUNT', ATTR))

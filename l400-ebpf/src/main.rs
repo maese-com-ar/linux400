@@ -60,13 +60,13 @@ const EACCES: i32 = -13;
 
 #[inline(always)]
 fn inc_stat(key: u32) {
-    if let Some(value) = STATS.get_ptr_mut(key) {
+    if let Some(value) = STATS.get_ptr_mut(&key) {
         // Approximate diagnostic counters; never used for authorization.
         unsafe {
             *value = (*value).wrapping_add(1);
         }
     } else {
-        let _ = STATS.insert(key, 1, 1);
+        let _ = STATS.insert(&key, &1, 1);
     }
 }
 #[inline(always)]
@@ -377,16 +377,16 @@ fn enforce(file: *mut c_void, execute: bool, previous: i32) -> i32 {
     }
     let key = bpf_get_current_pid_tgid();
     // BPF_NOEXIST prevents a reentrant invocation from sharing mutable scratch.
-    if SCRATCH.insert(key, &ZERO, 1).is_err() {
+    if SCRATCH.insert(&key, &ZERO, 1).is_err() {
         return EACCES;
     }
-    let result = match SCRATCH.get_ptr_mut(key) {
+    let result = match SCRATCH.get_ptr_mut(&key) {
         Some(ptr) => check(file, execute, unsafe { &mut *ptr })
             .err()
             .unwrap_or(0),
         None => EACCES,
     };
-    let _ = SCRATCH.remove(key);
+    let _ = SCRATCH.remove(&key);
     result
 }
 #[lsm(hook = "file_open", sleepable)]
@@ -433,7 +433,7 @@ fn namespace_entry(dentry: *mut c_void, scratch: &mut Scratch) -> Result<(), i32
     if unsafe { l400_dentry_key(dentry, key.as_mut_ptr(), 1) } != 0 {
         return Err(EACCES);
     }
-    if CATALOG.get_ptr(key).is_some() {
+    if CATALOG.get_ptr(&key).is_some() {
         Err(EACCES)
     } else {
         Ok(())
@@ -454,10 +454,10 @@ fn namespace_change(first: *mut c_void, second: *mut c_void, previous: i32) -> i
         return 0;
     }
     let key = bpf_get_current_pid_tgid();
-    if SCRATCH.insert(key, &ZERO, 1).is_err() {
+    if SCRATCH.insert(&key, &ZERO, 1).is_err() {
         return EACCES;
     }
-    let result = match SCRATCH.get_ptr_mut(key) {
+    let result = match SCRATCH.get_ptr_mut(&key) {
         Some(ptr) => {
             let scratch = unsafe { &mut *ptr };
             let result = namespace_entry(first, scratch);
@@ -469,7 +469,7 @@ fn namespace_change(first: *mut c_void, second: *mut c_void, previous: i32) -> i
         }
         None => EACCES,
     };
-    let _ = SCRATCH.remove(key);
+    let _ = SCRATCH.remove(&key);
     if result != 0 {
         inc_stat(STAT_NAMESPACE_DENIED);
     }
@@ -586,7 +586,7 @@ pub fn inode_setxattr(ctx: LsmContext) -> i32 {
             0,
         )
     } != 0
-        || CATALOG.insert(key, 1, 0).is_err()
+        || CATALOG.insert(&key, &1, 0).is_err()
     {
         return EACCES;
     }
@@ -609,7 +609,7 @@ pub fn inode_post_removexattr(ctx: LsmContext) -> i32 {
             )
         } == 0
         {
-            let _ = CATALOG.remove(key);
+            let _ = CATALOG.remove(&key);
         }
     }
     0

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 DECL = "PGM\nDCL VAR(&I) TYPE(*INT) LEN(2) VALUE(0)\nDCL VAR(&J) TYPE(*INT) LEN(2) VALUE(0)\nDCL VAR(&N) TYPE(*INT) LEN(2) VALUE(0)\nDCL VAR(&C) TYPE(*CHAR) LEN(1)\n"
@@ -116,7 +117,7 @@ def main():
             paths = [program,module,runtime.root/'QGPL/IFBOUND'];ids=[os.getxattr(p,'user.l400.id') for p in paths]
             runtime.stop();runtime.start()
             check('daemon restart preserves object IDs static binding and terminal batch', ids==[os.getxattr(p,'user.l400.id') for p in paths] and 'C_CONTINUED' in call('CALL','PGM(QGPL/IFBOUND)')['message'] and runtime.state()['jobs'][number]['state']=='Completed')
-            check('CMD87 and catalog following-effect boundary unchanged',os.getxattr(runtime.root/'QSYS/CRTCLPGM','user.l400.cmd.schema')==b'87' and not (runtime.root/'IFBAD').exists())
+            check('command schema matches the source and no following catalog effects occur',os.getxattr(runtime.root/'QSYS/CRTCLPGM','user.l400.cmd.schema') == command_schema() and not (runtime.root/'IFBAD').exists())
             report['result']='PASS'
     except Exception as error:
         report['error']=repr(error)

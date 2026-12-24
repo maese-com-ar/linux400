@@ -1,5 +1,5 @@
 [toolchain]
-# Stable verified 2026-10-21 against the official stable channel manifest.
-channel = "1.99.1"
+# Stable verified 2026-12-23 against the official stable channel manifest.
+channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy"]

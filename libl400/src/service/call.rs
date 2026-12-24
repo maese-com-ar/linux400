@@ -122,6 +122,7 @@ fn image(
     root: &Path,
     program: &str,
     library: Option<&str>,
+    retained: bool,
 ) -> io::Result<Arc<File>> {
     let path = object::resolve_object_path(root, program, library).map_err(invalid)?;
     let parent = path
@@ -164,16 +165,31 @@ fn image(
         size: meta.len(),
     };
     cache.0.retain(|(_, image)| image.strong_count() != 0);
-    if let Some(image) = cache
-        .0
-        .iter()
-        .find_map(|(existing, image)| (*existing == key).then(|| image.upgrade()).flatten())
+    if !retained
+        && let Some(image) = cache
+            .0
+            .iter()
+            .find_map(|(existing, image)| (*existing == key).then(|| image.upgrade()).flatten())
     {
         return Ok(image);
     }
-    crate::storage::verify_toolchain_manifest(&path).map_err(invalid)?;
+    if !retained {
+        crate::storage::verify_toolchain_manifest(&path).map_err(invalid)?;
+    }
     let mut bytes = Vec::new();
-    input.take(MAX_PROGRAM + 1).read_to_end(&mut bytes)?;
+    (&input).take(MAX_PROGRAM + 1).read_to_end(&mut bytes)?;
+    if retained {
+        super::program_view::verify_broker_image(&input, &bytes)?;
+        let after = fs::symlink_metadata(&path)?;
+        if key.device != after.dev()
+            || key.inode != after.ino()
+            || key.changed != after.ctime()
+            || key.changed_ns != after.ctime_nsec()
+            || key.size != after.len()
+        {
+            return Err(invalid("Native program changed during admission"));
+        }
+    }
     if bytes.len() > MAX_PROGRAM as usize || bytes.len() < 64 || &bytes[..4] != b"\x7fELF" {
         return Err(invalid("CALL requires a native ELF program"));
     }
@@ -205,7 +221,7 @@ fn image(
 }
 
 pub(super) fn admit(root: &Path, program: &str, library: Option<&str>) -> io::Result<()> {
-    image(&mut Images::default(), root, program, library).map(|_| ())
+    image(&mut Images::default(), root, program, library, false).map(|_| ())
 }
 
 #[derive(Debug)]
@@ -406,6 +422,7 @@ pub(super) fn execute_with_resources(
         return Err(invalid("Maximum CALL nesting depth is 16"));
     }
     let (program, library, values) = parameters(arguments)?;
+    let retained = resources.bound() || session.resource_job.is_some();
     let executable = {
         let _locked = lock
             .try_read()
@@ -414,7 +431,11 @@ pub(super) fn execute_with_resources(
             guard.check()?;
         }
         if super::filesystem::pending(&session.context.root)? {
-            return Err(invalid("Catalog recovery required; restart the service"));
+            return Err(invalid(super::filesystem::RETAINED_CATALOG));
+        }
+        if retained {
+            resources.check_native_broker(session)?;
+            super::command_catalog::authorize_compiled(session, "CALL")?;
         }
         super::batch::definitions::verify(session)?;
         if let Some(binding) = &session.batch_binding {
@@ -427,6 +448,7 @@ pub(super) fn execute_with_resources(
                 &context.root,
                 &program,
                 library.as_deref(),
+                retained,
             )
         })
         .map_err(|error| invalid(format!("Program admission failed: {error}")))?
@@ -445,6 +467,9 @@ pub(super) fn execute_with_resources(
         job.leave_call();
     }
     session.call_depth -= 1;
+    if retained {
+        resources.check_native_broker(session)?;
+    }
     result.map(|output| format!("Program completed: {program}\n{output}"))
 }
 
@@ -1043,26 +1068,26 @@ mod tests {
             )
             .unwrap();
             let expected = fs::read(&path).unwrap();
-            let original = image(&mut cache, root.path(), "QGPL/PROGRAM", None).unwrap();
-            let cached = image(&mut cache, root.path(), "QGPL/PROGRAM", None).unwrap();
+            let original = image(&mut cache, root.path(), "QGPL/PROGRAM", None, false).unwrap();
+            let cached = image(&mut cache, root.path(), "QGPL/PROGRAM", None, false).unwrap();
             assert!(Arc::ptr_eq(&original, &cached));
             let mut sealed = original.try_clone().unwrap();
             assert!(sealed.write_all(b"changed").is_err());
             let mut changed = expected.clone();
             *changed.last_mut().unwrap() ^= 1;
             fs::write(&path, &changed).unwrap();
-            assert!(image(&mut cache, root.path(), "QGPL/PROGRAM", None).is_err());
+            assert!(image(&mut cache, root.path(), "QGPL/PROGRAM", None, false).is_err());
             sealed.seek(SeekFrom::Start(0)).unwrap();
             let mut bytes = Vec::new();
             sealed.read_to_end(&mut bytes).unwrap();
             assert_eq!(bytes, expected);
             fs::write(&path, &expected).unwrap();
             fs::hard_link(&path, library.join("LINK")).unwrap();
-            assert!(image(&mut cache, root.path(), "QGPL/PROGRAM", None).is_err());
+            assert!(image(&mut cache, root.path(), "QGPL/PROGRAM", None, false).is_err());
             fs::remove_file(library.join("LINK")).unwrap();
             fs::rename(&path, library.join("OTHER")).unwrap();
             std::os::unix::fs::symlink("OTHER", &path).unwrap();
-            assert!(image(&mut cache, root.path(), "QGPL/PROGRAM", None).is_err());
+            assert!(image(&mut cache, root.path(), "QGPL/PROGRAM", None, false).is_err());
         });
     }
     #[test]

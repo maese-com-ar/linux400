@@ -403,6 +403,32 @@ impl Job {
     pub(super) fn bound(&self) -> bool {
         self.active.is_some() || self.sql.is_some() || self.failed
     }
+    /// The private child broker may borrow a parked SQL facade only. Never
+    /// hand an active in-process host or an unowned session to native code.
+    pub(super) fn check_native_broker(&self, session: &Session) -> io::Result<()> {
+        if !self.shared_sql
+            || self.failed
+            || self.active.is_some()
+            || self.embedding.is_some()
+            || session.resource_job.is_some()
+            || self.delivery.is_some()
+        {
+            return Err(invalid(
+                "Resource job cannot enter legacy ELF/second SQL context",
+            ));
+        }
+        resources::host::lifecycle::verify_original(&session.lifetime, session).map_err(invalid)?;
+        let owner = session.resource_owner().map_err(invalid)?;
+        let database = session
+            .database
+            .as_deref()
+            .ok_or_else(|| invalid("No caller database"))?;
+        self.sql
+            .as_ref()
+            .ok_or_else(|| invalid("No parked caller SQL facade"))?
+            .validate(&owner, database, &session.context.current_library)
+            .map_err(invalid)
+    }
     pub(super) fn invoke(
         &mut self,
         session: &mut Session,
@@ -867,9 +893,10 @@ pub(super) fn execute_call(
                 )));
             }
             return if job.bound() || session.resource_job.is_some() {
-                Some(Err(invalid(
-                    "Resource job cannot enter legacy ELF/second SQL context",
-                )))
+                // Explicit same-job dispatch, never a second Session/connection.
+                Some(super::call::execute_with_resources(
+                    session, arguments, catalog, guard, job,
+                ))
             } else {
                 None
             };

@@ -120,6 +120,26 @@ int main(void) {
     check("journal CL native CALL dispatches shared command without SQL fallback", "CL-JOURNAL-METADATA-OK" in session.call("CALL", "PGM(QGPL/JRNCL)")["message"])
 
 
+def after_reduction(peer, factory, probe, label, check):
+    """Observe the terminated backend, then check policy on a new same-UID job."""
+    ended = probe(peer)
+    check(f"{label} terminates the original PostgreSQL connection",
+          ended["code"] == "CPF0001" and "SQLSTATE(57P01)" in ended["message"]
+          and not ended.get("tables"))
+    peer.close()
+    peer = factory(65534)
+    denied = probe(peer)
+    check(f"{label} denies the same request on a fresh job",
+          denied["code"] == "CPF0001" and "authority insufficient" in denied["message"].lower()
+          and not denied.get("tables") and ended["session"]["uid"] == denied["session"]["uid"] == 65534
+          and ended["session"]["job_id"] != denied["session"]["job_id"])
+    return peer
+
+
+def journal_denial(peer):
+    return peer.call("L400DSPJRN", "FILE(QGPL/JRNACL)", succeeds=False)
+
+
 def exercise_authorities(owner, factory, check):
     """Real different UID; *USE/*CHANGE never expose cross-job history."""
     owner.call("CRTPF", "FILE(QGPL/JRNACL)")
@@ -131,7 +151,7 @@ def exercise_authorities(owner, factory, check):
         owner.call("GRTOBJAUT", "OBJ(QGPL/JRNACL)", "OBJTYPE(*FILE)", "USER(NOBODY)", f"AUT({level})")
 
     def denied():
-        response = peer.call("L400DSPJRN", "FILE(QGPL/JRNACL)", succeeds=False)
+        response = journal_denial(peer)
         assert "authority insufficient" in response["message"].lower(), response
 
     peer.call("DSPPFM", "FILE(QGPL/JRNACL)")
@@ -144,13 +164,12 @@ def exercise_authorities(owner, factory, check):
     grant("*ALL")
     rows = inspect(peer, "QGPL/JRNACL")[0]["rows"]
     check("journal cross-UID ALL sees both exact stored actor roles without images", len(rows) == 2 and owner.info["job_id"] in rows[0][7] and peer.info["job_id"] in rows[1][7] and "private" not in str(rows))
-    grant("*USE")
-    denied()
-    grant("*EXCLUDE")
-    denied()
+    for level in ["*USE", "*EXCLUDE"]:
+        grant(level)
+        peer = after_reduction(peer, factory, journal_denial, f"journal reduction to {level}", check)
     owner.call("RVKOBJAUT", "OBJ(QGPL/JRNACL)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*ALL)")
     denied()
-    check("journal reductions exclusion and revoke take effect in existing peer job", True)
+    check("revoking explicit EXCLUDE still leaves only PUBLIC USE", True)
     # Authority reductions deliberately terminate that job's SQL backend. A new
     # job must still inherit PUBLIC USE; observation never revives a killed one.
     inherited = factory(65534)
@@ -167,6 +186,5 @@ def verify_authorities_reopened(owner, factory, rows, check):
     peer = factory(65534)
     check("journal cross-UID ALL and original actor metadata survive restart", inspect(peer, "QGPL/JRNACL")[0]["rows"], rows)
     owner.call("RVKOBJAUT", "OBJ(QGPL/JRNACL)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*ALL)")
-    peer.call("L400DSPJRN", "FILE(QGPL/JRNACL)", succeeds=False)
-    check("journal restored ALL can be revoked without peer reconnection", True)
+    peer = after_reduction(peer, factory, journal_denial, "journal revocation after restart", check)
     peer.close()

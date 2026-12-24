@@ -9,6 +9,7 @@ pub(in crate::service) struct Boundary {
     pub session: String,
     pub database_retained: bool,
     pub response_succeeded: bool,
+    pub response_error: Option<String>,
     pub root_error: Option<String>,
 }
 #[derive(Default)]
@@ -44,6 +45,11 @@ impl Probe {
             session: session.job_id.clone(),
             database_retained: session.database.is_some(),
             response_succeeded: result.as_ref().is_ok_and(|r| r.succeeded()),
+            response_error: result
+                .as_ref()
+                .ok()
+                .filter(|r| !r.succeeded())
+                .map(|r| format!("{} {}", r.code, r.message)),
             root_error: result.as_ref().err().map(ToString::to_string),
         });
         self.changed.notify_all();

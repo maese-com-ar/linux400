@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from command_schema import command_schema, stale_command_schema
 from local_runtime_fixture import PrivateRuntime
 
 
@@ -112,7 +113,7 @@ def main():
                 finally:
                     restore(p, saved)
 
-            check('nine registered source commands retain shared metadata87', all(os.getxattr(rt.root / 'QSYS' / name, 'user.l400.cmd.schema') == b'87' for name, _, _ in operations))
+            check('nine registered source commands retain shared command metadata', all(os.getxattr(rt.root / 'QSYS' / name, 'user.l400.cmd.schema') == command_schema() for name, _, _ in operations))
             cmd = rt.root / 'QSYS/CPYSRCF'
             cmd_saved = attrs(cmd)
             copy_args = ['FROMFILE(QGPL/SRC)', 'FROMMBR(BASE)', 'TOFILE(QGPL/DST)', 'TOMBR(TAMPER)']
@@ -184,12 +185,9 @@ def main():
             finally:
                 restore(dst, dst_saved)
             check('internal L400SRC remains without a fabricated CMD object', not (qsys / 'L400SRC').exists())
-            os.setxattr(qsys / 'ADDPFM', 'user.l400.cmd.schema', b'78')
-            try:
+            with stale_command_schema(qsys / 'ADDPFM', b'78'):
                 write('authorized internal source write\n')
                 check('existing internal READ/WRITE use file rights without unrelated ADDPFM CMD dependency', read()['tables'][0]['rows'][0][0] == 'authorized internal source write\n')
-            finally:
-                os.setxattr(qsys / 'ADDPFM', 'user.l400.cmd.schema', b'87')
             rev = read()['tables'][0]['rows'][0][1]
             before = snapshot(lib)
             call('CHGPFM', 'FILE(QGPL/SRC)', 'MBR(BASE)', 'REVISION(stale)', "TEXT('no')", success=False)

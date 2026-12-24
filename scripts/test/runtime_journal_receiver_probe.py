@@ -1,5 +1,5 @@
 """Sealed event copies and manual retention in actual disposable PostgreSQL."""
-from runtime_journal_probe import inspect
+from runtime_journal_probe import after_reduction, inspect
 
 
 def command(session, file, op, *options, succeeds=True):
@@ -187,8 +187,8 @@ def exercise_authorities(owner, factory, admin, check):
         peer.call("STRSQL", f"SELECT * FROM l400_catalog.{table}", succeeds=False)
     check("receiver user SQL has no additional private table privileges", True)
     owner.call("GRTOBJAUT", f"OBJ({file})", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*USE)")
-    denial = command(peer, file, "LIST", succeeds=False)
-    check("receiver active reduction denies history in existing peer despite old capture ownership", "authority insufficient" in denial["message"].lower())
+    peer = after_reduction(peer, factory, lambda p: command(p, file, "LIST", succeeds=False),
+                           "receiver reduction despite earlier capture ownership", check)
     owner.call("GRTOBJAUT", f"OBJ({file})", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*ALL)")
     peer.close()
     return {"file": file, "boot": boot, "peer": own}
@@ -201,6 +201,6 @@ def verify_authorities_reopened(owner, factory, state, check):
     history = rows(owner, state["file"], True)[0]
     check("receiver ALL can retire another creator copy with exact durable deletion actor", history["rows"][-1][3] == "DELETE" and history["rows"][-1][8] == "65534" and history["rows"][-1][9] == peer.info["job_id"])
     owner.call("RVKOBJAUT", f"OBJ({state['file']})", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*ALL)")
-    command(peer, state["file"], "HISTORY", succeeds=False)
-    check("receiver revocation still overrides creator observations after reopen", True)
+    peer = after_reduction(peer, factory, lambda p: command(p, state["file"], "HISTORY", succeeds=False),
+                           "receiver revocation after restart", check)
     peer.close()

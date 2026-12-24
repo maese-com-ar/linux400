@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 ATTR = 'user.l400.message_file'
@@ -53,7 +54,7 @@ def main():
             msgf = lib / 'ESCDEFS'
             saved_payload = os.getxattr(msgf, ATTR)
             meta = {p['PARAMETER']: p for p in rt.metadata('SNDPGMMSG')}
-            check('schema87 F4 permits explicit escape with no invented queue or retry key', os.getxattr(rt.root / 'QSYS/SNDPGMMSG', 'user.l400.cmd.schema') == b'87' and meta['KEY']['REQUIRED'] == 'false' and meta['TOMSGQ']['REQUIRED'] == 'false' and '*ESCAPE' in meta['MSGTYPE']['VALUES'])
+            check('current schema F4 permits explicit escape with no invented queue or retry key', os.getxattr(rt.root / 'QSYS/SNDPGMMSG', 'user.l400.cmd.schema') == command_schema() and meta['KEY']['REQUIRED'] == 'false' and meta['TOMSGQ']['REQUIRED'] == 'false' and '*ESCAPE' in meta['MSGTYPE']['VALUES'])
             arguments = rt.prompted('SNDPGMMSG', MSGTYPE='*ESCAPE', MSGF='QGPL/ESCDEFS', MSGID='CPF1234', ARG1='hello')
             before = durable(rt.root)
             response = call('SNDPGMMSG', *arguments, success=False)

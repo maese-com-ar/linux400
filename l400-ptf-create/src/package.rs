@@ -1,6 +1,6 @@
 //! Unsigned staging only: no trust decision, installation, script or host apply.
 use l400_ptf_create::{
-    metadata::{MAX_ARCHIVE, MAX_FILE, MAX_TOTAL, manifest, stable},
+    metadata::{manifest, stable, MAX_ARCHIVE, MAX_FILE, MAX_TOTAL},
     options::{Input, Options},
 };
 use sha2::{Digest, Sha256};
@@ -253,7 +253,7 @@ pub(crate) fn build(options: &Options) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{symlink, PermissionsExt};
     fn options(root: &Path) -> Options {
         let source = root.join("input");
         std::fs::write(&source, b"synthetic\0payload").unwrap();

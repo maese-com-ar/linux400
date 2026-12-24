@@ -20,6 +20,14 @@ fn n64(b: &[u8], at: usize) -> Result<u64, Error> {
 fn usize64(b: &[u8], at: usize) -> Result<usize, Error> {
     n64(b, at)?.try_into().map_err(|_| bad())
 }
+// GNU ld advertises x86 control-flow protection in a read-only property note.
+// Accept only the fixed ELF64 FEATURE_1_AND record with IBT and/or SHSTK.
+fn x86_cet(note: &[u8]) -> bool {
+    note.len() == 32
+        && note[..24] == *b"\x04\0\0\0\x10\0\0\0\x05\0\0\0GNU\0\x02\0\0\xc0\x04\0\0\0"
+        && matches!(note[24], 1..=3)
+        && note[25..] == [0; 7]
+}
 fn text(b: &[u8], at: usize) -> Result<&str, Error> {
     let b = b.get(at..).ok_or_else(bad)?;
     let end = b.iter().position(|b| *b == 0).ok_or_else(bad)?;
@@ -83,6 +91,7 @@ pub(super) fn inspect_contract(
     span(bytes, sh, sn * 64)?;
     let mut loads = vec![];
     let mut dynamic = None;
+    let mut cet = None;
     let mut total = 0u64;
     let mut stack = false;
     for i in 0..pn {
@@ -123,6 +132,18 @@ pub(super) fn inspect_contract(
                 }
                 stack = true;
             }
+            0x6474e553 if machine == 62 => {
+                if flags != 4
+                    || mem != 32
+                    || n64(bytes, p + 48)? != 8
+                    || !offset.is_multiple_of(8)
+                    || !address.is_multiple_of(8)
+                    || !x86_cet(span(bytes, offset, file)?)
+                    || cet.replace((offset, address)).is_some()
+                {
+                    return Err(bad());
+                }
+            }
             0 | 4 | 6 | 0x6474e550 | 0x6474e552 => {}
             _ => return Err(bad()), // No interpreter, TLS or processor extensions.
         }
@@ -146,6 +167,11 @@ pub(super) fn inspect_contract(
         })
     };
     if !mapped(address, at, len, false) {
+        return Err(bad());
+    }
+    if let Some((off, addr)) = cet
+        && !mapped(addr, off, 32, true)
+    {
         return Err(bad());
     }
     if len == 0 || len % 16 != 0 || len > 4096 {

@@ -243,6 +243,14 @@ impl CommandLine {
                         }
                     }
                     if matches!(tokens[0].to_uppercase().as_str(), "DSPLIBL" | "SESSION") {
+                        if tokens[0].eq_ignore_ascii_case("SESSION")
+                            && let Some(info) = &response.session
+                        {
+                            self.output.push(format!(
+                                "Profile: {}  UID: {}  Job: {}",
+                                info.profile, info.uid, info.job_id
+                            ));
+                        }
                         let state = self.session.snapshot();
                         self.output
                             .push(format!("Current library: {}", state.current_library));

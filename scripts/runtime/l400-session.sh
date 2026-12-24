@@ -16,9 +16,21 @@ export L400_LIB_PATH="${L400_LIB_PATH:-/lib/l400}"
 export LIBRARY_PATH="/lib/l400${LIBRARY_PATH:+:$LIBRARY_PATH}"
 export LD_LIBRARY_PATH="/lib/l400${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-# SSH is a product terminal entry, including when the local boot mode is rescue.
-# Do this before profiles/bootstrap or any local-console shell fallback.
-if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINAL_COMMAND:-}" ]; then
+# Resolve installed mode from system paths, independently of login environment.
+installed=0
+if [ -f /etc/l400/installed ] || [ "$(cat /run/l400/boot-mode 2>/dev/null || true)" = installed ]; then
+    if [ ! -f /etc/l400/installed ] || [ "$(cat /run/l400/boot-mode)" != installed ]; then
+        echo 'Linux/400: instalación o montaje incompleto.' >&2
+        exit 1
+    fi
+    installed=1
+    unset L400_RUNTIME_FD
+    export L400_ROOT=/l400 L400_RUN_DIR=/run/l400
+    export L400_RUNTIME_SOCKET=/run/l400/runtime.sock L400_REQUIRE_RUNTIME=1
+fi
+
+# SSH and installed terminals never bootstrap a catalog or fall back to a shell.
+if [ "$installed" = 1 ] || [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINAL_COMMAND:-}" ]; then
     if [ "$#" -ne 0 ] || [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
         echo "Linux/400: esta conexión sólo admite la terminal del producto." >&2
         exit 1
@@ -37,6 +49,19 @@ if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINAL_COMMAND:-}" ]; then
     if [ ! -x "${os400_tui_bin}" ]; then
         echo "Linux/400: no se pudo iniciar la terminal del producto." >&2
         exit 1
+    fi
+    if [ "$installed" = 1 ]; then
+        # BusyBox init starts the service independently of console/SSH logins.
+        # The authenticated SESSION request remains mandatory inside the TUI.
+        attempts=0
+        while [ ! -S "$L400_RUNTIME_SOCKET" ] || [ -L "$L400_RUNTIME_SOCKET" ]; do
+            if [ "$attempts" -ge 30 ]; then
+                echo 'Linux/400: servicio autenticado no disponible.' >&2
+                exit 1
+            fi
+            sleep 1
+            attempts=$((attempts + 1))
+        done
     fi
     case "${TERM:-dumb}" in ""|dumb) export TERM=vt100 ;; esac
     stty sane 2>/dev/null || true

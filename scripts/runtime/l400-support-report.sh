@@ -32,7 +32,7 @@ fi
 status_report=""
 if [ -n "${helper}" ]; then
     # Exactly one read-only invocation. Never fall back to trusting raw bytes.
-    status_report="$("${helper}" --status-report --catalog-root "${l400_root}" 2>/dev/null || true)"
+    status_report="$("${helper}" --status-report --catalog-root "${l400_root}" 2>/dev/null)" || status_report=""
 fi
 status_field() {
     printf '%s\n' "${status_report}" | awk -v key="$1" '
@@ -52,6 +52,7 @@ loader_ebpf_version="$(status_field loader_ebpf_version || true)"
 loader_effective_mode="$(status_field loader_effective_mode || true)"
 loader_known_gaps="$(status_field loader_known_gaps || true)"
 loader_error="$(status_field loader_error || true)"
+loader_available="$(status_field loader_status_available || true)"
 loader_status_trusted="$(status_field loader_status_trusted || true)"
 loader_status_error="$(status_field loader_status_error || true)"
 loader_catalog_ok="$(status_field loader_catalog_ok || true)"
@@ -61,6 +62,8 @@ expected_hooks="$(status_field expected_hooks || true)"
 boot_mode="$(cat "${run_dir}/boot-mode" 2>/dev/null || true)"
 
 kernel_release="$(uname -r)"
+kernel_minimum_ok="$(printf '%s\n' "${kernel_release}" | awk -F '[.-]' '
+    { print ($1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($1+0>6 || ($1+0==6 && $2+0>=11))) ? "yes" : "no" }')"
 arch="$(uname -m)"
 
 cgroup_v2="no"
@@ -132,7 +135,7 @@ if [ -d "${l400_root}" ]; then
     esac
 fi
 
-if [ "${zfs_tools}" = "yes" ] && [ "${l400_root_exists}" = "yes" ]; then
+if [ "${zfs_tools}" = "yes" ] && [ "${l400_root_fstype}" = "zfs" ]; then
     zfs_dataset="${l400_root_source}"
     if [ -n "${zfs_dataset}" ] && zfs_xattr_value="$(zfs get -H -o value xattr "${zfs_dataset}" 2>/dev/null)"; then
         if [ "${zfs_xattr_value}" = "sa" ]; then
@@ -145,16 +148,42 @@ fi
 
 loader_hooks_ok="$(status_field loader_hooks_ok || true)"
 loader_policy_ok="$(status_field loader_policy_ok || true)"
-phase3_enforcement_ready="$(status_field loader_enforcement_ready || true)"
-loader_hooks_ok="${loader_hooks_ok:-no}"
-loader_policy_ok="${loader_policy_ok:-no}"
-phase3_enforcement_ready="${phase3_enforcement_ready:-no}"
+phase3_enforcement_ready="no"
+# A matching descriptor can be useful even when the source is not trusted.
+# Reject stale helper contracts and inconsistent/partial positive observations.
+if [ "${loader_hooks_ok}" != yes ] || [ -z "${expected_hooks}" ] || [ "${expected_hooks}" = unknown ] ||
+   [ "${loader_hooks}" != "${expected_hooks}" ]; then
+    loader_hooks_ok=no
+fi
+if [ "${loader_policy_ok}" != yes ] || [ "${expected_policy_version}" != v2.6 ] ||
+   [ "${loader_policy_version}" != "${expected_policy_version}" ]; then
+    loader_policy_ok=no
+fi
+if [ "${loader_available}" != yes ] || [ "${loader_status_trusted}" != yes ] ||
+   [ "${loader_phase}" != active ] || [ "${loader_protection}" != yes ] ||
+   [ "${loader_hooks_ok}" != yes ] || [ "${loader_policy_ok}" != yes ]; then
+    loader_protection=no
+elif [ "${loader_catalog_ok}" = yes ] && [ "$(status_field loader_enforcement_ready || true)" = yes ]; then
+    phase3_enforcement_ready=yes
+fi
+if [ "${loader_full_permitted}" != yes ] || [ "${phase3_enforcement_ready}" != yes ] ||
+   [ "${loader_mode}" != full ] || [ "${loader_effective_mode}" != full ] ||
+   [ "${loader_known_gaps}" != none ]; then
+    loader_full_permitted=no
+    if [ "${loader_effective_mode}" = full ]; then
+        loader_effective_mode=degraded
+    fi
+fi
 
+job_cgroup_enforcement=not_integrated
 required_for_full="yes"
+[ "${kernel_minimum_ok}" = "yes" ] || required_for_full="no"
 [ "${cgroup_v2}" = "yes" ] || required_for_full="no"
+[ "${job_cgroup_enforcement}" = "active" ] || required_for_full="no"
 [ "${btf_vmlinux}" = "yes" ] || required_for_full="no"
 [ "${bpf_lsm}" = "yes" ] || required_for_full="no"
 [ "${zfs_xattr_sa}" = "yes" ] || required_for_full="no"
+[ "${l400_root_persistent}" = "yes" ] || required_for_full="no"
 [ "${phase3_enforcement_ready}" = "yes" ] || required_for_full="no"
 [ "${loader_full_permitted}" = "yes" ] || required_for_full="no"
 
@@ -183,11 +212,13 @@ case "${loader_mode}" in
 esac
 
 report="kernel_release=${kernel_release}
+kernel_minimum_ok=${kernel_minimum_ok}
 arch=${arch}
 boot_mode=${boot_mode:-unknown}
 loader_mode=${loader_mode:-unknown}
 loader_phase=${loader_phase:-unknown}
 loader_protection_active=${loader_protection:-no}
+loader_status_available=${loader_available:-no}
 loader_status_trusted=${loader_status_trusted:-no}
 loader_status_error=${loader_status_error:-helper-unavailable-or-incompatible}
 loader_catalog_ok=${loader_catalog_ok:-no}
@@ -206,7 +237,7 @@ phase3_enforcement_ready=${phase3_enforcement_ready}
 bpf_lsm=${bpf_lsm}
 btf_vmlinux=${btf_vmlinux}
 cgroup_v2=${cgroup_v2}
-job_cgroup_enforcement=not_integrated
+job_cgroup_enforcement=${job_cgroup_enforcement}
 lam_tbi=${lam_tbi}
 zfs_tools=${zfs_tools}
 zfs_dataset=${zfs_dataset:-unknown}
@@ -224,7 +255,7 @@ loader_error=${loader_error:-none}
 
 if [ "${write_output}" = "1" ]; then
     support_parent="$(dirname "${output_path}")"
-    mkdir -p "${support_parent}"
+    mkdir -p -m 0755 "${support_parent}"
     support_uid="$(id -u)"
     support_owner="$(stat -c %u "${support_parent}")"
     support_mode="$(stat -c %a "${support_parent}")"

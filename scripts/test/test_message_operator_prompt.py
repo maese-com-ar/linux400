@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 
@@ -55,7 +56,7 @@ def main():
                 response = call('SNDPGMMSG', 'TOMSGQ(QGPL/PROMPTQ)', 'MSGTYPE(*INFO)', f'SEV({level})', f'KEY({key})', f'MSG(prompt-{key})')
                 if number is None:
                     number = response['tables'][0]['rows'][0][0]
-            check('compiled metadata is82 and exposes shared DSPMSG selector', os.getxattr(runtime.root / 'QSYS/DSPMSG', 'user.l400.cmd.schema') == b'87' and {p['PARAMETER'] for p in runtime.metadata('DSPMSG')} == {'MSGQ', 'MSGKEY', 'MSGTYPE', 'ATTENDED', 'SEV'})
+            check('current metadata exposes shared DSPMSG selector', os.getxattr(runtime.root / 'QSYS/DSPMSG', 'user.l400.cmd.schema') == command_schema() and {p['PARAMETER'] for p in runtime.metadata('DSPMSG')} == {'MSGQ', 'MSGKEY', 'MSGTYPE', 'ATTENDED', 'SEV'})
             state = runtime.root / '.messages/state.json'
             original = state.read_bytes()
             probe(runtime, number)

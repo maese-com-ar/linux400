@@ -1,3 +1,19 @@
+## 2026-12-23 · Rust 1.100.1 y Aya eBPF 0.3.0
+
+El auditor `python3 -B scripts/dev/audit_dependency_versions.py` contrastó
+el compilador con el canal estable de Rust y las dependencias directas con
+crates.io. Coincidieron el compilador y 28 de las 29 declaraciones auditadas.
+Se actualizaron los locks y el toolchain de la imagen de desarrollo. Para
+Aya eBPF se adaptaron las llamadas a mapas que ahora requieren referencias.
+La compilación especializada con nightly, rust-src y bpf-linker y el examen
+del ELF son independientes de la activación en el kernel.
+
+El auditor aún devuelve 1 por `llvm-sys` 231.0.6. El backend opcional de CL
+usa Inkwell 0.11 con `llvm22-1` y ABI estricta, resuelta en el lock como
+221.1.1. El cambio de ABI requiere migrar a la vez el SDK y los bindings,
+y repetir las pruebas de generación y ejecución de CL. Esta auditoría no
+acredita los paquetes de plataforma ni dependencias transitivas actuales.
+
 ## 2026-11-12 private PostgreSQL fixture exception
 
 Official image18.6-trixie was selected by immutable digest

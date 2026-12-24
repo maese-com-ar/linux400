@@ -4,13 +4,31 @@ set -euo pipefail
 L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 VERSION="${VERSION:-1.0.0-rc1}"
 ISO_NAME="${ISO_NAME:-linux400-${VERSION}}"
+ISO_NAME="${ISO_NAME%.iso}"
 OUTPUT_DIR="${OUTPUT_DIR:-${L400_SRC_DIR}/output}"
+OUTPUT_DIR="$(realpath -m -- "${OUTPUT_DIR}")"
+ISO_PATH="${OUTPUT_DIR}/${ISO_NAME}.iso"
 RUN_RC_GATE="${RUN_RC_GATE:-1}"
 EVIDENCE_DIR="${L400_RC_EVIDENCE_DIR:-${OUTPUT_DIR}/rc-evidence/${VERSION}}"
+EVIDENCE_DIR="$(realpath -m -- "${EVIDENCE_DIR}")"
+
+verify_rc_source() {
+    local changes
+    # HEAD alone does not identify modified scripts, compiler or runtime inputs.
+    changes="$(git -C "${L400_SRC_DIR}" status --porcelain --untracked-files=normal)" || return 1
+    if [[ -n "$changes" ]]; then
+        echo "ERROR: RC requires a clean source checkout. Use RUN_RC_GATE=0 for local builds." >&2
+        return 1
+    fi
+}
 
 # Qualify inputs before an expensive distribution build or evidence overwrite.
 if [[ "${RUN_RC_GATE}" != "0" && "${RUN_RC_GATE}" != "1" ]]; then
     echo "ERROR: RUN_RC_GATE must be0 or1." >&2
+    exit 2
+fi
+if [[ -z "${ISO_NAME}" || "${ISO_NAME}" == */* ]]; then
+    echo "ERROR: ISO_NAME must be a nonempty filename." >&2
     exit 2
 fi
 if [[ "${RUN_RC_GATE}" == "1" ]]; then
@@ -21,6 +39,12 @@ if [[ "${RUN_RC_GATE}" == "1" ]]; then
     : "${RPG_TOOLCHAIN_PACKAGE:?RPG_TOOLCHAIN_PACKAGE is required for RC}"
     : "${RPG_RUSTC_PATH:?RPG_RUSTC_PATH is required for RC}"
     : "${L400_RPG_BUILD_RECEIPT:?L400_RPG_BUILD_RECEIPT is required for RC}"
+    if [[ -e "${ISO_PATH}" || -L "${ISO_PATH}" ]]; then
+        echo "ERROR: RC ISO already exists, use a fresh OUTPUT_DIR or ISO_NAME." >&2
+        exit 2
+    fi
+    verify_rc_source
+    source_commit="$(git -C "${L400_SRC_DIR}" rev-parse --verify HEAD)"
 fi
 if [[ -e "${EVIDENCE_DIR}" ]]; then
     echo "ERROR: evidence directory already exists; use a new path. Previous evidence preserved." >&2
@@ -44,31 +68,34 @@ fi
 VERSION="${VERSION}" ISO_NAME="${ISO_NAME}" OUTPUT_DIR="${OUTPUT_DIR}" \
     "${L400_SRC_DIR}/scripts/build/build_distribution.sh" 2>&1 | tee "${EVIDENCE_DIR}/build.log"
 
+if [[ ! -f "${ISO_PATH}" || ! -s "${ISO_PATH}" || -L "${ISO_PATH}" ]]; then
+    echo "ERROR: expected nonempty distribution ISO at ${ISO_PATH}." >&2
+    exit 1
+fi
+iso_hash="$(sha256sum < "${ISO_PATH}")"
+iso_hash="${iso_hash%% *}"
 if [[ "${RUN_RC_GATE}" == "1" ]]; then
     L400_RC_VERSION="${VERSION}" L400_RC_EVIDENCE_DIR="${EVIDENCE_DIR}" \
+        L400_RC_ISO_PATH="${ISO_PATH}" L400_RC_ISO_SHA256="${iso_hash}" \
+        L400_RC_SOURCE_COMMIT="${source_commit}" \
         RUN_BUILD_USERSPACE=0 RUN_E2E_INSTALL=1 \
         "${L400_SRC_DIR}/scripts/test/test_release_rc.sh"
+    python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" --verify-only \
+        --iso "${ISO_PATH}" --iso-sha256 "${iso_hash}" --source-commit "${source_commit}" \
+        --work-dir "${EVIDENCE_DIR}/install-qemu"
+    verify_rc_source
+    [[ "$(git -C "${L400_SRC_DIR}" rev-parse --verify HEAD)" == "${source_commit}" ]] || {
+        echo "ERROR: source commit changed during RC build." >&2
+        exit 1
+    }
 else
     echo "WARNING: gate RC omitido por RUN_RC_GATE=0"
 fi
 
-{
-    echo "version=${VERSION}"
-    echo "iso_name=${ISO_NAME}"
-    echo "output_dir=${OUTPUT_DIR}"
-    echo "evidence_dir=${EVIDENCE_DIR}"
-    echo "run_rc_gate=${RUN_RC_GATE}"
-    echo "qualification=$([[ "${RUN_RC_GATE}" == "1" ]] && echo full-rc-gates-passed || echo internal-not-qualified)"
-    echo "run_e2e_install=${RUN_E2E_INSTALL:-0}"
-    echo "host_uname=$(uname -a)"
-    echo "built_at_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "reproduce=VERSION=${VERSION} RUN_E2E_INSTALL=1 ./scripts/build/build_release_rc.sh"
-} > "${EVIDENCE_DIR}/rc-manifest.env"
-
 artifact_dir="${EVIDENCE_DIR}/artifacts"
 mkdir -p "${artifact_dir}"
+cp -- "${ISO_PATH}" "${artifact_dir}/"
 for artifact in \
-    "${OUTPUT_DIR}/${ISO_NAME}.iso" \
     "${OUTPUT_DIR}/vmlinuz" \
     "${OUTPUT_DIR}/BOOTX64.EFI" \
     "${OUTPUT_DIR}"/initramfs-*.img
@@ -78,9 +105,26 @@ do
     fi
 done
 
-if compgen -G "${artifact_dir}/*" >/dev/null; then
-    (cd "${artifact_dir}" && sha256sum * > "${EVIDENCE_DIR}/SHA256SUMS")
+if [[ "$(sha256sum < "${artifact_dir}/${ISO_NAME}.iso")" != "${iso_hash}  -" ]]; then
+    echo "ERROR: archived ISO differs from the build." >&2
+    exit 1
 fi
+(cd "${artifact_dir}" && sha256sum -- * > "${EVIDENCE_DIR}/SHA256SUMS")
+
+{
+    echo "version=${VERSION}"
+    echo "iso_name=${ISO_NAME}"
+    echo "iso_sha256=${iso_hash}"
+    echo "source_commit=${source_commit:-unverified}"
+    echo "output_dir=${OUTPUT_DIR}"
+    echo "evidence_dir=${EVIDENCE_DIR}"
+    echo "run_rc_gate=${RUN_RC_GATE}"
+    echo "qualification=$([[ "${RUN_RC_GATE}" == "1" ]] && echo full-rc-gates-passed || echo internal-not-qualified)"
+    echo "run_e2e_install=${RUN_E2E_INSTALL:-0}"
+    echo "host_uname=$(uname -a)"
+    echo "built_at_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "reproduce=VERSION=${VERSION} RUN_E2E_INSTALL=1 ./scripts/build/build_release_rc.sh"
+} > "${EVIDENCE_DIR}/rc-manifest.env"
 
 if [[ "${RUN_RC_GATE}" == "1" ]]; then
     echo "=== Linux/400 RC lista ==="

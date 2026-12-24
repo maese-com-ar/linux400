@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+from command_schema import command_schema, stale_command_schema
 from local_runtime_fixture import PrivateRuntime
 
 C_SOURCE = r'''#include "@HEADER@"
@@ -80,7 +81,7 @@ def main():
             check('empty stored view is scoped and has no fabricated live processes',values['VISIBLE_STORED_JOBS']=='0' and sum(states.values())==0 and 'STORED_STATE' in response['tables'][1]['columns'])
             check('all four unavailable host measurements are explicit SQLNULL values',all(values[k] is None for k in ['HOST_CPU_LOAD','HOST_MEMORY_TOTAL_BYTES','HOST_MEMORY_AVAILABLE_BYTES','HOST_UPTIME_SECONDS']))
             check('status read leaves scheduler bytes unchanged', (runtime.root/'.scheduler/state.json').read_bytes()==before)
-            check('existing shared F4 parameterless contract and schema87 retained',runtime.metadata('WRKSYSSTS')==[] and os.getxattr(runtime.root/'QSYS/WRKSYSSTS','user.l400.cmd.schema')==b'87')
+            check('parameterless F4 contract and current schema retained',runtime.metadata('WRKSYSSTS')==[] and os.getxattr(runtime.root/'QSYS/WRKSYSSTS','user.l400.cmd.schema') == command_schema())
             for arg in ['SCOPE(*HOST)','PID(1)','USER(*ALL)']:
                 bad=call('WRKSYSSTS',arg,success=False)
                 check('unsupported parameters rejected before status publication: '+arg,not bad.get('tables'))
@@ -129,10 +130,9 @@ def main():
             report['configured_failure']={'exit':done.returncode,'stdout':done.stdout,'stderr':done.stderr}
             check('configured missing transport preserves9898 and never falls back to legacy host collector',done.returncode==0 and 'FAIL_CLOSED code=9898' in done.stdout and 'MemTotal:' not in done.stdout and 'Carga CPU' not in done.stdout)
             cmd=runtime.root/'QSYS/WRKSYSSTS';identity=os.getxattr(cmd,'user.l400.id')
-            os.setxattr(cmd,'user.l400.cmd.schema',b'85')
-            bad=call('WRKSYSSTS',success=False)
-            check('stale compiled command rejected without automatic metadata repair',not bad.get('tables') and os.getxattr(cmd,'user.l400.cmd.schema')==b'85')
-            os.setxattr(cmd,'user.l400.cmd.schema',b'87')
+            with stale_command_schema(cmd, b'85'):
+                bad=call('WRKSYSSTS',success=False)
+                check('stale compiled command rejected without automatic metadata repair',not bad.get('tables') and os.getxattr(cmd,'user.l400.cmd.schema')==b'85')
             runtime.stop();runtime.start()
             response,values,states=view()
             check('daemon restart retains terminal stored counts without relaunch',states['Completed']==1 and states['Cancelled']==1 and sum(states.values())==2)

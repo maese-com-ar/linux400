@@ -235,6 +235,7 @@ EOF
 
     local packages=(
         alpine-base
+        busybox
         bash
         openssh
         tzdata
@@ -410,6 +411,7 @@ install_userspace() {
     cp "${RUNTIME_DIR}/l400-support-report.sh" "${ROOTFS_DIR}/usr/local/bin/l400-support-report"
     cp "${RUNTIME_DIR}/l400-upgrade-check.sh" "${ROOTFS_DIR}/usr/local/bin/l400-upgrade-check"
     cp "${RUNTIME_DIR}/l400-migrate.sh" "${ROOTFS_DIR}/usr/local/bin/l400-migrate"
+    cp "${RUNTIME_DIR}/l400-runtime-installed.sh" "${ROOTFS_DIR}/usr/local/sbin/l400-runtime-installed"
     cp "${RUNTIME_DIR}/install_linux400.sh" "${ROOTFS_DIR}/usr/local/sbin/install-linux400"
 
     cp -r "${L400_SRC_DIR}/scripts/"* "${ROOTFS_DIR}/opt/l400/scripts/" 2>/dev/null || true
@@ -421,6 +423,7 @@ install_userspace() {
         "${ROOTFS_DIR}/usr/local/bin/l400-support-report" \
         "${ROOTFS_DIR}/usr/local/bin/l400-upgrade-check" \
         "${ROOTFS_DIR}/usr/local/bin/l400-migrate" \
+        "${ROOTFS_DIR}/usr/local/sbin/l400-runtime-installed" \
         "${ROOTFS_DIR}/usr/local/sbin/install-linux400"
 
     ln -sf /opt/l400/bin/os400-tui "${ROOTFS_DIR}/usr/local/bin/os400-tui"
@@ -445,6 +448,10 @@ install_userspace() {
 }
 
 validate_distribution_toolchain() {
+    # Check the exact installer applets without passing any account to chpasswd.
+    printf 'fixture\n' | chroot "${ROOTFS_DIR}" /bin/busybox mkpasswd -m sha512 -S fixture -P 0 \
+        | grep -q '^\$6\$fixture\$' || return $?
+    chroot "${ROOTFS_DIR}" /bin/busybox chpasswd -e -R / </dev/null || return $?
     echo ">> Verificando compilación C/COBOL dentro del rootfs..."
     chroot "${ROOTFS_DIR}" /usr/bin/python3 \
         /opt/l400/scripts/runtime/l400_toolchain_check.py \

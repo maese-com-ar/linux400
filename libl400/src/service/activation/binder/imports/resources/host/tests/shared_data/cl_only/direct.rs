@@ -1092,29 +1092,47 @@ fn direct_delivery_rechecks_actual_target_anchor_and_cancellation_before_handoff
         assert!(job.finish().unwrap().teardown.succeeded());
     }
 }
+// The first expression checkpoint validates identity after SNDPGMMSG has
+// buffered output. Extra catalog or lifetime checks cannot move the trigger.
+const BUFFERED_CL: &str = "PGM PARM(&A &B)
+DCL VAR(&A) TYPE(*INT)
+DCL VAR(&B) TYPE(*INT)
+SNDPGMMSG MSG('buffered')
+DOWHILE COND(&A GT 0)
+CHGVAR VAR(&A) VALUE(&A - 1)
+ENDDO
+ENDPGM";
+
+fn assert_cancelled_delivery(result: Result<service::Response, Error>) {
+    // Both the guard and the enclosing Job revalidate the lifetime. Once
+    // cancelled they must withhold the entire response, including its tables.
+    let Err(Error::Io(error)) = result else {
+        panic!("Cancelled lifetime must prevent response delivery");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+    assert!(!error.to_string().contains("[L400 SNDPGMMSG] buffered"));
+}
+
 #[test]
 fn direct_during_execution_revocation_and_cancellation_do_not_release_buffered_output() {
     use crate::service::activation::binder::imports::resources::host::lifecycle::Registration;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, Ordering};
     for revoke in [false, true] {
         observed();
         responses();
-        let (mut f, _job, lock, _) = setup(
-            "PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nDOWHILE COND(&A GT 0)\nSNDPGMMSG MSG('buffered')\nCHGVAR VAR(&A) VALUE(&A - 1)\nENDDO\nENDPGM",
-            false,
-        );
-        let armed = Arc::new(AtomicBool::new(false));
-        let calls = Arc::new(AtomicUsize::new(0));
+        let (mut f, _job, lock, _) = setup(BUFFERED_CL, false);
+        let fired = Arc::new(AtomicBool::new(false));
         let cancelled = Arc::new(AtomicBool::new(false));
         let path = f.root.path().join("APP/CLJOB");
         let profile = f.session(0).context.identity.profile.clone();
         let (uid, _) = crate::identity::named_account("DAEMON").unwrap().unwrap();
         let guard = {
-            let armed = armed.clone();
-            let calls = calls.clone();
+            let fired = fired.clone();
             let cancelled = cancelled.clone();
             Arc::new(move || {
-                if armed.load(Ordering::Acquire) && calls.fetch_add(1, Ordering::AcqRel) == 39 {
+                if crate::execution_witness::current_checkpoint() == Some(cl::Step::Expression)
+                    && !fired.swap(true, Ordering::AcqRel)
+                {
                     if revoke {
                         xattr::set(&path, object::L400_OWNER_ATTR, b"DAEMON").unwrap();
                         xattr::set(
@@ -1154,7 +1172,6 @@ fn direct_during_execution_revocation_and_cancellation_do_not_release_buffered_o
         let request = wire_request("PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))");
         let result = crate::cancellation::job_scope(cancelled, || {
             running.enter(f.session_mut(0), |view| {
-                armed.store(true, Ordering::Release);
                 view.respond_cl_request(
                     0,
                     "CL_REQUEST",
@@ -1169,14 +1186,19 @@ fn direct_during_execution_revocation_and_cancellation_do_not_release_buffered_o
             })
         });
         assert!(
-            calls.load(Ordering::Acquire) >= 40,
+            fired.load(Ordering::Acquire),
             "Execution checkpoint trigger did not fire"
         );
-        let response = result.unwrap();
-        assert!(!response.succeeded(), "{}", response.message);
-        assert!(
-            !response.message.contains("[L400 SNDPGMMSG] buffered") && response.tables.is_empty()
-        );
+        if revoke {
+            let response = result.unwrap();
+            assert!(!response.succeeded(), "{}", response.message);
+            assert!(
+                !response.message.contains("[L400 SNDPGMMSG] buffered")
+                    && response.tables.is_empty()
+            );
+        } else {
+            assert_cancelled_delivery(result);
+        }
         assert!(observed().is_empty() && responses().is_empty());
         assert!(running.complete(Ok(())).teardown.succeeded());
     }
@@ -1188,7 +1210,7 @@ fn direct_during_execution_revocation_and_cancellation_do_not_release_buffered_o
 fn cancellation_inside_identity_validation_never_relabels_failure_as_engine_ack() {
     use crate::cancellation::end_ack::{Mode, Signal};
     use crate::service::activation::binder::imports::resources::host::lifecycle::Registration;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, Ordering};
     for mode in [
         "owned",
         "owned-controlled",
@@ -1196,25 +1218,22 @@ fn cancellation_inside_identity_validation_never_relabels_failure_as_engine_ack(
         "peer",
         "peer-controlled",
     ] {
-        let (mut f, _job, lock, _) = setup(
-            "PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nDOWHILE COND(&A GT 0)\nSNDPGMMSG MSG('buffered')\nCHGVAR VAR(&A) VALUE(&A - 1)\nENDDO\nENDPGM",
-            false,
-        );
-        let armed = Arc::new(AtomicBool::new(false));
-        let calls = Arc::new(AtomicUsize::new(0));
+        let (mut f, _job, lock, _) = setup(BUFFERED_CL, false);
+        let fired = Arc::new(AtomicBool::new(false));
         let cancelled = Arc::new(AtomicBool::new(false));
         let signal = Signal::new();
         let binding = signal.bind(f.session(0).resource_owner().unwrap());
         let (monitor, peer) = std::os::unix::net::UnixStream::pair().unwrap();
         let peer = Arc::new(std::sync::Mutex::new(Some(peer)));
         let guard = {
-            let armed = armed.clone();
-            let calls = calls.clone();
+            let fired = fired.clone();
             let cancelled = cancelled.clone();
             let signal = signal.clone();
             let peer = peer.clone();
             Arc::new(move || {
-                if armed.load(Ordering::Acquire) && calls.fetch_add(1, Ordering::AcqRel) == 39 {
+                if crate::execution_witness::current_checkpoint() == Some(cl::Step::Expression)
+                    && !fired.swap(true, Ordering::AcqRel)
+                {
                     if mode.ends_with("controlled") {
                         assert!(
                             signal
@@ -1257,7 +1276,6 @@ fn cancellation_inside_identity_validation_never_relabels_failure_as_engine_ack(
         let result = crate::cancellation::peer(monitor, || {
             crate::cancellation::job_scope(cancelled, || {
                 running.enter(f.session_mut(0), |view| {
-                    armed.store(true, Ordering::Release);
                     view.respond_cl_request(
                         0,
                         "CL_REQUEST",
@@ -1273,12 +1291,10 @@ fn cancellation_inside_identity_validation_never_relabels_failure_as_engine_ack(
             })
         });
         assert!(
-            calls.load(Ordering::Acquire) >= 40,
+            fired.load(Ordering::Acquire),
             "Engine trigger did not fire: {mode}"
         );
-        let response = result.unwrap();
-        assert!(!response.succeeded() && response.tables.is_empty());
-        assert!(!response.message.contains("[L400 SNDPGMMSG] buffered"));
+        assert_cancelled_delivery(result);
         assert!(
             binding.take_engine_exit().is_none(),
             "Failure inside identity validation must not be reclassified after the fact: {mode}"

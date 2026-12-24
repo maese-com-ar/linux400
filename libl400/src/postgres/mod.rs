@@ -492,11 +492,17 @@ impl Job {
     }
 
     pub fn lookup(&self, library: &str, file: &str) -> Result<FileDefinition> {
+        self.find_file(library, file)?
+            .ok_or_else(|| invalid("File not found"))
+    }
+
+    fn find_file(&self, library: &str, file: &str) -> Result<Option<FileDefinition>> {
         let library = name(library)?;
         let file = name(file)?;
         let mut admin = self.admin()?;
-        let row = admin.query_opt("SELECT * FROM l400_catalog.objects WHERE scope=$1 AND library=$2 AND name=$3 AND objtype='*FILE'", &[&self.scope(&library), &library, &file])?
-            .ok_or_else(|| invalid("File not found"))?;
+        let Some(row) = admin.query_opt("SELECT * FROM l400_catalog.objects WHERE scope=$1 AND library=$2 AND name=$3 AND objtype='*FILE'", &[&self.scope(&library), &library, &file])? else {
+            return Ok(None);
+        };
         let definition = FileDefinition::from_row(&row)?;
         let groups = admin
             .principals()
@@ -504,7 +510,7 @@ impl Job {
             .cloned()
             .unwrap_or_default();
         authority::require(&mut admin, &definition, self.uid, &groups, 1)?;
-        Ok(definition)
+        Ok(Some(definition))
     }
 
     pub fn create_pf(
@@ -713,6 +719,17 @@ impl Job {
         values: &Values,
         rrn: Option<i64>,
     ) -> Result<i64> {
+        self.write_record_checked(file, member, values, rrn, std::convert::identity)
+    }
+
+    fn write_record_checked(
+        &mut self,
+        file: &FileDefinition,
+        member: &str,
+        values: &Values,
+        rrn: Option<i64>,
+        invalid_text: fn(Error) -> Error,
+    ) -> Result<i64> {
         self.check_authority(file, 2)?;
         if file.base_id.is_some() {
             return Err(invalid("Writes require a PF"));
@@ -734,7 +751,7 @@ impl Job {
                 .iter()
                 .find(|field| &field.name == key)
                 .ok_or_else(|| invalid("Unknown field"))?;
-            field.kind.validate_text(value)?;
+            field.kind.validate_text(value).map_err(invalid_text)?;
             parameters.push(value);
             columns.push(identifier(&field.name.to_ascii_lowercase()));
             // Bind text, then let the server perform the exact typed conversion.
@@ -778,7 +795,13 @@ impl Job {
         member: &str,
         lock: bool,
     ) -> Result<ResultTable> {
-        self.check_member(file, member)?;
+        if !self.has_member(file, member)? {
+            // No row query, SELECT FOR UPDATE or other job effect was sent.
+            return Err(Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local(
+                "42704",
+                "Member not found",
+            )));
+        }
         if lock {
             self.check_authority(file, 2)?;
         }
@@ -843,18 +866,21 @@ impl Job {
     }
 
     fn check_member(&self, file: &FileDefinition, member: &str) -> Result<()> {
+        if !self.has_member(file, member)? {
+            return Err(invalid("Member not found"));
+        }
+        Ok(())
+    }
+
+    fn has_member(&self, file: &FileDefinition, member: &str) -> Result<bool> {
         self.check_file(file)?;
-        if self
+        Ok(self
             .admin()?
             .query_opt(
                 "SELECT 1 FROM l400_catalog.members WHERE object_id=$1 AND name=$2",
                 &[&file.physical_id(), &name(member)?],
             )?
-            .is_none()
-        {
-            return Err(invalid("Member not found"));
-        }
-        Ok(())
+            .is_some())
     }
 
     pub fn sql(&mut self, statement: &str, library: &str) -> Result<CommandOutput> {

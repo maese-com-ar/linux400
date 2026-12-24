@@ -191,11 +191,14 @@ def exercise_authorities(owner, peer_factory, admin, check, restarted=False, blo
     peer.call("L400SRC OP(READ) FILE(QGPL/SRCAUTH) MBR(PRIVATE)",False)
     check("source authority revocation applies to an existing session",True)
 
-    peer.call("DSPPFM FILE(QGPL/SHARED)", False)
-    peer.call("DSPFFD FILE(QGPL/SHARED)", False)
-    peer.call("DSPFD FILE(QGPL/SHARED)", False)
-    peer.call("DSPDBR FILE(QGPL/SHARED)", False)
-    peer.call("STRSQL SELECT * FROM qgpl.shared", False)
+    # A denied operation on a healthy job must not look like a lost backend.
+    for command in ["DSPPFM", "DSPFFD", "DSPFD", "DSPDBR"]:
+        denial = peer.call(f"{command} FILE(QGPL/SHARED)", False)
+        check(f"{command} denies missing USE before executing the operation",
+              "SQLSTATE 42501 (Session/NotSent)" in denial)
+    denial = peer.call("STRSQL SELECT * FROM qgpl.shared", False)
+    check("the PostgreSQL backend denies unauthorized SELECT",
+          "SQLSTATE 42501 (Backend/ServerReported)" in denial)
     peer.call("DSPOBJD OBJ(QGPL/SHARED)",False)
     peer.call("CHKOBJINT OBJ(QGPL/SHARED)",False)
     check("catalog hides files without USE authority", "SHARED" not in peer.call("WRKOBJ OBJ(QGPL/SHAR*)"))
@@ -252,17 +255,36 @@ def exercise_authorities(owner, peer_factory, admin, check, restarted=False, blo
     peer.call("STRSQL DECLARE protected_cursor CURSOR FOR SELECT * FROM qgpl.shared")
     peer.call("STRSQL UPDATE qgpl.shared SET data='uncommitted'")
     grant("USER(NOBODY)", "*USE")
-    peer.call("STRSQL FETCH ALL FROM protected_cursor", False)
-    peer.call("L400RCD OP(SETLL) ID(PROTECTED) KEYS('[]')")
-    peer.call("L400RCD OP(READ) ID(PROTECTED)", False)
+    # Reducing the grant terminates the backend and invalidates its activation.
+    # No other job may continue this cursor, transaction or pending write.
+    fetch = peer.call("STRSQL FETCH ALL FROM protected_cursor", False)
+    position = peer.call("L400RCD OP(SETLL) ID(PROTECTED) KEYS('[]')", False)
+    read = peer.call("L400RCD OP(READ) ID(PROTECTED)", False)
     peer.call("COMMIT", False)
+    check("reduced authority closes the data job and rejects further positioning and reads",
+          "SQLSTATE 08003 (Session/NotSent)" in fetch
+          and all("Activation unusable" in message for message in [position, read]))
     check("authority reduction closes cursors and rolls back pending writes", "uncommitted" not in owner.sql("SELECT * FROM qgpl.shared") and admin("SELECT count(*) FROM l400_catalog.journal WHERE after_image->>'data'='uncommitted'") == "0")
+    # Verify the retained *USE grant with a fresh cursor only after proving closure.
+    peer.close()
+    peer = peer_factory()
+    peer.call("OVRDBF FILE(OVRALIAS) TOFILE(QGPL/SHARED) OVRSCOPE(*JOB)")
+    peer.call("L400RCD OP(OPEN) ID(PROTECTED) FILE(QGPL/SHARED)")
+    peer.call("L400RCD OP(SETLL) ID(PROTECTED) KEYS('[]')")
+    check("a new USE job can position and read the committed record",
+          "Record status 00" in peer.call("L400RCD OP(READ) ID(PROTECTED)")
+          and "committed" in peer.call("DSPPFM FILE(QGPL/SHARED)"))
     grant("USER(NOBODY)", "*EXCLUDE")
     peer.call("L400RCD OP(READP) ID(PROTECTED)", False)
     peer.call("L400RCD OP(CHAIN) ID(PROTECTED) RRN(1)", False)
     check("live exclusion denies reverse and RRN reads on an existing cursor", True)
     peer.call("L400RCD OP(OPEN) ID(OVRAUTH) FILE(OVRALIAS)", False)
-    check("live exclusion applies when opening an override target", True)
+    excluded = peer_factory()
+    excluded.call("OVRDBF FILE(OVRALIAS) TOFILE(QGPL/SHARED) OVRSCOPE(*JOB)")
+    denial = excluded.call("L400RCD OP(OPEN) ID(OVRAUTH) FILE(OVRALIAS)", False)
+    check("exclusion denies the override target on a fresh job too",
+          "SQLSTATE 42501 (Session/NotSent)" in denial)
+    excluded.close()
     grant("USER(NOBODY)", "*USE")
     peer.close()
     peer = peer_factory()

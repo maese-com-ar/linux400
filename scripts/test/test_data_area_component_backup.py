@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 ATTR = 'user.l400.data_area'
@@ -84,7 +85,7 @@ int main(void){const char *commands[]={"RTVDTAARA DTAARA(AREAS/CHAR)","RTVDTAARA
                 text = "'" + text.replace("'", "''") + "'"
                 dst.call('L400SRC', 'OP(WRITE)', 'FILE(QGPL/CTXSRC)', f'MBR({member})', f'CONTENT({text})', f'REVISION({rev})')
             dst.call('CRTPGM', 'PGM(QGPL/AREAC)', 'SRCFILE(QGPL/CTXSRC)', 'SRCMBR(AREAC)', 'INCSRCFILE(QGPL/CTXSRC)', 'INCSRCMBR(L400API)')
-            check('current84 catalog and explicitly selected C header compile native consumers', os.getxattr(dst.root/'QSYS/RTVDTAARA', 'user.l400.cmd.schema') == b'87')
+            check('current catalog and explicitly selected C header compile native consumers', os.getxattr(dst.root/'QSYS/RTVDTAARA', 'user.l400.cmd.schema') == command_schema())
             live = src.directory/'live.json'
             op('capture', '--root', src.root, '--area', 'AREAS/CHAR', '--output', live, success=False)
             check('live source runtime lease blocks capture without output', not live.exists())

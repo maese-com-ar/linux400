@@ -10,6 +10,7 @@ struct Fixture {
     writes: Vec<(i64, String, Values, Option<i64>)>,
     reads: Vec<(String, bool)>,
     fail_commit: bool,
+    fail_lookup: bool,
 }
 fn file() -> FileDefinition {
     FileDefinition {
@@ -53,6 +54,9 @@ impl CatalogLookup for Fixture {
         self.calls
             .borrow_mut()
             .push(format!("contains:{library}/{name}"));
+        if self.fail_lookup {
+            return Err(std::io::Error::other("catalog unavailable").into());
+        }
         Ok(library == "QGPL" && name == "ORDERS")
     }
 }
@@ -312,6 +316,33 @@ fn unsupported_commands_and_parameters_do_not_query_provider() {
     }
     assert!(f.calls.borrow().is_empty());
 }
+#[test]
+fn missing_display_target_is_local_only_after_successful_catalog_lookup() {
+    let mut f = Fixture::default();
+    let fields = BTreeMap::from([("FILE".into(), "*CURLIB/MISSING".into())]);
+    let request = "FILE(*CURLIB/MISSING) LOCK(*UPDATE)";
+    let Err(Error::EmbeddedSql(fault)) = execute(&mut f, "DSPPFM", request, "QGPL") else {
+        panic!("missing display target must have a local refusal");
+    };
+    assert_eq!(fault.state.as_deref(), Some("42P01"));
+    assert_eq!(fault.effect, "NotSent");
+    assert!(f.reads.is_empty());
+    assert_eq!(f.calls.borrow().len(), 1);
+
+    // OPEN and other target consumers may already have consumed overrides.
+    assert!(matches!(
+        target(&fields, "FILE", "LIB", &f, false),
+        Err(Error::Invalid(_))
+    ));
+    f.fail_lookup = true;
+    assert!(matches!(
+        execute(&mut f, "DSPPFM", request, "QGPL"),
+        Err(Error::Io(_))
+    ));
+    assert_eq!(f.calls.borrow().len(), 3);
+    assert!(f.reads.is_empty());
+}
+
 #[test]
 fn inline_schema_and_explicit_qualified_names_keep_existing_grammar() {
     let fields = schema(Some(

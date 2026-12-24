@@ -213,7 +213,9 @@ mount_early_fs() {
     mkdir -p /dev/pts /run
     mount -t devpts devpts /dev/pts 2>/dev/null || true
     mount -t tmpfs tmpfs /run
-    mkdir -p /run/l400 /run/l400/media
+    # The runtime rejects a group-writable socket directory, even on a fresh tmpfs.
+    mkdir -m 0755 /run/l400
+    mkdir /run/l400/media
     /bin/mdev -s
 }
 

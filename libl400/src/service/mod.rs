@@ -55,6 +55,9 @@ mod call;
 pub(crate) mod catalog;
 mod compile;
 mod filesystem;
+// Exercise the historical replay algorithm separately from retained startup.
+#[cfg(test)]
+pub(crate) use filesystem::recover as recover_catalog_for_test;
 pub(crate) mod integrity;
 mod kernel_guard;
 pub(crate) mod lifetime;
@@ -2199,7 +2202,7 @@ fn execute_request_inner(
                 guard.check()?;
             }
             if filesystem::pending(&session.context.root)? {
-                return Err(invalid("Catalog recovery required"));
+                return Err(invalid(filesystem::RETAINED_CATALOG));
             }
             let raw = request.arguments.join(" ");
             session
@@ -2303,9 +2306,7 @@ fn execute_request_inner(
                 guard.check()?;
             }
             if filesystem::pending(&session.context.root)? {
-                return Err(io::Error::other(
-                    "Catalog recovery required; restart service",
-                ));
+                return Err(io::Error::other(filesystem::RETAINED_CATALOG));
             }
             session
                 .batch
@@ -2398,6 +2399,11 @@ fn execute_request_inner(
             | "GRTOBJAUT"
             | "RVKOBJAUT"
     );
+    let catalog_error = || match filesystem::pending(&root) {
+        Ok(false) => None,
+        Ok(true) => Some(filesystem::RETAINED_CATALOG),
+        Err(_) => Some("Cannot inspect catalog intents"),
+    };
     let execute = |session: &mut Session, request: Request| {
         if crate::cancellation::requested() {
             return Response::status("CPF9898", "Service is stopping");
@@ -2407,8 +2413,8 @@ fn execute_request_inner(
         {
             return Response::status("CPF9898", error);
         }
-        if filesystem::pending(&root).unwrap_or(true) {
-            return Response::status("CPF9898", "Catalog recovery required; restart the service");
+        if let Some(message) = catalog_error() {
+            return Response::status("CPF9898", message);
         }
         if source_addpfm && !is_source_addpfm(session, &request) {
             return Response::status("CPF0001", "Source ADDPFM target changed; not sent");
@@ -2424,13 +2430,13 @@ fn execute_request_inner(
         }
     } else if session.database.is_some() && matches!(command.as_str(), "STRSQL" | "RUNSQL") {
         // PostgreSQL owns SQL locks and can cancel jobs during revocation.
-        let recovery_required = match catalog_lock.try_read() {
-            Ok(_guard) => filesystem::pending(&root).unwrap_or(true),
-            Err(std::sync::TryLockError::WouldBlock) => false,
-            Err(_) => true,
+        let error = match catalog_lock.try_read() {
+            Ok(_guard) => catalog_error(),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+            Err(_) => Some("Catalog lock unavailable"),
         };
-        if recovery_required {
-            Response::status("CPF9898", "Catalog recovery required; restart the service")
+        if let Some(message) = error {
+            Response::status("CPF9898", message)
         } else if let Some(guard) = &kernel_guard
             && let Err(error) = guard.check()
         {

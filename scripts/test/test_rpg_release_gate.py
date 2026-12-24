@@ -1,6 +1,7 @@
 """Release contracts/actual GNU diagnostics; no musl/full RC acceptance by fixtures."""
 import importlib.util
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -162,10 +163,46 @@ class ReleaseWrapperTests(unittest.TestCase):
         distribution = source / "scripts/build/build_distribution.sh"
         distribution.write_text('#!/bin/bash\nset -eu\nprintf "build\\n" >> "$CALLS"\nmkdir -p "$OUTPUT_DIR"\nprintf "synthetic, not an ISO" > "$OUTPUT_DIR/$ISO_NAME.iso"\n')
         distribution.chmod(0o755)
+        git = root / "git"
+        git.write_text("""#!/bin/bash
+if [[ $3 == status ]]; then
+    if [[ $FAKE_DEFECT == dirty || ( $FAKE_DEFECT == changed && -f $CALLS ) ]]; then
+        echo ' M scripts/runtime/install_linux400.sh'
+    fi
+    exit 0
+fi
+echo """ + "a" * 40 + "\n")
+        git.chmod(0o755)
+        for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py"):
+            shutil.copyfile(Path(__file__).with_name(script), source / "scripts/test" / script)
         gate = source / "scripts/test/test_release_rc.sh"
-        gate.write_text('#!/bin/bash\nset -eu\nprintf "gate:%s\\n" "${L400_RELEASE_GATE:-all}" >> "$CALLS"\nexit "${FAKE_GATE_STATUS:-0}"\n')
+        gate.write_text(r'''#!/bin/bash
+set -eu
+printf "gate:%s\n" "${L400_RELEASE_GATE:-all}" >> "$CALLS"
+if [[ "$L400_RELEASE_GATE" == all ]]; then
+    evidence="$L400_RC_EVIDENCE_DIR/install-qemu"
+    mkdir "$evidence"
+    for name in install installed-boot installed-reopen; do
+        echo synthetic > "$evidence/$name.log"
+    done
+    cat > "$evidence/summary.json" <<EOF
+{"status":"passed","source_commit":"$L400_RC_SOURCE_COMMIT","iso_path":"$L400_RC_ISO_PATH",
+ "iso_sha256":"$L400_RC_ISO_SHA256","dtaara_marker":"AABBCCDDEEFF",
+ "completed_stages":["install","create","retrieve"]}
+EOF
+    case "${FAKE_DEFECT:-}" in
+        missing) rm "$evidence/summary.json" ;;
+        interrupted) sed -i 's/,"retrieve"//' "$evidence/summary.json" ;;
+        altered) echo changed >> "$L400_RC_ISO_PATH" ;;
+        missing-log) rm "$evidence/installed-reopen.log" ;;
+        wrong-report) sed -i 's/"iso_sha256":"/"iso_sha256":"0/' "$evidence/summary.json" ;;
+    esac
+fi
+exit "${FAKE_GATE_STATUS:-0}"
+''')
         gate.chmod(0o755)
         env = dict(os.environ, L400_SRC_DIR=str(source), OUTPUT_DIR=str(root / "output"), CALLS=str(root / "calls"),
+                   PATH=str(root) + os.pathsep + os.environ["PATH"], ISO_NAME="candidate.iso",
                    L400_RC_EVIDENCE_DIR=str(root / "evidence"), RUN_RC_GATE="1", RUN_E2E_INSTALL="1", L400_RELEASE_GATE="all",
                    RPG_TOOLCHAIN_PACKAGE="/fixture/package", RPG_RUSTC_PATH="/fixture/rustc", L400_RPG_BUILD_RECEIPT="/fixture/receipt")
         env.update(overrides)
@@ -192,6 +229,16 @@ class ReleaseWrapperTests(unittest.TestCase):
             self.assertNotIn("RC lista", result.stdout)
             self.assertIn("qualification=internal-not-qualified", (root / "evidence/rc-manifest.env").read_text())
             self.assertEqual((root / "calls").read_text(), "build\n")
+
+    def test_rc_rejects_changes_outside_commit_before_and_during_build(self):
+        for state in ("dirty", "changed"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                result = self.run_wrapper(self.environment(root, FAKE_DEFECT=state))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("clean source checkout", result.stderr)
+                self.assertEqual((root / "calls").exists(), state == "changed")
+                self.assertFalse((root / "evidence/rc-manifest.env").exists())
 
     def test_rpg_preflight_failure_prevents_distribution_build_and_ready_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -221,6 +268,33 @@ class ReleaseWrapperTests(unittest.TestCase):
             self.assertEqual((root / "calls").read_text(), "gate:rpg-package\nbuild\ngate:all\n")
             # Synthetic orchestration only: this is not a real RC/ISO acceptance.
             self.assertIn("qualification=full-rc-gates-passed", (root / "evidence/rc-manifest.env").read_text())
+            artifact = root / "evidence/artifacts/candidate.iso"
+            self.assertEqual(artifact.read_bytes(), b"synthetic, not an ISO")
+            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            self.assertIn("iso_sha256=" + digest, (root / "evidence/rc-manifest.env").read_text())
+            self.assertIn(digest + "  candidate.iso", (root / "evidence/SHA256SUMS").read_text())
+
+    def test_altered_iso_or_incomplete_install_receipt_never_qualifies(self):
+        for defect in ("missing", "interrupted", "altered", "missing-log", "wrong-report"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                result = self.run_wrapper(self.environment(root, FAKE_DEFECT=defect))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual((root / "calls").read_text(), "gate:rpg-package\nbuild\ngate:all\n")
+                self.assertFalse((root / "evidence/rc-manifest.env").exists())
+                self.assertNotIn("RC lista", result.stdout)
+
+    def test_existing_iso_is_never_accepted_as_new_build(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            env = self.environment(root)
+            (root / "output").mkdir()
+            existing = root / "output/candidate.iso"
+            existing.write_text("stale image")
+            result = self.run_wrapper(env)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse((root / "calls").exists())
+            self.assertEqual(existing.read_text(), "stale image")
 
     def test_component_path_never_loads_common_runtime_or_support_report(self):
         with tempfile.TemporaryDirectory() as temporary:

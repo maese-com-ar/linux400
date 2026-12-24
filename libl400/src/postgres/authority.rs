@@ -55,6 +55,18 @@ fn effective(owner: i64, uid: u32, groups: &[u32], entries: &[Entry]) -> i16 {
     }
 }
 
+// A denied grant is a decision, not a failed catalog lookup. Listings may
+// skip only a definite denial and must propagate errors from the provider.
+pub(super) fn permits(
+    client: &mut impl GenericClient,
+    file: &FileDefinition,
+    uid: u32,
+    groups: &[u32],
+    required: i16,
+) -> Result<bool> {
+    Ok(effective(file.owner_uid, uid, groups, &entries(client, file.id)?) >= required)
+}
+
 pub(super) fn require(
     client: &mut impl GenericClient,
     file: &FileDefinition,
@@ -62,10 +74,18 @@ pub(super) fn require(
     groups: &[u32],
     required: i16,
 ) -> Result<()> {
-    if effective(file.owner_uid, uid, groups, &entries(client, file.id)?) < required {
-        return Err(invalid("Authority insufficient for file"));
+    if !permits(client, file, uid, groups, required)? {
+        return Err(denied());
     }
     Ok(())
+}
+
+pub(super) fn denied() -> Error {
+    // The catalog check completed, but the protected operation was not sent.
+    Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local(
+        "42501",
+        "Authority insufficient for file",
+    ))
 }
 fn project(client: &mut impl GenericClient, row: &Row, principal: &str, level: i16) -> Result<()> {
     let schema: String = row.get("sql_schema");

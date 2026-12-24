@@ -23,10 +23,8 @@ impl Job {
         let mut output = Vec::new();
         for row in rows {
             let file = FileDefinition::from_row(&row)?;
-            match authority::require(&mut admin, &file, self.uid, &groups, 1) {
-                Ok(()) => {}
-                Err(Error::Invalid(_)) => continue,
-                Err(error) => return Err(error),
+            if !authority::permits(&mut admin, &file, self.uid, &groups, 1)? {
+                continue;
             }
             let size: i64 = admin
                 .query_one(

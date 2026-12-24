@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 SOURCE = r'''#define _DEFAULT_SOURCE
@@ -159,7 +160,7 @@ def main():
                         final_header = json.loads(header.read_bytes())
                         check('absolute quota remains16x1024 without rejected command intent', len(final_header['pages']) == 15 and len(final_header['events']) == 1024 and all(e['command'] != 'CRTLIB' for e in final_header['events']))
                         metadata = runtime.metadata('DSPJOBLOG')
-                        check('existing CMD87 and bounded parser remain unchanged', os.getxattr(runtime.root / 'QSYS/DSPJOBLOG', 'user.l400.cmd.schema') == b'87' and [p['PARAMETER'] for p in metadata] == ['JOB','FROM','MAXENT'])
+                        check('current command schema and bounded parser remain unchanged', os.getxattr(runtime.root / 'QSYS/DSPJOBLOG', 'user.l400.cmd.schema') == command_schema() and [p['PARAMETER'] for p in metadata] == ['JOB','FROM','MAXENT'])
                         env = dict(runtime.env, L400_RUNTIME_SOCKET=str(runtime.endpoint))
                         env.pop('L400_RUNTIME_FD', None)
                         cli = subprocess.run([str(runtime.binaries / 'l400cmd'), 'DSPJOBLOG', f'JOB({number})', 'FROM(16384)', 'MAXENT(1)'], env=env, capture_output=True, text=True, timeout=10)

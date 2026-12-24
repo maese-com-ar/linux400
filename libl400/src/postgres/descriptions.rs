@@ -169,10 +169,8 @@ impl Job {
         let mut relations = Vec::new();
         for related in rows {
             let dependent = FileDefinition::from_row(&related)?;
-            match authority::require(&mut admin, &dependent, self.uid, &groups, 1) {
-                Ok(()) => {}
-                Err(Error::Invalid(_)) => continue,
-                Err(error) => return Err(error),
+            if !authority::permits(&mut admin, &dependent, self.uid, &groups, 1)? {
+                continue;
             }
             relations.push(row([
                 file.library.clone(),

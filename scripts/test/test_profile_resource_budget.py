@@ -9,13 +9,17 @@ from pathlib import Path
 import shutil
 import time
 import uuid
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 C_SOURCE = r'''#include "@HEADER@"
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+static volatile sig_atomic_t resumed;
+static void on_continue(int sig) { (void)sig; resumed=1; }
 static int call(const char *s) {
  uint32_t code=l400_command_buffer((const unsigned char*)s,(uint32_t)strlen(s));
  if(code) { unsigned char detail[1024]; uint32_t length=0; uint32_t status=l400_result_message(detail,sizeof(detail),&length);
@@ -28,6 +32,15 @@ int main(int argc,char **argv) {
  char text[256];
  int n=snprintf(text,sizeof(text),"SNDDTAQ DTAQ(QGPL/PROFEVENT) MSG('%s:START')",argv[1]);
  if(n<0 || (size_t)n>=sizeof(text) || call(text))return 11;
+ if(!strcmp(argv[1],"FIRST") || !strcmp(argv[1],"COUNTONE")) {
+  if(call("RCVDTAQ DTAQ(QGPL/PROFHOLD) RCVFMT(*HEX) MAXLEN(1) WAIT(10)"))return 14;
+  if(signal(SIGCONT,on_continue)==SIG_ERR)return 15;
+  n=snprintf(text,sizeof(text),"SNDDTAQ DTAQ(QGPL/PROFEVENT) MSG('%s:NATIVE')",argv[1]);
+  if(n<0 || (size_t)n>=sizeof(text) || call(text))return 16;
+  /* RLSJOB must wake the real process before its next service command. */
+  for(int i=0;i<500 && !resumed;i++)usleep(10000);
+  if(!resumed)return 17;
+ }
  if(call("RCVDTAQ DTAQ(QGPL/PROFREL) RCVFMT(*HEX) MAXLEN(1) WAIT(10)"))return 12;
  n=snprintf(text,sizeof(text),"SNDDTAQ DTAQ(QGPL/PROFEVENT) MSG('%s:END')",argv[1]);
  if(n<0 || (size_t)n>=sizeof(text) || call(text))return 13;
@@ -98,8 +111,26 @@ def main():
                 return call("RCVDTAQ", "DTAQ(QGPL/PROFEVENT)", "WAIT(5)")["message"]
             def release():
                 call("SNDDTAQ", "DTAQ(QGPL/PROFREL)", "DATAHEX(01)")
+            def hold_native(number, token):
+                # A stopped process cannot pause an RPC already running on the service.
+                denied = call("HLDJOB", f"JOB({number})", success=False)
+                check(f"{token} refuses a false hold during RCVDTAQ",
+                      denied["code"] == "CPF0001" and "Service work active" in denied["message"]
+                      and job(number)["state"] == "Running")
+                call("SNDDTAQ", "DTAQ(QGPL/PROFHOLD)", "DATAHEX(01)")
+                check(f"{token} reached the native suspension barrier", f"{token}:NATIVE" in event())
+                # The event is visible just before the worker's SNDDTAQ RPC returns.
+                def try_hold():
+                    try:
+                        call("HLDJOB", f"JOB({number})")
+                    except AssertionError as error:
+                        if "Service work active" in str(error):
+                            return False
+                        raise
+                    return True
+                wait_for(try_hold, f"{token} native hold", seconds=3)
             params = {p["PARAMETER"]: p for p in runtime.metadata("L400CHGBUD")}
-            check("metadata85 explicitly exposes profile scope and optional reviewed UID", os.getxattr(runtime.root / "QSYS/L400CHGBUD", "user.l400.cmd.schema") == b"87" and "*USRPRF" in params["SCOPE"]["VALUES"] and params["UID"]["REQUIRED"] == "false" and params["MAXACTIVE"]["DEFAULT"] == "*KEEP")
+            check("command metadata explicitly exposes profile scope and optional reviewed UID", os.getxattr(runtime.root / "QSYS/L400CHGBUD", "user.l400.cmd.schema") == command_schema() and "*USRPRF" in params["SCOPE"]["VALUES"] and params["UID"]["REQUIRED"] == "false" and params["MAXACTIVE"]["DEFAULT"] == "*KEEP")
             viewed = call("L400DSPBUD", *target)
             check("read-only review returns observed UID before explicit configuration", row(viewed, 1)["UID"] == str(uid) and row(viewed)["ASMB"] is None)
             state_path = runtime.root / ".scheduler/state.json"
@@ -128,6 +159,7 @@ def main():
                 for index in range(64):
                     call("ADDPFM", "FILE(QGPL/CONTSRC)", f"MBR(M{index:02})", "SRCTYPE(C)")
             call("CRTDTAQ", "DTAQ(QGPL/PROFEVENT)")
+            call("CRTDTAQ", "DTAQ(QGPL/PROFHOLD)")
             call("CRTDTAQ", "DTAQ(QGPL/PROFREL)")
             runtime.compile_member("PROFCAP", source, "C")
             call("L400CRTCLS", "CLS(QGPL/PROFCLS)", "MEMMB(128)", "CPUSEC(3)", "TIMEOUT(15)")
@@ -157,7 +189,7 @@ def main():
             before = state_path.read_bytes()
             change(64, success=False)
             check("budget cannot shrink below active reservation", state_path.read_bytes() == before)
-            call("HLDJOB", f"JOB({a})")
+            hold_native(a, "FIRST")
             wait_for(lambda: job(a)["state"] == "RunningHeld", "real worker hold")
             check("held real worker retains profile reservation and pending peer", budget()["RESERVED_ASMB"] == "128" and job(b)["state"] == "Queued")
             call("RLSJOB", f"JOB({a})")
@@ -197,7 +229,7 @@ def main():
                     call("ADDPFM", "FILE(QGPL/IDLESRC)", f"MBR(A{index:02})", "SRCTYPE(C)")
                 check("active C wait survives complete64member project copy and catalog writes while peer stays blocked", len(table["rows"]) == 64 and job(first_count)["state"] == "Running" and job(second_count)["state"] == "Queued" and active_budget()["RESERVED_JOBS"] == "1" and budget()["RESERVED_ASMB"] == "128")
             change(512)
-            call("HLDJOB", f"JOB({first_count})")
+            hold_native(first_count, "COUNTONE")
             wait_for(lambda: job(first_count)["state"] == "RunningHeld", "count worker hold")
             check("omitted count control preserves ceiling and RunningHeld reserves one slot", active_budget()["MAXACTIVE"] == "1" and active_budget()["RESERVED_JOBS"] == "1" and job(second_count)["state"] == "Queued")
             call("RLSJOB", f"JOB({first_count})")

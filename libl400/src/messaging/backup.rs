@@ -1566,74 +1566,6 @@ mod tests {
         assert!(!root.path().join("QSYS").exists() && !root.path().join("APPMSG").exists());
     }
     #[test]
-    fn startup_recovers_library_subtree_and_existing_library_carrier_at_every_boundary() {
-        use std::os::unix::fs::DirBuilderExt;
-        for cut in 0..=3 {
-            let (root, actor, queue) = application_fixture();
-            let second = defined_named(root.path(), &actor, &queue, "SECOND", "second-key");
-            let out = root.path().join("libraries.json");
-            let saved = capture(root.path(), &out).unwrap();
-            fs::rename(root.path().join("APPMSG"), root.path().join(".old-library")).unwrap();
-            fs::rename(second, root.path().join(".old-second")).unwrap();
-            fs::rename(
-                root.path().join(".messages"),
-                root.path().join(".old-messages"),
-            )
-            .unwrap();
-            restore_with_libraries(root.path(), &out, &saved.sha256, true, true).unwrap();
-            let (audit, mut operation) = fs::read_dir(root.path().join(".catalog-audit"))
-                .unwrap()
-                .find_map(|entry| {
-                    let path = entry.unwrap().path();
-                    let op: serde_json::Value =
-                        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-                    (op["command"] == "RSTMSGLIB").then_some((path, op))
-                })
-                .unwrap();
-            assert_eq!(operation["actions"].as_array().unwrap().len(), 3);
-            assert_eq!(operation["actions"][0]["to"], "APPMSG");
-            let state = fs::read(root.path().join(".messages/state.json")).unwrap();
-            for action in operation["actions"].as_array().unwrap().iter().skip(cut) {
-                let from = root.path().join(action["from"].as_str().unwrap());
-                let to = root.path().join(action["to"].as_str().unwrap());
-                fs::DirBuilder::new()
-                    .recursive(true)
-                    .mode(0o700)
-                    .create(from.parent().unwrap())
-                    .unwrap();
-                fs::rename(to, from).unwrap();
-            }
-            fs::remove_file(audit).unwrap();
-            operation["next"] = serde_json::json!(cut);
-            let pending = root
-                .path()
-                .join(".catalog-pending")
-                .join(format!("{}.json", operation["id"].as_str().unwrap()));
-            crate::persistence::atomic_write(
-                &pending,
-                &serde_json::to_vec(&operation).unwrap(),
-                0o600,
-            )
-            .unwrap();
-            for _ in 0..2 {
-                drop(
-                    crate::service::Service::bind(root.path(), &root.path().join("recovery.sock"))
-                        .unwrap(),
-                );
-            }
-            assert!(!pending.exists());
-            assert_eq!(
-                fs::read(root.path().join(".messages/state.json")).unwrap(),
-                state
-            );
-            assert!(
-                root.path().join("APPMSG/MAIL").is_file()
-                    && root.path().join("APPMSG/DEFS").is_file()
-                    && root.path().join("QGPL/SECOND").is_file()
-            );
-        }
-    }
-    #[test]
     fn library_publication_revalidates_inventory_and_keeps_whole_tree_when_pending() {
         for pending in [false, true] {
             let (root, _, _) = application_fixture();
@@ -1825,43 +1757,79 @@ mod tests {
             }
         }
     }
-    #[test]
-    fn actual_startup_recovers_missing_queue_definitions_and_messages_at_every_move_boundary() {
-        use std::os::unix::fs::DirBuilderExt;
-        for cut in 0..=4 {
-            let (root, actor, queue) = empty_queue_fixture();
-            let first = defined_message(root.path(), &actor, &queue);
-            let second = defined_named(root.path(), &actor, &queue, "EXTRA", "second-key");
-            let out = root.path().join("integrated.json");
-            let saved = capture(root.path(), &out).unwrap();
-            fs::rename(
-                root.path().join(".messages"),
-                root.path().join(".old-messages"),
-            )
-            .unwrap();
-            fs::rename(first, root.path().join(".old-first")).unwrap();
-            fs::rename(second, root.path().join(".old-second")).unwrap();
-            fs::rename(
-                root.path().join("QGPL/MAIL"),
-                root.path().join(".old-queue"),
-            )
-            .unwrap();
-            restore_with_catalog(root.path(), &out, &saved.sha256, true, true).unwrap();
-            let audit = fs::read_dir(root.path().join(".catalog-audit"))
+    #[derive(Clone, Copy, Debug)]
+    enum Restore {
+        Library,
+        Queue,
+        Definitions,
+    }
+
+    impl Restore {
+        fn moves(self) -> usize {
+            match self {
+                Self::Library | Self::Definitions => 3,
+                Self::Queue => 4,
+            }
+        }
+
+        // Reconstruct a synthetic interruption from a completed operation so every
+        // action still names the exact object (including its device and inode).
+        fn interrupt(self, cut: usize) -> (tempfile::TempDir, PathBuf, Vec<u8>) {
+            use std::os::unix::fs::DirBuilderExt;
+            let (root, actor, queue) = match self {
+                Self::Library => application_fixture(),
+                Self::Queue => empty_queue_fixture(),
+                Self::Definitions => fixture(),
+            };
+            let dir = root.path();
+            let (first, second) = match self {
+                Self::Library => (
+                    dir.join("APPMSG"),
+                    defined_named(dir, &actor, &queue, "SECOND", "second-key"),
+                ),
+                _ => (
+                    defined_message(dir, &actor, &queue),
+                    defined_named(dir, &actor, &queue, "EXTRA", "second-key"),
+                ),
+            };
+            let out = dir.join("integrated.json");
+            let saved = capture(dir, &out).unwrap();
+            fs::rename(dir.join(".messages"), dir.join(".old-messages")).unwrap();
+            fs::rename(first, dir.join(".old-first")).unwrap();
+            fs::rename(second, dir.join(".old-second")).unwrap();
+            let command = match self {
+                Self::Library => {
+                    restore_with_libraries(dir, &out, &saved.sha256, true, true).unwrap();
+                    "RSTMSGLIB"
+                }
+                Self::Queue => {
+                    fs::rename(dir.join("QGPL/MAIL"), dir.join(".old-queue")).unwrap();
+                    restore_with_catalog(dir, &out, &saved.sha256, true, true).unwrap();
+                    "RSTMSGQ"
+                }
+                Self::Definitions => {
+                    restore_with_definitions(dir, &out, &saved.sha256).unwrap();
+                    "RSTMSGF"
+                }
+            };
+            let (audit, mut operation) = fs::read_dir(dir.join(".catalog-audit"))
                 .unwrap()
-                .find_map(|e| {
-                    let path = e.unwrap().path();
-                    let p: serde_json::Value =
+                .find_map(|entry| {
+                    let path = entry.unwrap().path();
+                    let op: serde_json::Value =
                         serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-                    (p["command"] == "RSTMSGQ").then_some((path, p))
+                    (op["command"] == command).then_some((path, op))
                 })
                 .unwrap();
-            let (audit, mut operation) = audit;
-            assert_eq!(operation["actions"].as_array().unwrap().len(), 4);
-            let state = fs::read(root.path().join(".messages/state.json")).unwrap();
-            for action in operation["actions"].as_array().unwrap().iter().skip(cut) {
-                let from = root.path().join(action["from"].as_str().unwrap());
-                let to = root.path().join(action["to"].as_str().unwrap());
+            let actions = operation["actions"].as_array().unwrap();
+            assert_eq!(actions.len(), self.moves());
+            if matches!(self, Self::Library) {
+                assert_eq!(actions[0]["to"], "APPMSG");
+            }
+            let state = fs::read(dir.join(".messages/state.json")).unwrap();
+            for action in actions.iter().skip(cut) {
+                let from = dir.join(action["from"].as_str().unwrap());
+                let to = dir.join(action["to"].as_str().unwrap());
                 fs::DirBuilder::new()
                     .recursive(true)
                     .mode(0o700)
@@ -1871,8 +1839,7 @@ mod tests {
             }
             fs::remove_file(audit).unwrap();
             operation["next"] = serde_json::json!(cut);
-            let pending = root
-                .path()
+            let pending = dir
                 .join(".catalog-pending")
                 .join(format!("{}.json", operation["id"].as_str().unwrap()));
             crate::persistence::atomic_write(
@@ -1881,87 +1848,133 @@ mod tests {
                 0o600,
             )
             .unwrap();
-            for _ in 0..2 {
-                drop(
-                    crate::service::Service::bind(root.path(), &root.path().join("recovery.sock"))
-                        .unwrap(),
-                );
-            }
-            assert!(!pending.exists());
-            assert_eq!(
-                fs::read(root.path().join(".messages/state.json")).unwrap(),
-                state
-            );
-            let store = Store::open(&root.path().join(".messages")).unwrap();
-            assert_eq!(store.get(3).unwrap().unwrap().text, "Hello José");
-            assert_eq!(store.get(4).unwrap().unwrap().text, "Hello José");
+            (root, pending, state)
         }
     }
-    #[test]
-    fn actual_startup_replays_synthetic_intent_at_every_msgf_and_message_move_boundary() {
-        use std::os::unix::fs::DirBuilderExt;
-        for cut in 0..=3 {
-            let (root, actor, queue) = fixture();
-            let first = defined_message(root.path(), &actor, &queue);
-            let second = defined_named(root.path(), &actor, &queue, "EXTRA", "second-key");
-            let out = root.path().join("integrated.json");
-            let saved = capture(root.path(), &out).unwrap();
-            fs::rename(
-                root.path().join(".messages"),
-                root.path().join(".old-messages"),
-            )
-            .unwrap();
-            fs::rename(first, root.path().join(".old-first")).unwrap();
-            fs::rename(second, root.path().join(".old-second")).unwrap();
-            restore_with_definitions(root.path(), &out, &saved.sha256).unwrap();
-            let audit = fs::read_dir(root.path().join(".catalog-audit"))
-                .unwrap()
-                .find_map(|e| {
-                    let path = e.unwrap().path();
-                    let p: serde_json::Value =
-                        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-                    (p["command"] == "RSTMSGF").then_some((path, p))
-                })
-                .unwrap();
-            let (audit, mut operation) = audit;
-            assert_eq!(operation["actions"].as_array().unwrap().len(), 3);
-            let state = fs::read(root.path().join(".messages/state.json")).unwrap();
-            for action in operation["actions"].as_array().unwrap().iter().skip(cut) {
-                let from = root.path().join(action["from"].as_str().unwrap());
-                let to = root.path().join(action["to"].as_str().unwrap());
-                fs::DirBuilder::new()
-                    .recursive(true)
-                    .mode(0o700)
-                    .create(from.parent().unwrap())
-                    .unwrap();
-                fs::rename(to, from).unwrap();
-            }
-            fs::remove_file(audit).unwrap();
-            operation["next"] = serde_json::json!(cut);
-            let pending = root
-                .path()
-                .join(".catalog-pending")
-                .join(format!("{}.json", operation["id"].as_str().unwrap()));
-            crate::persistence::atomic_write(
-                &pending,
-                &serde_json::to_vec(&operation).unwrap(),
-                0o600,
-            )
-            .unwrap();
-            for _ in 0..2 {
-                drop(
-                    crate::service::Service::bind(root.path(), &root.path().join("recovery.sock"))
-                        .unwrap(),
-                );
-            }
-            assert!(!pending.exists());
-            assert_eq!(
-                fs::read(root.path().join(".messages/state.json")).unwrap(),
-                state
+
+    #[derive(PartialEq, Eq)]
+    struct Evidence {
+        identity: Stamp,
+        attributes: BTreeMap<String, Vec<u8>>,
+        bytes: Vec<u8>,
+    }
+
+    fn restore_evidence(root: &Path) -> BTreeMap<PathBuf, Evidence> {
+        fn visit(path: PathBuf, entries: &mut BTreeMap<PathBuf, Evidence>) {
+            let metadata = fs::symlink_metadata(&path).unwrap();
+            let bytes = if metadata.is_dir() {
+                for entry in fs::read_dir(&path).unwrap() {
+                    visit(entry.unwrap().path(), entries);
+                }
+                Vec::new()
+            } else {
+                assert!(metadata.is_file());
+                fs::read(&path).unwrap()
+            };
+            let attributes = attributes(&File::open(&path).unwrap(), &mut 0).unwrap();
+            entries.insert(
+                path,
+                Evidence {
+                    identity: stamp(&metadata),
+                    attributes,
+                    bytes,
+                },
             );
-            let store = Store::open(&root.path().join(".messages")).unwrap();
-            assert_eq!(store.get(3).unwrap().unwrap().text, "Hello José");
-            assert_eq!(store.get(4).unwrap().unwrap().text, "Hello José");
+        }
+
+        let mut entries = BTreeMap::new();
+        for name in [
+            ".catalog-pending",
+            ".catalog-stage",
+            ".catalog-audit",
+            ".messages",
+            "QGPL",
+            "APPMSG",
+        ] {
+            let path = root.join(name);
+            if !matches!(fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound)
+            {
+                visit(path, &mut entries);
+            }
+        }
+        entries
+    }
+
+    fn assert_startup_retains(restore: Restore) {
+        for cut in 0..=restore.moves() {
+            let (root, pending, _) = restore.interrupt(cut);
+            let before = restore_evidence(root.path());
+            assert!(!before[&pending].bytes.is_empty());
+            let socket = root.path().join("recovery.sock");
+            for _ in 0..2 {
+                let error = crate::service::Service::bind(root.path(), &socket)
+                    .err()
+                    .expect("startup must refuse retained restore evidence");
+                assert_eq!(error.kind(), io::ErrorKind::Other);
+                assert_eq!(
+                    error.to_string(),
+                    "Catalog intent or staging retained. Preserve for offline inspection. Restart cannot repair it (automatic replay and deletion disabled)."
+                );
+                assert!(!socket.try_exists().unwrap());
+                let after = restore_evidence(root.path());
+                assert_eq!(
+                    before.keys().collect::<Vec<_>>(),
+                    after.keys().collect::<Vec<_>>()
+                );
+                for (path, entry) in &before {
+                    assert!(
+                        *entry == after[path],
+                        "{restore:?} cut {cut} changed {}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn actual_startup_retains_library_subtree_and_existing_carrier_at_every_boundary() {
+        assert_startup_retains(Restore::Library);
+    }
+
+    #[test]
+    fn actual_startup_retains_queue_definitions_and_messages_at_every_boundary() {
+        assert_startup_retains(Restore::Queue);
+    }
+
+    #[test]
+    fn actual_startup_retains_definitions_and_messages_at_every_boundary() {
+        assert_startup_retains(Restore::Definitions);
+    }
+
+    // The historical replay helper is test-only. No production startup calls it.
+    #[test]
+    fn isolated_legacy_replay_preserves_message_history_at_every_move_boundary() {
+        for restore in [Restore::Library, Restore::Queue, Restore::Definitions] {
+            for cut in 0..=restore.moves() {
+                let (root, pending, state) = restore.interrupt(cut);
+                for _ in 0..2 {
+                    crate::service::recover_catalog_for_test(root.path()).unwrap();
+                }
+                assert!(!pending.exists());
+                assert_eq!(
+                    fs::read(root.path().join(".messages/state.json")).unwrap(),
+                    state
+                );
+                let paths = match restore {
+                    Restore::Library => ["APPMSG/MAIL", "APPMSG/DEFS", "QGPL/SECOND"],
+                    _ => ["QGPL/MAIL", "QGPL/DEFS", "QGPL/EXTRA"],
+                };
+                for path in paths {
+                    assert!(
+                        root.path().join(path).is_file(),
+                        "{restore:?} cut {cut}: {path}"
+                    );
+                }
+                let store = Store::open(&root.path().join(".messages")).unwrap();
+                assert_eq!(store.get(3).unwrap().unwrap().text, "Hello José");
+                assert_eq!(store.get(4).unwrap().unwrap().text, "Hello José");
+            }
         }
     }
     #[test]

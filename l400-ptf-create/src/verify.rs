@@ -362,28 +362,24 @@ mod tests {
             (0o644, 1, tar::EntryType::GNUSparse),
         ] {
             let raw = expected_header("files/alpha", mode, size, kind);
-            assert!(
-                header(
-                    &mut raw.as_bytes().as_slice(),
-                    "files/alpha",
-                    package::MAX_FILE,
-                    None
-                )
-                .is_err()
-            );
-        }
-        let mut raw = expected_header("files/alpha", 0o644, 1, tar::EntryType::Regular);
-        raw.set_uid(1);
-        raw.set_cksum();
-        assert!(
-            header(
+            assert!(header(
                 &mut raw.as_bytes().as_slice(),
                 "files/alpha",
                 package::MAX_FILE,
                 None
             )
-            .is_err()
-        );
+            .is_err());
+        }
+        let mut raw = expected_header("files/alpha", 0o644, 1, tar::EntryType::Regular);
+        raw.set_uid(1);
+        raw.set_cksum();
+        assert!(header(
+            &mut raw.as_bytes().as_slice(),
+            "files/alpha",
+            package::MAX_FILE,
+            None
+        )
+        .is_err());
         let valid = expected_header("files/alpha", 0, 0, tar::EntryType::Regular);
         assert_eq!(
             header(

@@ -11,6 +11,7 @@ import shlex
 import shutil
 import struct
 import subprocess
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 from test_runtime_database import Session
 
@@ -62,7 +63,7 @@ def main():
             (rt.root / '.dtaq-entry-limit-fixture').write_bytes(b'private own-UID entry limit fixture')
             parameters = rt.metadata('CRTDTAQ')
             maximum = [p for p in parameters if p['PARAMETER'] == 'MAXLEN']
-            check('current metadata85 exposes optional MAXLEN without adopting a default', len(maximum) == 1 and maximum[0]['DEFAULT'] == '' and maximum[0]['REQUIRED'] == 'false' and os.getxattr(rt.root / 'QSYS/CRTDTAQ', 'user.l400.cmd.schema') == b'87')
+            check('current metadata exposes optional MAXLEN without adopting a default', len(maximum) == 1 and maximum[0]['DEFAULT'] == '' and maximum[0]['REQUIRED'] == 'false' and os.getxattr(rt.root / 'QSYS/CRTDTAQ', 'user.l400.cmd.schema') == command_schema())
             check('prompt accepts explicit MAXLEN and leaves it absent when omitted', 'MAXLEN(4)' in rt.prompted('CRTDTAQ', DTAQ='QGPL/FIFO', MAXLEN=4) and not any(x.startswith('MAXLEN(') for x in rt.prompted('CRTDTAQ', DTAQ='QGPL/LEGACY')))
             for value in ['0', '-1', '64513', '18446744073709551616', 'x', "''"]:
                 call('CRTDTAQ', 'DTAQ(QGPL/BAD)', f'MAXLEN({value})', success=False)

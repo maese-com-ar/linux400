@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private own-UID MSGQ/MSGF/messages recovery through the actual catalog journal."""
+"""Private own-UID MSGQ/MSGF restore and refusal to replay pending catalog intents."""
 import argparse
 import copy
 import hashlib
@@ -25,6 +25,23 @@ def attrs(path):
     return {k: os.getxattr(path, k) for k in os.listxattr(path)}
 
 
+def retained_snapshot(root):
+    snapshot = {}
+    for name in ['.catalog-pending', '.catalog-stage', '.catalog-audit', '.messages', 'QGPL']:
+        base = root / name
+        if not base.exists() and not base.is_symlink():
+            continue
+        for path in [base, *base.rglob('*')]:
+            if path.is_symlink() or not (path.is_file() or path.is_dir()):
+                raise AssertionError(f"Unexpected retained object {path}")
+            metadata = path.stat()
+            snapshot[path.relative_to(root)] = (
+                metadata.st_dev, metadata.st_ino, metadata.st_mode, attrs(path),
+                path.read_bytes() if path.is_file() else None,
+            )
+    return snapshot
+
+
 def records(response):
     t = response['tables'][0]
     return [dict(zip(t['columns'], r)) for r in t['rows']]
@@ -37,7 +54,7 @@ def main():
     args = parser.parse_args()
     if args.evidence.exists(): parser.error('Preserve existing evidence')
     b = args.bin_dir.resolve()
-    report = {'result': 'FAIL', 'scope': 'Actual private same-UID CLI/C/CL/finitebatchwait capture/explicit absentMSGQ+MSGF+messages restore, mixed existingcatalog, restart and synthetic journal reconstruction at every Move boundary with actual daemon recovery. No physical powerloss, foreignUID, full/ARM64/installedISO/PG/Oracle qualification; libraries remain independently restored; missing queues must have proven empty carriers; no automatic remapping or security-xattr restoration.', 'checks': [], 'operations': [], 'recovery_cases': [], 'binaries_sha256': {n: digest(b/n) for n in ['l400-runtime', 'l400-message-backup', 'l400cmd', 'clc', 'c400c', 'libl400.a']}}
+    report = {'result': 'FAIL', 'scope': 'Same-UID offline MSGQ/MSGF and message restore with C, CL and finite batch wait. Interrupted catalog operations are retained for offline inspection at every synthetic Move boundary. No automatic recovery, physical power loss, foreign UID, full, ARM64, installed ISO, PostgreSQL or Oracle qualification.', 'checks': [], 'operations': [], 'retention_cases': [], 'binaries_sha256': {n: digest(b/n) for n in ['l400-runtime', 'l400-message-backup', 'l400cmd', 'clc', 'c400c', 'libl400.a']}}
     rt = None
 
     def check(label, ok):
@@ -187,16 +204,28 @@ def main():
                 for name in ['FIRST','SECOND','RESTQ']: (rt.root/f'QGPL/{name}').rename(rt.directory/f'old-{name}')
                 restore(rt,out,sha)
                 audit_path=next(p for p in (rt.root/'.catalog-audit').glob('*.json') if json.loads(p.read_text())['command']=='RSTMSGQ');operation=json.loads(audit_path.read_text());assert len(operation['actions'])==4
-                state=(rt.root/'.messages/state.json').read_bytes();snap={n:attrs(rt.root/f'QGPL/{n}') for n in ['FIRST','SECOND','RESTQ']}
                 for action in operation['actions'][cut:]:
                     src=rt.root/action['from'];dst=rt.root/action['to'];src.parent.mkdir(parents=True,exist_ok=True,mode=0o700);dst.rename(src)
                 audit_path.unlink();operation['next']=cut;pending=rt.root/'.catalog-pending'/f"{operation['id']}.json";private_write(pending,json.dumps(operation).encode())
-                rt.start()
-                check(f'actual daemon startup replays synthetic cut{cut}/4 completely', not pending.exists() and (rt.root/'.messages/state.json').read_bytes()==state and all(attrs(rt.root/f'QGPL/{n}')==v for n,v in snap.items()) and not list((rt.root/'.catalog-stage').iterdir()))
-                check(f'recovered message remains queryable after cut{cut}', len(records(rt.call('DSPMSG','MSGQ(QGPL/RESTQ)')))==2)
-                rt.stop();rt.start()
-                check(f'second startup is idempotent after cut{cut}', (rt.root/'.messages/state.json').read_bytes()==state and len([p for p in (rt.root/'.catalog-audit').glob('*.json') if json.loads(p.read_text())['command']=='RSTMSGQ'])==1)
-                report['recovery_cases'].append({'synthetic_cut':cut,'commands':rt.calls,'runtime_log':rt.runtime_log,'qualification':'actual daemon replay of reconstructed journal;not physical powerloss'})
+                before = retained_snapshot(rt.root)
+                refusals = []
+                for attempt in (1, 2):
+                    endpoint = rt.directory / f'pending-{attempt}.sock'
+                    result = subprocess.run(
+                        [str(b / 'l400-runtime'), '--root', str(rt.root), '--socket', str(endpoint),
+                         '--toolchain-config', str(rt.config)],
+                        env=rt.env, capture_output=True, text=True, timeout=15,
+                    )
+                    check(f'cut {cut}/4, startup {attempt} refuses pending intent before serving',
+                          result.returncode > 0 and 'automatic replay and deletion disabled' in result.stderr
+                          and 'runtime ready' not in result.stdout and not endpoint.exists())
+                    check(f'cut {cut}/4, startup {attempt} preserves pending bytes, objects and audit',
+                          pending.is_file() and not audit_path.exists() and retained_snapshot(rt.root) == before)
+                    refusals.append(result.stderr.strip())
+                report['retention_cases'].append({
+                    'synthetic_cut': cut, 'status': 'PENDING_OFFLINE_INSPECTION',
+                    'pending_sha256': digest(pending), 'refusals': refusals,
+                })
         report['result']='PASS'
     finally:
         if rt: report['last_runtime_log']=rt.runtime_log

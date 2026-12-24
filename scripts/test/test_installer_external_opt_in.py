@@ -20,6 +20,8 @@ class ExternalSetupTests(unittest.TestCase):
         fixture = DEFINITIONS + '''
 require_root() { :; }
 require_device() { :; }
+read_admin_password() { :; }
+install_admin_password() { :; }
 resolve_parts() { EFI_PART=/dev/TESTONLY1; ROOT_PART=/dev/TESTONLY2; }
 format_parts() { :; }
 mount_target() { :; }

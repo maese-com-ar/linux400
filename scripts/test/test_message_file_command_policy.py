@@ -2,6 +2,7 @@
 """Current MSGF command catalog/USE gates in private own-UID fixtures."""
 import argparse,hashlib,json,os,subprocess
 from pathlib import Path
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 def attrs(p):return {n:os.getxattr(p,n) for n in os.listxattr(p)}
@@ -40,7 +41,7 @@ def main():
             public(command,'*USE')
             try:check(command+' current CMD USE sufficient separately from object rights',effect(call(command,*arguments)))
             finally:restore(p,saved)
-        check('all3 retain shared metadata87 and prompt fields',all(os.getxattr(qsys/n,'user.l400.cmd.schema')==b'87' and rt.metadata(n) for n,_,_ in operations))
+        check('all three retain shared command metadata and prompt fields',all(os.getxattr(qsys/n,'user.l400.cmd.schema') == command_schema() and rt.metadata(n) for n,_,_ in operations))
         denied_ops=[('CRTMSGF',['MSGF(QGPL/NEVER)']),('ADDMSGD',['MSGF(QGPL/DEFS)','MSGID(APP0003)','MSGTYPE(*INFO)','MSG(never)']),('DSPMSGD',['MSGF(QGPL/DEFS)'])]
         for command,arguments in denied_ops:
             cmd=qsys/command;saved=attrs(cmd)

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Qualify ORDAPP LF search with owned local PostgreSQL and runtime processes.
+"""Qualify ORDAPP search or order lifecycle with owned PostgreSQL and runtime processes.
 
 Requires prebuilt native SDK and PostgreSQL binaries. Does not install software,
 use Docker, inspect /proc, change host services, or accept an existing database.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing
 import hashlib
 import json
 import os
@@ -16,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 from order_entry_search_support import parse_output, request
 from order_search_source_routing_probe import verify_source_routing
@@ -30,11 +33,74 @@ def digest(path):
     return h.hexdigest()
 
 
+def receipt_state(client):
+    def query(sql):
+        return client.call("STRSQL", sql, structured=True)["tables"][0]["rows"]
+    return {
+        "stock": query("SELECT qty FROM ordapp.stock WHERE sku='NUT'"),
+        "receipts": query("SELECT rid,sku,qty,balance FROM ordapp.stkmove "
+                          "WHERE rid IN ('RACEA','RACEB') ORDER BY rid"),
+    }
+
+
+def concurrent_receipts(endpoint, pg, socket_dir, env, report, check):
+    """Hold the stock row until PostgreSQL observes both native callers waiting."""
+    with ExitStack() as stack:
+        owner, first, second = [stack.enter_context(closing(Session(endpoint))) for _ in range(3)]
+        jobs = [uuid.UUID(c.info["job_id"]).hex for c in (owner, first, second)]
+        check("three distinct authenticated jobs for stock contention", len(set(jobs)) == 3)
+        before = receipt_state(owner)
+        check("fresh competing receipt identifiers", not before["receipts"])
+        initial = int(before["stock"][0][0])
+        args = [("PGM(ORDAPP/RECEIVE)", f"PARM({rid} NUT {qty})")
+                for rid, qty in [("RACEA", 2), ("RACEB", 3)]]
+        # Establish each SQL context before starting the two retained CALLs.
+        check("both callers observe original stock", all(receipt_state(c) == before for c in (first, second)))
+        query = ("SELECT right(usename,32),pid,pg_blocking_pids(pid) FROM pg_stat_activity "
+                 "WHERE datname=current_database() AND wait_event_type='Lock' "
+                 f"AND right(usename,32) IN ('{jobs[1]}','{jobs[2]}') ORDER BY 1")
+        observer = [pg / "psql", "-XqAt", "-h", socket_dir, "-U", "l400fixture",
+                    "-d", "linux400", "-v", "ON_ERROR_STOP=1", "-c", query]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            owner.call("STRCMTCTL")
+            try:
+                owner.sql("UPDATE ordapp.stock SET qty=qty WHERE sku='NUT'")
+                futures = [pool.submit(c.call, "CALL", *params)
+                           for c, params in zip((first, second), args)]
+                deadline = time.monotonic() + 10
+                while True:
+                    observed = subprocess.check_output(observer, env=env, timeout=5, text=True).splitlines()
+                    if len(observed) == 2 or any(f.done() for f in futures) or time.monotonic() > deadline:
+                        break
+                    time.sleep(.025)
+                report["stock_contention"] = {"jobs": jobs, "waiters": observed, "before": before}
+                check("both native workers blocked in the private PostgreSQL cluster",
+                      sorted(row.split("|")[0] for row in observed) == sorted(jobs[1:])
+                      and all(not row.endswith("|{}") for row in observed))
+                check("neither pending receipt visible to blocking job", receipt_state(owner) == before)
+            finally:
+                owner.call("ROLLBACK")
+            for future in futures:
+                future.result()
+        after = receipt_state(owner)
+        report["stock_contention"]["after"] = after
+        check("no lost stock update and a serial balance per receipt",
+              after["stock"] == [[str(initial + 5)]] and after["receipts"] in [
+                  [["RACEA", "NUT", "2", str(a)], ["RACEB", "NUT", "3", str(b)]]
+                  for a, b in [(initial + 2, initial + 5), (initial + 5, initial + 3)]])
+        for client, params in zip((second, first), args):
+            client.call("CALL", *params, succeeds=False)
+            check("peer duplicate refused without a second effect", receipt_state(client) == after)
+        return after
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--postgres-bin-dir", type=Path, required=True)
     parser.add_argument("--evidence-dir", type=Path, required=True)
+    parser.add_argument("--scenario", choices=("search", "lifecycle"), default="search",
+                        help="Use a fresh cluster and catalog per scenario")
     args = parser.parse_args()
     if args.evidence_dir.exists():
         parser.error("Evidence directory must be new; preserve previous results")
@@ -54,7 +120,8 @@ def main():
                   "mode": (bins / name).stat().st_mode & 0o777}
            for name in required}
     report = {"result": "FAIL", "checks": [], "sdk": sdk, "phases": [],
-              "scope": "Current UID, real native C/CL and local PG LF/SQL comparison; "
+              "scenario": args.scenario,
+              "scope": "Current UID, real native C/CL and local PG ORDAPP; "
                        "three runtime process reopens, no ISO/full/multiUID/global "
                        "checkpoint, transport lost-ack or power-loss acceptance."}
     directory = Path(tempfile.mkdtemp(prefix="l400-search-pg-"))
@@ -190,6 +257,7 @@ def main():
         command([pg / "psql", "-h", socket_dir, "-U", "l400fixture",
                  "-d", "postgres", "-Xv", "ON_ERROR_STOP=1", "-c",
                  "CREATE DATABASE linux400"], "create-private-database")
+        root.mkdir(mode=0o700)  # New private catalog, independent of the invoking shell umask.
         command([bins / "l400-bootstrap", "--root", root, "--quiet"], "bootstrap")
         config.write_text(f"host={socket_dir} user=l400fixture dbname=linux400")
         compilers.write_text(json.dumps({"library_directory": str(bins),
@@ -230,11 +298,17 @@ def main():
                   and [row["id"] for row in page["rows"]] == ["C1"])
         finally:
             smoke.close()
-        probe = Path(__file__).with_name("test_order_search_database.py")
+        search = args.scenario == "search"
+        probe = Path(__file__).with_name("test_order_search_database.py" if search
+                                        else "test_order_entry_database.py")
         previous = evidence / "native-initial.json"
         command([sys.executable, probe, "--runtime-socket", endpoint,
-                 "--prepare-fixture", "--evidence", previous], "native-initial", timeout=180)
-        check("initial C/CL LF/SQL probe passes", json.loads(previous.read_text())["result"] == "PASS")
+                 *(["--prepare-fixture"] if search else []),
+                 "--evidence", previous], "native-initial", timeout=240)
+        initial = json.loads(previous.read_text())
+        check("initial C/CL " + args.scenario + " probe passes", initial["result"] == "PASS"
+              and initial["runtime_peer"]["pid"] == runtime.pid)
+        peers = {runtime.pid}
         for phase in ["orderly", "runtime-crash", "database-crash"]:
             check("all interactive closures are durable before " + phase,
                   observe_idle_history())
@@ -256,9 +330,10 @@ def main():
                      "--verify-restart", previous, "--evidence", current],
                     "native-" + phase, timeout=180)
             result = json.loads(current.read_text())
-            check(phase + " preserves all LF pages, business rows, IDs and unique peer history",
+            check(phase + " preserves " + args.scenario + " business rows and IDs",
                   result["result"] == "PASS" and result["runtime_peer"]["pid"] == runtime.pid
-                  and runtime.pid != old_runtime)
+                  and runtime.pid not in peers)
+            peers.add(runtime.pid)
             report["phases"].append({"phase": phase, "runtime_before": old_runtime,
                                      "runtime_after": runtime.pid, "runtime_exit": runtime_exit,
                                      "postmaster_before": old_database,
@@ -266,8 +341,18 @@ def main():
                                      "postmaster_exit": database_exit})
             previous = current
             check("frozen native artifacts remain identical after " + phase, unchanged())
-        check("complete repeated LF search history has four distinct runtime peers",
-              len(json.loads(previous.read_text())["peer_history"]) == 4)
+        check("complete history has four distinct runtime peers", len(peers) == 4)
+        if search:
+            check("LF probe independently retained the four peers",
+                  len(json.loads(previous.read_text())["peer_history"]) == 4)
+        else:
+            after = concurrent_receipts(endpoint, pg, socket_dir, env, report, check)
+            check("competing jobs closed durably before restart", observe_idle_history())
+            check("clean stop after both receipts", stop_runtime() == 0)
+            start_runtime()
+            with closing(Session(endpoint)) as reopened:
+                check("new runtime preserves both balances and unique receipts",
+                      runtime.pid not in peers and receipt_state(reopened) == after and unchanged())
         report["result"] = "PASS"
     except Exception as error:
         report["error"] = repr(error)

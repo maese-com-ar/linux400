@@ -1,3 +1,13 @@
+## 2026-12-23 · Integración local en desarrollo
+
+La sesión instalada utiliza el runtime autenticado. Se comprobó en QEMU la
+persistencia de un área de datos entre dos arranques desde disco. ORDAPP
+usa el mismo job para SQL y llamadas nativas admitidas. Hay pruebas locales
+de autoridad con cuatro UID, restauración lógica entre clústeres y firma offline de PTF.
+El sistema completo aún requiere la calificación multiusuario instalada,
+recuperación en otro equipo, aplicación reversible de PTF y perfil full.
+[Alcance, pruebas y pendientes](plan/integracion-20261223.md).
+
 ## 2026-10-31 — typed owned-stop provenance, limited private qualification
 
 The actual Resource Context now distinguishes its typed stop receipt from an

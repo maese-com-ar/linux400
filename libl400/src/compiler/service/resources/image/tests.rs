@@ -211,6 +211,14 @@ fn elf_rejects_metadata_missing_symbols_needed_tls_and_executable_stack_even_whe
     for i in 0..pn {
         let at = ph + i * 56;
         let kind = u32::from_le_bytes(b.bytes[at..at + 4].try_into().unwrap());
+        if kind == 0x6474e553 {
+            let offset = u64::from_le_bytes(b.bytes[at + 8..at + 16].try_into().unwrap()) as usize;
+            for index in [at + 4, at + 48, offset + 16, offset + 24, offset + 28] {
+                let mut wrong = b.bytes.clone();
+                wrong[index] ^= 0x40;
+                rehashed_rejected(&p, &b, wrong);
+            }
+        }
         if kind == 0x6474e551 {
             let mut wrong = b.bytes.clone();
             wrong[at + 4] |= 1;

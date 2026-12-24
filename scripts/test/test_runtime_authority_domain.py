@@ -85,6 +85,12 @@ def main():
             self.child.stdin.write(" ".join([command, *arguments]) + "\n")
             self.child.stdin.flush()
             response = self.receive()
+            if response["code"] != "CPF0000":
+                evidence.setdefault("denials", []).append({
+                    "uid": self.uid, "job_id": self.info["job_id"],
+                    "command": command.split()[0], "code": response["code"],
+                    "message": response["message"][:240], "expected_success": succeeds,
+                })
             if (response["code"] == "CPF0000") != succeeds:
                 raise AssertionError(f"{command} {arguments}: {response}")
             return response
@@ -102,9 +108,63 @@ def main():
                 self.child.stdin = None
                 self.child.communicate(timeout=10)
 
+    class AuthorityJobs(NativeSession):
+        """One data job and a separate catalog job authenticated as the same user.
+
+        A job retaining SQL and record state cannot publish catalog changes.
+        Choose the job before execution. Never replay a rejected request on
+        another connection or move live cursors, transactions or QTEMP.
+        """
+        catalog_commands = {
+            "GRTOBJAUT", "RVKOBJAUT", "CHKOBJAUT", "DSPOBJAUT",
+            "CRTLIB", "CRTDTAQ", "RCVDTAQ", "SNDDTAQ", "DSPDTAQ",
+            "WRKOBJ", "CHKOBJINT", "DSPOBJD", "CHGOBJD", "RNMOBJ", "DLTOBJ", "CPYOBJ",
+            "CRTSRCPF", "WRKMBRPDM", "L400SRC", "CPYSRCF", "CHGPFM", "RMVM",
+            "L400DSPJRN", "L400JRNRCV",
+        }
+
+        def __init__(self, uid, structured=True, *, receiver=False):
+            # Journal writes identify the data job. A receiver is created by
+            # the catalog job, whose identity the receiver probe verifies.
+            self.primary_catalog = receiver
+            self.other = None
+            super().__init__(uid, structured)
+            self.other = NativeSession(uid, structured)
+            if (self.other.info["job_id"] == self.info["job_id"]
+                    or self.other.info["profile"] != self.info["profile"]):
+                raise AssertionError("Expected distinct jobs with the same authenticated profile")
+            data, catalog = (self.other, self) if receiver else (self, self.other)
+            evidence.setdefault("job_pairs", []).append({
+                "uid": uid, "data": data.info["job_id"], "catalog": catalog.info["job_id"],
+            })
+            self.transaction = False
+
+        def call(self, command, *arguments, succeeds=True, structured=False):
+            source = " ".join([command, *arguments]).upper()
+            name = source.split()[0]
+            catalog = name in self.catalog_commands or (
+                name == "ADDPFM" and "FILE(QGPL/SRCAUTH)" in source
+            )
+            catalog = catalog and not self.transaction and "QTEMP/" not in source
+            invoke = super().call if catalog == self.primary_catalog else self.other.call
+            response = invoke(command, *arguments, succeeds=succeeds, structured=structured)
+            if name == "STRCMTCTL" and succeeds:
+                self.transaction = True
+            elif name in {"COMMIT", "ROLLBACK"}:
+                self.transaction = False
+            return response
+
+        def close(self):
+            if self.other is not None:
+                self.other.close()
+            super().close()
+
+    def receiver_jobs(uid):
+        return AuthorityJobs(uid, receiver=True)
+
     class Peer:
         def __init__(self, uid=65534):
-            self.session = NativeSession(uid, structured=False)
+            self.session = AuthorityJobs(uid, structured=False)
 
         def call(self, source, succeeds=True):
             return self.session.call(source, succeeds=succeeds)["message"]
@@ -202,16 +262,16 @@ def main():
         for library in ["QSYS", "QGPL"]:
             bootstrap_admin.call("GRTOBJAUT", f"OBJ(QSYS/{library})", "OBJTYPE(*LIB)",
                                  "USER(PROBEOWNER)", "AUT(*ALL)")
-        owner = NativeSession(1001)
+        owner = AuthorityJobs(1001)
         first_job = owner.info["job_id"]
         # All branches, including the third UID, are mandatory in this domain.
         exercise_authorities(owner, Peer, admin, check)
         if args.journal:
             from runtime_journal_probe import exercise_authorities as exercise_journal_authorities
-            journal_rows = exercise_journal_authorities(owner, NativeSession, check)
+            journal_rows = exercise_journal_authorities(owner, AuthorityJobs, check)
         if args.journal_receivers:
             from runtime_journal_receiver_probe import exercise_authorities as exercise_receiver_authorities
-            receiver_state = exercise_receiver_authorities(owner, NativeSession, admin, check)
+            receiver_state = exercise_receiver_authorities(owner, receiver_jobs, admin, check)
         if args.postgres_backup:
             from postgresql_backup_probe import exercise as exercise_postgres_backup
             evidence["postgres_backup"] = exercise_postgres_backup(owner, NativeSession, name, database_name, password, run, admin, check,
@@ -226,15 +286,27 @@ def main():
             client.close()
         stop()
         start()
-        owner = NativeSession(1001)
+        owner = AuthorityJobs(1001)
         check("same-domain runtime restart creates a fresh owner job", owner.info["job_id"] != first_job)
         exercise_authorities(owner, Peer, admin, check, restarted=True)
         if args.journal:
             from runtime_journal_probe import verify_authorities_reopened
-            verify_authorities_reopened(owner, NativeSession, journal_rows, check)
+            verify_authorities_reopened(owner, AuthorityJobs, journal_rows, check)
         if args.journal_receivers:
             from runtime_journal_receiver_probe import verify_authorities_reopened as verify_receiver_authorities
-            verify_receiver_authorities(owner, NativeSession, receiver_state, check)
+            verify_receiver_authorities(owner, receiver_jobs, receiver_state, check)
+
+        def verify_revoked(peer):
+            # Terminating a live backend alone does not prove the durable grant.
+            peer.call("DSPPFM FILE(QGPL/SHARED)", False)
+            uid = peer.session.uid
+            fresh = Peer(uid)
+            denial = fresh.call("DSPPFM FILE(QGPL/SHARED)", False)
+            check(f"UID {uid} also lacks USE on a fresh authenticated job",
+                  fresh.session.info["job_id"] != peer.session.info["job_id"]
+                  and "SQLSTATE 42501 (Session/NotSent)" in denial)
+            fresh.close()
+
         daemon_peer, nobody_peer = Peer(1), Peer(65534)
         daemon_peer.call("DSPPFM FILE(QGPL/SHARED)", False)
         nobody_peer.call("DSPPFM FILE(QGPL/SHARED)")
@@ -242,11 +314,11 @@ def main():
         owner.call("GRTOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(*PUBLIC)", "AUT(*USE)")
         daemon_peer.call("DSPPFM FILE(QGPL/SHARED)")
         owner.call("GRTOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*EXCLUDE)")
-        nobody_peer.call("DSPPFM FILE(QGPL/SHARED)", False)
+        verify_revoked(nobody_peer)
         daemon_peer.call("DSPPFM FILE(QGPL/SHARED)")
         check("UID1 PUBLIC grant never overrides UID65534 explicit exclusion", True)
         owner.call("RVKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(*PUBLIC)", "AUT(*ALL)")
-        daemon_peer.call("DSPPFM FILE(QGPL/SHARED)", False)
+        verify_revoked(daemon_peer)
         check("current PUBLIC revocation reaches UID1 without reconnecting", True)
         for client in clients:
             client.close()

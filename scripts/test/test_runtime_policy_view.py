@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+from command_schema import command_schema, stale_command_schema
 from local_runtime_fixture import PrivateRuntime
 
 C_SOURCE = r'''#include <stdio.h>
@@ -50,7 +51,7 @@ def main():
         with PrivateRuntime(binaries, batch_execution_seconds=45) as runtime:
             call = runtime.call
             cmd = runtime.root / 'QSYS/DSPPOLICY'
-            check('bootstrap catalogs runtime-only prompt and schema87', os.getxattr(cmd, 'user.l400.cmd.schema') == b'87' and runtime.prompted('DSPPOLICY') == ['SCOPE(*RUNTIME)'])
+            check('bootstrap catalogs runtime-only prompt and current schema', os.getxattr(cmd, 'user.l400.cmd.schema') == command_schema() and runtime.prompted('DSPPOLICY') == ['SCOPE(*RUNTIME)'])
             initial_state = runtime.state()
             result = call('DSPPOLICY')
             values = settings(result)
@@ -98,9 +99,8 @@ def main():
             done = subprocess.run([str(binaries / 'examples/runtime_policy_probe'), str(runtime.endpoint), str(runtime.directory / 'absent.sock')], env=probe_env, capture_output=True, text=True, timeout=10)
             report['operations'].append({'kind': 'TUI', 'exit': done.returncode, 'stdout': done.stdout, 'stderr': done.stderr})
             check('real policy TUI132/80 same session F4/F5 and dead socket no CLI fallback', done.returncode == 0 and 'PASS policy bound-session132/80' in done.stdout and not marker.exists())
-            original = os.getxattr(cmd, 'user.l400.cmd.schema'); os.setxattr(cmd, 'user.l400.cmd.schema', b'72')
-            check('stale command catalog refuses policy without repairing metadata', call('DSPPOLICY', success=False)['code'] != 'CPF0000' and os.getxattr(cmd, 'user.l400.cmd.schema') == b'72')
-            os.setxattr(cmd, 'user.l400.cmd.schema', original)
+            with stale_command_schema(cmd, b'72'):
+                check('stale command catalog refuses policy without repairing metadata', call('DSPPOLICY', success=False)['code'] != 'CPF0000' and os.getxattr(cmd, 'user.l400.cmd.schema') == b'72')
             before = runtime.state(); runtime.stop(); runtime.start()
             check('restart preserves configured host45 and scheduler without replay', settings(call('DSPPOLICY'))['BATCH_ADMISSION_HOST_SECONDS'] == '45' and runtime.state() == before)
             check('own forged loader fixture was neither trusted nor modified', 'POLICY-FORGED-FULL' in (status / 'loader-status').read_text())

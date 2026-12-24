@@ -22,6 +22,23 @@ if [[ "${L400_RELEASE_GATE:-all}" == "rpg-package" ]]; then
     exit 0
 fi
 
+if [[ "${L400_RELEASE_GATE:-all}" == "install-qemu" && "${RUN_E2E_INSTALL:-0}" != "1" ]]; then
+    echo "ERROR: install-qemu requires RUN_E2E_INSTALL=1." >&2
+    exit 2
+fi
+if [[ "${RUN_E2E_INSTALL:-0}" == "1" && ( "${L400_RELEASE_GATE:-all}" == "all" || "${L400_RELEASE_GATE:-all}" == "install-qemu" ) ]]; then
+    : "${L400_RC_ISO_PATH:?L400_RC_ISO_PATH must point to the already built ISO}"
+    : "${L400_RC_ISO_SHA256:?L400_RC_ISO_SHA256 must identify that ISO}"
+    L400_RC_ISO_PATH="$(realpath -e -- "${L400_RC_ISO_PATH}")"
+    L400_RC_SOURCE_COMMIT="${L400_RC_SOURCE_COMMIT:-$(git -C "${L400_SRC_DIR}" rev-parse --verify HEAD)}"
+    if [[ ! -f "${L400_RC_ISO_PATH}" || ! "${L400_RC_ISO_SHA256}" =~ ^[a-f0-9]{64}$ || ! "${L400_RC_SOURCE_COMMIT}" =~ ^[a-f0-9]{40}$ ]]; then
+        echo "ERROR: expected ISO file, SHA-256 and exact source commit." >&2
+        exit 2
+    fi
+    L400_RC_EVIDENCE_DIR="${L400_RC_EVIDENCE_DIR:-$(mktemp -d)}"
+    L400_RC_EVIDENCE_DIR="$(realpath -m -- "${L400_RC_EVIDENCE_DIR}")"
+fi
+
 source "${L400_SRC_DIR}/scripts/test/common.sh"
 cd "${L400_SRC_DIR}"
 RUN_E2E_INSTALL="${RUN_E2E_INSTALL:-0}"
@@ -43,6 +60,9 @@ write_evidence_summary() {
         echo "gate=${L400_RELEASE_GATE}"
         echo "run_e2e_install=${RUN_E2E_INSTALL}"
         echo "run_build_userspace=${RUN_BUILD_USERSPACE}"
+        echo "iso_path=${L400_RC_ISO_PATH:-}"
+        echo "iso_sha256=${L400_RC_ISO_SHA256:-}"
+        echo "source_commit=${L400_RC_SOURCE_COMMIT:-}"
         echo "source_dir=${L400_SRC_DIR}"
         echo "host_uname=$(uname -a)"
         echo "kernel_release=$(uname -r)"
@@ -63,16 +83,30 @@ write_evidence_summary() {
 }
 trap write_evidence_summary EXIT
 
-run_dev_fast() {
+run_dev_fast() (
+    # Tests start a real service. Its private directories must stay private
+    # even when the calling shell uses a collaborative umask such as 0002.
+    umask 077
     echo "=== Command matrix / silent-stub gate ==="
     bash "${L400_SRC_DIR}/scripts/test/test_no_v1_silent_stubs.sh"
 
+    echo "=== Command schema, installation and RC contracts ==="
+    (
+        cd "${L400_SRC_DIR}/scripts/test"
+        L400_TEST_RUSTC="$(rustup which rustc 2>/dev/null || command -v rustc)" \
+        L400_TEST_CARGO="$(rustup which cargo 2>/dev/null || command -v cargo)" \
+        python3 -B -m unittest test_command_schema test_dependency_version_audit \
+            test_installer_selection test_installer_credentials test_installer_external_opt_in \
+            test_installed_runtime test_ci_iso_boot_protocol test_ci_iso_install_protocol \
+            test_rpg_release_gate
+    )
     echo "=== Cargo test gate ==="
     # Select test targets explicitly: Cargo's default selection also rebuilds
     # runnable examples, invalidating probes already used by native checks.
-    cargo test --workspace --exclude l400-ebpf --lib --bins --tests --no-fail-fast -- --test-threads=1
-    cargo test --workspace --exclude l400-ebpf --doc --no-fail-fast -- --test-threads=1
-}
+    python3 -B scripts/test/test_workspace.py
+    cargo test --locked --workspace --exclude l400-ebpf --doc --no-fail-fast -- --test-threads=1
+    bash "${L400_SRC_DIR}/scripts/test/test_standalone.sh"
+)
 
 run_userspace() {
     if [[ "${RUN_BUILD_USERSPACE}" == "1" ]]; then
@@ -109,10 +143,12 @@ run_upgrade_restore() {
 
 run_install_qemu() {
     if [[ "${RUN_E2E_INSTALL}" == "1" ]]; then
-        echo "=== Running QEMU install smoke test ==="
-        "${L400_SRC_DIR}/scripts/test/test_e2e_install_qemu.sh"
+        echo "=== Offline UEFI install and runtime persistence in ${L400_RC_EVIDENCE_DIR}/install-qemu ==="
+        python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" \
+            --iso "${L400_RC_ISO_PATH}" --iso-sha256 "${L400_RC_ISO_SHA256}" \
+            --source-commit "${L400_RC_SOURCE_COMMIT}" --work-dir "${L400_RC_EVIDENCE_DIR}/install-qemu"
     else
-        echo "Skipping QEMU install smoke test (set RUN_E2E_INSTALL=1 to enable)"
+        echo "Skipping QEMU install smoke test. RC NOT QUALIFIED."
     fi
 }
 
@@ -151,4 +187,8 @@ case "${L400_RELEASE_GATE}" in
         ;;
 esac
 
-echo "=== Linux/400 RC smoke tests passed ==="
+if [[ "$L400_RELEASE_GATE" == all && "$RUN_E2E_INSTALL" == 1 ]]; then
+    echo "=== Linux/400 RC smoke tests passed ==="
+else
+    echo "=== Linux/400 component checks finished ($L400_RELEASE_GATE). RC NOT QUALIFIED. ==="
+fi

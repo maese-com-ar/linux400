@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 
@@ -57,7 +58,7 @@ def main():
                 numbers.append(number)
                 call('L400ACKMSG', 'MSGQ(QGPL/RETQ)', f'MSGKEY({number})', f'KEY(attend-{index})')
             identity = os.getxattr(runtime.root / 'QGPL/RETQ', 'user.l400.id').decode()
-            check('metadata85 keeps policy inputs explicit without defaults or new format', os.getxattr(runtime.root / 'QSYS/L400RTNMSG', 'user.l400.cmd.schema') == b'87' and all(p['DEFAULT'] == '' for p in runtime.metadata('L400RTNMSG') if p['PARAMETER'] in {'KEEP', 'BEFORE', 'PLAN', 'KEY', 'CONFIRM'}))
+            check('command metadata keeps policy inputs explicit without defaults or new format', os.getxattr(runtime.root / 'QSYS/L400RTNMSG', 'user.l400.cmd.schema') == command_schema() and all(p['DEFAULT'] == '' for p in runtime.metadata('L400RTNMSG') if p['PARAMETER'] in {'KEEP', 'BEFORE', 'PLAN', 'KEY', 'CONFIRM'}))
             state = runtime.root / '.messages/state.json'
             baseline = state.read_bytes()
             probe(runtime, numbers, identity)

@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from command_schema import command_schema
 from runtime_binary_fixture import stage_executables
 
 IMAGE = "ubuntu@sha256:3595d7fc4286a33fad0fd853a4063e654287a9c3787437d7937c94ca3f7a804e"
@@ -27,13 +28,10 @@ def main():
     parser.add_argument("--batch-identities", action="store_true")
     parser.add_argument("--batch-lifecycle", action="store_true")
     args = parser.parse_args()
-    # Compare the probe with the source contract being qualified, not an old
-    # literal copied into this driver. A stale binary must still fail.
-    schema_source = (Path(__file__).resolve().parents[2] / "libl400/src/cmd.rs").read_text()
-    schemas = re.findall(r"^pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = ([0-9]+);$", schema_source, re.M)
-    if len(schemas) != 1 or int(schemas[0]) < 1:
-        parser.error("Cannot resolve the command metadata schema of this source tree")
-    expected_schema = int(schemas[0])
+    try:
+        expected_schema = int(command_schema())
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     scheduler_source = (Path(__file__).resolve().parents[2] / "libl400/src/scheduler.rs").read_text()
     scheduler_versions = re.findall(r"^const VERSION: u32 = ([0-9]+);$", scheduler_source, re.M)
     if len(scheduler_versions) != 1 or int(scheduler_versions[0]) < 1:

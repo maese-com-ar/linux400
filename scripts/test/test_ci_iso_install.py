@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline x86_64 UEFI install and disk-only boot, using a fresh qcow2 only."""
+"""Offline x86_64 UEFI install, two disk boots and one runtime DTAARA round trip."""
 
 import argparse
 import hashlib
@@ -7,12 +7,36 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import select
 import shutil
 import subprocess
 import time
 
 from test_ci_iso_boot import guest_arguments, stage_visible, visible_text
+
+
+def verify_digest(iso, expected):
+    if not iso.is_file() or not iso.stat().st_size:
+        raise ValueError('Expected a nonempty ISO file')
+    with iso.open('rb') as stream:
+        actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if actual != expected:
+        raise ValueError(f'ISO SHA-256 mismatch: expected {expected}, observed {actual}')
+
+
+def verify_receipt(work, iso, digest, commit):
+    report = json.loads((work / 'summary.json').read_text())
+    if (report.get('status') != 'passed'
+            or report.get('iso_path') != str(iso)
+            or report.get('iso_sha256') != digest
+            or report.get('source_commit') != commit
+            or report.get('completed_stages') != ['install', 'create', 'retrieve']
+            or not re.fullmatch(r'[0-9A-F]{12}', report.get('dtaara_marker', ''))):
+        raise ValueError('Missing or mismatched installed persistence evidence')
+    for name in ('install.log', 'installed-boot.log', 'installed-reopen.log'):
+        if not (work / name).is_file() or not (work / name).stat().st_size:
+            raise ValueError(f'Missing guest serial evidence: {name}')
 
 
 def install_arguments(iso, firmware, variables, disk):
@@ -30,9 +54,10 @@ def disk_only_arguments(iso, firmware, variables, disk):
 
 
 class Guest:
-    def __init__(self, args, log):
+    def __init__(self, args, log, password):
         self.args = args
         self.log = log
+        self.password = password
         self.serial = ''
 
     def __enter__(self):
@@ -58,24 +83,26 @@ class Guest:
         finally:
             self.process.stdin.close()
             self.process.stdout.close()
-            self.stream.close()
+            # Redact across split serial reads, including failure paths.
+            with self.stream:
+                self.stream.write(self.serial.replace(self.password, '[redacted]').encode())
 
     def read(self):
         data = os.read(self.process.stdout.fileno(), 65536)
-        self.stream.write(data)
-        self.stream.flush()
         self.serial += data.decode('utf-8', errors='replace')
+        if self.password in self.serial:
+            raise RuntimeError('Guest echoed the disposable account password')
         if len(self.serial) > 2 * 1024 * 1024:
             raise RuntimeError('Guest serial exceeded 2MiB')
+        if any(marker in self.serial for marker in (
+                'Kernel panic - not syncing:', 'La instalacion fallo. Presione Enter',
+                'Usuario mega.io:', 'Ingrese sus credenciales de mega.io')):
+            raise RuntimeError('Guest failed; see preserved serial log')
         return data
 
     def see(self, label, predicate, seconds=360):
         deadline = time.monotonic() + seconds
         while True:
-            if any(marker in self.serial for marker in (
-                'Kernel panic - not syncing:', 'La instalacion fallo. Presione Enter',
-                'Usuario mega.io:', 'Ingrese sus credenciales de mega.io')):
-                raise RuntimeError('Guest failed; see preserved serial log')
             if predicate(self.serial):
                 return
             if time.monotonic() >= deadline:
@@ -98,16 +125,62 @@ class Guest:
                 return
 
 
+def command_succeeded(serial, command, message):
+    # Match the rendered result, never the typed command or a stale serial frame.
+    screen = visible_text(serial)
+    lines = {line.strip() for line in screen.splitlines()}
+    return ('Command Entry' in screen and 'CMD: ' + command in lines
+            and 'CPF0000 ' + message in lines)
+
+
+def runtime_command(guest, command, expected):
+    guest.send((command + '\r').encode('ascii'))
+    guest.see(command.split()[0] + ' acknowledged by runtime',
+              lambda serial: command_succeeded(serial, command, expected), 60)
+    guest.send(b'\x1b[24~')  # F12
+    guest.see('return to main menu', lambda text: stage_visible(text, 'menu'), 30)
+
+
+def installed_session(guest, marker, create, observed):
+    guest.see('installed sign-on', lambda text: stage_visible(text, 'sign-on'))
+    guest.send(f'QSECOFR\t{guest.password}\r'.encode('ascii'))
+    guest.see('installed main menu', lambda text: stage_visible(text, 'menu'), 60)
+    runtime_command(guest, 'SESSION', 'Session context')
+    observed('Authenticated runtime session on disk-only boot')
+    if create:
+        runtime_command(guest, f'CRTDTAARA DTAARA(QGPL/RCBOOT) TYPE(*CHAR) LEN(12) VALUE({marker})',
+                        'Data area created')
+        observed('Created QGPL/RCBOOT via installed runtime')
+    else:
+        # The new guest has never seen the marker in its serial input.
+        runtime_command(guest, 'RTVDTAARA DTAARA(QGPL/RCBOOT)', marker)
+        observed('Retrieved original QGPL/RCBOOT value after disk-only restart')
+    guest.send(b'PWRDWNSYS\r')
+    guest.see('poweroff confirmation', lambda text: 'Confirm power down of Linux/400?' in visible_text(text), 30)
+    guest.send(b'\r')
+    guest.poweroff()
+    observed('Installed guest powered off via TUI')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--accel', choices=('tcg', 'kvm'), default='tcg')
     parser.add_argument('--iso', type=Path, required=True)
+    parser.add_argument('--iso-sha256', required=True)
+    parser.add_argument('--verify-only', action='store_true', help='Recheck existing evidence without booting')
     parser.add_argument('--work-dir', type=Path, required=True)
     parser.add_argument('--source-commit', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--firmware-dir', type=Path, default=Path('/usr/share/OVMF'))
     args = parser.parse_args()
     if not re.fullmatch(r'[a-f0-9]{40}', args.source_commit or ''):
         parser.error('Exact 40-hex source commit required')
+    if not re.fullmatch(r'[a-f0-9]{64}', args.iso_sha256):
+        parser.error('Exact 64-hex ISO SHA-256 required')
     iso = args.iso.resolve(strict=True)
+    verify_digest(iso, args.iso_sha256)
+    if args.verify_only:
+        verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit)
+        return
     firmware = args.firmware_dir.resolve() / 'OVMF_CODE_4M.fd'
     template = args.firmware_dir.resolve() / 'OVMF_VARS_4M.fd'
     if not all(path.is_file() for path in (iso, firmware, template)):
@@ -123,10 +196,11 @@ def main():
     if any(',' in str(path) for path in (iso, firmware, variables, disk)):
         parser.error('QEMU argument paths cannot contain commas')
     shutil.copyfile(template, variables)
-    with iso.open('rb') as stream:
-        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-    evidence = {'source_commit': args.source_commit, 'iso_sha256': digest,
-                'scope': 'actual offline OVMF/TCG UI install and disk-only authenticated sign-on; no full/RC claim',
+    marker = secrets.token_hex(6).upper()
+    password = 'Qa1B' + secrets.token_hex(6)  # Disposable account, never included in evidence.
+    evidence = {'source_commit': args.source_commit, 'iso_sha256': args.iso_sha256,
+                'iso_path': str(iso), 'dtaara_marker': marker, 'completed_stages': [],
+                'scope': f'Offline OVMF/{args.accel} UI install and one authenticated DTAARA across two disk boots only',
                 'checks': [], 'status': 'failed',
                 'qemu_version': subprocess.check_output(
                     ['qemu-system-x86_64', '--version'], text=True).splitlines()[0]}
@@ -140,8 +214,10 @@ def main():
                        check=True, timeout=15, capture_output=True)
         install = install_arguments(iso, firmware, variables, disk)
         disk_only = disk_only_arguments(iso, firmware, variables, disk)
+        for command in (install, disk_only):
+            command[command.index('-accel') + 1] = args.accel
         evidence.update(install_argv=install, disk_only_argv=disk_only)
-        with Guest(install, work / 'install.log') as guest:
+        with Guest(install, work / 'install.log', password) as guest:
             guest.see('GRUB install entry', lambda text: 'Linux/400 Install' in text, 90)
             guest.send(b'\x1b[B\x1b[B\r')
             guest.see('disk selection', lambda text: 'Linux/400 Installation Manager' in text
@@ -154,6 +230,9 @@ def main():
                       and 'Escriba INSTALL' in text, 30)
             observed('Installer confirmed exact disposable destination /dev/vda')
             guest.send(b'INSTALL\r')
+            for prompt in ('Nueva clave QSECOFR: ', 'Confirmar clave QSECOFR: '):
+                guest.see(prompt, lambda text: prompt in text, 30)
+                guest.send((password + '\r').encode('ascii'))
             guest.see('successful install and power-off menu',
                       lambda text: '=== Linux/400 instalado ===' in text
                       and 'Instalacion completada.' in text and '[P]oweroff' in text)
@@ -162,15 +241,12 @@ def main():
             guest.poweroff()
             observed('Guest powered off cleanly')
 
-        with Guest(disk_only, work / 'installed-boot.log') as guest:
-            guest.see('installed sign-on', lambda text: stage_visible(text, 'sign-on'))
-            observed('Observed installed Sign On with ISO detached')
-            guest.send(b'QSECOFR\tl400\r')  # Public defaults for this disposable, offline image.
-            guest.see('installed main menu', lambda text: stage_visible(text, 'menu'), 60)
-            observed('Observed authenticated main menu from installed disk')
-        with iso.open('rb') as stream:
-            if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
-                raise RuntimeError('ISO changed during qualification')
+        evidence['completed_stages'].append('install')
+        for stage, logfile in [('create', 'installed-boot.log'), ('retrieve', 'installed-reopen.log')]:
+            with Guest(disk_only, work / logfile, password) as guest:
+                installed_session(guest, marker, stage == 'create', observed)
+            evidence['completed_stages'].append(stage)
+        verify_digest(iso, args.iso_sha256)
         evidence['status'] = 'passed'
     except Exception as error:
         evidence['error'] = str(error)

@@ -10,9 +10,9 @@ ratatui = "0.30.2"
 crossterm = "0.29.0"
 l400 = { path = "../libl400" }
 l400-ebpf-common = { path = "../l400-ebpf-common" }
-anyhow = "1.0.104"
-serde_json = "1.0.154"
-libc = "0.2.191"
+anyhow = "1.0.105"
+serde_json = "1.0.157"
+libc = "0.2.192"
 unicode-width = "0.2.3"
 sha-crypt = "0.6.0"
 

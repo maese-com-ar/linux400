@@ -24,6 +24,19 @@ pub(crate) fn target(
     job: &(impl CatalogLookup + ?Sized),
     creating: bool,
 ) -> Result<(String, String)> {
+    resolve_target(fields, key, library_key, job, creating)?
+        .ok_or_else(|| invalid("File not found in library list"))
+}
+
+// Only a complete lookup that found no match returns None. A failed
+// provider, invalid selector or unresolved context remains an error.
+fn resolve_target(
+    fields: &BTreeMap<String, String>,
+    key: &str,
+    library_key: &str,
+    job: &(impl CatalogLookup + ?Sized),
+    creating: bool,
+) -> Result<Option<(String, String)>> {
     let spec = required(fields, key)?;
     let (selector, file) = match spec.split_once('/') {
         Some((library, file)) => (library, name(file)?),
@@ -36,7 +49,7 @@ pub(crate) fn target(
         ),
     };
     if !matches!(selector, "*CURLIB" | "*LIBL") {
-        return Ok((name(selector)?, file));
+        return Ok(Some((name(selector)?, file)));
     }
     let libraries =
         crate::object::resolve_library_names(&crate::object::resolve_l400_root(), selector)
@@ -44,18 +57,18 @@ pub(crate) fn target(
     if !creating {
         for library in &libraries {
             if job.contains_file(library, &file)? {
-                return Ok((library.clone(), file));
+                return Ok(Some((library.clone(), file)));
             }
         }
-        return Err(invalid("File not found in library list"));
+        return Ok(None);
     }
-    Ok((
+    Ok(Some((
         libraries
             .first()
             .cloned()
             .ok_or_else(|| invalid("Current library is unavailable"))?,
         file,
-    ))
+    )))
 }
 
 fn authorize_creation(library: &str, file: &str) -> Result<()> {
@@ -248,13 +261,21 @@ fn execute_record<B: Operations + ?Sized>(
         )?;
         return Ok(("Object authorities changed".into(), vec![]));
     }
-    let (library, file) = target(
+    let (library, file) = resolve_target(
         &fields,
         "FILE",
         "LIB",
         job,
         matches!(command, "CRTPF" | "CRTLF"),
-    )?;
+    )?
+    .ok_or_else(|| {
+        let message = "File not found in library list";
+        if command == "DSPPFM" {
+            super::Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local("42P01", message))
+        } else {
+            invalid(message)
+        }
+    })?;
     if fields.contains_key("SRCMBR") || (command == "CRTPF" && fields.contains_key("SRCFILE")) {
         if fields
             .keys()

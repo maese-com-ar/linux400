@@ -46,6 +46,37 @@ fn object_id(file: &File) -> io::Result<Vec<u8>> {
         })
         .ok_or_else(|| invalid("Program catalog identity missing or invalid"))
 }
+/// Only a catalog compilation with captured inputs may use the retained SQL
+/// broker. Validate the bytes actually sealed for execution, not another path.
+pub(super) fn verify_broker_image(file: &File, bytes: &[u8]) -> io::Result<()> {
+    object_id(file)?;
+    if !super::compile::program_elf_header(bytes) {
+        return Err(invalid(
+            "Resource job cannot enter legacy ELF/second SQL context",
+        ));
+    }
+    let raw = file
+        .get_xattr(crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR)?
+        .ok_or_else(|| invalid("Missing native broker constructor"))?;
+    let record = manifest::parse(
+        std::str::from_utf8(&raw).map_err(invalid)?,
+        bytes.len() as u64,
+        &crate::spool::digest(bytes),
+    )?;
+    let attribute = file.get_xattr(crate::object::L400_OBJATTR_ATTR)?;
+    if record.sources.is_empty()
+        || !matches!(
+            (record.toolchain.as_str(), attribute.as_deref()),
+            ("clc", Some(b"CL")) | ("c400c", Some(b"C")) | ("cob400c", Some(b"CBL"))
+        )
+    {
+        return Err(invalid(
+            "Retained SQL requires a catalog-compiled native program",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn command(session: &Session, request: &Request) -> io::Result<Response> {
     super::command_catalog::authorize_compiled(session, "DSPPGM")?;
     crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
@@ -336,4 +367,43 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         tables: if request.structured { tables } else { vec![] },
         session: Some(session.info()),
     })
+}
+
+#[cfg(test)]
+mod broker_tests {
+    use super::*;
+    use crate::object::{L400_ID_ATTR, L400_OBJATTR_ATTR};
+    use crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR;
+
+    #[test]
+    fn retained_broker_requires_matching_constructor_captured_inputs_and_bytes() {
+        let file = tempfile::tempfile().unwrap();
+        let mut bytes = [0_u8; 64];
+        bytes[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        bytes[16] = 3;
+        let base = format!(
+            "manifest_version=1\ntoolchain=c400c\ntoolchain_version=0.2.0\nsize=64\nchecksum={}\nsource=APP/SRC(MAIN)\n",
+            crate::spool::digest(&bytes)
+        );
+        let captured = format!(
+            "{base}inputs_version=1\ninput_count=1\ninput_0_source=APP/SRC(MAIN)\ninput_0_file_id=src\ninput_0_sha256={}\n",
+            "b".repeat(64)
+        );
+        file.set_xattr(L400_ID_ATTR, b"id").unwrap();
+        file.set_xattr(L400_OBJATTR_ATTR, b"C").unwrap();
+        file.set_xattr(L400_TOOLCHAIN_MANIFEST_ATTR, base.as_bytes())
+            .unwrap();
+        assert!(verify_broker_image(&file, &bytes).is_err());
+        file.set_xattr(L400_TOOLCHAIN_MANIFEST_ATTR, captured.as_bytes())
+            .unwrap();
+        verify_broker_image(&file, &bytes).unwrap();
+        bytes[63] = 1;
+        assert!(verify_broker_image(&file, &bytes).is_err());
+        bytes[63] = 0;
+        file.set_xattr(L400_OBJATTR_ATTR, b"CL").unwrap();
+        assert!(verify_broker_image(&file, &bytes).is_err());
+        file.set_xattr(L400_OBJATTR_ATTR, b"C").unwrap();
+        file.remove_xattr(L400_ID_ATTR).unwrap();
+        assert!(verify_broker_image(&file, &bytes).is_err());
+    }
 }

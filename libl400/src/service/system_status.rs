@@ -204,20 +204,37 @@ mod tests {
         let before = std::fs::read(root.path().join(".scheduler/state.json")).unwrap();
         let invalid = query(&mut session, &["SCOPE(*HOST)"], true);
         assert_eq!(invalid.code, "CPF0001");
+        assert!(invalid.message.contains("WRKSYSSTS accepts no parameters"));
         assert!(invalid.tables.is_empty());
         let cmd = root.path().join("QSYS/WRKSYSSTS");
+        let version = xattr::get(&cmd, "user.l400.cmd.schema").unwrap().unwrap();
+        assert_eq!(
+            version,
+            crate::cmd::COMMAND_METADATA_SCHEMA_VERSION
+                .to_string()
+                .as_bytes()
+        );
         xattr::set(&cmd, "user.l400.cmd.schema", b"85").unwrap();
         let stale = query(&mut session, &[], true);
         assert_eq!(stale.code, "CPF0001");
+        assert!(
+            stale
+                .message
+                .contains("Command definition differs from current shared catalog")
+        );
         assert!(stale.tables.is_empty());
         assert_eq!(
             xattr::get(&cmd, "user.l400.cmd.schema").unwrap().as_deref(),
             Some(b"85".as_slice())
         );
-        xattr::set(&cmd, "user.l400.cmd.schema", b"87").unwrap();
+        xattr::set(&cmd, "user.l400.cmd.schema", &version).unwrap();
         session.batch = None;
         let missing = query(&mut session, &[], true);
         assert_eq!(missing.code, "CPF0001");
+        assert_eq!(
+            missing.message,
+            "WRKSYSSTS requires an authenticated runtime manager"
+        );
         assert!(missing.tables.is_empty());
         assert_eq!(
             std::fs::read(root.path().join(".scheduler/state.json")).unwrap(),

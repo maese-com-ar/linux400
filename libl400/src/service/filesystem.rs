@@ -16,6 +16,7 @@ use std::path::{Component, Path, PathBuf};
 const PENDING: &str = ".catalog-pending";
 const AUDIT: &str = ".catalog-audit";
 const STAGE: &str = ".catalog-stage";
+pub(super) const RETAINED_CATALOG: &str = "Catalog intent or staging retained. Preserve for offline inspection. Restart cannot repair it (automatic replay and deletion disabled).";
 // The production read-only audit viewer shares this bounded input limit;
 // gating replay helpers must not remove its safety bound or its import.
 const MAX_RECOVERY_BYTES: u64 = 1_048_576;
@@ -270,7 +271,7 @@ fn commit_using(
     live_spool: Option<&mut crate::spool::Store>,
 ) -> io::Result<()> {
     if pending(root)? {
-        return Err(invalid("Catalog recovery required; restart the service"));
+        return Err(invalid(RETAINED_CATALOG));
     }
     let context = crate::context::current()
         .ok_or_else(|| invalid("Catalog change requires authenticated session"))?;
@@ -348,9 +349,7 @@ pub(crate) fn initialize_retaining(root: &Path) -> io::Result<()> {
             Err(error) => return Err(error),
         };
         if entries.next().transpose()?.is_some() {
-            return Err(invalid(
-                "Catalog intent or staging retained; automatic replay and deletion disabled",
-            ));
+            return Err(invalid(RETAINED_CATALOG));
         }
     }
     for directory in [PENDING, AUDIT, STAGE] {
@@ -1156,7 +1155,7 @@ fn restore_component(
         } else {
             "RSTMSGF"
         };
-        // .messages is last; normal startup replays all accepted catalog intents first.
+        // .messages is last. An interrupted intent blocks normal startup until reviewed.
         commit(root, command, actions)
     })();
     let recovery_pending = pending(root)?;
@@ -1216,7 +1215,9 @@ fn restore_component(
     result.map_err(|error| {
         if recovery_pending {
             invalid(format!(
-                "{} restore intent retained; restart runtime for catalog recovery; catalog staging {}: {error}", if spool { "Spool" } else { "Message" }, stage.display()
+                "{} restore intent retained. {RETAINED_CATALOG} Catalog staging {}: {error}",
+                if spool { "Spool" } else { "Message" },
+                stage.display()
             ))
         } else {
             error

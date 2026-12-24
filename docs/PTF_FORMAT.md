@@ -1,9 +1,9 @@
 # Formato PTF y estado de mantenimiento
 
-El creador produce **staging sin firma** para revisión. Firma/verificación,
-confianza y revocación de claves, carga/aplicación/reversión/recuperación e
-inventario instalado siguen pendientes originales R14/F09–F13. Los prototipos
-runtime/server existentes no certifican esos contratos. Un checksum no es firma.
+El creador produce **staging sin firma** para revisión. Una herramienta offline
+permite firmar el archivo y comprobar la firma con una clave pública explícita.
+La distribución de confianza y revocaciones, carga, aplicación, reversión, recuperación
+e inventario instalado siguen pendientes en R14/F09–F13.
 Ver [D13A](architecture/D13A-ptf-package-construction.md) y el
 [plan maestro](plan/implementation_plan.md#f09--backup-restore-migraciones-y-ptfs).
 
@@ -78,10 +78,71 @@ sin setid/sticky. Opciones ambiguas/incompletas fallan con exit2; construcción
 fallida exit1; éxito real o --help exit0. Staging temporal propio único, snapshot
 streaming y publicación anclada por fd/sin clobber; no limpieza de nombres fijos.
 
+## Firma separada del staging v1
+
+La herramienta `scripts/runtime/l400_ptf_signature.py` se ejecuta en una estación
+de revisión Linux con Python 3 y `/usr/bin/openssl`. Requiere una copia de
+`l400-ptf-create` de confianza, indicada por el operador. El archivo original
+permanece intacto. La firma separada contiene exclusivamente 64 bytes Ed25519.
+El mensaje firmado concatena el prefijo binario
+`b"Linux/400 PTF staging\x00Ed25519\x00v1\x00"` con **todos los bytes del
+archivo comprimido**, incluidos los que determinan los modos de los archivos.
+
+En estos ejemplos cada estación usa su propia configuración. El firmante
+indica una clave privada Ed25519 PKCS#8 PEM sin cifrar, de su propiedad y sin
+permisos para grupo u otros. El revisor usa una clave pública Ed25519 SPKI PEM
+obtenida por un canal independiente y protegida contra cambios. La firma y el
+paquete no proporcionan claves de confianza. El directorio de salida debe ser
+privado y del usuario actual. Una firma existente nunca se reemplaza.
+
+```sh
+python3 -I scripts/runtime/l400_ptf_signature.py sign ptf-staging/PTF0001.tar.gz \
+  --validator "$PTF_CREATE" --private-key "$SIGNING_KEY" \
+  --signature ptf-staging/PTF0001.sig
+
+python3 -I scripts/runtime/l400_ptf_signature.py verify ptf-staging/PTF0001.tar.gz \
+  --validator "$PTF_CREATE" --public-key "$TRUSTED_PUBLIC_KEY" \
+  --trust-policy "$LOCAL_POLICY" \
+  --signature ptf-staging/PTF0001.sig
+```
+
+`--trust-policy` agrega al control criptográfico una lista local de claves
+permitidas y revocadas. Sin ese argumento sólo se comprueba la clave explícita.
+El operador aprovisiona el archivo y su ruta por un canal independiente. La primera
+línea debe ser `L400-PTF-TRUST-V1`. Le siguen hasta 128 líneas, cada una con
+`allow` o `revoke`, un espacio y el SHA-256 de la clave pública SPKI DER en
+64 dígitos hexadecimales minúsculos. Sólo se admite una entrada por huella.
+Para rotar, permitir ambas claves durante la transición y luego reemplazar
+la entrada vieja por `revoke`. Una clave desconocida, revocada o duplicada
+impide la verificación. El archivo debe pertenecer al operador o a root sin
+escritura de grupo ni de otros. El recibo incluye `policy_sha256` para
+identificar la lista usada. El operador aún debe garantizar su vigencia.
+
+La herramienta copia el archivo una vez a un directorio temporal privado y
+construye el mensaje con los mismos bloques. Al firmar exige primero el
+resultado de `--verify-staging` y comprueba el SHA-256 de esa copia. Al verificar
+exige primero una firma válida y después la misma inspección de integridad.
+El resultado describe la copia identificada por su SHA-256 y la huella SHA-256
+de la clave pública SPKI en DER. Sólo `verify` puede indicar `signature=VERIFIED`.
+Ambas operaciones informan `application=NOT_AUTHORIZED`. Cualquier cambio
+posterior obliga a verificar nuevamente los bytes que se vayan a consumir.
+
+El límite de entrada es 513 MiB. Se necesitan dos copias temporales del tamaño
+del archivo más el prefijo y memoria suficiente para la operación de una sola
+vez de [OpenSSL pkeyutl](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/).
+La identificación de la clave sigue [RFC 8410](https://www.rfc-editor.org/rfc/rfc8410.html).
+Quedan pendientes la autorización de destinos, la actualización segura de la lista y
+la comprobación de la versión instalada.
+El inventario y la TUI conservan su revisión de integridad independiente.
+
+La prueba genera claves sintéticas en un directorio temporal y usa el creador
+y verificador reales. Se ejecuta con
+`python3 -B scripts/test/test_ptf_signature.py --validator "$PTF_CREATE"`.
+
 ## Contratos que siguen abiertos
 
-- Envelope firmado y binding exacto de manifest/contenido/modos/autoridades,
-  trust roots y lifecycle/revocación de claves.
+- Integración de la firma con autoridades, revisión de destinos, distribución
+  de claves de confianza, rotación y revocación.
 - Verificación estricta antes de scripts, destinos o cualquier modificación;
   versiones, dependencias, perfiles, espacio y destinos permitidos por autoridad.
 - LODPTF/APYPTF/RMVPTF/DSPPTF operacionales, revisión/inventario y auditoría con

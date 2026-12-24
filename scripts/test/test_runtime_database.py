@@ -92,7 +92,11 @@ def main():
     parser.add_argument("--order-entry", action="store_true", help="Compile consolidated D11G/H/I ORDAPP and exercise lifecycle plus three real reopen phases in this isolated fixture")
     parser.add_argument("--order-entry-faults", action="store_true", help="Opt-in prepared D11J native races and worker cuts before/after COMMIT; requires --order-entry and exact candidate")
     parser.add_argument("--order-entry-candidate", help="Exact40-hex business source commit, required with --order-entry-faults")
+    parser.add_argument("--retention-only", action="store_true",
+                        help="Check job isolation, disconnect rollback and retained QTEMP after runtime crash only")
     args = parser.parse_args()
+    if args.retention_only and any(value is True for key, value in vars(args).items() if key != "retention_only"):
+        parser.error("--retention-only cannot be combined with other scenarios")
     if args.order_entry_faults and (not args.order_entry or args.order_entry_candidate is None):
         parser.error("--order-entry-faults requires --order-entry and --order-entry-candidate")
     if args.order_entry_candidate and not args.order_entry_faults:
@@ -180,6 +184,18 @@ def main():
                        "psql", "-h", "/probe", "-U", "postgres", "-d", "linux400", "-XqAt",
                        "-v", "ON_ERROR_STOP=1", "-c", sql).stdout.strip()
 
+        def disconnect_retaining_role(session):
+            job_id = uuid.UUID(hex=session.info["job_id"]).hex
+            role = f"'l400_' || (SELECT oid FROM pg_database WHERE datname=current_database()) || '_j_{job_id}'"
+            role_oid = admin(f"SELECT oid FROM pg_roles WHERE rolname={role}")
+            if not role_oid.isdecimal():
+                raise AssertionError("Missing unique PostgreSQL job role")
+            active = f"SELECT count(*) FROM pg_stat_activity WHERE usesysid={role_oid}"
+            check("job has one live PostgreSQL backend before disconnect", admin(active), "1")
+            session.close()
+            wait_until(lambda: admin(active) == "0", "disconnected job backend exit")
+            check("backend exit preserves the job role", admin(f"SELECT oid FROM pg_roles WHERE rolname={role}"), role_oid)
+
         crashed_postmaster = None
         def ready():
             if args.pg_tmpfs_mb:
@@ -212,6 +228,60 @@ def main():
             session = Session(runtime_socket)
             sessions.append(session)
             return session
+
+        def check_qtemp_isolation(scope, name):
+            # Require both the local namespace refusal and a real server
+            # denial on that same observer. A fenced job cannot satisfy both.
+            observer = connect()
+            missing = observer.call("DSPPFM", f"FILE(QTEMP/{name})", succeeds=False)
+            check(f"retained QTEMP/{name} stays outside a fresh job",
+                  "42P01 (Session/NotSent)" in missing["message"])
+            denied = observer.sql(f'SELECT * FROM l400_temp_{scope}."{name.lower()}"', succeeds=False)
+            check(f"prior job's SQL access to {name} cannot be adopted", "42501" in denied)
+            observer.close()
+
+        def check_retained_lf():
+            temporary_lf = connect()
+            temporary_lf.call("CRTLF", "FILE(QTEMP/INDEX)", "SRCFILE(QGPL/ACCOUNTS)", "KEY(TEAM)")
+            lf_scope = uuid.UUID(hex=temporary_lf.info["job_id"]).hex
+            index_query = ("SELECT o.id, i.oid FROM l400_catalog.objects o "
+                           "JOIN pg_class i ON i.oid=to_regclass('l400_data.lf_' || o.id) "
+                           f"WHERE o.scope='{lf_scope}' AND o.library='QTEMP' AND o.name='INDEX' "
+                           "AND o.attribute='LF' AND i.relkind='i'")
+            index_identity = admin(index_query)
+            check("QTEMP LF has a physical access path", bool(index_identity))
+            disconnect_retaining_role(temporary_lf)
+            check("disconnect retains the original QTEMP LF and index", admin(index_query), index_identity)
+            check_qtemp_isolation(lf_scope, "INDEX")
+            return index_query, index_identity
+
+        def check_disconnected_transaction(observer):
+            disconnected = connect()
+            disconnected.call("STRCMTCTL")
+            disconnected.sql("INSERT INTO qgpl.entries(key,data) VALUES('DISCONNECT','discard')")
+            disconnect_retaining_role(disconnected)
+            check("disconnect rolls back SQL", "DISCONNECT" not in observer.sql("SELECT * FROM qgpl.entries"))
+
+        def restart_with_retained_qtemp(crash_job, index_query, index_identity):
+            crash_job.call("CRTPF", "FILE(QTEMP/CRASH)")
+            crash_scope = uuid.UUID(hex=crash_job.info["job_id"]).hex
+            crash_query = ("SELECT id FROM l400_catalog.objects WHERE library='QTEMP' "
+                           f"AND scope='{crash_scope}' AND name='CRASH' AND attribute='PF'")
+            crash_pf = admin(crash_query)
+            check("crash fixture has a job-scoped PF", crash_pf.isdecimal())
+            crash_job.call("STRCMTCTL")
+            crash_job.write("QGPL/ACCOUNTS", {"BAL": "55.55"}, "RRN(1)")
+            child.kill()
+            child.wait(timeout=10)
+            for session in sessions:
+                session.close()
+            runtime_log.write_text("")
+            start()
+            recovered = connect()
+            check("restart retains the interrupted job's QTEMP PF", admin(crash_query), crash_pf)
+            check("restart retains the disconnected job's LF and index", admin(index_query), index_identity)
+            check_qtemp_isolation(crash_scope, "CRASH")
+            return recovered
 
         try:
             run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}")
@@ -264,6 +334,20 @@ def main():
                       "CREATE VIEW qgpl.migrated WITH(security_invoker=true) AS SELECT _rrn AS rrn,key,data FROM l400_data.pf_1 WHERE _member='PF_MEMBER'")
             start()
             first, second = connect(), connect()
+            if args.retention_only:
+                evidence["scope"] = "RetainOnly on PostgreSQL: disconnect and runtime crash, no retirement or replay"
+                first.call("CRTPF", "FILE(QGPL/ACCOUNTS)", "FIELDS(TEAM:CHAR:8,BAL:DEC:31:2)")
+                first.call("CRTPF", "FILE(QGPL/ENTRIES)")
+                first.write("QGPL/ACCOUNTS", {"TEAM": "SHARED", "BAL": "77.77"})
+                index_query, index_identity = check_retained_lf()
+                check_disconnected_transaction(second)
+                recovered = restart_with_retained_qtemp(first, index_query, index_identity)
+                check("runtime crash preserves only committed balances",
+                      recovered.call("STRSQL", "SELECT bal FROM qgpl.accounts", structured=True)["tables"][0]["rows"],
+                      [["77.77"]])
+                evidence["result"] = "passed"
+                print(json.dumps(evidence, indent=2))
+                return
             if args.decimal_data_areas:
                 from decimal_data_area_probe import exercise_postgres
                 exercise_postgres(first, second, check)
@@ -557,7 +641,9 @@ def main():
             first.call("CHGCURLIB", "LIB(QSYS)")
             check("record lookup uses the job library list", "10.10" in first.call("DSPPFM", "FILE(ACCOUNTS)")["message"])
             first.call("CHGLIBL", "LIBL(QSYS)")
-            first.call("DSPPFM", "FILE(ACCOUNTS)", succeeds=False)
+            missing = first.call("DSPPFM", "FILE(ACCOUNTS)", succeeds=False)
+            check("absent library-list target is refused before record dispatch",
+                  "42P01 (Session/NotSent)" in missing["message"])
             first.call("CHGLIBL", "LIBL(QTEMP QGPL QSYS)")
             first.call("CHGCURLIB", "LIB(QGPL)")
             first.call("CRTLF", "FILE(QGPL/BYTEAM)", "SRCFILE(QGPL/ACCOUNTS)", "KEY(TEAM)")
@@ -587,8 +673,10 @@ def main():
             first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "LOCK(*UPDATE)")
             check("read-for-update blocks another writer", "55P03" in second.write("QGPL/ACCOUNTS", {"BAL": "1.00"}, "RRN(1)", succeeds=False)["message"])
             first.call("ROLLBACK")
-            first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(MISSING)", succeeds=False)
-            first.write("QGPL/ACCOUNTS", {"TEAM": "LONGER THAN EIGHT"}, "RRN(1)", succeeds=False)
+            missing = first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(MISSING)", succeeds=False)
+            check("missing member does not dispatch a read", "42704 (Session/NotSent)" in missing["message"])
+            invalid = first.write("QGPL/ACCOUNTS", {"TEAM": "LONGER THAN EIGHT"}, "RRN(1)", succeeds=False)
+            check("oversize text does not dispatch a write", "22023 (Session/NotSent)" in invalid["message"])
             first.write("QGPL/ACCOUNTS", {"BAL": "NaN"}, "RRN(1)", succeeds=False)
             first.sql("UPDATE qgpl.accounts SET bal='NaN'", succeeds=False)
             first.write("QGPL/ACCOUNTS", {"ID": "A", "TEAM": "SHARED", "BAL": "1.00"}, succeeds=False)
@@ -630,39 +718,34 @@ def main():
                               "TRUNCATE qgpl.accounts"):
                 first.sql(statement, succeeds=False)
             check("SQL role cannot bypass administration", True)
-            temporary_lf = connect()
-            index_count = admin("SELECT count(*) FROM pg_indexes WHERE schemaname='l400_data'")
-            temporary_lf.call("CRTLF", "FILE(QTEMP/INDEX)", "SRCFILE(QGPL/ACCOUNTS)", "KEY(TEAM)")
-            temporary_lf.close()
-            wait_until(lambda: admin("SELECT count(*) FROM pg_indexes WHERE schemaname='l400_data'") == index_count,
-                       "temporary access-path cleanup")
-            check("QTEMP cleanup removes its index on a permanent PF", True)
+            index_query, index_identity = check_retained_lf()
             first.sql("INSERT INTO qgpl.duplicates(key,data) SELECT 'B',i::text FROM generate_series(1,1001) i")
             native_limit = connect()
             error = native_limit.call("DSPPFM", "FILE(QGPL/DUPLICATES)", succeeds=False)
-            check("record result count bounded", "result limit" in error["message"])
+            check("record result count bounded", "result limit" in error["message"] and "Transport/Unknown" in error["message"])
+            native_limit.sql("SELECT 1", succeeds=False)
             native_limit.close()
             limited = connect()
-            check("streamed result count bounded", "result limit" in limited.sql("SELECT generate_series(1,1001)", succeeds=False))
+            error = limited.sql("SELECT generate_series(1,1001)", succeeds=False)
+            check("streamed result count bounded", "result limit" in error and "Transport/Unknown" in error)
             limited.sql("SELECT 1", succeeds=False)
             limited.close()
             large = connect()
-            check("SQL result bytes bounded", "result limit" in large.sql("SELECT repeat('x',600000)", succeeds=False))
+            error = large.sql("SELECT repeat('x',600000)", succeeds=False)
+            check("SQL result bytes bounded", "result limit" in error and "Transport/Unknown" in error)
+            large.sql("SELECT 1", succeeds=False)
             large.close()
             timed = connect()
             started = time.monotonic()
             error = timed.sql("SET statement_timeout=0; SELECT pg_sleep(60)", succeeds=False)
-            check("runtime deadline survives SQL timeout override", "timed out" in error and time.monotonic() - started < 38)
+            check("runtime deadline survives SQL timeout override", "timed out" in error and "Transport/Unknown" in error
+                  and time.monotonic() - started < 38)
+            timed.sql("SELECT 1", succeeds=False)
             timed.close()
 
             first.call("STRCMTCTL")
             first.write("QGPL/ACCOUNTS", {"BAL": "55.55"}, "RRN(1)")
-            disconnected = connect()
-            disconnected.call("STRCMTCTL")
-            disconnected.sql("INSERT INTO qgpl.entries(key,data) VALUES('DISCONNECT','discard')")
-            disconnected.close()
-            wait_until(lambda: admin("SELECT count(*) FROM pg_roles WHERE rolname LIKE '%" + disconnected.info["job_id"] + "'") == "0", "job cleanup")
-            check("disconnect rolls back SQL and drops job role", "DISCONNECT" not in second.sql("SELECT * FROM qgpl.entries"))
+            check_disconnected_transaction(second)
             # Prove cancellation while PostgreSQL is actually executing both
             # requests, including a transaction whose timeout was disabled.
             cancelling = [connect(), connect()]
@@ -743,16 +826,7 @@ def main():
                 check("catalog authorities survive runtime restart", admin("SELECT version FROM l400_catalog.version"), "7")
                 exercise(crash_job, runtime_socket, binaries, admin, check, restarted=True, blocked=blocked)
             check("orderly shutdown rolls back an active job", "77.77" in crash_job.sql("SELECT bal FROM qgpl.accounts"))
-            crash_job.call("CRTPF", "FILE(QTEMP/CRASH)")
-            crash_job.call("STRCMTCTL")
-            crash_job.write("QGPL/ACCOUNTS", {"BAL": "55.55"}, "RRN(1)")
-            child.kill()
-            child.wait(timeout=10)
-            for session in sessions:
-                session.close()
-            runtime_log.write_text("")
-            start()
-            recovered = connect()
+            recovered = restart_with_retained_qtemp(crash_job, index_query, index_identity)
             if args.order_close:
                 order_close_phase("runtime-crash-reopen", initial_application_evidence)
             if args.order_entry:
@@ -761,7 +835,6 @@ def main():
                 else:
                     order_entry_phase("runtime-crash-reopen", last_entry_evidence)
             check("runtime crash preserves commit and rolls back active job", "77.77" in recovered.sql("SELECT bal FROM qgpl.accounts") and "55.55" not in recovered.sql("SELECT bal FROM qgpl.accounts"))
-            check("restart removes stale QTEMP", admin("SELECT count(*) FROM l400_catalog.objects WHERE scope <> ''"), "0")
             check("committed second file survives", "COMMITTED" in recovered.sql("SELECT * FROM qgpl.entries"))
             recovered.call("STRCMTCTL")
             recovered.write("QGPL/ACCOUNTS", {"BAL": "44.44"}, "RRN(1)")

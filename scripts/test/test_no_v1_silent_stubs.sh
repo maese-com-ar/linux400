@@ -22,12 +22,15 @@ else
     FAILED=1
 fi
 
-if rg -n '=> "stable"|values: "stable' libl400/src/cmd.rs >/tmp/l400_stable_status_hits.$$ 2>/dev/null; then
-    cat /tmp/l400_stable_status_hits.$$
+# Match a complete legacy status literal, never a parameter description
+# such as "stable caller key". Treat read errors as failures as well.
+if grep -nE '(=>|values:|status:)[[:space:]]*"stable"' libl400/src/cmd.rs; then
     echo "ERROR: COMMAND_METADATA must use Linux/400 maturity levels, not legacy stable status." >&2
     FAILED=1
+elif [[ $? != 1 ]]; then
+    echo "ERROR: cannot inspect command metadata." >&2
+    FAILED=1
 fi
-rm -f /tmp/l400_stable_status_hits.$$
 
 if [[ ! -s docs/COMMAND_MATRIX.md ]]; then
     echo "ERROR: docs/COMMAND_MATRIX.md is missing or empty." >&2

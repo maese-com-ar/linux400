@@ -2,8 +2,9 @@ use l400::service::{
     Client, MAX_FRAME, PROTOCOL_VERSION, Request, Response, read_frame, write_frame,
 };
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -111,6 +112,9 @@ impl Runtime {
 
 impl Drop for Runtime {
     fn drop(&mut self) {
+        if self.child.try_wait().unwrap().is_some() {
+            return;
+        }
         unsafe {
             libc::kill(self.child.id() as i32, libc::SIGTERM);
         }
@@ -132,6 +136,23 @@ impl Drop for Runtime {
 fn call(client: &mut Client, source: &str) -> Response {
     let tokens = l400::cl::tokenize(source).unwrap();
     client.command(&tokens[0], &tokens[1..]).unwrap()
+}
+
+fn identity(path: &Path) -> (u64, u64) {
+    let metadata = path.symlink_metadata().unwrap();
+    assert!(!metadata.is_symlink());
+    (metadata.dev(), metadata.ino())
+}
+
+fn qtemp_namespaces(runtime: &Runtime) -> std::collections::BTreeMap<PathBuf, (u64, u64)> {
+    std::fs::read_dir(runtime.root.join(".jobs"))
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path().join("QTEMP");
+            let id = identity(&path);
+            (path, id)
+        })
+        .collect()
 }
 
 #[test]
@@ -188,14 +209,40 @@ fn sessions_have_kernel_identity_private_qtemp_and_independent_library_context()
         "QGPL"
     );
     assert!(!runtime.root.join("QTEMP").exists());
+    let namespaces = qtemp_namespaces(&runtime);
+    let private = runtime
+        .root
+        .join(".jobs")
+        .join(&first_info.job_id)
+        .join("QTEMP/PRIVATE");
+    let private_id = identity(&private);
+    let log = runtime
+        .root
+        .join(".interactive-logs")
+        .join(format!("{}.json", first_info.job_id));
     drop(first);
-    let first_temp = runtime.root.join(".jobs").join(first_info.job_id);
     let deadline = Instant::now() + Duration::from_secs(2);
-    while first_temp.exists() && Instant::now() < deadline {
+    loop {
+        let history: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&log).unwrap()).unwrap();
+        if history["closure"] == true {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no clean session closure observed"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(!first_temp.exists());
-    assert!(runtime.root.join(".jobs").join(second_info.job_id).exists());
+    assert_eq!(qtemp_namespaces(&runtime), namespaces);
+    assert_eq!(identity(&private), private_id);
+    assert!(
+        call(&mut second, "DSPPFM FILE(QTEMP/PRIVATE)")
+            .message
+            .contains("two")
+    );
+    let mut replacement = runtime.connect();
+    assert!(!call(&mut replacement, "DSPPFM FILE(QTEMP/PRIVATE)").succeeded());
 }
 
 #[test]
@@ -297,18 +344,25 @@ fn a_second_service_cannot_open_the_same_data_root() {
 }
 
 #[test]
-fn restart_discards_temporary_jobs_but_keeps_confirmed_queue_data() {
+fn restart_preserves_isolated_qtemp_and_confirmed_queue_data() {
     let mut runtime = Runtime::start();
     let mut client = runtime.connect();
     let job = call(&mut client, "SESSION").session.unwrap().job_id;
     assert!(call(&mut client, "CRTDTAQ DTAQ(QTEMP/PRIVATE)").succeeded());
     assert!(call(&mut client, "CRTDTAQ DTAQ(QGPL/PERSIST)").succeeded());
     assert!(call(&mut client, "SNDDTAQ DTAQ(QGPL/PERSIST) MSG(confirmed)").succeeded());
-    assert!(runtime.root.join(".jobs").join(&job).exists());
+    let namespaces = qtemp_namespaces(&runtime);
+    let private = runtime.root.join(".jobs").join(&job).join("QTEMP/PRIVATE");
+    let private_id = identity(&private);
     runtime.crash_and_restart();
     assert!(client.command("SESSION", &[]).is_err());
-    assert!(!runtime.root.join(".jobs").join(job).exists());
+    assert_eq!(qtemp_namespaces(&runtime), namespaces);
+    assert_eq!(identity(&private), private_id);
     let mut new_client = runtime.connect();
+    assert_ne!(
+        call(&mut new_client, "SESSION").session.unwrap().job_id,
+        job
+    );
     assert_eq!(
         call(&mut new_client, "RCVDTAQ DTAQ(QGPL/PERSIST)").message,
         "confirmed"
@@ -542,8 +596,7 @@ fn waiting_queue_operation_prevents_namespace_changes_without_blocking_senders()
 }
 
 #[test]
-fn startup_completes_pending_metadata_before_accepting_commands() {
-    use std::os::unix::fs::MetadataExt;
+fn pending_metadata_blocks_commands_and_restart_without_replay_or_deletion() {
     let mut runtime = Runtime::start();
     let path = l400::object::create_object_with_metadata(
         &runtime.root.join("QGPL"),
@@ -556,30 +609,72 @@ fn startup_completes_pending_metadata_before_accepting_commands() {
     let metadata = std::fs::metadata(&path).unwrap();
     let id = "0123456789abcdef0123456789abcdef";
     let operation = serde_json::json!({"version":1,"id":id,"actor_uid":unsafe{libc::geteuid()},"profile":l400::identity::current_profile(),"job":"interrupted","command":"CHGOBJD","recorded_at":1,"next":0,"actions":[{"action":"Attributes","path":"QGPL/RECOVERY","identity":{"device":metadata.dev(),"inode":metadata.ino()},"values":{"user.l400.text":b"recovered".to_vec()},"before":{"user.l400.text":b"before".to_vec()}}]});
-    l400::persistence::atomic_write(
-        &runtime
-            .root
-            .join(".catalog-pending")
-            .join(format!("{id}.json")),
-        &serde_json::to_vec(&operation).unwrap(),
-        0o600,
-    )
-    .unwrap();
+    let pending = runtime
+        .root
+        .join(".catalog-pending")
+        .join(format!("{id}.json"));
+    let payload = serde_json::to_vec(&operation).unwrap();
+    l400::persistence::atomic_write(&pending, &payload, 0o600).unwrap();
+    let pending_id = identity(&pending);
+    let socket_id = identity(&runtime.socket);
     let mut client = runtime.connect();
-    assert_eq!(
-        call(&mut client, "DSPOBJD OBJ(QGPL/RECOVERY)").code,
-        "CPF9898"
-    );
+    for (command, code) in [
+        ("DSPOBJD OBJ(QGPL/RECOVERY)", "CPF9898"),
+        ("CHGOBJD OBJ(QGPL/RECOVERY) TEXT(changed)", "CPF9898"),
+        ("WRKACTJOB", "CPF0001"),
+    ] {
+        let response = call(&mut client, command);
+        assert_eq!(response.code, code, "{response:?}");
+        assert!(
+            response
+                .message
+                .contains("automatic replay and deletion disabled")
+        );
+        assert!(response.message.contains("offline inspection"));
+    }
     drop(client);
-    runtime.crash_and_restart();
-    let mut client = runtime.connect();
-    let result = call(&mut client, "DSPOBJD OBJ(QGPL/RECOVERY)");
+    runtime.child.kill().unwrap();
+    runtime.child.wait().unwrap();
+    runtime.child = Command::new(env!("CARGO_BIN_EXE_l400-runtime"))
+        .arg("--root")
+        .arg(&runtime.root)
+        .arg("--socket")
+        .arg(&runtime.socket)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while runtime.child.try_wait().unwrap().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "startup did not refuse retained intent"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!runtime.child.wait().unwrap().success());
+    let error = std::io::read_to_string(runtime.child.stderr.take().unwrap()).unwrap();
     assert!(
-        result.succeeded() && result.message.contains("recovered"),
-        "{result:?}"
+        error.contains("automatic replay and deletion disabled"),
+        "{error}"
     );
     assert!(
-        runtime
+        std::io::read_to_string(runtime.child.stdout.take().unwrap())
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(identity(&runtime.socket), socket_id);
+    assert_eq!(identity(&pending), pending_id);
+    assert_eq!(std::fs::read(pending).unwrap(), payload);
+    assert_eq!(identity(&path), (metadata.dev(), metadata.ino()));
+    assert_eq!(
+        xattr::get(&path, l400::object::L400_TEXT_ATTR)
+            .unwrap()
+            .unwrap(),
+        b"before"
+    );
+    assert!(
+        !runtime
             .root
             .join(".catalog-audit")
             .join(format!("{id}.json"))
@@ -589,7 +684,7 @@ fn startup_completes_pending_metadata_before_accepting_commands() {
         std::fs::read_dir(runtime.root.join(".catalog-pending"))
             .unwrap()
             .count(),
-        0
+        1
     );
 }
 
@@ -800,7 +895,7 @@ fn kernel_catalog_loading_excludes_the_runtime_process() {
 }
 
 #[test]
-fn shutdown_interrupts_a_long_queue_wait_and_cleans_sessions() {
+fn shutdown_interrupts_a_long_queue_wait_and_preserves_session_namespaces() {
     let mut runtime = Runtime::start();
     let mut setup = runtime.connect();
     assert!(call(&mut setup, "CRTDTAQ DTAQ(QGPL/CANCEL)").succeeded());
@@ -822,6 +917,8 @@ fn shutdown_interrupts_a_long_queue_wait_and_cleans_sessions() {
     }
     std::thread::sleep(Duration::from_millis(100));
     assert!(receiver.try_wait().unwrap().is_none());
+    let namespaces = qtemp_namespaces(&runtime);
+    assert_eq!(namespaces.len(), 2);
     assert_eq!(
         unsafe { libc::kill(runtime.child.id() as i32, libc::SIGTERM) },
         0
@@ -836,12 +933,7 @@ fn shutdown_interrupts_a_long_queue_wait_and_cleans_sessions() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!receiver.wait().unwrap().success());
-    assert_eq!(
-        std::fs::read_dir(runtime.root.join(".jobs"))
-            .unwrap()
-            .count(),
-        0
-    );
+    assert_eq!(qtemp_namespaces(&runtime), namespaces);
 }
 
 fn source_document(

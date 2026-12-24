@@ -89,7 +89,7 @@ pub(super) struct JobConnection {
     client: std::cell::RefCell<Option<std::sync::Arc<tokio_postgres::Client>>>,
     driver: std::cell::RefCell<Option<tokio::task::JoinHandle<DriverResult>>>,
     outcome: std::sync::Arc<std::sync::Mutex<Option<DriverResult>>>,
-    first_failure: std::cell::RefCell<Option<String>>,
+    first_failure: std::cell::Cell<Option<&'static str>>,
     closed: std::cell::RefCell<Option<CloseOutcome>>,
     health: crate::data::ResourceHealth,
     // Runtime/task/client teardown precedes the original capability.
@@ -125,19 +125,21 @@ impl JobConnection {
             client: std::cell::RefCell::new(Some(std::sync::Arc::new(client))),
             driver: std::cell::RefCell::new(Some(driver)),
             outcome,
-            first_failure: std::cell::RefCell::new(None),
+            first_failure: std::cell::Cell::new(None),
             closed: std::cell::RefCell::new(None),
             health,
             runtime,
             authority,
         })
     }
-    fn note_failure(&self, reason: &str) {
+    fn note_failure(&self, reason: &'static str) {
         self.health.poison();
-        let mut first = self.first_failure.borrow_mut();
-        if first.is_none() {
-            *first = Some(reason.into());
+        if self.first_failure.get().is_none() {
+            self.first_failure.set(Some(reason));
         }
+    }
+    pub(super) fn failure_reason(&self) -> Option<&'static str> {
+        self.first_failure.get()
     }
     pub(super) fn note_administrative_failure(&self) {
         self.note_failure("Administrative SQL phase uncertain; no replay");
@@ -152,9 +154,10 @@ impl JobConnection {
             if let Some(Err(error)) = outcome.as_ref() {
                 return Err(native_failure(error.clone()));
             }
-            return Err(invalid(self.first_failure.borrow().clone().unwrap_or_else(
-                || "Database session ended; no reconnect/replay".into(),
-            )));
+            return Err(invalid(
+                self.failure_reason()
+                    .unwrap_or("Database session ended; no reconnect/replay"),
+            ));
         }
         Ok(())
     }
@@ -207,6 +210,7 @@ impl JobConnection {
                 }
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 if remaining.is_zero() {
+                    self.note_failure("Database request timed out");
                     break Err(invalid(
                         "Database request deadline expired; effects/TX uncertain",
                     ));
@@ -433,6 +437,7 @@ impl JobConnection {
         });
         if matches!(&result, Err(super::Error::Invalid(message)) if message.starts_with("Record result limit"))
         {
+            self.note_failure("Record result limit exceeded");
             self.cancel_and_close();
         }
         result
@@ -498,6 +503,7 @@ impl JobConnection {
         }));
         if matches!(&result, Err(super::Error::Invalid(message)) if message.starts_with("SQL result limit"))
         {
+            self.note_failure("SQL result limit exceeded");
             self.cancel_and_close();
         }
         result

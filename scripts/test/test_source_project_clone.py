@@ -2,6 +2,7 @@
 """A complete private SRC project clone/edit/build/run/restart circuit."""
 import argparse,hashlib,json,os,subprocess,sys
 from pathlib import Path
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 def attrs(p):return {n:os.getxattr(p,n) for n in os.listxattr(p)}
@@ -120,7 +121,7 @@ def main():
         audits=[json.loads(p.read_text()) for p in (rt.root/'.catalog-audit').glob('*.json')];check('whole project copies publish as one CPYOBJ Move each',all(len(x['actions'])==1 and x['actions'][0]['action']=='Move' for x in audits if x['command']=='CPYOBJ'))
         savedclone=tree(rt.root/'ALT/PROJECT');savedid=os.getxattr(rt.root/'ALT/PROJECT','user.l400.id');rt.stop();rt.start();call('ADDLIBLE','LIB(ALT)','POSITION(*FIRST)');call('CHGCURLIB','CURLIB(ALT)');integrity('ALT/PROJECT');result=call('CALL','PGM(ALT/DRIVER)')
         check('restart retains independent source ID all members and executable application',tree(rt.root/'ALT/PROJECT')==savedclone and os.getxattr(rt.root/'ALT/PROJECT','user.l400.id')==savedid and all(s in result['message'] for s in ['C-TWO','CB-TWO','PROJECT-COMPLETE']) and tree(source)==before)
-        check('existing metadata85 and source record format remain unchanged',os.getxattr(rt.root/'QSYS/CPYOBJ','user.l400.cmd.schema')==b'87' and os.getxattr(source/'CMAIN','user.l400.source.records').startswith(b'L4SRC1\0\0'))
+        check('current metadata and source record format remain unchanged',os.getxattr(rt.root/'QSYS/CPYOBJ','user.l400.cmd.schema') == command_schema() and os.getxattr(source/'CMAIN','user.l400.source.records').startswith(b'L4SRC1\0\0'))
         report['result']='PASS'
     except BaseException as error:report['error']=repr(error);raise
     finally:

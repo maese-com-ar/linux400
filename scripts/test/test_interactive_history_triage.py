@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+from command_schema import command_schema, stale_command_schema
 from local_runtime_fixture import PrivateRuntime
 from test_runtime_database import Session
 
@@ -104,7 +105,7 @@ def main():
                 rejected = inventory(fields[1], success=False) if fields[0] == 'CLASS' else inventory('*ERROR', f'{fields[0]}({fields[1]})', success=False)
                 check('invalid filtered contract rejected: ' + str(fields), not rejected.get('tables'))
             metadata = runtime.metadata('L400DSPSESSIONLOG')
-            check('existing CMD87 parameter names and permitted CLASS values remain', os.getxattr(runtime.root / 'QSYS/L400DSPSESSIONLOG', 'user.l400.cmd.schema') == b'87' and [row['PARAMETER'] for row in metadata] == ['SESSION', 'FROM', 'CLASS'] and all(value in metadata[2]['VALUES'] for value in ['*ALL', '*INFO', '*ERROR', '*PENDING', '*INTENT']))
+            check('current command schema parameter names and permitted CLASS values remain', os.getxattr(runtime.root / 'QSYS/L400DSPSESSIONLOG', 'user.l400.cmd.schema') == command_schema() and [row['PARAMETER'] for row in metadata] == ['SESSION', 'FROM', 'CLASS'] and all(value in metadata[2]['VALUES'] for value in ['*ALL', '*INFO', '*ERROR', '*PENDING', '*INTENT']))
             source = C_SOURCE.replace('@HEADER@', str(Path(__file__).resolve().parents[2] / 'libl400/include/l400_runtime.h')).replace('@SESSION@', bad_id)
             runtime.compile_member('TRIAGEC', source, 'C')
             result = call('CALL', 'PGM(QGPL/TRIAGEC)')
@@ -119,10 +120,9 @@ def main():
             check('configured CLI class triage uses authenticated identity despite ambient USER', cli.returncode == 0 and 'CLASS(*ERROR)' in cli.stdout)
             command = runtime.root / 'QSYS/L400DSPSESSIONLOG'
             command_id = os.getxattr(command, 'user.l400.id')
-            os.setxattr(command, 'user.l400.cmd.schema', b'85')
-            rejected = inventory('*ERROR', success=False)
-            check('filtered discovery rejects stale compiled definition without repair', not rejected.get('tables') and os.getxattr(command, 'user.l400.cmd.schema') == b'85')
-            os.setxattr(command, 'user.l400.cmd.schema', b'87')
+            with stale_command_schema(command, b'85'):
+                rejected = inventory('*ERROR', success=False)
+                check('filtered discovery rejects stale compiled definition without repair', not rejected.get('tables') and os.getxattr(command, 'user.l400.cmd.schema') == b'85')
             link = runtime.directory / 'synthetic-triage-hardlink'
             os.link(path, link)
             rejected = inventory('*ERROR', success=False)

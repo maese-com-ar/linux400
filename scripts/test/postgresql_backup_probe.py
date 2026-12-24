@@ -6,6 +6,43 @@ from pathlib import Path
 import select
 import shlex
 import subprocess
+import uuid
+
+
+def create_backup_data(owner):
+    for name in ["BKA", "BKB"]:
+        owner.call("CRTPF", f"FILE(QGPL/{name})", "FIELDS(ID:INT,VALUE:INT)", "KEY(ID)", "UNIQUE(*YES)")
+        owner.write("QGPL/" + name, {"ID": "1", "VALUE": "0"})
+    owner.call("CRTPF", "FILE(QGPL/BKTYPES)", "FIELDS(ID:INT,AMT:DEC:20:2,DAY:DATE,TM:TIME,STAMP:TIMESTAMP)")
+    typed = {"ID": "1", "AMT": "9007199254740992.03", "DAY": "2024-02-29", "TM": "23:59:59", "STAMP": "2024-02-29 23:59:59.000001"}
+    owner.write("QGPL/BKTYPES", typed)
+    owner.call("ADDPFM", "FILE(QGPL/BKTYPES)", "MBR(SECOND)")
+    owner.call("WRTPFM", "FILE(QGPL/BKTYPES)", "MBR(SECOND)", "VALUES('" + json.dumps({**typed, "ID": "2", "AMT": "-0.01"}) + "')")
+    owner.call("CRTLF", "FILE(QGPL/BKLF)", "SRCFILE(QGPL/BKTYPES)", "KEY(AMT)")
+    owner.call("CRTPF", "FILE(QTEMP/BKPRIVATE)")
+    owner.write("QTEMP/BKPRIVATE", {"KEY": "PRIVATE", "DATA": "not a recoverable session"})
+    return typed
+
+
+def retained_private_file(owner):
+    scope = uuid.UUID(hex=owner.info["job_id"]).hex
+    return ("SELECT id FROM l400_catalog.objects WHERE library='QTEMP' AND name='BKPRIVATE' "
+            f"AND attribute='PF' AND scope='{scope}'")
+
+
+def check_restored_qtemp(owner, recovered, target_sql, original_id, check):
+    # RetainOnly keeps the prior job's catalog identity, but neither record I/O
+    # nor a qualified SQL reference may adopt it in the new job.
+    scope = uuid.UUID(hex=owner.info["job_id"]).hex
+    check("prior QTEMP identity retained outside the current job",
+          bool(original_id) and target_sql(retained_private_file(owner)) == original_id
+          and recovered.info["job_id"] != owner.info["job_id"])
+    missing = recovered.call("DSPPFM", "FILE(QTEMP/BKPRIVATE)", succeeds=False)
+    check("fresh record namespace cannot adopt a retained QTEMP file",
+          "42P01 (Session/NotSent)" in missing["message"])
+    denied = recovered.call("STRSQL", f'SELECT * FROM l400_temp_{scope}."bkprivate"', succeeds=False)
+    check("qualified SQL cannot read a prior job's QTEMP file", "42501" in denied["message"])
+    recovered.call("STRSQL", "SELECT value FROM qgpl.bka")
 
 
 def stage_tools(container, directory):
@@ -44,17 +81,7 @@ def exercise(owner, factory, runtime, database, password, run, admin, check, art
     def value(session, sql):
         return session.call("STRSQL", sql)["tables"][0]["rows"][0][0]
     run("docker", "exec", runtime, "mkdir", "-m", "700", parent)
-    for name in ["BKA", "BKB"]:
-        owner.call("CRTPF", f"FILE(QGPL/{name})", "FIELDS(ID:INT,VALUE:INT)", "KEY(ID)", "UNIQUE(*YES)")
-        owner.write("QGPL/" + name, {"ID": "1", "VALUE": "0"})
-    owner.call("CRTPF", "FILE(QGPL/BKTYPES)", "FIELDS(ID:INT,AMT:DEC:20:2,DAY:DATE,TM:TIME,STAMP:TIMESTAMP)")
-    typed = {"ID": "1", "AMT": "9007199254740992.03", "DAY": "2024-02-29", "TM": "23:59:59", "STAMP": "2024-02-29 23:59:59.000001"}
-    owner.write("QGPL/BKTYPES", typed)
-    owner.call("ADDPFM", "FILE(QGPL/BKTYPES)", "MBR(SECOND)")
-    owner.call("WRTPFM", "FILE(QGPL/BKTYPES)", "MBR(SECOND)", "VALUES('" + json.dumps({**typed, "ID": "2", "AMT": "-0.01"}) + "')")
-    owner.call("CRTLF", "FILE(QGPL/BKLF)", "SRCFILE(QGPL/BKTYPES)", "KEY(AMT)")
-    owner.call("CRTPF", "FILE(QTEMP/BKPRIVATE)")
-    owner.write("QTEMP/BKPRIVATE", {"KEY": "PRIVATE", "DATA": "not a recoverable session"})
+    typed = create_backup_data(owner)
     writer = factory(1001)
     writer.call("STRCMTCTL")
     writer.sql("UPDATE qgpl.bka SET value=1")
@@ -145,7 +172,9 @@ def exercise(owner, factory, runtime, database, password, run, admin, check, art
     run("docker", "exec", runtime, cli, "restore", "--config", target_config, "--input", package, "--pg-restore", "/opt/pgtools/pg_restore")
     check("PostgreSQL restore recovers the exported cross-file snapshot instead of the later commit", target_sql("SELECT a.value=b.value AND a.value=0 FROM qgpl.bka a CROSS JOIN qgpl.bkb b"), "t")
     check("PostgreSQL restore retains receivers and images inside the independent database", int(target_sql("SELECT count(*) FROM l400_catalog.journal_receiver_entries")) > 0)
-    check("PostgreSQL restore retains private QTEMP only until normal startup reconciliation", int(target_sql("SELECT count(*) FROM l400_catalog.objects WHERE scope<>''")) > 0)
+    original_id = admin(retained_private_file(owner))
+    check("PostgreSQL restore retains the specific private QTEMP file before startup",
+          bool(original_id) and target_sql(retained_private_file(owner)) == original_id)
     source_oid = admin("SELECT oid FROM pg_database WHERE datname=current_database()")
     target_oid = target_sql("SELECT oid FROM pg_database WHERE datname=current_database()")
     check("PostgreSQL restore has an independent database role namespace", source_oid != target_oid)
@@ -165,7 +194,7 @@ def exercise(owner, factory, runtime, database, password, run, admin, check, art
         daemon = factory(1, socket="/run/probe/restore.sock")
         sessions.extend([own, peer, daemon])
         check("PostgreSQL restored runtime admits fresh actual identities", own.info["uid"] == 1001 and peer.info["uid"] == 65534 and daemon.info["uid"] == 1 and own.info["job_id"] != owner.info["job_id"])
-        check("PostgreSQL restored runtime cleans stale QTEMP without adopting jobs", target_sql("SELECT count(*) FROM l400_catalog.objects WHERE scope<>''"), "0")
+        check_restored_qtemp(owner, own, target_sql, original_id, check)
         check("PostgreSQL restored authority projects NOBODY USE from catalog", "committed" in str(peer.call("DSPPFM", "FILE(QGPL/SHARED)")["tables"]))
         peer.call("WRTPFM", "FILE(QGPL/SHARED)", "KEY(DENIED)", "DATA(no)", succeeds=False)
         daemon.call("DSPPFM", "FILE(QGPL/SHARED)", succeeds=False)

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+from command_schema import command_schema, stale_command_schema
 from local_runtime_fixture import PrivateRuntime
 
 C_SOURCE = r'''#include "@HEADER@"
@@ -102,7 +103,7 @@ def main():
             call('CALL', 'PGM(QGPL/PAGECL)')
             check('compiled CL accepts same bounded DSPJOBLOG parameters', True)
             metadata = runtime.metadata('DSPJOBLOG')
-            check('CMD87 F4 exposes JOB/FROM/MAXENT with legacy1024 default', os.getxattr(runtime.root / 'QSYS/DSPJOBLOG', 'user.l400.cmd.schema') == b'87' and [row['PARAMETER'] for row in metadata] == ['JOB', 'FROM', 'MAXENT'] and metadata[2]['DEFAULT'] == '1024')
+            check('current command schema F4 exposes JOB/FROM/MAXENT with legacy1024 default', os.getxattr(runtime.root / 'QSYS/DSPJOBLOG', 'user.l400.cmd.schema') == command_schema() and [row['PARAMETER'] for row in metadata] == ['JOB', 'FROM', 'MAXENT'] and metadata[2]['DEFAULT'] == '1024')
             env = dict(runtime.env, L400_RUNTIME_SOCKET=str(runtime.endpoint))
             env.pop('L400_RUNTIME_FD', None)
             cli = subprocess.run([str(runtime.binaries / 'l400cmd'), 'DSPJOBLOG', f'JOB({number})', 'FROM(1025)', 'MAXENT(2)'], env=env, capture_output=True, text=True, timeout=10)
@@ -124,10 +125,9 @@ def main():
             alias.unlink()
             command = runtime.root / 'QSYS/DSPJOBLOG'
             identity = os.getxattr(command, 'user.l400.id')
-            os.setxattr(command, 'user.l400.cmd.schema', b'86')
-            bad = call('DSPJOBLOG', f'JOB({number})', success=False)
-            check('stale compiled CMD86 rejected without automatic repair', not bad.get('tables') and os.getxattr(command, 'user.l400.cmd.schema') == b'86')
-            os.setxattr(command, 'user.l400.cmd.schema', b'87')
+            with stale_command_schema(command, b'86'):
+                bad = call('DSPJOBLOG', f'JOB({number})', success=False)
+                check('stale compiled CMD86 rejected without automatic repair', not bad.get('tables') and os.getxattr(command, 'user.l400.cmd.schema') == b'86')
             runtime.stop()
             runtime.start()
             restored = call('DSPJOBLOG', f'JOB({number})', 'FROM(1024)', 'MAXENT(2)')

@@ -248,7 +248,7 @@ fn pulse<H: DynamicHost>(
         return Err(ExecuteError::Local(Fault::ForeignScope));
     }
     #[cfg(test)]
-    let _checkpoint = crate::execution_witness::checkpoint();
+    let _checkpoint = crate::execution_witness::checkpoint(kind);
     host.checkpoint(kind).map_err(ExecuteError::Host)?;
     if !frame.matches(host.scope()) {
         return Err(ExecuteError::Local(Fault::ForeignScope));

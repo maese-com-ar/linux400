@@ -355,6 +355,7 @@ impl App {
                 .and_then(|o| o["user"].as_str())
                 .unwrap_or(value);
             if let Err(error) = self.session.sign_on(user) {
+                self.session.sign_off();
                 self.current_screen = Box::new(SignOnScreen::with_message(error));
                 self.current_screen_id = ScreenId::SignOn;
                 return;
@@ -364,6 +365,7 @@ impl App {
                 if let Some(library) = options["library"].as_str()
                     && let Err(error) = self.session.change_current_library(library)
                 {
+                    self.session.sign_off();
                     self.current_screen = Box::new(SignOnScreen::with_message(error));
                     self.current_screen_id = ScreenId::SignOn;
                     return;
@@ -717,6 +719,106 @@ mod tests {
     }
 
     use super::*;
+
+    fn session_response(message: &str) -> l400::service::Response {
+        l400::service::Response {
+            session: Some(l400::service::SessionInfo {
+                job_id: "12345678123456781234567812345678".into(),
+                uid: l400::identity::current_uid(),
+                profile: "QSECOFR".into(),
+                current_library: "QGPL".into(),
+                library_list: vec!["QTEMP".into(), "QGPL".into(), "QSYS".into()],
+            }),
+            ..crate::screens::job_test_support::status("CPF0000", message)
+        }
+    }
+
+    #[test]
+    fn sign_on_rejects_missing_profile_or_uid_mismatch_before_opening_menu() {
+        use crate::screens::job_test_support::{server, status};
+        let mut other_profile = session_response("Session context");
+        other_profile.session.as_mut().unwrap().profile = "OTHER".into();
+        let mut other_uid = session_response("Session context");
+        other_uid.session.as_mut().unwrap().uid ^= 1;
+        for reply in [
+            status("CPF0000", "Session context"),
+            other_profile,
+            other_uid,
+        ] {
+            let (_dir, session, worker) = server(vec![reply]);
+            let mut app = App::new();
+            app.session = session;
+            app.switch_screen(ScreenId::MainMenu, Some("QSECOFR".into()));
+            assert_eq!(app.current_screen_id, ScreenId::SignOn);
+            assert!(app.session.snapshot().runtime_job_id.is_none());
+            assert_eq!(app.nav_depth(), 0);
+            assert_eq!(worker.join().unwrap()[0].command, "SESSION");
+        }
+    }
+
+    #[test]
+    fn menu_commands_use_one_authenticated_channel_and_show_runtime_results() {
+        use crate::screens::job_test_support::server;
+        use crossterm::event::KeyCode;
+        let commands = [
+            ("SESSION", "Session context"),
+            (
+                "CRTDTAARA DTAARA(QGPL/RCBOOT) TYPE(*CHAR) LEN(12) VALUE(ABCDEFGHIJKL)",
+                "Data area created",
+            ),
+            ("RTVDTAARA DTAARA(QGPL/RCBOOT)", "ABCDEFGHIJKL"),
+        ];
+        let mut replies = vec![
+            session_response("Session context"),
+            session_response("Library context changed"),
+        ];
+        replies.extend(commands.iter().map(|(_, text)| session_response(text)));
+        let (_dir, session, worker) = server(replies);
+        let mut app = App::new();
+        app.session = session;
+        app.switch_screen(
+            ScreenId::MainMenu,
+            Some(r#"{"user":"QSECOFR","library":"QGPL","menu":"MAIN"}"#.into()),
+        );
+        for (command, result) in commands {
+            assert_eq!(app.current_screen_id, ScreenId::MainMenu);
+            for c in command.chars() {
+                app.handle_key(KeyEvent::from(KeyCode::Char(c)));
+            }
+            app.handle_key(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(app.current_screen_id, ScreenId::CommandLine);
+            for (width, height) in [(80, 24), (132, 27)] {
+                let mut terminal =
+                    Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+                terminal.draw(|frame| app.render(frame)).unwrap();
+                let text: String = terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect();
+                assert!(text.contains("Command Entry"));
+                assert!(text.contains(&format!("CMD: {command}")));
+                assert!(text.contains(&format!("CPF0000 {result}")));
+                if command == "SESSION" {
+                    assert!(text.contains("Profile: QSECOFR"));
+                }
+            }
+            app.handle_key(KeyEvent::from(KeyCode::F(12)));
+            assert_eq!(app.current_screen_id, ScreenId::MainMenu);
+        }
+        let requests = worker.join().unwrap();
+        assert_eq!(
+            requests
+                .iter()
+                .map(|r| r.command.as_str())
+                .collect::<Vec<_>>(),
+            ["SESSION", "CHGCURLIB", "SESSION", "CRTDTAARA", "RTVDTAARA"]
+        );
+        assert!(requests.iter().all(|r| r.structured));
+    }
+
     #[test]
     fn message_operator_prompt_cancel_restores_instance_and_revalidates_same_session() {
         use crate::screens::job_test_support::{server, status};

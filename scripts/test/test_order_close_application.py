@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 
@@ -189,7 +190,7 @@ def main():
             check('restart preserves reports jobs delivery receipts and control without replay',[(row['NUMBER'],row['SHA256'],row['JOB'],row['STATE']) for row in files()]==before_restart and terminal(number)['state']=='Completed' and terminal(partial)['state']=='Failed' and terminal(recovered)['state']=='Completed' and len(list((rt.root/'.spool/synthetic-output').glob('*.json')))==2 and call('RTVDTAARA','DTAARA(ORDDEMO/LASTRUN)')['message']==('RECOVER:'+partial_number).ljust(64))
             cli=process([b/'l400cmd','WRKSPLF','OUTQ(ORDDEMO/ORDOUT)'],env)
             check('ordinary configured CLI can inspect application output','CPF0000' in cli.stdout)
-            check('CMD87 and all source data remain explicit synthetic fixtures',os.getxattr(rt.root/'QSYS/CRTCBLPGM','user.l400.cmd.schema')==b'87' and '63.17' in content(partial_number) and report['source_assets']['orders.cpy']==sha(a.source_dir/'orders.cpy'))
+            check('current command schema and all source data remain explicit synthetic fixtures',os.getxattr(rt.root/'QSYS/CRTCBLPGM','user.l400.cmd.schema') == command_schema() and '63.17' in content(partial_number) and report['source_assets']['orders.cpy']==sha(a.source_dir/'orders.cpy'))
             report['result']='PASS'
     except Exception as error:
         report['error']=repr(error)

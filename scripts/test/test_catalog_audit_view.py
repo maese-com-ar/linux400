@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from command_schema import command_schema, stale_command_schema
 from local_runtime_fixture import PrivateRuntime
 
 
@@ -39,7 +40,7 @@ def main():
             call = runtime.call
             audit = runtime.root / '.catalog-audit'
             cmd = runtime.root / 'QSYS/DSPAUD'
-            check('bootstrap catalogs explicit DSPAUD schema87 with five contextual parameters', os.getxattr(cmd, 'user.l400.cmd.schema') == b'87' and [p['PARAMETER'] for p in runtime.metadata('DSPAUD')] == ['SCOPE', 'USER', 'CMD', 'LIMIT', 'BEFORE'])
+            check('bootstrap catalogs explicit DSPAUD current schema with five contextual parameters', os.getxattr(cmd, 'user.l400.cmd.schema') == command_schema() and [p['PARAMETER'] for p in runtime.metadata('DSPAUD')] == ['SCOPE', 'USER', 'CMD', 'LIMIT', 'BEFORE'])
             check('empty catalog history has no fabricated security or QHST entries', records(call('DSPAUD')) == [] and page(call('DSPAUD'))['MORE'] == 'false')
             call('CRTDTAARA', 'DTAARA(QGPL/AUDITOBJ)', 'TYPE(*CHAR)', 'LEN(32)', "VALUE('DATA-NOT-AUDIT')")
             for number in range(3):
@@ -87,9 +88,8 @@ def main():
             done = subprocess.run([str(binaries / 'examples/catalog_audit_probe'), str(runtime.endpoint), str(runtime.directory / 'absent.sock')], env=probe_env, capture_output=True, text=True, timeout=10)
             report['operations'].append({'kind': 'TUI', 'exit': done.returncode, 'stdout': done.stdout, 'stderr': done.stderr})
             check('real TUI132/80 F4 F5 uses bound session and dead transport cannot spawn fallback CLI', done.returncode == 0 and 'PASS bound runtime query/render132/80' in done.stdout and not marker.exists())
-            schema = os.getxattr(cmd, 'user.l400.cmd.schema'); os.setxattr(cmd, 'user.l400.cmd.schema', b'71')
-            check('stale compiled command metadata refuses query without silent repair', call('DSPAUD', success=False)['code'] != 'CPF0000' and os.getxattr(cmd, 'user.l400.cmd.schema') == b'71')
-            os.setxattr(cmd, 'user.l400.cmd.schema', schema)
+            with stale_command_schema(cmd, b'71'):
+                check('stale compiled command metadata refuses query without silent repair', call('DSPAUD', success=False)['code'] != 'CPF0000' and os.getxattr(cmd, 'user.l400.cmd.schema') == b'71')
             bad = audit / 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.json'; bad.write_text('{corrupt'); bad.chmod(0o600)
             bad_bytes = bad.read_bytes()
             check('one corrupt record suppresses all rows and remains unrepaired', call('DSPAUD', success=False)['code'] != 'CPF0000' and bad.read_bytes() == bad_bytes)

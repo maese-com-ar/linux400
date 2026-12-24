@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 CASES = {
@@ -128,7 +129,7 @@ def main():
             runtime.stop()
             runtime.start()
             check('daemon restart retains PGM/module identities and static CALL behavior', [os.getxattr(p,'user.l400.id') for p in [good,module,runtime.root/'QGPL/RETBOUND']] == ids and 'C_CALLER_CONTINUED' in call('CALL','PGM(QGPL/RETBOUND)')['message'] and runtime.state()['jobs'][number]['state'] == 'Completed')
-            check('CMD87 unchanged and no following catalog effects', os.getxattr(runtime.root/'QSYS/CRTCLPGM','user.l400.cmd.schema') == b'87' and not (runtime.root/'RETBAD').exists() and not (runtime.root/'RETHAND').exists())
+            check('command schema matches the source and no following catalog effects', os.getxattr(runtime.root/'QSYS/CRTCLPGM','user.l400.cmd.schema') == command_schema() and not (runtime.root/'RETBAD').exists() and not (runtime.root/'RETHAND').exists())
             report['result'] = 'PASS'
     except Exception as error:
         report['error'] = repr(error)

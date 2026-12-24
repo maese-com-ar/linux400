@@ -168,6 +168,13 @@ impl Job {
             }
             _ => {
                 self.resource_health.poison();
+                // Preserve only a static local cause. A terminal result bound
+                // or timeout still cannot attest the SQL effects or outcome.
+                if let Some(reason) = self.client.as_ref().and_then(|c| c.failure_reason()) {
+                    return Err(Fault::unknown(format!(
+                        "{reason}. Shared command metadata unavailable. Inspect effects before retrying. No replay."
+                    )));
+                }
                 return Err(Fault::unknown(
                     "Shared command metadata unavailable; inspect effects; no retry",
                 ));
@@ -200,6 +207,21 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_typed_preflight_denial_has_local_authority_diagnostics() {
+        let denied = fault(super::super::authority::denied(), true);
+        assert_eq!(denied.state.as_deref(), Some("42501"));
+        assert_eq!(denied.origin, "Session");
+        assert_eq!(denied.effect, "NotSent");
+        assert!(denied.failure().is_ok());
+
+        // Identical text cannot certify that the operation was not sent.
+        let uncertain = fault(Error::Invalid(denied.message), true);
+        assert_eq!(uncertain.state, None);
+        assert_eq!(uncertain.effect, "Unknown");
+    }
+
     #[test]
     fn neutral_diagnostic_preserves_server_state_and_unknown_transport_effect() {
         let reported = fault(

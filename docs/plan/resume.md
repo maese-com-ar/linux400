@@ -1,3 +1,20 @@
+## 2026-12-23 · Integración local sobre f971af5
+
+[Estado y reproducción](integracion-20261223.md). Primer ensayo de instalación
+con runtime autenticado, dos arranques desde disco y persistencia de
+`QGPL/RCBOOT` en QEMU. Se probó por separado ORDAPP con PostgreSQL,
+la restauración lógica en dos clústeres y la firma de paquetes de prueba.
+Siguen pendientes la integración de esas capacidades en el mismo sistema,
+el perfil full, la recuperación externa y la actualización interrumpida.
+No se calificó ni publicó una RC.
+
+Rust 1.100.1 y Aya eBPF 0.3.0. Excepción de `clc` para `llvm-sys` 231.0.6.
+`cl_compiler/clc/Cargo.toml` selecciona explícitamente `inkwell/llvm22-1` y
+`strict-versioning` con ABI 22. El lock resuelve 221.1.1. Para migrar hay que
+alinear primero SDK, bindings y feature de Inkwell con LLVM 23 y repetir
+compilación, ejecución y diagnósticos del backend opcional.
+[Auditoría y alcance](../DEPENDENCIES.md).
+
 ## 2026-11-21 — Andrex test ISO and runtime image, not RC/full
 
 Artifact source **298afc35f32112604ed18a7e6685b9535ccc3c3c**, local isolated

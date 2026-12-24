@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 
 C_SOURCE = '#include <string.h>\nextern unsigned int l400_command_buffer(const unsigned char *,unsigned int);\nint main(void){const char *s="SNDPGMMSG TOMSGQ(QGPL/SEVQ) MSGTYPE(*INFO) KEY(native-c) MSG(NativeCSeverity) SEV(55)";return l400_command_buffer((const unsigned char*)s,(unsigned int)strlen(s))?10:0;}\n'
@@ -40,7 +41,7 @@ def main():
         with PrivateRuntime(binaries) as runtime:
             call = runtime.call
             message_path = runtime.root / '.messages/state.json'
-            check('shared prompt metadata85 includes SEV on send and definition', os.getxattr(runtime.root / 'QSYS/SNDPGMMSG', 'user.l400.cmd.schema') == b'87' and 'SEV' in [p['PARAMETER'] for p in runtime.metadata('SNDPGMMSG')] and 'SEV' in [p['PARAMETER'] for p in runtime.metadata('ADDMSGD')])
+            check('shared prompt metadata includes SEV on send and definition', os.getxattr(runtime.root / 'QSYS/SNDPGMMSG', 'user.l400.cmd.schema') == command_schema() and 'SEV' in [p['PARAMETER'] for p in runtime.metadata('SNDPGMMSG')] and 'SEV' in [p['PARAMETER'] for p in runtime.metadata('ADDMSGD')])
             # Native old fragments have genuine previous-format IDs/receipts.
             # Reconstruct those synthetic objects only while this private daemon is stopped.
             call('CRTMSGQ', 'MSGQ(QGPL/LEGACYQ)')

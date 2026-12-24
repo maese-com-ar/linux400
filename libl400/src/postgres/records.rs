@@ -380,6 +380,18 @@ impl Job {
     }
 }
 
+// UPDATE rechecks authority after cursor_current reacquires the row lock.
+// A local rejection of the write cannot attest that the whole operation
+// had no effect. Keep backend and transport failures intact.
+fn after_row_lock(error: Error) -> Error {
+    match error {
+        Error::EmbeddedSql(_) => Error::EmbeddedSql(crate::embedded_sql::wire::Fault::unknown(
+            "Cursor update refused after locking the row. Inspect transaction before retrying.",
+        )),
+        other => other,
+    }
+}
+
 pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
     let fields = crate::cl::parse_fields(raw).map_err(|e| invalid(e.to_string()))?;
     let operation = required(&fields, "OP")?.to_ascii_uppercase();
@@ -398,10 +410,18 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
     let id = name(required(&fields, "ID")?)?;
     if operation == "OPEN" {
         if job.cursors.contains_key(&id) {
-            return Err(invalid("Cursor already open"));
+            // Both refusals precede override consumption, catalog lookup,
+            // dispatch and mutation. Preserve the caller's existing handles.
+            return Err(Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local(
+                "3C000",
+                "Cursor already open",
+            )));
         }
         if job.cursors.len() >= 64 {
-            return Err(invalid("Open cursor limit reached"));
+            return Err(Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local(
+                "54000",
+                "Open cursor limit reached",
+            )));
         }
         let (fields, end) = job.overridden_open(&fields)?;
         let (library, file) = commands::target(&fields, "FILE", "LIB", job, false)?;
@@ -541,7 +561,12 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
                 } else {
                     None
                 };
-                job.write_record(&cursor.file, &cursor.member, &normalized, rrn)?;
+                let write = job.write_record(&cursor.file, &cursor.member, &normalized, rrn);
+                if rrn.is_some() {
+                    write.map_err(after_row_lock)?;
+                } else {
+                    write?;
+                }
                 cursor.current = None;
                 Ok(output("00", None))
             }
@@ -574,6 +599,21 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
 #[cfg(test)]
 mod metadata_tests {
     use super::*;
+
+    #[test]
+    fn authority_recheck_after_cursor_lock_cannot_report_not_sent() {
+        let Error::EmbeddedSql(fault) = after_row_lock(authority::denied()) else {
+            panic!("missing post-lock failure");
+        };
+        assert_eq!(fault.state, None);
+        assert_eq!(fault.effect, "Unknown");
+        let driver_error = "port=bad".parse::<::postgres::Config>().unwrap_err();
+        assert!(matches!(
+            after_row_lock(driver_error.into()),
+            Error::Database(_)
+        ));
+    }
+
     fn definition() -> FileDefinition {
         FileDefinition {
             id: 42,

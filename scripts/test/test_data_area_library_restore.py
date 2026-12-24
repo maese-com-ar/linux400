@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 from test_data_area_component_backup import attrs, reset, row, snapshot
 
@@ -62,7 +63,7 @@ int main(void){const char *cmd[]={"RTVDTAARA DTAARA(AREAS/CHAR)","RTVDTAARA DTAA
                 text = "'" + text.replace("'", "''") + "'"
                 dst.call('L400SRC', 'OP(WRITE)', 'FILE(QGPL/CTXSRC)', f'MBR({member})', f'CONTENT({text})', f'REVISION({rev})')
             dst.call('CRTPGM', 'PGM(QGPL/AREAC)', 'SRCFILE(QGPL/CTXSRC)', 'SRCMBR(AREAC)', 'INCSRCFILE(QGPL/CTXSRC)', 'INCSRCMBR(L400API)')
-            check('actual native C and typed CL consumers compiled with explicit current header', os.getxattr(dst.root/'QSYS/RTVDTAARA', 'user.l400.cmd.schema') == b'87')
+            check('actual native C and typed CL consumers compiled with explicit current header', os.getxattr(dst.root/'QSYS/RTVDTAARA', 'user.l400.cmd.schema') == command_schema())
             src.stop(); packages = {}; summaries = {}
             for name, kind, *_ in cases:
                 packages[name] = src.directory/(name+'.json')

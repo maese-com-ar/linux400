@@ -1,0 +1,37 @@
+#!/bin/sh
+# One foreground service supervised by the installed BusyBox init.
+set -eu
+umask 077
+export PATH=/usr/local/sbin:/usr/local/bin:/opt/l400/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export L400_ROOT=/l400 L400_RUN_DIR=/run/l400
+unset L400_RUNTIME_FD L400_RUNTIME_SOCKET
+
+if [ "$(cat /run/l400/boot-mode)" != installed ] || [ ! -f /etc/l400/installed ] ||
+   [ ! -d /l400/QSYS ] || [ ! -d /l400/QGPL ] || [ ! -d /l400/QUSRSYS ]; then
+    echo 'Linux/400: falta el catálogo o el montaje instalado.' >&2
+    exit 1
+fi
+
+# Runtime validates directory ownership, exclusive root lease and stale sockets.
+set -- --root /l400 --socket /run/l400/runtime.sock
+case "$(cat /opt/l400/profile)" in
+    artifact_profile=full) set -- "$@" --kernel-status /run/l400/loader-status ;;
+    artifact_profile=dev|artifact_profile=degraded) ;;
+    *) echo 'Linux/400: perfil de instalación inválido.' >&2; exit 1 ;;
+esac
+
+# Preserve the explicit PostgreSQL choice even when invalid or unavailable.
+# Rust enforces local Unix transport, service ownership and private permissions.
+for config in /etc/l400/database.conf /etc/l400/toolchain.json; do
+    if [ -e "$config" ] || [ -L "$config" ]; then
+        if [ -L "$config" ] || [ ! -f "$config" ]; then
+            echo "Linux/400: configuración inválida: $config" >&2
+            exit 1
+        fi
+        case "$config" in
+            */database.conf) set -- "$@" --database-config "$config" ;;
+            */toolchain.json) set -- "$@" --toolchain-config "$config" ;;
+        esac
+    fi
+done
+exec /opt/l400/bin/l400-runtime "$@" </dev/null >>/run/l400/runtime.log 2>&1

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 from test_runtime_database import Session
 
@@ -71,7 +72,7 @@ def main():
             check('other configured command keeps runtime status and unavailable host metrics', 'HOST_CPU_LOAD: UNAVAILABLE' in status.stdout and 'SETTING\tVALUE' not in status.stdout)
             command = runtime.root / 'QSYS/L400DSPSESSIONLOG'
             identity = os.getxattr(command, 'user.l400.id')
-            check('existing compiled schema is87', os.getxattr(command, 'user.l400.cmd.schema') == b'87')
+            check('compiled schema matches the source contract', os.getxattr(command, 'user.l400.cmd.schema') == command_schema())
             runtime.stop()
             runtime.start()
             env['L400_RUNTIME_SOCKET'] = str(runtime.endpoint)

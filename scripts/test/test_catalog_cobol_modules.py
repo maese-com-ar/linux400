@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import time
+from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
 from test_cobol_native_modules import ADJUST, ESCAPE, BRIDGE, MAIN, PROPAGATE
 from test_cobol_output_validation import MISSING
@@ -77,7 +78,7 @@ def main():
                 return 'NATIVE-CBL-PACKED-REFERENCE-EXACT' in response['message'] and 'NATIVE-CBL-CPF-HANDLED' in response['message'] and 'AUTH-CL-MODULE' in response['message'] and ('UPDATED-COUNTERS' if updated else 'NATIVE-COUNTERS') in response['message'] and response['session']['job_id'] == runtime.session.info['job_id']
 
             keys = [p['PARAMETER'] for p in runtime.metadata('CRTCBLMOD')]
-            check('schema87 shared prompt declares COBOL MODULE/source/includes/format without invented ENTRY', os.getxattr(runtime.root / 'QSYS/CRTCBLMOD', 'user.l400.cmd.schema') == b'87' and keys[:3] == ['MODULE', 'SRCFILE', 'SRCMBR'] and all(k in keys for k in ['INCSRCFILE', 'INCSRCMBR', 'SRCFMT']) and 'ENTRY' not in keys and 'PGM' not in keys and any(p['PARAMETER'] == 'MODULE' and p['REQUIRED'] == 'false' for p in runtime.metadata('CRTCBLPGM')))
+            check('current schema shared prompt declares COBOL MODULE/source/includes/format without invented ENTRY', os.getxattr(runtime.root / 'QSYS/CRTCBLMOD', 'user.l400.cmd.schema') == command_schema() and keys[:3] == ['MODULE', 'SRCFILE', 'SRCMBR'] and all(k in keys for k in ['INCSRCFILE', 'INCSRCMBR', 'SRCFMT']) and 'ENTRY' not in keys and 'PGM' not in keys and any(p['PARAMETER'] == 'MODULE' and p['REQUIRED'] == 'false' for p in runtime.metadata('CRTCBLPGM')))
             for name, text in [('PACKED', PACKED), ('ADJUST', MODULE), ('ESCAPE', ESCAPE), ('MAIN', MAIN), ('PROPAGATE', PROPAGATE), ('FIXED', FIXED)]:source(name, text)
             source('BRIDGE', CBRIDGE, 'C'); source('CLMOD', "PGM\nSNDPGMMSG MSG('AUTH-CL-MODULE')\nENDPGM\n", 'CLP')
             call('CRTDTAARA', 'DTAARA(QGPL/MODFLAG)', 'TYPE(*CHAR)', 'LEN(1)', 'VALUE(0)')

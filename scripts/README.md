@@ -17,9 +17,52 @@ Los scripts funcionales comparten los artefactos de `target/debug`. Para utiliza
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --exclude l400-ebpf --all-targets -- -D warnings
-cargo test --workspace --exclude l400-ebpf --no-fail-fast -- --test-threads=1
+L400_RELEASE_GATE=dev-fast bash scripts/test/test_release_rc.sh
 python3 scripts/test/test_runtime_toolchain.py
 L400_TEST_PREBUILT=1 RUN_BUILD_USERSPACE=0 ./scripts/test/test_release_rc.sh
+```
+
+`dev-fast` verifica los contratos de comandos, instalación y empaquetado.
+Ejecuta las pruebas Cargo del workspace, incluida la TUI, y los nueve
+proyectos independientes con sus locks. Usa `umask 077` dentro de la prueba
+para que el servicio pueda exigir permisos privados. Para correr un test
+aislado se puede usar `(umask 077 && cargo test --locked -p l400 --lib)`.
+
+Los reportes nativos de la suite requieren `cc`, binutils, GnuCOBOL y el
+paquete de desarrollo de libcob. Si están extraídos fuera del sistema, usar
+`L400_COBOL_ROOT="$COBOL_ROOT"` con la raíz que contiene `usr/bin/cobc`.
+`test_workspace.py` obtiene las bibliotecas y los compiladores de los recibos
+de Cargo. Comprueba la identidad del tipo compartido entre el runtime y el
+frontend RPG antes de ejecutar los reportes. La validación instalada con
+musl se ejecuta por separado.
+
+Para integrar permisos, trabajos, PTF, restauración y pedidos con un UID local,
+usar PostgreSQL 18 y GnuCOBOL con estructura de paquetes Debian x86_64. Los
+binarios y la biblioteca deben provenir de la misma construcción. Cada ejecución
+crea un directorio de evidencia y conserva los hashes de las entradas.
+
+```sh
+cargo build --locked --release -p l400 -p clc -p c400c -p cob400c -p l400-ptf-create --lib \
+  --bin l400-runtime --bin l400-bootstrap --bin l400cmd --bin l400-pg-backup \
+  --bin l400-order-entry-demo --bin l400-order-close-demo --bin l400-ptf-create \
+  --bin c400c --bin clc --bin cob400c
+scripts/test/test_integration_local.sh target/release "$PG18_BIN" "$COBOL_ROOT" "$NEW_EVIDENCE"
+```
+
+Para ejercer además las pruebas de ciclo de vida SQL marcadas como
+`ignored`, construir el binario de pruebas de la biblioteca y pasarlo al
+contenedor descartable. Debe estar disponible localmente la imagen de
+PostgreSQL 18.6 fijada por digest en el script. Se utiliza la cuenta
+`postgres` del contenedor con sus grupos, sin red ni montajes del equipo.
+
+```sh
+set -o pipefail
+libtest=$(cargo test --locked -p l400 --lib --no-run --message-format=json-render-diagnostics |
+  python3 -c 'import json,sys
+paths=[e["executable"] for e in map(json.loads,sys.stdin) if e.get("executable") and e["target"]["name"]=="l400"]
+path,=paths
+print(path)')
+scripts/test/test_private_pg_lifetime.sh "$libtest"
 ```
 
 La integración requiere Docker, toolchain C, GnuCOBOL y artefactos preconstruidos. Las pruebas entre UID usan copias ejecutables descartables: no cambian los permisos del output de Cargo aunque el umask sea 077. La integración de autoridades PostgreSQL necesita que el proceso del servicio pueda distinguir por SO_PEERCRED los UID de los clientes Docker. Un sandbox que sólo mapea un UID no permite acreditar ese escenario; ejecutar esa prueba en el laboratorio cloud autorizado fuera de ese namespace, sin modificar sus mapas ni relajar autoridades. `--toolchain-bin-dir` permite utilizar una biblioteca nativa distinta de los binarios instrumentados; `--cobol-toolchain-root` selecciona una instalación local de GnuCOBOL. Los informes y logs se guardan en `output/validation/`.
@@ -60,6 +103,22 @@ RUN_E2E_INSTALL=1 ./scripts/build/build_release_rc.sh
 ```
 
 El pipeline produce userspace, rootfs, initramfs e ISO, y exige el smoke de instalación QEMU para un candidato de release. La evidencia se conserva en `output/rc-evidence/<VERSION>/`. `RUN_RC_GATE=0` genera un artefacto interno sin calificación de release.
+
+Para calificar una RC se coteja el checkout limpio antes y después del
+proceso. Se requieren también `RPG_TOOLCHAIN_PACKAGE`, `RPG_RUSTC_PATH`
+y `L400_RPG_BUILD_RECEIPT` del candidato, y directorios de salida nuevos.
+
+El instalador pide y confirma una clave propia de QSECOFR antes de particionar.
+Para ensayar sólo una ISO ya construida se necesita un SHA-256 previamente
+verificado y el commit del que provino. La prueba usa un disco virtual nuevo
+sin red, instala, apaga, vuelve a iniciar desde disco dos veces y compara un
+valor aleatorio de `QGPL/RCBOOT` a través de la sesión autenticada.
+
+```sh
+RUN_E2E_INSTALL=1 L400_RELEASE_GATE=install-qemu \
+L400_RC_ISO_PATH="$ISO" L400_RC_ISO_SHA256="$SHA256" L400_RC_SOURCE_COMMIT="$COMMIT" \
+L400_RC_EVIDENCE_DIR="$NEW_EVIDENCE" bash scripts/test/test_release_rc.sh
+```
 
 La construcción requiere kernel, herramientas de imagen y permisos adecuados. El perfil `full` requiere BPF LSM, BTF, cgroups v2 y xattrs persistentes; ZFS con `xattr=sa` es preferible. Un skip de host no acredita una prueba obligatoria.
 

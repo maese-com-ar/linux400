@@ -1,5 +1,5 @@
 //! PostgreSQL implementation of every shared operation; no new SQL or connections.
-use super::Job;
+use super::{Error, Job};
 use crate::data::operations::Operations;
 use crate::data::{Field, FileDefinition, Result, Values};
 use crate::service::{CommandOutput, ResultTable};
@@ -25,7 +25,15 @@ impl Operations for Job {
         Job::rollback(self)
     }
     fn lookup(&self, library: &str, name: &str) -> Result<FileDefinition> {
-        Job::lookup(self, library, name)
+        // The command frontend resolves its target before dispatch. Direct
+        // record operations (including OPEN after override consumption) still
+        // use Job::lookup and do not inherit this pre-dispatch classification.
+        self.find_file(library, name)?.ok_or_else(|| {
+            Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local(
+                "42P01",
+                "File not found",
+            ))
+        })
     }
     fn display_authorities(&self, file: &FileDefinition) -> Result<ResultTable> {
         Job::display_authorities(self, file)
@@ -134,6 +142,12 @@ impl Operations for Job {
         values: &Values,
         rrn: Option<i64>,
     ) -> Result<i64> {
-        Job::write_record(self, file, member, values, rrn)
+        // Only lexical validation, before constructing or sending the write.
+        self.write_record_checked(file, member, values, rrn, |error| match error {
+            Error::Invalid(message) => {
+                Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local("22023", message))
+            }
+            other => other,
+        })
     }
 }

@@ -200,6 +200,8 @@ fn metadata_exposes_only_the_supported_program_contract_and_existing_authority()
             "SRCFMT",
             "PARMVAR",
             "RESULTVAR",
+            "RCDSRCFILE",
+            "RCDSRCMBR",
             "RPTSRCFILE",
             "RPTSRCMBR"
         ]

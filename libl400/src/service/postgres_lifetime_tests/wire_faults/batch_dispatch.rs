@@ -122,7 +122,13 @@ fn threaded_cl_sql_effect_and_close_reach_wrkjob_without_fake_process_exit() {
         &["INSERT INTO public.fixture_markers VALUES ('batch-real')"],
     );
     let b = d.boundary();
-    assert!(b.response_succeeded && b.root_error.is_none() && !b.database_retained);
+    assert!(
+        b.response_succeeded && b.root_error.is_none() && !b.database_retained,
+        "SQL dispatch failure: response={:?} root={:?} retained={}",
+        b.response_error,
+        b.root_error,
+        b.database_retained
+    );
     assert_ne!(b.session, f.session.as_ref().unwrap().job_id);
     assert_eq!(f.marker_count(), 1);
     let view = d.view(&f);

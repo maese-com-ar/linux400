@@ -2,15 +2,15 @@
 //! authentication, command calls, raw-mode setup or host security changes.
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use l400::display_transport::channel::{
-    DisplayFrame as Image, DisplayEvent as Event, DisplayInput as Input,
+    DisplayEvent as Event, DisplayFrame as Image, DisplayInput as Input,
 };
 use ratatui::{
     Frame,
     layout::Rect,
-    widgets::{Paragraph, Block, Borders, Clear, Wrap},
+    widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
-use unicode_width::UnicodeWidthStr;
 use std::io;
+use unicode_width::UnicodeWidthStr;
 pub(crate) fn input(key: KeyEvent) -> Option<Input> {
     let key = crate::keyboard::translate(key)?;
     if key.code == KeyCode::Esc
@@ -146,7 +146,7 @@ pub(crate) fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::{backend::TestBackend, Terminal};
+    use ratatui::{Terminal, backend::TestBackend};
     fn image() -> Image {
         Image {
             lines: vec![" ".repeat(80); 24],

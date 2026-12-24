@@ -1,0 +1,126 @@
+"""Synthetic protocol checks only. Never boot QEMU or invoke the build."""
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from test_ci_iso_install import (
+    Guest, command_succeeded, disk_only_arguments, install_arguments, installed_session, verify_digest,
+)
+
+MARKER = '1ABBCCDDEEFF'
+READ = 'RTVDTAARA DTAARA(QGPL/RCBOOT)'
+CREATE = f'CRTDTAARA DTAARA(QGPL/RCBOOT) TYPE(*CHAR) LEN(12) VALUE({MARKER})'
+
+
+def response(command, message):
+    return f'\x1b[2JCommand Entry\r\n CMD: {command}\r\n CPF0000 {message}\r\n'
+
+
+class SerialFixture:
+    """Feed terminal snapshots and record all input to a single guest."""
+
+    def __init__(self, session, result):
+        self.password = 'synthetic-fixture'
+        menu = 'Linux/400 Main Menu\r\nSelection or command'
+        self.screens = iter(['Sign On Password Enter=Sign on', menu, session, menu,
+                             result, menu, 'Confirm power down of Linux/400?'])
+        self.sent = []
+        self.off = False
+
+    def send(self, data):
+        self.sent.append(data)
+
+    def see(self, label, check, seconds=360):
+        if not check(next(self.screens)):
+            raise TimeoutError(label)
+
+    def poweroff(self):
+        self.off = True
+
+
+class InstallationProtocolTests(unittest.TestCase):
+    def test_same_private_disk_without_iso_or_network(self):
+        files = [Path('/test') / name for name in ('candidate.iso', 'code', 'vars', 'guest.qcow2')]
+        install = install_arguments(*files)
+        boot = disk_only_arguments(*files)
+        for command in (install, boot):
+            self.assertEqual(command[command.index('-nic') + 1], 'none')
+            self.assertEqual(command[command.index('-monitor') + 1], 'none')
+            self.assertIn('if=virtio,format=qcow2,file=/test/guest.qcow2', command)
+        self.assertIn('if=ide,media=cdrom,format=raw,readonly=on,file=/test/candidate.iso', install)
+        self.assertNotIn('cdrom', ' '.join(boot))
+        self.assertNotIn('candidate.iso', ' '.join(boot))
+        self.assertIn('order=c', boot)
+
+    def test_only_successful_rendered_runtime_result_confirms_persistence(self):
+        output = response(READ, MARKER)
+        self.assertTrue(command_succeeded(output, READ, MARKER))
+        for wrong in (output.replace('CPF0000', 'CPF0001'), output.replace(READ, CREATE),
+                      output + '\x1b[2J', output + '\x1b[3;10H0', READ + '\r\n' + MARKER):
+            self.assertFalse(command_succeeded(wrong, READ, MARKER))
+
+    def test_distinct_boot_sessions_return_to_menu_and_shutdown_without_reseeding(self):
+        session = response('SESSION', 'Session context')
+        create = SerialFixture(session, response(CREATE, 'Data area created'))
+        retrieve = SerialFixture(session, response(READ, MARKER))
+        for guest in (create, retrieve):
+            installed_session(guest, MARKER, guest is create, lambda _: None)
+            self.assertTrue(guest.off)
+            self.assertIn(b'SESSION\r', guest.sent)
+            self.assertEqual(guest.sent[-2:], [b'PWRDWNSYS\r', b'\r'])
+        self.assertEqual(create.sent.count((CREATE + '\r').encode()), 1)
+        self.assertIn((READ + '\r').encode(), retrieve.sent)
+        self.assertNotIn(MARKER.encode(), b''.join(retrieve.sent))
+        self.assertNotIn(b'CRTDTAARA', b''.join(retrieve.sent))
+
+    def test_no_runtime_or_wrong_marker_blocks_acceptance(self):
+        session = response('SESSION', 'Session context')
+        for guest in (SerialFixture('Runtime unavailable', response(READ, MARKER)),
+                      SerialFixture(session, response(READ, 'AAAAAAAAAAAA'))):
+            with self.assertRaises(TimeoutError):
+                installed_session(guest, MARKER, False, lambda _: None)
+            self.assertFalse(guest.off)
+
+    def test_digest_must_match_before_and_after(self):
+        with tempfile.TemporaryDirectory() as directory:
+            iso = Path(directory) / 'candidate.iso'
+            iso.write_bytes(b'fixture')
+            digest = hashlib.sha256(iso.read_bytes()).hexdigest()
+            verify_digest(iso, digest)
+            for content in (b'changed', b''):
+                iso.write_bytes(content)
+                with self.assertRaises(ValueError):
+                    verify_digest(iso, digest)
+
+    def test_echoed_password_split_across_reads_fails_and_is_redacted(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch('test_ci_iso_install.subprocess.Popen'), \
+                mock.patch('test_ci_iso_install.os.read', side_effect=[b'begin ABC', b'DEF end']):
+            log = Path(directory) / 'install.log'
+            with self.assertRaisesRegex(RuntimeError, 'echoed'):
+                with Guest([], log, 'ABCDEF') as guest:
+                    guest.read()
+                    guest.read()
+            self.assertEqual(log.read_bytes(), b'begin [redacted] end')
+
+    def test_direct_install_gate_rejects_skip_missing_path_or_missing_digest(self):
+        script = Path(__file__).with_name('test_release_rc.sh').resolve()
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(PATH=os.environ['PATH'], L400_SRC_DIR=directory,
+                       L400_RELEASE_GATE='install-qemu', RUN_E2E_INSTALL='1')
+            for overrides, required in (({'RUN_E2E_INSTALL': '0'}, 'RUN_E2E_INSTALL=1'),
+                                        ({}, 'L400_RC_ISO_PATH'),
+                                        ({'L400_RC_ISO_PATH': 'unused.iso'}, 'L400_RC_ISO_SHA256')):
+                result = subprocess.run(['bash', script], env={**env, **overrides},
+                                        text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(required, result.stderr)
+            self.assertFalse(list(Path(directory).iterdir()))
+
+
+if __name__ == '__main__':
+    unittest.main()

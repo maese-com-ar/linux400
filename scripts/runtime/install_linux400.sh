@@ -348,27 +348,14 @@ copy_rootfs() {
 }
 
 bootstrap_l400_root() {
-    local bootstrap_bin=""
-
-    mkdir -p "${TARGET_MNT}/l400"
-
-    if command -v l400-bootstrap >/dev/null 2>&1; then
-        bootstrap_bin="$(command -v l400-bootstrap)"
-    elif [ -x /opt/l400/bin/l400-bootstrap ]; then
-        bootstrap_bin="/opt/l400/bin/l400-bootstrap"
-    elif [ -x "${TARGET_MNT}/usr/local/bin/l400-bootstrap" ]; then
-        bootstrap_bin="${TARGET_MNT}/usr/local/bin/l400-bootstrap"
-    elif [ -x "${TARGET_MNT}/opt/l400/bin/l400-bootstrap" ]; then
-        bootstrap_bin="${TARGET_MNT}/opt/l400/bin/l400-bootstrap"
-    fi
-
-    if [ -z "${bootstrap_bin}" ]; then
-        echo "WARNING: l400-bootstrap no disponible; /l400 instalado queda sin objetos base." >&2
-        return 0
-    fi
-
-    if ! L400_ROOT="${TARGET_MNT}/l400" "${bootstrap_bin}" --quiet; then
-        echo "WARNING: l400-bootstrap fallo para ${TARGET_MNT}/l400; continuando instalacion." >&2
+    local root="${TARGET_MNT}/l400"
+    local bootstrap_bin="${TARGET_MNT}/opt/l400/bin/l400-bootstrap"
+    # The copy excludes /l400. Never adopt or change access to an existing catalog.
+    if [ ! -x "${bootstrap_bin}" ] || ! mkdir -m 700 "${root}" ||
+       ! L400_ROOT="${root}" "${bootstrap_bin}" --root "${root}" --quiet ||
+       [ ! -d "${root}/QSYS" ] || [ ! -d "${root}/QGPL" ] || [ ! -d "${root}/QUSRSYS" ]; then
+        error "No se pudo inicializar el catálogo instalado."
+        return 1
     fi
 
     register_install_metadata
@@ -395,16 +382,8 @@ register_install_metadata() {
     # Register metadata version via xattr if xattr tools available
     if have_cmd setfattr; then
         setfattr -n "user.l400.version" -v "1.0" "${root}" 2>/dev/null || true
-        # Detect platform profile
-        local profile="unknown"
-        if [ -d "/proc" ] && grep -q "xattr=sa" /proc/mounts 2>/dev/null; then
-            profile="full"
-        elif [ -d "/sys/fs/bpf" ] && [ -d "/proc" ] && grep -q "cgroup" /proc/filesystems 2>/dev/null; then
-            profile="degraded"
-        else
-            profile="dev"
-        fi
-        setfattr -n "user.l400.profile" -v "${profile}" "${root}" 2>/dev/null || true
+        # This installer provisions ext4. Only a running system can attest enforcement.
+        setfattr -n "user.l400.profile" -v degraded "${root}"
     fi
 
     info "Metadata de instalación registrada en ${root}"
@@ -559,8 +538,62 @@ EOF
     esac
 }
 
+# Read only from the local terminal. Hash before any partition writes. Never
+# send the credential through argv, an environment variable or a disk file.
+read_admin_password() {
+    set +x
+    unset l400_first l400_second l400_admin_hash
+    local l400_first="" l400_second="" saved_tty=""
+    [ -t 0 ] || { error "Se requiere una terminal para crear la clave de QSECOFR."; return 1; }
+    saved_tty="$(stty -g)" || return 1
+    printf 'Clave de instalación de 12 a 128 caracteres ASCII imprimibles.\n' >&2
+    stty -echo || return 1
+    trap 'stty "$saved_tty"; exit 1' HUP TERM
+    printf 'Nueva clave QSECOFR: ' >&2
+    if IFS= read -r l400_first; then
+        printf '\nConfirmar clave QSECOFR: ' >&2
+        IFS= read -r l400_second || l400_second=""
+    fi
+    stty "$saved_tty" || return 1
+    trap - HUP TERM
+    printf '\n' >&2
+    if [ "${#l400_first}" -lt 12 ] || [ "${#l400_first}" -gt 128 ] ||
+        [ "$l400_first" != "$l400_second" ]; then
+        error "Claves distintas o longitud inválida. Instalación cancelada."
+        return 1
+    fi
+    case "$l400_first" in
+        *[![:graph:]]*) error "Use caracteres imprimibles sin espacios."; return 1 ;;
+    esac
+    l400_admin_hash="$(printf '%s\n' "$l400_first" | /bin/busybox mkpasswd -m sha512 -P 0)" || return 1
+    unset l400_first l400_second
+    case "$l400_admin_hash" in
+        '$6$'?*'$'?*) return 0 ;;
+        *) error "No se pudo generar la credencial."; return 1 ;;
+    esac
+}
+
+install_admin_password() {
+    local shadow="${TARGET_MNT}/etc/shadow"
+    [ -n "${l400_admin_hash:-}" ] && [ -f "$shadow" ] && [ ! -L "$shadow" ] &&
+        [ "$(grep -c '^qsecofr:' "$shadow")" = 1 ] || return 1
+    printf 'qsecofr:%s\n' "$l400_admin_hash" | /bin/busybox chpasswd -e -R "$TARGET_MNT" || return 1
+    [ "$(sed -n 's/^qsecofr:\([^:]*\):.*/\1/p' "$shadow")" = "$l400_admin_hash" ] || return 1
+    unset l400_admin_hash
+}
+
 configure_installed_system() {
-    mkdir -p "${TARGET_MNT}/etc"
+    mkdir -p "${TARGET_MNT}/etc/l400"
+    if [ ! -x "${TARGET_MNT}/usr/local/sbin/l400-runtime-installed" ] ||
+       [ ! -x "${TARGET_MNT}/opt/l400/bin/l400-runtime" ] ||
+       [ ! -f "${TARGET_MNT}/etc/inittab" ]; then
+        error "Faltan archivos del servicio instalado."
+        return 1
+    fi
+    # Only the installed image gets a runtime supervisor. Consoles never start one.
+    sed -i '\#^::respawn:/usr/local/sbin/l400-runtime-installed$#d' "${TARGET_MNT}/etc/inittab"
+    printf '%s\n' '::respawn:/usr/local/sbin/l400-runtime-installed' >> "${TARGET_MNT}/etc/inittab"
+    printf '%s\n' installed > "${TARGET_MNT}/etc/l400/installed"
 
     cat > "${TARGET_MNT}/etc/fstab" <<EOF
 LABEL=${ROOT_LABEL} / ext4 defaults 0 1
@@ -615,11 +648,13 @@ main() {
     local disk="$1"
     require_device "${disk}"
 
+    read_admin_password
     resolve_parts "${disk}"
     format_parts
     mount_target
     trap cleanup_mounts EXIT
     copy_rootfs
+    install_admin_password
     bootstrap_l400_root
     install_boot_assets
     configure_installed_system

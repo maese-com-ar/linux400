@@ -1,5 +1,5 @@
 use l400::{RuntimeSessionState, session_state_path, write_session_state};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,18 +19,47 @@ pub struct SessionContext {
     history: Arc<Mutex<Vec<String>>>,
     compiler_diagnostics: Arc<Mutex<Vec<l400::compiler::diagnostics::Diagnostic>>>,
     runtime: Option<Arc<Mutex<l400::service::RuntimeSession>>>,
+    require_runtime: bool,
 }
 
 impl SessionContext {
     pub fn new(job_id: u64) -> Self {
-        Self::create(job_id, l400::service::RuntimeSession::configured())
+        Self::from_environment(job_id, Path::new("/etc/l400/installed"))
+    }
+
+    fn from_environment(job_id: u64, marker: &Path) -> Self {
+        // An unreadable marker must not grant access to the local development path.
+        let installed = marker.try_exists().unwrap_or(true);
+        let required = installed || std::env::var("L400_REQUIRE_RUNTIME").as_deref() == Ok("1");
+        let runtime = if required {
+            // A child job descriptor is not the terminal's login channel.
+            std::env::var_os("L400_RUNTIME_SOCKET")
+                .map(PathBuf::from)
+                .filter(|socket| {
+                    std::env::var_os("L400_RUNTIME_FD").is_none()
+                        && socket.is_absolute()
+                        && (!installed || socket == Path::new("/run/l400/runtime.sock"))
+                })
+                .map(l400::service::RuntimeSession::new)
+        } else {
+            l400::service::RuntimeSession::configured()
+        };
+        Self::create(job_id, runtime, required)
     }
 
     pub fn with_runtime(job_id: u64, socket: PathBuf) -> Self {
-        Self::create(job_id, Some(l400::service::RuntimeSession::new(socket)))
+        Self::create(
+            job_id,
+            Some(l400::service::RuntimeSession::new(socket)),
+            false,
+        )
     }
 
-    fn create(job_id: u64, runtime: Option<l400::service::RuntimeSession>) -> Self {
+    fn create(
+        job_id: u64,
+        runtime: Option<l400::service::RuntimeSession>,
+        require_runtime: bool,
+    ) -> Self {
         let state = SessionState {
             user_profile: "QSECOFR".to_string(),
             current_library: "QGPL".to_string(),
@@ -50,6 +79,7 @@ impl SessionContext {
             history: Arc::new(Mutex::new(Vec::new())),
             compiler_diagnostics: Arc::new(Mutex::new(Vec::new())),
             runtime: runtime.map(|runtime| Arc::new(Mutex::new(runtime))),
+            require_runtime,
         };
         #[cfg(not(test))]
         {
@@ -85,14 +115,11 @@ impl SessionContext {
     pub fn sign_on(&self, user_profile: &str) -> Result<(), String> {
         if self.uses_runtime() {
             let response = self.execute_runtime("SESSION", &[])?;
-            let profile = response
-                .session
-                .ok_or("Runtime omitted session identity")?
-                .profile;
-            if !profile.eq_ignore_ascii_case(user_profile) {
-                return Err(format!(
-                    "Authenticated operating-system profile is {profile}; start the terminal under the requested account"
-                ));
+            let info = response.session.ok_or("Runtime omitted session identity")?;
+            if info.uid != l400::identity::current_uid()
+                || !info.profile.eq_ignore_ascii_case(user_profile)
+            {
+                return Err("Runtime identity differs from the signed-on account.".into());
             }
             return Ok(());
         }
@@ -113,7 +140,8 @@ impl SessionContext {
     }
 
     pub fn uses_runtime(&self) -> bool {
-        self.runtime.is_some()
+        // Missing configuration is an error, never permission to use local data.
+        self.require_runtime || self.runtime.is_some()
     }
 
     pub fn execute_runtime(
@@ -262,8 +290,10 @@ impl SessionContext {
         if let Ok(mut records) = self.compiler_diagnostics.lock() {
             records.clear();
         }
-        if let Some(runtime) = &self.runtime {
-            if let Ok(mut runtime) = runtime.lock() {
+        if self.uses_runtime() {
+            if let Some(runtime) = &self.runtime
+                && let Ok(mut runtime) = runtime.lock()
+            {
                 let socket = runtime.socket().to_path_buf();
                 runtime.close();
                 *runtime = l400::service::RuntimeSession::new(socket);
@@ -471,6 +501,51 @@ mod tests {
                 },
             }
         }
+    }
+
+    #[test]
+    fn required_runtime_cannot_be_replaced_by_local_state() {
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::required_runtime_cannot_be_replaced_by_local_state"
+            ),
+            || {
+                let temp = tempfile::tempdir().unwrap();
+                let marker = temp.path().join("installed");
+                let _run = EnvGuard::set("L400_RUN_DIR", temp.path().to_str().unwrap());
+                let _user = EnvGuard::set("L400_USER", "UNRELATED");
+                unsafe {
+                    std::env::remove_var("L400_RUNTIME_FD");
+                    std::env::remove_var("L400_RUNTIME_SOCKET");
+                }
+                let reject = || {
+                    let session = SessionContext::from_environment(42, &marker);
+                    assert!(session.uses_runtime());
+                    assert!(session.sign_on("QSECOFR").is_err());
+                    assert!(session.change_current_library("OTHER").is_err());
+                    assert!(session.snapshot().runtime_job_id.is_none());
+                    session.save().unwrap();
+                    assert!(!session.state_path().exists());
+                    session.sign_off();
+                    assert_eq!(std::env::var("L400_USER").as_deref(), Ok("UNRELATED"));
+                };
+                let _required = EnvGuard::set("L400_REQUIRE_RUNTIME", "1");
+                reject();
+                let socket = temp.path().join("missing.sock");
+                let _socket = EnvGuard::set("L400_RUNTIME_SOCKET", socket.to_str().unwrap());
+                reject();
+                let _optional = EnvGuard::set("L400_REQUIRE_RUNTIME", "0");
+                std::fs::write(&marker, "installed").unwrap();
+                assert!(
+                    SessionContext::from_environment(42, &marker)
+                        .runtime
+                        .is_none()
+                );
+                unsafe { std::env::remove_var("L400_RUNTIME_SOCKET") };
+                reject();
+            },
+        );
     }
 
     #[test]

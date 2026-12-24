@@ -61,6 +61,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl Error {
     pub fn detail(&self) -> String {
         match self {
+            Self::EmbeddedSql(fault) => fault.message.clone(),
             Self::Database(error) => error
                 .diagnostic()
                 .map(|db| format!("SQLSTATE({}) {}", db.sqlstate, db.message))
