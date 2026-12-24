@@ -50,6 +50,13 @@ def verify_terminals(work, report):
             raise ValueError('Missing or changed SSH client trace')
         summary = json.loads(text.split('L400-SSH-OK ')[1].splitlines()[0])
         jobs = summary['jobs']
+        if 'latency_ns' in summary:
+            ssh = summary['latency_ns']
+            if (set(ssh) != {'operone', 'opertwo'}
+                    or any(set(metrics) != {'echo', 'navigation'} for metrics in ssh.values())
+                    or any(len(values) != 20 or any(type(ns) is not int or ns <= 0 for ns in values)
+                           for metrics in ssh.values() for values in metrics.values())):
+                raise ValueError('Invalid SSH terminal latency samples')
         mode = 'FULL' if report.get('catalog_pool_guid') else 'DEGRADED'
         if (summary['dimensions'] != ['80x24', '132x27']
                 or summary.get('modes') != {'operone': mode, 'opertwo': mode}

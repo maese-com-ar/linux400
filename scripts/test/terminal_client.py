@@ -1,5 +1,6 @@
 """Inside an isolated diskless client VM only. Exercise the installed OpenSSH TUI."""
 from contextlib import ExitStack, contextmanager
+import codecs
 import errno
 import fcntl
 import json
@@ -13,7 +14,7 @@ import subprocess
 import termios
 import time
 
-from test_ci_iso_boot import visible_text
+from test_ci_iso_boot import ScreenBuffer, visible_text
 
 BASE = Path('/run/probe')
 TARGET = '192.0.2.10'
@@ -30,10 +31,13 @@ class Screen:
     def __init__(self, proc, master):
         self.proc = proc
         self.master = master
-        self.data = bytearray()
+        self.decoder = codecs.getincrementaldecoder('utf8')(errors='replace')
+        self.state = ScreenBuffer()
+        self.received_ns = None
 
     def see(self, label, predicate, timeout=20):
         end = time.monotonic() + timeout
+        received = 0
         while time.monotonic() < end:
             if not select.select([self.master], [], [], .2)[0]:
                 if self.proc.poll() is not None:
@@ -45,16 +49,36 @@ class Screen:
                 if error.errno != errno.EIO:
                     raise
                 break
-            if not data or len(self.data) > 1024 * 1024:
+            received += len(data)
+            if not data or received > 1024 * 1024:
                 break
-            self.data.extend(data)
-            screen = visible_text(self.data.decode(errors='replace'))
+            self.received_ns = time.monotonic_ns()
+            screen = visible_text(self.decoder.decode(data), self.state)
             if predicate(screen):
                 return screen
-        raise RuntimeError(f'{label} failed: {visible_text(self.data.decode(errors="replace")).strip()[-1800:]}')
+        raise RuntimeError(f'{label} failed ({received} bytes, exit={self.proc.poll()}): '
+                           f'{self.state.text().strip()[-1800:]}')
 
     def send(self, data):
         os.write(self.master, data)
+
+    def timings(self):
+        """Time the read which completes a visible state, before decoding its text."""
+        samples = {"echo": [], "navigation": []}
+
+        def measure(action, predicate, kind):
+            start = time.monotonic_ns()
+            self.send(action)
+            self.see(kind, predicate, timeout=10)
+            samples[kind].append(self.received_ns - start)
+
+        for i in range(10):
+            key = f"Z{i}Z"
+            measure(key.encode(), lambda s: key in s, "echo")
+            measure(b"\x7f"*3, lambda s: key not in s, "echo")
+            measure(b"\x1bOP", lambda s: "F12=Return" in s and "Help" in s, "navigation")
+            measure(b"\x1b[24~", lambda s: "Linux/400 Main Menu" in s and "F12=Return" not in s, "navigation")
+        return samples
 
     def execute(self, request, expected):
         self.send(request.encode('ascii') + b'\r')
@@ -119,6 +143,7 @@ def main():
             jobs[name] = job.group(1)
             modes[name] = status.split()[-1]
             print(f'PASS {name} {width}x{height} {jobs[name]}')
+        remote = {name: screen.timings() for name, screen in zip(jobs, sessions, strict=True)}
         for name, screen in zip(jobs, sessions):
             screen.send(b'GO ORDAPP\r')
             screen.see('order menu', lambda s: 'Work with Orders' in s and 'Enter a new order' in s
@@ -155,7 +180,7 @@ def main():
                 raise AssertionError('Terminal did not close on signoff')
             print('PASS help, return, SESSION, signoff', name)
     print('L400-SSH-OK ' + json.dumps({'jobs': jobs, 'denied': denied, 'dimensions': ['80x24', '132x27'],
-                                       'permitted_marker': permitted_marker, 'modes': modes}))
+                                       'permitted_marker': permitted_marker, 'modes': modes, 'latency_ns': remote}))
 
 
 if __name__ == '__main__':

@@ -18,22 +18,39 @@ import subprocess
 import time
 
 
-def visible_text(serial):
+CSI = re.compile(r"\x1b\[([0-?]*)([ -/]*)([@-~])")
+ESC = re.compile(r"\x1b(?:\](?:[^\x07\x1b]|\x1b(?!\\))*(?:\x07|\x1b\\)|[()][A-Z0-9]|[=>78])")
+
+
+class ScreenBuffer:
+    """Keep the terminal state across PTY reads, including a split escape."""
+    def __init__(self):
+        self.cells = [[" "] * 240 for _ in range(100)]
+        self.row = self.column = 0
+        self.saved = (0, 0)
+        self.pending = ""
+
+    def text(self):
+        return "\n".join("".join(line).rstrip() for line in self.cells)
+
+
+def visible_text(serial, state=None):
     """Reconstruct positioned character cells, including incremental TUI redraws.
 
     Removing ANSI alone loses characters deliberately reused from the previous
     frame. This bounded screen is for the observed 80/132-column CI consoles;
     colors/cursor visibility have no effect on the evidence being checked.
     """
-    rows, columns = 100, 240
-    cells = [[" "] * columns for _ in range(rows)]
-    row = column = 0
-    saved = (0, 0)
+    if state is None:
+        state = ScreenBuffer()
+    serial = state.pending + serial
+    cells, row, column, saved = state.cells, state.row, state.column, state.saved
+    rows, columns = len(cells), len(cells[0])
     index = 0
     while index < len(serial):
         char = serial[index]
         if char == "\x1b":
-            match = re.match(r"\x1b\[([0-?]*)([ -/]*)([@-~])", serial[index:])
+            match = CSI.match(serial, index)
             if match:
                 raw, _, operation = match.groups()
                 numbers = [int(v) if v.isdigit() else 0 for v in raw.lstrip("?").split(";")]
@@ -71,18 +88,18 @@ def visible_text(serial):
                 elif operation == "h" and raw == "?1049":
                     cells = [[" "] * columns for _ in range(rows)]
                     row=column=0
-                index += match.end()
+                index = match.end()
                 continue
-            match = re.match(r"\x1b(?:\][^\x07]*(?:\x07|\x1b\\)|[()][A-Z0-9]|[=>78])", serial[index:])
+            match = ESC.match(serial, index)
             if match:
                 if match.group()=="\x1b7":
                     saved=(row,column)
                 elif match.group()=="\x1b8":
                     row,column=saved
-                index += match.end()
+                index = match.end()
                 continue
             # A split escape sequence will be parsed on the next serial read.
-            if index+1==len(serial) or serial[index+1]=="[":
+            if index+1==len(serial) or serial[index+1] in "[]()":
                 break
         elif char == "\r":
             column=0
@@ -96,7 +113,11 @@ def visible_text(serial):
             cells[row][column]=char
             column=min(columns-1,column+1)
         index += 1
-    return "\n".join("".join(line).rstrip() for line in cells)
+    state.cells, state.row, state.column, state.saved = cells, row, column, saved
+    state.pending = serial[index:]
+    if len(state.pending) > 8192:
+        raise ValueError("Oversized incomplete terminal control sequence")
+    return state.text()
 
 
 def stage_visible(serial, stage):

@@ -50,13 +50,20 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def layer(directory, identifier, pool, scenario=None):
+def layer(directory, identifier, pool, scenario=None, *, capacity=None):
     probe = directory / "probe"
     probe.mkdir()
     files = FILES + (["installed_backup_probe.py"] if scenario else [])
     for name in files:
         shutil.copyfile(TESTS / name, probe / name)
     launch = LAUNCH.replace("installed_kernel_probe.py", "installed_backup_probe.py") if scenario else LAUNCH
+    if capacity is not None:
+        if scenario:
+            raise ValueError("Choose a single installed test scenario")
+        launch = LAUNCH.replace("installed_kernel_probe.py", "installed_capacity_probe.py")
+        path = "installed_capacity_probe.py"
+        shutil.copyfile(TESTS / path, probe / path)
+        (probe / "capacity.json").write_text(json.dumps(capacity))
     for name, script in [("init", SHIM), ("launch", launch)]:
         path = probe / name
         path.write_text(script)

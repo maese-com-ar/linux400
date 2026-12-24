@@ -1,10 +1,31 @@
 """Offline parsing checks only: these do not execute QEMU or certify boot."""
 import unittest
 from pathlib import Path
-from test_ci_iso_boot import guest_arguments, stage_visible, visible_text
+from test_ci_iso_boot import ScreenBuffer, guest_arguments, stage_visible, visible_text
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_every_ptys_split_preserves_the_same_visible_screen(self):
+        serial = ("\x1b[?1049h\x1b[1;5HMain\x1b7\x1b[2;2HPrueba\x1b8 Menu"
+                  "\x1b]0;not visible\x1b\\\x1b[2;4H\x1b[Kueba\x1b[1;2H!")
+        expected = visible_text(serial)
+        self.assertIn("Main Menu", expected)
+        self.assertNotIn("not visible", expected)
+        for boundary in range(len(serial) + 1):
+            state = ScreenBuffer()
+            visible_text(serial[:boundary], state)
+            self.assertEqual(visible_text(serial[boundary:], state), expected)
+            self.assertEqual(state.pending, "")
+
+    def test_long_lived_terminal_retains_only_the_current_cells(self):
+        state = ScreenBuffer()
+        for offset in range(18):
+            visible_text(("\x1b[1;1H" + str(offset).zfill(2)) * 8192, state)
+        self.assertEqual(state.text().strip(), "17")
+        self.assertEqual(state.pending, "")
+        with self.assertRaises(ValueError):
+            visible_text("\x1b]" + "X" * 8192, state)
+
     def test_user_firmware_and_rom_paths_keep_offline_tcg_policy(self):
         firmware = Path('/workspace/tools/OVMF_CODE_4M.fd')
         variables = Path('/workspace/probe/OVMF_VARS.fd')

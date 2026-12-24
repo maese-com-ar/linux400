@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""N03–N05 witness on a private 4 vCPU, 8 GiB snapshot of an installed candidate."""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import uuid
+
+from test_ci_iso_install import verify_digest, verify_receipt
+from test_installed_kernel import digest, layer
+
+BUDGET_MS = {"echo80": 100, "echo132": 100, "navigation80": 100, "navigation132": 100,
+             "indexed": 1000, "listing": 1000}
+RESOURCES = ("runtime_kib", "runtime_processes", "data_free", "available_kib", "catalog_free")
+
+
+def percentile(values):
+    if not isinstance(values, list) or not values or any(type(n) is not int or n <= 0 for n in values):
+        raise ValueError("Invalid elapsed nanoseconds")
+    return sorted(values)[math.ceil(len(values) * .95) - 1] / 1_000_000
+
+
+def assess(witness, plan, ticket, pool):
+    """Compute the result from raw timings and observations, never a guest PASS flag."""
+    if ((plan["records"], plan["spool"]) not in ((4000,20), (1_000_000,1000))
+            or type(plan["seconds"]) is not int or not 0 <= plan["seconds"] <= 86400
+            or witness["id"] != ticket or witness["pool"] != pool or witness["plan"] != plan
+            or witness["cpu"] != 4 or not 7 * 1024**2 <= witness["memory_kib"] <= 8 * 1024**2
+            or not witness["postgres"].startswith("19.") or not witness["kernel"]
+            or witness["spool"] != plan["spool"] or witness["records"] != plan["records"]
+            or not re.fullmatch(r"[0-9a-f]{64}", witness["before"]) or witness["before"] != witness["after"]
+            or witness["elapsed_ns"] < plan["seconds"] * 10**9 or not witness["rounds"]):
+        raise ValueError("Missing capacity, platform or restart evidence")
+    observed = set()
+    operators = set()
+    trace = []
+    last = 0
+    samples = {key: [] for key in BUDGET_MS}
+    for wave in witness["rounds"]:
+        if (len(set(wave["sessions"])) != 20 or len(wave["sessions"]) != 20
+                or operators.intersection(wave["sessions"])
+                or any(not re.fullmatch("[a-f0-9]{8}", token) for token in wave["sessions"])
+                or len(wave["batch"]) != 10 or len(set(wave["batch"])) != 10
+                or any(not n.isdecimal() or int(n) <= 0 for n in wave["batch"])
+                or len(wave["pids"]) != 10 or len(set(wave["pids"])) != 10
+                or any(type(n) is not int or n <= 1 for n in wave["pids"])
+                or sorted(wave["batch"]) != sorted(wave["completed"])
+                or wave["effects"] != [12] * 10 or observed.intersection(wave["batch"])
+                or set(wave["samples"]) != set(BUDGET_MS)):
+            raise ValueError("Missing concurrent sessions, jobs or unique batch effects")
+        observed.update(wave["batch"])
+        operators.update(wave["sessions"])
+        if type(wave["last"]) is not int or wave["last"] < last or (wave["last"] > last and not wave["trace"]):
+            raise ValueError("Missing workload observations")
+        for point in wave["trace"]:
+            if (any(type(point[k]) is not int or point[k] <= 0 for k in (*RESOURCES, "step", "uptime"))
+                    or not last < point["step"] <= wave["last"]
+                    or trace and (point["uptime"] <= trace[-1]["uptime"] or point["step"] <= trace[-1]["step"])):
+                raise ValueError("Invalid resource observation")
+            trace.append(point)
+        last = wave["last"]
+        for metric, values in wave["samples"].items():
+            if len(values) != (18 if metric in ("indexed", "listing") else 20):
+                raise ValueError("Insufficient latency samples")
+            percentile(values)
+            samples[metric].extend(values)
+    p95 = {key: percentile(values) for key, values in samples.items()}
+    if (witness["committed"] != last-last//4 or (plan["seconds"] >= 300 and last < plan["seconds"]//30)
+            or len(trace) < plan["seconds"]//360
+            or len(witness["rounds"]) < plan["seconds"]//3600
+            or any(now["uptime"] - old["uptime"] > 420 for old, now in zip(trace, trace[1:]))):
+        raise ValueError("Missing mixed workload transactions")
+    scale = plan["records"] == 1_000_000 and plan["spool"] == 1000
+    failures = [key for key in BUDGET_MS if p95[key] > BUDGET_MS[key]]
+    resources = {}
+    for metric in RESOURCES:
+        if trace:
+            values = [point[metric] for point in trace]
+            resources[metric] = dict(first=values[0], last=values[-1], low=min(values), high=max(values))
+    return {"reference_dataset": scale, "p95_ms": p95, "exceeded": failures,
+            "sample_counts": {key: len(v) for key, v in samples.items()},
+            "full_duration": plan["seconds"] == 86_400, "completed_jobs": len(observed),
+            "resources": resources,
+            "resource_samples": len(trace), "transactions": last, "committed": witness["committed"],
+            "rolled_back": last//4}
+
+
+def replay(log, ticket, pool, plan):
+    raw = log.read_text(errors="replace").replace("\r", "")
+    if "L400-TEST-FAILED" in raw or raw.count("L400-CAPACITY ") != 1:
+        raise RuntimeError(f"Missing capacity result. Inspect {log}")
+    witness = json.loads(raw.split("L400-CAPACITY ")[1].splitlines()[0])
+    return {"assessment": assess(witness, plan, ticket, pool), "witness": witness}
+
+
+def installation(iso, install):
+    report = json.loads((install / "summary.json").read_text())
+    verify_digest(iso, report["iso_sha256"])
+    pool = report["catalog_pool_guid"] or "-"
+    verify_receipt(install, iso, report["iso_sha256"], report["source_commit"], require_kernel=pool != "-")
+    disk = install / "guest.qcow2"
+    if not disk.is_file() or disk.is_symlink() or "," in str(disk):
+        raise ValueError("Expected a disposable installation")
+    image = json.loads(subprocess.check_output(["qemu-img", "info", "--output=json", "-f", "qcow2", disk]))
+    if (image["virtual-size"] != 16 * 1024**3 or "backing-filename" in image
+            or "data-file" in image["format-specific"]["data"]):
+        raise ValueError("Expected a self-contained 16 GiB test disk")
+    return disk, report, pool
+
+
+def verify(iso, install, output, plan):
+    disk, report, pool = installation(iso, install)
+    result = json.loads((output / "RESULT.json").read_text())
+    log = output / "guest.log"
+    if (result["iso_sha256"] != report["iso_sha256"] or result["source_commit"] != report["source_commit"]
+            or digest(disk) != result["disk_sha256"] or digest(log) != result["log_sha256"]):
+        raise ValueError("Changed artifacts or serial evidence")
+    computed = replay(log, result["witness"]["id"], pool, plan)
+    if any(result[key] != value for key, value in computed.items()):
+        raise ValueError("Changed observations or assessment")
+    return result
+
+
+def run(iso, install, output, plan):
+    if os.geteuid() == 0 or not os.access("/dev/kvm", os.R_OK | os.W_OK):
+        raise ValueError("Use an unprivileged account with KVM access")
+    disk, report, pool = installation(iso, install)
+    output.mkdir(parents=True)
+    if shutil.disk_usage(output).free < 10 * 1024**3:
+        raise ValueError("Insufficient snapshot space")
+    log = output / "guest.log"
+    storage = subprocess.check_output(["findmnt", "-n", "-o", "SOURCE,FSTYPE", "-T", output], text=True).split()
+    rotational = None
+    if len(storage) == 2 and storage[0].startswith("/dev/"):
+        flag = subprocess.run(["lsblk", "-ndo", "ROTA", storage[0]], capture_output=True, text=True)
+        if flag.returncode == 0 and flag.stdout.strip() in ("0", "1"):
+            rotational = flag.stdout.strip() == "1"
+    ticket = str(uuid.uuid4())
+    original = digest(disk)
+    with tempfile.TemporaryDirectory(dir=output) as td:
+        stage = Path(td)
+        with (output / "extract.log").open("xb") as out:
+            subprocess.run(["xorriso", "-osirrox", "on", "-indev", iso,
+                            "-extract", "/boot/vmlinuz", stage / "kernel",
+                            "-extract", "/boot/initramfs.img", stage / "initrd",
+                            "-extract", "/boot/grub/grub.cfg", stage / "grub.cfg"],
+                           check=True, timeout=120, stdout=out, stderr=subprocess.STDOUT)
+        flags = set(re.findall(r"\blsm=[a-z0-9_,]+", (stage / "grub.cfg").read_text()))
+        if len(flags) > 1 or (pool != "-" and (not flags or "bpf" not in next(iter(flags))[4:].split(","))):
+            raise ValueError("Ambiguous or missing LSM configuration")
+        payload = layer(stage, ticket, pool, capacity=plan)
+        source_hash = digest(stage / "probe/installed_capacity_probe.py")
+        initrd = stage / "initrd"
+        initrd.chmod(0o600)
+        with initrd.open("ab") as stream:
+            stream.write(payload)
+        args = ["qemu-system-x86_64", "-accel", "kvm", "-cpu", "host", "-m", "8192", "-smp", "4",
+                "-machine", "q35", "-nic", "none", "-monitor", "none", "-display", "none", "-no-reboot",
+                "-serial", "stdio", "-uuid", ticket, "-drive", f"if=none,id=test,format=qcow2,snapshot=on,file={disk}",
+                "-device", f"virtio-blk-pci,drive=test,serial=n03{ticket[:10]}",
+                "-kernel", str(stage / "kernel"), "-initrd", str(initrd),
+                "-append", "console=ttyS0,115200 quiet l400.installed=1 root=/dev/vda2 rw rdinit=/probe/init " + next(iter(flags), "")]
+        with log.open("xb") as out:
+            subprocess.run(args, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                           timeout=plan["seconds"] + 3600, check=True, env=dict(os.environ, TMPDIR=str(stage)))
+    if digest(disk) != original:
+        raise RuntimeError("Original installation changed")
+    result = replay(log, ticket, pool, plan)
+    result.update(source_commit=report["source_commit"], iso_sha256=report["iso_sha256"], disk_sha256=original,
+                  log_sha256=digest(log), probe_sha256=source_hash, layer_sha256=hashlib.sha256(payload).hexdigest(),
+                  storage=dict(filesystem=storage[-1], rotational=rotational),
+                  virtual_disk="16 GiB qcow2, virtio, disposable snapshot", network="none",
+                  hypervisor=subprocess.check_output(["qemu-system-x86_64", "--version"], text=True).splitlines()[0])
+    (output / "RESULT.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--iso", required=True, type=Path)
+    parser.add_argument("--install", required=True, type=Path)
+    parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--quick", action="store_true", help="Exercise the same paths at reduced scale")
+    parser.add_argument("--verify-only", action="store_true", help="Recompute results from saved serial output")
+    parser.add_argument("--seconds", default=0, type=int, help="Minimum mixed load time after preparation, 86400 for N05")
+    args = parser.parse_args()
+    if not 0 <= args.seconds <= 86_400:
+        parser.error("Expected 0..86400 seconds")
+    os.umask(0o077)
+    plan = {"records": 4000 if args.quick else 1_000_000, "spool": 20 if args.quick else 1000, "seconds": args.seconds}
+    operation = verify if args.verify_only else run
+    result = operation(args.iso.resolve(strict=True), args.install.resolve(strict=True), args.evidence_dir.resolve(), plan)
+    print(json.dumps(result["assessment"], sort_keys=True))
+    if result["assessment"]["exceeded"]:
+        raise SystemExit("Measured latency exceeded the N04 reference")
+
+
+if __name__ == "__main__":
+    main()

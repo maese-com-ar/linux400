@@ -1,0 +1,64 @@
+# Carga y latencia del sistema instalado
+
+N03, N04 y N05 se observan desde una VM x86_64 con KVM. La instalación de
+prueba debe haber completado ambos IPL desde la imagen bajo prueba. El
+verificador coteja los hashes, la identidad del pool cuando corresponde y las
+evidencias de instalación. Sólo abre `guest.qcow2` autocontenido de 16 GiB en
+modo snapshot. Usa 4 vCPU, 8 GiB, sin red, sin carpetas compartidas y sin
+dispositivos del host. Comprueba el SHA-256 del disco antes y después.
+El agente y su catálogo son exclusivos de esa ejecución. El medio distribuible
+queda intacto. Usar una cuenta sin privilegios y un directorio nuevo sobre SSD
+con al menos 10 GiB libres. Revisar `storage.rotational` y verificar el soporte
+físico si la plataforma oculta el tipo de disco.
+
+Desde la raíz, después de la instalación UEFI de `test_release_rc.sh`, ajustar
+las rutas al candidato y al directorio de evidencias.
+
+```sh
+root="$PWD/target/full"
+set -- --iso "$root/linux400-full.iso" \
+    --install "$root/rc-evidence/0.2.0/install-qemu" \
+    --evidence-dir "$root/capacity" --seconds 86400
+python3 -B scripts/test/test_installed_capacity.py "$@"
+python3 -B scripts/test/test_installed_capacity.py "$@" --verify-only
+```
+
+En `degraded` elegir la ISO correspondiente. Para medir sólo el pico inicial
+omitir `--seconds`. `--quick` reduce el conjunto a 4.000 filas y 20 salidas
+para verificar el protocolo. La duración mínima se mide desde el fin de la
+preparación. Una ejecución reducida o abreviada se identifica en `RESULT.json`.
+
+## Qué se comprueba
+
+- Cuatro PF con 250.000 registros cada uno, clave única, 1.000 salidas con
+  identidad y SHA-256 repartidas en 20 colas. Se verifican los recuentos,
+  sumas de claves, cantidades y productos, colas y hashes antes y después
+  del reinicio del servicio y PostgreSQL.
+- En cada ronda se abren 18 sesiones de servicio y dos terminales de operador
+  en PTY a 80×24 y 132×27. Se liberan 10 trabajos C retenidos en la cola y
+  se exige que continúen en ejecución con el mismo PID durante las medidas.
+  Cada trabajo actualiza 12 veces una clave propia. Se comprueban los 10
+  resultados, el historial y los efectos persistentes.
+- Por terminal se miden 10 pares de escritura y borrado y 10 pares de ayuda
+  y retorno. El reloj se detiene al recibir los bytes que completan el
+  estado esperado. Hay 18 búsquedas puntuales SQL por clave y 18 listados de
+  una cola con 50 archivos. El p95 usa el valor de rango superior
+  `ceil(0.95 × n)` por serie. El proceso devuelve error al superar 100 ms
+  para eco o navegación local y 1.000 ms para consultas o listados.
+- Las pruebas con `--terminal-pair` guardan por separado las series de las
+  dos pantallas en `terminal_sessions.<etapa>.latency_ns` de `summary.json`.
+  Incluyen OpenSSH entre dos huéspedes aislados, sin la carga de N03.
+  No se suman a los tiempos locales ni representan una WAN.
+- En las ejecuciones prolongadas se mantiene activo el servicio, se renuevan
+  las sesiones y el lote cada hora y se registran recursos cada cinco minutos.
+  Un escritor realiza una transacción aproximadamente cada 15 segundos y
+  revierte una de cada cuatro. Otro trabajo comprueba el aislamiento y cada
+  resultado. Los restantes consultan datos y listados. Se verifica cada clave
+  tras el reinicio. Se rechazan muestras ausentes, identificadores repetidos
+  y pausas de más de siete minutos entre observaciones de recursos.
+- Conservar `guest.log`, `RESULT.json`, el recibo de instalación y las
+  imágenes ensayadas. `--verify-only` recalcula tiempos y resultados desde
+  la serie original. Revisar el mínimo de memoria y espacio disponible y
+  el RSS del servicio durante toda la serie. Cumplir el tiempo y el volumen
+  por sí solos no justifica cerrar N05. Queda la revisión del crecimiento
+  y del presupuesto de recursos acordado para la plataforma.
