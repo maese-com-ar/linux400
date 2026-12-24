@@ -42,6 +42,10 @@ class TerminalContract(unittest.TestCase):
         folder=Path(cls.temporary.name)
         mock=MOCK.replace('steps[32]','steps[64]').replace('count>=32','count>=64').replace('[4][9]','[10][9]').replace('row>=4','row>=10')
         mock=mock.replace('bool l400_runtime_configured(void) {return true;}', 'static bool configured=true; void mock_configured(bool v){configured=v;} bool l400_runtime_configured(void){return configured;}')
+        mock += r'''
+uint32_t l400_result_actor(unsigned char *out,uint32_t cap,uint32_t *n){
+ *n=8;if(cap<8)return 3;memcpy(out,"42:ALICE",8);return 0;
+}'''
         (folder/'mock.c').write_text(mock)
         subprocess.run(['cc','-std=c17','-Wall','-Wextra','-Werror','-fPIC','-shared','-Dmain=terminal_main',str(ROOT/'examples/order_entry/finish.c'),str(folder/'mock.c'),'-o',str(folder/'terminal.so')],check=True,timeout=30)
         cls.c=ctypes.CDLL(str(folder/'terminal.so'))
@@ -91,6 +95,49 @@ class TerminalContract(unittest.TestCase):
 
     def test_repeated_close_matches_original_receipt_without_writes(self):
         self.run_terminal(scenario(cancel=False,replay=True),('CLOSE','O1','1'))
+
+    def report(self, replay=False, receipt='', altered=False):
+        text = ('ORDER O1 REV 2 CUSTOMER C1\n'
+                'ITEM NUT QTY 2 PRICE 1.25 NET 2.50\n'
+                'ITEM TAPE QTY 7 PRICE 0.10 NET 0.70\n'
+                'LINES 2 NET 3.20\n')
+        steps = [['queue', 'DSPOUTQ OUTQ(ORDAPP/ORDOUT)', [('ORDAPP/ORDOUT', 'a4b0')], 0]]
+        steps.extend(scenario(False, replay)[:-1])
+        if replay:
+            steps.append(['ledger', sql("SELECT oid,payload,receipt FROM ordapp.ordprint WHERE oid='O1' AND rev=2 AND origin='42:ALICE' AND queueid='a4b0' FOR UPDATE"),
+                          [('O1', text + ('!' if altered else ''), receipt)], 0])
+        else:
+            steps.append(['ledger', sql("INSERT INTO ordapp.ordprint(oid,rev,origin,queueid,payload,receipt) VALUES('O1',2,'42:ALICE','a4b0','" + text + "','') RETURNING oid"), [('O1',)], 0])
+        steps.append(['commit','COMMIT',[],0])
+        if receipt:
+            steps.append(['inspect', f'DSPSPLF SPLF({receipt}) OUTQID(a4b0) KEY(ordapp-O1-2)', [(receipt, text, '', 'Delivered')], 0])
+        else:
+            steps.append(['admit-report', f"L400SPOOL OUTQ(ORDAPP/ORDOUT) OUTQID(a4b0) KEY(ordapp-O1-2) NAME(ORDCLOSE) TEXT('{text}')",
+                          [('81', None, None, None, None, None, None, 'a4b0', 'Held')], 0])
+        steps.append(['save', sql("UPDATE ordapp.ordprint SET receipt='81' WHERE oid='O1' AND rev=2 AND origin='42:ALICE' AND queueid='a4b0' AND payload='" + text + "' AND receipt='' RETURNING oid"), [] if receipt else [('O1',)], 0])
+        if receipt:
+            steps.append(['verify', sql("SELECT oid FROM ordapp.ordprint WHERE oid='O1' AND rev=2 AND origin='42:ALICE' AND queueid='a4b0' AND payload='" + text + "' AND receipt='81'"), [('O1',)], 0])
+        return steps
+
+    def test_report_uses_original_lines_and_same_key_after_a_missing_receipt(self):
+        for replay, receipt in [(False, ''), (True, ''), (True, '81')]:
+            with self.subTest(replay=replay, receipt=receipt):
+                self.c.mock_reset()
+                self.run_terminal(self.report(replay, receipt), ('REPORT','O1','1'))
+
+    def test_report_never_publishes_before_known_commit_or_retries_an_uncertain_effect(self):
+        args = ('REPORT','O1','1')
+        for tag in ['ledger', 'commit', 'admit-report', 'save', 'inspect']:
+            with self.subTest(tag=tag):
+                self.c.mock_reset()
+                steps = self.report(True, '81') if tag == 'inspect' else self.report()
+                steps = steps[:1 + next(i for i,s in enumerate(steps) if s[0] == tag)]
+                steps[-1][3] = 9876
+                if tag == 'ledger':
+                    steps.append(['rollback', 'ROLLBACK', [], 0])
+                self.run_terminal(steps, args, 9876)
+        self.c.mock_reset()
+        self.fail('ledger', steps=self.report(True, '81', altered=True), args=args)
 
     def test_cl_padding_is_accepted(self):self.run_terminal(scenario(),('CANCEL','O1        ','1         '))
 

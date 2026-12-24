@@ -21,6 +21,7 @@ import time
 import uuid
 
 from order_entry_search_support import parse_output, request
+from order_report_probe import finish_close, plan_close, snapshot
 from order_search_source_routing_probe import verify_source_routing
 from test_runtime_database import Session
 
@@ -122,7 +123,7 @@ def main():
     report = {"result": "FAIL", "checks": [], "sdk": sdk, "phases": [],
               "scenario": args.scenario,
               "scope": "Current UID, real native C/CL and local PG ORDAPP; "
-                       "three runtime process reopens, no ISO/full/multiUID/global "
+                       "includes isolated runtime and database restarts, no ISO/full/multiUID/global "
                        "checkpoint, transport lost-ack or power-loss acceptance."}
     directory = Path(tempfile.mkdtemp(prefix="l400-search-pg-"))
     report["temporary_fixture"] = str(directory)
@@ -270,6 +271,8 @@ def main():
         client_env = dict(env, L400_RUNTIME_SOCKET=str(endpoint))
         install = [bins / "l400-order-entry-demo", "--source-dir", source,
                    "--with-search", "--install"]
+        if args.scenario == "lifecycle":
+            install.append("--with-report")
         # Presence of an inherited capability prevents fallback even with a
         # valid standalone socket available.
         inherited = subprocess.run(list(map(str, install)),
@@ -353,6 +356,16 @@ def main():
             with closing(Session(endpoint)) as reopened:
                 check("new runtime preserves both balances and unique receipts",
                       runtime.pid not in peers and receipt_state(reopened) == after and unchanged())
+            with closing(Session(endpoint)) as owner, closing(Session(endpoint)) as app:
+                number = plan_close(owner, app, check)
+            check("clean stop with batch close held", observe_idle_history() and stop_runtime() == 0)
+            start_runtime()
+            with closing(Session(endpoint)) as owner, closing(Session(endpoint)) as app:
+                expected = finish_close(owner, app, number, check)
+            check("clean stop after close and retries", observe_idle_history() and stop_runtime() == 0)
+            start_runtime()
+            with closing(Session(endpoint)) as reopened:
+                check("receipt, original spool and balances survive service restart", snapshot(reopened) == expected)
         report["result"] = "PASS"
     except Exception as error:
         report["error"] = repr(error)

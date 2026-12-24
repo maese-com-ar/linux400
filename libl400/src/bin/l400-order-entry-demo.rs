@@ -24,6 +24,9 @@ struct Args {
     /// Include exact-group LF lookup sources and objects; still NEW ORDAPP only.
     #[arg(long)]
     with_search: bool,
+    /// Provision ORDOUT and the durable close-report ledger for ENDRUN REPORT.
+    #[arg(long)]
+    with_report: bool,
 }
 struct Asset {
     member: &'static str,
@@ -101,7 +104,7 @@ fn command(
     }
     Ok(response)
 }
-fn install(assets: &[Asset], with_search: bool) -> Result<(), String> {
+fn install(assets: &[Asset], with_search: bool, with_report: bool) -> Result<(), String> {
     // Installation spans two independently owned jobs. Never borrow an
     // inherited channel or fall back to the socket when one is present.
     if env::var_os("L400_RUNTIME_FD").is_some() {
@@ -217,6 +220,19 @@ fn install(assets: &[Asset], with_search: bool) -> Result<(), String> {
             ],
         )?;
     }
+    if with_report {
+        command(
+            &mut sql,
+            "CRTPF",
+            &[
+                "FILE(ORDAPP/ORDPRINT)".into(),
+                "FIELDS(OID:CHAR:10,REV:INT,ORIGIN:CHAR:64,QUEUEID:CHAR:128,PAYLOAD:CHAR:2048,RECEIPT:CHAR:20)".into(),
+                "KEY(OID)".into(),
+                "UNIQUE(*YES)".into(),
+            ],
+        )?;
+        command(&mut session, "CRTOUTQ", &["OUTQ(ORDAPP/ORDOUT)".into()])?;
+    }
     if with_search {
         for (name, base, key) in [
             ("CUSTNAME", "CUSTOMER", "NAME,CID"),
@@ -318,8 +334,20 @@ fn install(assets: &[Asset], with_search: bool) -> Result<(), String> {
 fn main() -> ExitCode {
     let args = Args::parse();
     let result = load(&args.source_dir, args.with_search).and_then(|assets| {
-        if args.install { install(&assets, args.with_search)?; }
-        println!("{}", json!({"status":if args.install {"INSTALLED"} else {"CHECKED"},"library":"ORDAPP","driver":"ORDAPP/ORDRUN","with_search":args.with_search,"search_driver":if args.with_search {Some("ORDAPP/FINDRUN")} else {None},"sources":assets.iter().map(|a|json!({"member":a.member,"type":a.kind,"sha256":a.sha256})).collect::<Vec<_>>(),"scope":"Bounded reference order entry; no D11F namespace reuse, global checkpoint, RPG/DSPF/PRTF or installed/full acceptance"}));
+        if args.install {
+            install(&assets, args.with_search, args.with_report)?;
+        }
+        let report = json!({
+            "status": if args.install {"INSTALLED"} else {"CHECKED"},
+            "library":"ORDAPP","driver":"ORDAPP/ORDRUN",
+            "with_search":args.with_search,
+            "search_driver":args.with_search.then_some("ORDAPP/FINDRUN"),
+            "with_report":args.with_report,
+            "report_queue":args.with_report.then_some("ORDAPP/ORDOUT"),
+            "sources":assets.iter().map(|a|json!({"member":a.member,"type":a.kind,"sha256":a.sha256})).collect::<Vec<_>>(),
+            "scope":"Reference order entry and optional close-report ledger in a new ORDAPP library"
+        });
+        println!("{report}");
         Ok(())
     });
     match result {

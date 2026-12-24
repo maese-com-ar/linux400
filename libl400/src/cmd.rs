@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 101;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 102;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2113,6 +2113,13 @@ const SERVICE_SPOOL_PARAMS: &[CommandParameter] = &[
         default: "",
     },
     CommandParameter {
+        name: "OUTQID",
+        type_: "CHAR",
+        required: false,
+        values: "require the original DSPOUTQ object ID at admission",
+        default: "",
+    },
+    CommandParameter {
         name: "KEY",
         type_: "CHAR",
         required: true,
@@ -2139,7 +2146,7 @@ const OUTQ_CREATE_PARAMS: &[CommandParameter] = &[
         name: "OUTQ",
         type_: "NAME",
         required: true,
-        values: "explicit LIB/OUTQ; private synthetic fixture",
+        values: "explicit LIB/OUTQ with library *CHANGE, new queue public *EXCLUDE",
         default: "",
     },
     CommandParameter {
@@ -4090,7 +4097,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CRTOUTQ",
-        text: "Create journaled synthetic output queue",
+        text: "Create private local output queue",
         authority: "*CHANGE",
         parameters: OUTQ_CREATE_PARAMS,
     },
@@ -4116,7 +4123,24 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         name: "DSPSPLF",
         text: "Display spool file",
         authority: "*USE",
-        parameters: SPLF_PARAMS,
+        parameters: &[
+            SPLF_PARAMS[0],
+            SPLF_PARAMS[1],
+            CommandParameter {
+                name: "OUTQID",
+                type_: "CHAR",
+                required: false,
+                values: "with KEY, verify original and current queue identity",
+                default: "",
+            },
+            CommandParameter {
+                name: "KEY",
+                type_: "CHAR",
+                required: false,
+                values: "with OUTQID, verify this user's original admission",
+                default: "",
+            },
+        ],
     },
     CommandMetadata {
         name: "CHGSPLFA",

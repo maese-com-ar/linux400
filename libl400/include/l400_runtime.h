@@ -23,6 +23,9 @@ unsigned int l400_command_keywords_silent(const char *command, size_t count,
  * Stores structured results without printing; shares the keyword API's job.
  * The result belongs to the calling thread until its next command. */
 uint32_t l400_command_buffer(const unsigned char *source, uint32_t length);
+/* Last successful response's authenticated UID:PROFILE, with result_field
+ * padding and status codes. Absent after an error or without a job identity. */
+uint32_t l400_result_actor(unsigned char *buffer, uint32_t capacity, uint32_t *length);
 /* Zero-based table/row/column indices. Values remain text (exact decimals).
  * Return: 0=value, 1=SQL NULL, 2=absent, 3=buffer too small, 4=invalid buffer.
  * On success: UTF-8 bytes then spaces, no NUL. length excludes padding.

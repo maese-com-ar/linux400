@@ -292,7 +292,8 @@ impl Manager {
         }
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         let allowed: &[&str] = match command {
-            "L400SPOOL" => &["OUTQ", "KEY", "NAME", "TEXT"],
+            "L400SPOOL" => &["OUTQ", "OUTQID", "KEY", "NAME", "TEXT"],
+            "DSPSPLF" => &["SPLF", "OUTQID", "KEY"],
             "WRKSPLF" => &["OUTQ", "SPLF", "JOB"],
             "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" => &["OUTQ"],
             "CHGSPLFA" => &["SPLF", "STATUS", "OUTQ"],
@@ -383,7 +384,14 @@ impl Manager {
             } else {
                 L400Authority::Use
             };
-            Some(self.authorize(session, required("OUTQ")?, r, None)?)
+            let queue = self.authorize(session, required("OUTQ")?, r, None)?;
+            if fields
+                .get("OUTQID")
+                .is_some_and(|id| *id != queue.0.object_id)
+            {
+                return Err(invalid("Output queue identity changed before admission"));
+            }
+            Some(queue)
         } else {
             None
         };
@@ -519,6 +527,18 @@ impl Manager {
             if f.state == State::Cancelled {
                 return Err(denied());
             }
+            // A business receipt must not match a moved file or a second
+            // producer with identical text. Ordinary authorized reads retain
+            // their existing semantics, including operator *ALL access.
+            if (fields.contains_key("OUTQID") || fields.contains_key("KEY"))
+                && (required("OUTQID")? != &f.admission_queue
+                    || f.queue != f.admission_queue
+                    || required("KEY")? != &f.key
+                    || f.source.uid != identity.uid
+                    || f.source.profile != identity.profile)
+            {
+                return Err(denied());
+            }
             return Ok(Response {
                 tables: vec![ResultTable {
                     columns: ["NUMBER", "CONTENT", "SHA256", "STATE"]
@@ -619,9 +639,17 @@ fn queue_table(q: &QueueRef, held: bool, count: usize) -> Response {
 mod tests {
     use super::*;
     pub(super) fn fixture() -> (tempfile::TempDir, Manager, Session, Session, PathBuf) {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir(root.path().join("QSYS")).unwrap();
-        std::fs::create_dir(root.path().join(".jobs")).unwrap();
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let root = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        for name in ["QSYS", ".jobs"] {
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(root.path().join(name))
+                .unwrap();
+        }
         super::super::filesystem::recover(root.path()).unwrap();
         let peer = super::super::PeerCredentials {
             pid: std::process::id() as i32,
@@ -742,6 +770,21 @@ mod tests {
         let next = Session::create(root.path(), owner.peer, None).unwrap();
         assert_ne!(owner.job_id, next.job_id);
         assert_eq!(admit(&m, &next).tables[0].rows, first.tables[0].rows);
+        run(
+            &m,
+            &next,
+            "DSPSPLF",
+            "SPLF(1) OUTQID(synthetic-spool-queue) KEY(first)",
+        )
+        .unwrap();
+        for wrong in [
+            "SPLF(1) OUTQID(synthetic-spool-queue) KEY(different)",
+            "SPLF(1) OUTQID(other) KEY(first)",
+            "SPLF(1) OUTQID(synthetic-spool-queue)",
+            "SPLF(1) KEY(first)",
+        ] {
+            assert!(run(&m, &next, "DSPSPLF", wrong).is_err());
+        }
         assert!(
             run(
                 &m,

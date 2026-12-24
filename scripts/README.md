@@ -297,3 +297,26 @@ and their musl loader/libraries are copied from the cached test image into a
 private fixture and executed directly, without installing host packages or
 changing host loaders/security. Synthetic packets are preserved with checksums.
 These results qualify the PostgreSQL component, not an installed system backup.
+
+### Concurrencia y cierre de ORDAPP en el sistema de la ISO
+
+Con Docker local, xorriso, unsquashfs y GNU tar, como usuario sin privilegios,
+probar una ISO propia de perfil degradado con PostgreSQL 19 y SDK completo.
+Usar el SHA-256 guardado durante su construcción.
+
+```sh
+python3 -B scripts/test/test_installed_orders.py \
+    --iso "$ISO" --iso-sha256 "$ISO_SHA256" --evidence-dir "$EVIDENCE"
+```
+
+El ensayo extrae la raíz del medio, usa un contenedor temporal sin red y crea
+dos cuentas locales. Captura ambos jobs bloqueados en PostgreSQL, verifica
+precios, saldos, duplicados y revocación en plena transacción. Retiene la cola,
+reinicia PostgreSQL y el servicio, ejecuta el cierre batch, simula la pérdida
+del número de spool en la tabla de recibos y comprueba la recuperación sin
+otra salida. Repite el arranque de ambos servicios. No conecta impresoras.
+El contenedor usa el kernel anfitrión. La instalación, el arranque del disco
+y la persistencia en la VM se comprueban con `test_ci_iso_install.py`.
+
+Para ejecutar el mismo cierre con un solo UID y un SDK de desarrollo se usa
+`test_order_search_local.py --scenario lifecycle` desde la integración local.

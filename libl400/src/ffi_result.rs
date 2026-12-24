@@ -207,6 +207,29 @@ pub unsafe extern "C" fn l400_result_cstring(
     })
 }
 
+/// Copy the service's UID:PROFILE for the last successful response. A native
+/// child may run under a different OS account, especially for QSECOFR.
+/// This identifies an application receipt. It cannot be used to assume a UID.
+///
+/// # Safety
+/// Same pointer requirements as `l400_result_field`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn l400_result_actor(
+    buffer: *mut u8,
+    capacity: u32,
+    length: *mut u32,
+) -> u32 {
+    RESULT.with(|last| {
+        let actor = last
+            .borrow()
+            .as_ref()
+            .filter(|r| r.code == "CPF0000")
+            .and_then(|r| r.session.as_ref())
+            .map(|s| format!("{}:{}", s.uid, s.profile));
+        unsafe { copy_value(actor.as_deref().map(Some), buffer, capacity, length) }
+    })
+}
+
 /// Copy the last command message with the same buffer rules as result fields.
 ///
 /// # Safety
@@ -234,6 +257,35 @@ pub unsafe extern "C" fn l400_result_message(
 mod tests {
     use super::*;
     use crate::service::ResultTable;
+
+    #[test]
+    fn last_actor_uses_the_returned_job_and_never_reuses_a_stale_identity() {
+        let mut bytes = [0xa5; 16];
+        let mut length = 0;
+        store(Response {
+            version: crate::service::PROTOCOL_VERSION,
+            code: "CPF0000".into(),
+            message: String::new(),
+            session: Some(crate::service::SessionInfo {
+                job_id: "synthetic".into(),
+                profile: "ALICE".into(),
+                uid: 1201,
+                current_library: "QGPL".into(),
+                library_list: vec![],
+            }),
+            tables: vec![],
+        });
+        unsafe {
+            assert_eq!(l400_result_actor(bytes.as_mut_ptr(), 9, &mut length), 3);
+            assert_eq!(length, 10);
+            assert_eq!(bytes, [0xa5; 16]);
+            assert_eq!(l400_result_actor(bytes.as_mut_ptr(), 16, &mut length), 0);
+            assert_eq!(&bytes, b"1201:ALICE      ");
+            store_error("transport unavailable".into());
+            assert_eq!(l400_result_actor(bytes.as_mut_ptr(), 16, &mut length), 2);
+            assert_eq!(length, 0);
+        }
+    }
 
     fn hex_result(value: Option<String>) {
         store(Response {

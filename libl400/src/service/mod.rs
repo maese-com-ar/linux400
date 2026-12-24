@@ -2135,9 +2135,34 @@ fn execute_request_inner(
             command.as_str(),
             "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "CHKOBJINT"
         );
+    // Spool has its own durable store. It cannot take part in an unfinished
+    // PostgreSQL transaction or borrow a second database connection.
+    let parked_spool = bound
+        && matches!(
+            command.as_str(),
+            "DSPOUTQ" | "DSPSPLF" | "WRKSPLF" | "L400SPOOL"
+        );
+    if parked_spool {
+        if let Err(error) = resources.check_parked_job(session) {
+            return Response::status("CPF0001", error);
+        }
+        if command == "L400SPOOL"
+            && !matches!(
+                resources.with_sql(session, |s| Ok(s.is_usable()
+                    && s.transaction_state() == l400_sql_session::TransactionState::Idle)),
+                Ok(true)
+            )
+        {
+            return Response::status("CPF0001", "Spool admission requires an idle SQL job");
+        }
+    }
     // Parked SQL owns its cursor/generation context. Do not allow other command
     // paths to mutate that physical session outside its single resource facade.
-    if bound && !parked_catalog && (source_addpfm || !own_services::allowed_while_bound(&request)) {
+    if bound
+        && !parked_catalog
+        && !parked_spool
+        && (source_addpfm || !own_services::allowed_while_bound(&request))
+    {
         return Response::status(
             "CPF0001",
             "Active resource application accepts integrated CALL, data/context, metadata and admission routes; other publication paths are not integrated",
@@ -2241,6 +2266,14 @@ fn execute_request_inner(
                     kernel_guard,
                 )
             });
+        if parked_spool && let Err(error) = resources.check_parked_job(session) {
+            return Response::status(
+                "CPF9898",
+                format!(
+                    "Job validation failed after spool request. Check its receipt before retrying. {error}"
+                ),
+            );
+        }
         let mut response = match result {
             Ok(response) => response,
             Err(error) => Response::status("CPF0001", error),

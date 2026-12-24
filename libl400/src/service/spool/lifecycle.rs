@@ -75,7 +75,11 @@ impl Manager {
         if crate::cancellation::requested() || super::super::filesystem::pending(&self.root)? {
             return Err(invalid("OUTQ cancelled/catalog recovery required"));
         }
-        self.synthetic_fixture()?;
+        // Creating a private local queue publishes only a catalog object.
+        // Destructive operations and external writers remain separate gates.
+        if command != "CRTOUTQ" {
+            self.synthetic_fixture()?;
+        }
         let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
         if identity.uid != session.context.identity.uid
             || identity.profile != session.context.identity.profile
@@ -109,7 +113,7 @@ impl Manager {
             })?;
             return Ok(Response::status(
                 "CPF0000",
-                "Synthetic OUTQ created with fresh identity and public *EXCLUDE",
+                "OUTQ created with fresh identity and public *EXCLUDE",
             ));
         }
         let (q, _) = self.authorize(session, spec, L400Authority::All, None)?;
@@ -366,6 +370,19 @@ mod tests {
             assert!(run(&m, &s, "DSPOUTQ", "OUTQ(QSYS/NEWQ)").is_ok());
             assert!(run(&m, &s, "DSPOUTQ", "OUTQ(QSYS/FIXOUTQ)").is_err());
         }
+    }
+    #[test]
+    fn a_private_local_queue_needs_no_writer_capability() {
+        let (root, m, s, other, _) = fixture();
+        setup(root.path(), &s);
+        fs::remove_file(root.path().join(".synthetic-spool-fixture")).unwrap();
+        let queue = "OUTQ(QSYS/LOCAL)";
+        assert!(run(&m, &other, "CRTOUTQ", queue).is_err());
+        run(&m, &s, "CRTOUTQ", queue).unwrap();
+        assert!(run(&m, &other, "DSPOUTQ", queue).is_err());
+        assert!(run(&m, &s, "L400CRTWTR", "OUTQ(QSYS/LOCAL) WTR(A) DEST(SINK)").is_err());
+        assert!(run(&m, &s, "DLTOUTQ", "OUTQ(QSYS/LOCAL) CONFIRM(*YES)").is_err());
+        run(&m, &s, "DSPOUTQ", queue).unwrap();
     }
     #[test]
     fn create_delete_recreate_has_new_id_and_never_overwrites() {

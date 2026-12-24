@@ -1,5 +1,43 @@
 # Clientes, artículos y pedidos: circuito D11G/H/I de §8/A04
 
+## Pedido y cierre batch con reporte
+
+Para una biblioteca nueva con PostgreSQL y el SDK instalado, ejecutar con el
+socket autenticado configurado en `L400_RUNTIME_SOCKET`
+
+```sh
+l400-order-entry-demo --source-dir /opt/l400/examples/order_entry --with-search --with-report --install
+```
+
+Un operador da de alta el pedido y el responsable del cierre envía el batch.
+
+```text
+CALL PGM(ORDAPP/ORDRUN) PARM(RCP01 C1 0 'TAPE:7')
+HLDJOBQ JOBQ(QBATCH)
+SBMJOB CMD(CALL PGM(ORDAPP/ENDRUN) PARM(REPORT RCP01 1)) JOB(ORDPRINT) JOBQ(QBATCH)
+RLSJOBQ JOBQ(QBATCH)
+WRKSPLF OUTQ(ORDAPP/ORDOUT)
+```
+
+El alta descuenta el stock una sola vez. El cierre confirma la revisión
+original, sus líneas y el total exacto junto con la solicitud en
+`ORDAPP/ORDPRINT`. Tras un COMMIT confirmado se admite la salida local
+en `ORDAPP/ORDOUT`. La clave de admisión vincula pedido, revisión, actor
+autenticado e identidad de cola. El número de spool queda en `receipt`.
+La cola nace con público excluido y sin impresora configurada.
+
+Si se interrumpe el job, revisar `WRKJOB`, `DSPJOBLOG`, `ORDEND` y
+`ORDPRINT`. Una fila confirmada con recibo vacío permite reenviar la misma
+solicitud con el mismo perfil y UID para recuperar la salida. Si ya hay
+recibo, el programa coteja el archivo original. Si cambian la cola, la
+identidad, el contenido o la revisión, o se canceló el archivo, detenerse
+y revisar la discrepancia. Un resultado de COMMIT desconocido requiere
+comprobar el estado desde un job nuevo antes de decidir el reintento.
+Un cierre previo mediante `CLOSE` sin solicitud de reporte conserva su
+contrato original.
+
+## Antecedentes del kit
+
 D11N está calificado en Codex Cloud release: build/Rust1.99.1,1303Rust,
 378offline (incluye17contratos SEARCH), C/CL/PostgreSQL17.11 real y tres
 reaperturas quiescentes PASS. --with-search instala SEARCH/FINDRUN y tres LF;
