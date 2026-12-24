@@ -3,6 +3,7 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Mutex;
+mod append;
 mod pages;
 use pages::PageRef;
 const MAX_EVENTS: usize = 1024;
@@ -50,7 +51,7 @@ fn event_class(event: &Event, resolved: &BTreeSet<u64>) -> &'static str {
     }
 }
 impl History {
-    fn validate(&self, id: &str, device: u64, inode: u64) -> io::Result<()> {
+    fn validate(&self, id: &str, device: u64, inode: u64) -> io::Result<append::Pending> {
         if !matches!(self.version, 1 | 2)
             || self.device != device
             || self.inode != inode
@@ -64,33 +65,15 @@ impl History {
             ));
         }
         crate::object::validate_object_name(&self.profile).map_err(invalid)?;
-        let mut pending = BTreeMap::new();
+        let mut pending = append::Pending::new();
         for (index, e) in self.events.iter().enumerate() {
-            if e.sequence != index as u64 + 1
-                || !label(&e.command)
-                || e.depth > 32
-                || e.reference == Some(0)
-            {
-                return Err(invalid("Invalid interactive history event"));
-            }
-            if let Some(code) = &e.code {
-                let start: &Event = pending
-                    .remove(&e.request)
-                    .ok_or_else(|| invalid("Orphan interactive result"))?;
-                if !label(code) || e.command != start.command || e.depth != start.depth {
-                    return Err(invalid("Interactive result differs from intent"));
-                }
-            } else if e.request != e.sequence
-                || e.reference.is_some()
-                || pending.insert(e.request, e).is_some()
-            {
-                return Err(invalid("Invalid interactive intent"));
-            }
+            e.accept(index as u64 + 1, &mut pending)?;
         }
-        Ok(())
+        Ok(pending)
     }
 }
 struct State {
+    recent: append::Recent,
     count: usize,
     poisoned: bool,
 }
@@ -115,6 +98,7 @@ impl Manager {
             inode: metadata.ino(),
             _lease: lease,
             state: Mutex::new(State {
+                recent: append::Recent::default(),
                 count: 0,
                 poisoned: false,
             }),
@@ -184,7 +168,7 @@ impl Manager {
         crate::scheduler::SessionId::try_from(id.to_string()).map_err(invalid)?;
         Ok(self.directory.join(format!("{id}.json")))
     }
-    fn read(&self, id: &str) -> io::Result<History> {
+    fn header_bytes(&self, id: &str) -> io::Result<Vec<u8>> {
         let f = fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -197,9 +181,10 @@ impl Manager {
         {
             return Err(invalid("Unsafe interactive history"));
         }
-        let mut h: History =
-            serde_json::from_slice(&crate::persistence::read_bounded(f, MAX_BYTES)?)
-                .map_err(invalid)?;
+        crate::persistence::read_bounded(f, MAX_BYTES)
+    }
+    fn read(&self, id: &str) -> io::Result<History> {
+        let mut h: History = serde_json::from_slice(&self.header_bytes(id)?).map_err(invalid)?;
         if h.events.len() > MAX_EVENTS || h.pages.len() >= MAX_PAGES {
             return Err(invalid("Interactive history active page exceeds capacity"));
         }
@@ -213,13 +198,17 @@ impl Manager {
         Ok(h)
     }
     fn write(&self, state: &mut State, h: &History) -> io::Result<()> {
-        h.validate(h.session.as_str(), self.device, self.inode)?;
+        let pending = h.validate(h.session.as_str(), self.device, self.inode)?;
+        let mut snapshots = Vec::new();
         let mut header = h.clone();
         header.pages.clear();
         let archived = h.events.len().saturating_sub(1) / MAX_EVENTS;
         for index in 0..archived {
             match pages::publish(&self.directory, h, index) {
-                Ok(reference) => header.pages.push(reference),
+                Ok((reference, data)) => {
+                    header.pages.push(reference);
+                    snapshots.push(data);
+                }
                 Err(error) => {
                     state.poisoned = true;
                     return Err(error);
@@ -228,16 +217,32 @@ impl Manager {
         }
         header.version = if archived == 0 { 1 } else { 2 };
         header.events = h.events[archived * MAX_EVENTS..].to_vec();
+        self.commit_header(state, header, snapshots, pending)
+    }
+
+    fn commit_header(
+        &self,
+        state: &mut State,
+        header: History,
+        pages: Vec<Vec<u8>>,
+        pending: append::Pending,
+    ) -> io::Result<()> {
         let bytes = serde_json::to_vec(&header).map_err(invalid)?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err(invalid("Interactive history byte capacity reached"));
         }
         if let Err(e) =
-            crate::persistence::atomic_write(&self.path(h.session.as_str())?, &bytes, 0o600)
+            crate::persistence::atomic_write(&self.path(header.session.as_str())?, &bytes, 0o600)
         {
             state.poisoned = true;
             return Err(e);
         }
+        state.recent.keep(append::Active {
+            header,
+            bytes,
+            pages,
+            pending,
+        });
         Ok(())
     }
     pub(super) fn start(&self, session: &Session) -> io::Result<()> {
@@ -286,20 +291,30 @@ impl Manager {
             .lock()
             .map_err(|_| invalid("Interactive history lock unavailable"))?;
         self.healthy(&s)?;
-        let mut h = self.read(&session.job_id)?;
+        let (mut h, working) = match s.recent.take(self, &session.job_id)? {
+            Some(active) => (active.header, Some((active.pages, active.pending))),
+            None => (self.read(&session.job_id)?, None),
+        };
         if h.uid != session.peer.uid
             || h.profile != session.context.identity.profile
             || h.closure.is_some()
         {
             return Err(invalid("Interactive log owner/session changed or closed"));
         }
-        let pending = h.events.iter().filter(|e| e.code.is_none()).count() * 2 - h.events.len();
-        if h.events.len() + pending + if response.is_none() { 2 } else { 0 } > MAX_HISTORY_EVENTS {
+        let (count, pending) = if let Some((pages, open)) = &working {
+            (pages.len() * MAX_EVENTS + h.events.len(), open.len())
+        } else {
+            (
+                h.events.len(),
+                h.events.iter().filter(|e| e.code.is_none()).count() * 2 - h.events.len(),
+            )
+        };
+        if count + pending + if response.is_none() { 2 } else { 0 } > MAX_HISTORY_EVENTS {
             return Err(invalid(
                 "Interactive history capacity reached; no command dispatched",
             ));
         }
-        let sequence = h.events.len() as u64 + 1;
+        let sequence = count as u64 + 1;
         let reference = response
             .filter(|r| r.succeeded())
             .filter(|_| matches!(command, "SNDPGMMSG" | "L400SPOOL"))
@@ -310,15 +325,22 @@ impl Manager {
                     .position(|c| c == "NUMBER")
                     .and_then(|i| t.rows.first()?.get(i)?.as_deref()?.parse().ok())
             });
-        h.events.push(Event {
+        let event = Event {
             sequence,
             request: request.unwrap_or(sequence),
             command: command.into(),
             depth: session.call_depth,
             code: response.map(|r| r.code.clone()),
             reference,
-        });
-        self.write(&mut s, &h)?;
+        };
+        if let Some((pages, mut pending)) = working {
+            event.accept(sequence, &mut pending)?;
+            h.events.push(event);
+            self.commit_header(&mut s, h, pages, pending)?;
+        } else {
+            h.events.push(event);
+            self.write(&mut s, &h)?;
+        }
         Ok(sequence)
     }
     pub(super) fn finish(&self, session: &Session, clean: bool) -> io::Result<()> {
@@ -1053,6 +1075,85 @@ mod tests {
                 reference: None,
             });
         }
+    }
+
+    #[test]
+    fn append_verifies_active_bytes_and_every_archived_page_and_recovers_from_eviction() {
+        if crate::isolated_process_test(
+            "service::interactive_log::tests::append_verifies_active_bytes_and_every_archived_page_and_recovers_from_eviction",
+        ) {
+            return;
+        }
+        let (root, manager, session) = fixture();
+        let mut history = manager.read(&session.job_id).unwrap();
+        completed(&mut history, MAX_EVENTS + 1);
+        manager
+            .write(&mut manager.state.lock().unwrap(), &history)
+            .unwrap();
+        let path = manager.path(&session.job_id).unwrap();
+        let saved = fs::read(&path).unwrap();
+        let mut different: History = serde_json::from_slice(&saved).unwrap();
+        for event in &mut different.events {
+            event.command = "SESSION".into();
+        }
+        let swapped = serde_json::to_vec(&different).unwrap();
+        fs::write(&path, &swapped).unwrap();
+        // Even a decodable alternate header cannot replace a live prefix.
+        let start = || manager.command_event(&session, "CALL", None, None);
+        assert!(manager.read(&session.job_id).is_ok());
+        assert!(start().is_err());
+        assert!(start().is_err());
+        assert_eq!(fs::read(&path).unwrap(), swapped);
+        fs::write(&path, &saved).unwrap();
+        for index in 0..2 {
+            let archive = pages::path(&manager.directory, &session.job_id, index).unwrap();
+            let bytes = fs::read(&archive).unwrap();
+            let alias = root.path().join("alternate");
+            fs::hard_link(&archive, &alias).unwrap();
+            assert!(start().is_err());
+            fs::remove_file(&alias).unwrap();
+            let mut corrupt = bytes.clone();
+            corrupt[42] ^= 1;
+            fs::write(&archive, corrupt).unwrap();
+            assert!(start().is_err());
+            assert_eq!(fs::read(&path).unwrap(), saved);
+            fs::write(&archive, bytes).unwrap();
+        }
+        let n = start().unwrap();
+        assert_eq!(n as usize, history.events.len() + 1);
+        let result = Response::status("CPF0000", "Done");
+        assert!(
+            manager
+                .command_event(&session, "OTHER", Some(n), Some(&result))
+                .is_err()
+        );
+        let m = manager
+            .command_event(&session, "CALL", Some(n), Some(&result))
+            .unwrap();
+        assert_eq!(m, n + 1);
+        assert!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .recent
+                .remove(&session.job_id)
+                .is_some()
+        );
+        assert_eq!(start().unwrap(), m + 1);
+        manager.finish(&session, false).unwrap();
+        assert!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .recent
+                .remove(&session.job_id)
+                .is_none()
+        );
+        let durable = manager.read(&session.job_id).unwrap();
+        assert_eq!(durable.events.len(), m as usize + 1);
+        assert_eq!(durable.closure, Some(false));
     }
 
     #[test]

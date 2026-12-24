@@ -32,7 +32,7 @@ fn digest(data: &[u8]) -> String {
         .collect()
 }
 
-fn path(directory: &Path, id: &str, index: usize) -> io::Result<PathBuf> {
+pub(super) fn path(directory: &Path, id: &str, index: usize) -> io::Result<PathBuf> {
     crate::scheduler::SessionId::try_from(id.to_string()).map_err(invalid)?;
     if index >= MAX_PAGES - 1 {
         return Err(invalid("Interactive history archive quota exceeded"));
@@ -59,7 +59,7 @@ fn payload(h: &History, index: usize) -> io::Result<Vec<u8>> {
     .map_err(invalid)
 }
 
-fn bytes(path: &Path) -> io::Result<Vec<u8>> {
+pub(super) fn bytes(path: &Path) -> io::Result<Vec<u8>> {
     let f = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -109,7 +109,11 @@ impl Drop for Pending {
     }
 }
 
-pub(super) fn publish(directory: &Path, h: &History, index: usize) -> io::Result<PageRef> {
+pub(super) fn publish(
+    directory: &Path,
+    h: &History,
+    index: usize,
+) -> io::Result<(PageRef, Vec<u8>)> {
     let target = path(directory, h.session.as_str(), index)?;
     let data = payload(h, index)?;
     if data.len() as u64 > MAX_BYTES {
@@ -159,9 +163,12 @@ pub(super) fn publish(directory: &Path, h: &History, index: usize) -> io::Result
         }
         Err(error) => return Err(error),
     }
-    Ok(PageRef {
-        sha256: digest(&data),
-    })
+    Ok((
+        PageRef {
+            sha256: digest(&data),
+        },
+        data,
+    ))
 }
 
 pub(super) fn verify_entry(manager: &Manager, h: &History, index: usize) -> io::Result<()> {
