@@ -1,3 +1,37 @@
+## 2026-12-24 · Auditoría de componentes
+
+Desde la raíz, con acceso a los registros oficiales, ejecutar al tomar un
+componente y al cambiar su grafo de dependencias
+
+```sh
+python3 -B scripts/dev/audit_dependency_versions.py --check-locks --output target/dependencies.json
+```
+
+El informe compara el canal estable de Rust, crates.io y la resolución en seco
+de cada lock. Una consulta fallida impide darlo por actualizado. Para los cambios,
+revisar primero las versiones mayores y sus ABI, actualizar el manifiesto y
+ejecutar `cargo update --manifest-path RUTA/Cargo.toml` en cada proyecto
+afectado. Repetir la auditoría y las pruebas con `--locked`, incluidas las
+features opcionales y las herramientas nativas. Comprobar por separado las
+imágenes por digest y los paquetes estables de la distribución.
+
+- Rust 1.100.1, 29 de 29 crates directos en su versión estable actual.
+  Los 13 locks resuelven sin actualizaciones compatibles. La dependencia
+  transitiva `generic-array` 0.14.7 queda fijada por `crypto-common` 0.1.7.
+  Cargo rechazó 0.14.9 al probar `--precise` en seco. La ruta de
+  `ratatui-termwiz` hacia `termwiz`, `sha2` 0.10 y `digest` 0.10 es opcional y
+  no se compila en la TUI. Revisar cuando cambien esos requisitos.
+- CL con Inkwell 0.11, `llvm23-1`, `llvm-sys` 231.0.6 y SDK LLVM 23.1.8
+  (`LLVM_SYS_231_PREFIX`). Para obtener el SDK y bpf-linker 0.13.0 se usa
+  `scripts/build/fetch_native_tool.sh` con `llvm` o `bpf-linker` y un destino
+  absoluto nuevo. Verifica SHA-256 y versión. El compilador estable se usa para
+  espacio de usuario. La construcción eBPF con nightly es independiente.
+- Alpine 3.25.1, Rust nativo musl 1.100.1, GnuCOBOL 3.2 y PostgreSQL 19.0.
+  La copia lógica identifica la versión principal del servidor y exige que
+  herramientas, origen y destino coincidan. Se probó también con 18.7.
+  Las imágenes de ensayos están identificadas en
+  `scripts/test/fixture_images.py` y `scripts/test/test_private_pg_lifetime.sh`.
+
 ## 2026-12-23 · Rust 1.100.1 y Aya eBPF 0.3.0
 
 El auditor `python3 -B scripts/dev/audit_dependency_versions.py` contrastó

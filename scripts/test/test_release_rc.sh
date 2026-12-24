@@ -14,7 +14,7 @@ run_rpg_artifacts() {
     python3 -B "${L400_SRC_DIR}/scripts/build/rpg_release.py" "${report_args[@]}" gate \
         --source "${L400_SRC_DIR}" --package "${RPG_TOOLCHAIN_PACKAGE}" --build-receipt "${L400_RPG_BUILD_RECEIPT}" \
         --rustc "${RPG_RUSTC_PATH}" --readelf "${L400_RPG_READELF:-/usr/bin/readelf}" \
-        --target "${TARGET_TRIPLE:-x86_64-unknown-linux-musl}"
+        --target "${RPG_TARGET_TRIPLE:-${TARGET_TRIPLE:-x86_64-unknown-linux-musl}}"
 }
 if [[ "${L400_RELEASE_GATE:-all}" == "rpg-package" ]]; then
     run_rpg_artifacts
@@ -97,7 +97,8 @@ run_dev_fast() (
         L400_TEST_CARGO="$(rustup which cargo 2>/dev/null || command -v cargo)" \
         python3 -B -m unittest test_command_schema test_dependency_version_audit \
             test_installer_selection test_installer_credentials test_installer_external_opt_in \
-            test_installed_runtime test_ci_iso_boot_protocol test_ci_iso_install_protocol \
+            test_installed_runtime test_alpine_build_inputs test_live_demo \
+            test_ci_iso_boot_protocol test_ci_iso_install_protocol \
             test_rpg_release_gate
     )
     echo "=== Cargo test gate ==="

@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn empty_program_verifies_links_and_exits_zero() {
         let (major, minor, patch) = inkwell::support::get_llvm_version();
-        assert_eq!((major, minor), (22, 1));
+        assert_eq!((major, minor), (23, 1));
         println!("Linked LLVM: {major}.{minor}.{patch}");
         let program = parse_file("PGM\nENDPGM\n").unwrap();
         let context = Context::create();

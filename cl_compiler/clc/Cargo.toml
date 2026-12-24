@@ -5,16 +5,13 @@ edition = "2024"
 description = "Linux/400 Control Language Compiler"
 
 [features]
-# Optional native LLVM backend retains its selected LLVM 22 ABI.
-# Inkwell 0.11 supports LLVM 23; native LLVM 23 preparation/adaptation is pending.
-# See docs/DEPENDENCIES.md; default userspace does not certify this backend.
-# llvm-sys discovers and links the matching SDK through LLVM_SYS_221_PREFIX.
+# llvm-sys discovers and links a matching LLVM 23.1 SDK through LLVM_SYS_231_PREFIX.
 # Userspace default does not enable this feature.
 llvm-backend = ["inkwell", "llvm-sys"]
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
-inkwell = { version = "0.11.0", features = ["llvm22-1"], optional = true }
-llvm-sys = { version = "221.1.0", features = ["prefer-dynamic", "strict-versioning"], optional = true }
+inkwell = { version = "0.11.0", features = ["llvm23-1"], optional = true }
+llvm-sys = { version = "231.0.6", features = ["prefer-dynamic", "strict-versioning"], optional = true }
 l400 = { path = "../../libl400" }
 tempfile = "3.27.0"

@@ -7,7 +7,7 @@ fn main() {
         return;
     }
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR")).join("access.bc");
-    let compiler = env::var_os("L400_BPF_CLANG").unwrap_or_else(|| "clang-21".into());
+    let compiler = env::var_os("L400_BPF_CLANG").unwrap_or_else(|| "clang-23".into());
     let status = Command::new(compiler)
         .args([
             "-target",

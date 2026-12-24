@@ -15,8 +15,8 @@ import tomllib
 SPEC = importlib.util.spec_from_file_location("rpg_package", Path(__file__).with_name("package_rpg_toolchain.py"))
 PKG = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PKG)
-TARGETS = {"x86_64-unknown-linux-musl": "/lib/ld-musl-x86_64.so.1",
-           "aarch64-unknown-linux-musl": "/lib/ld-musl-aarch64.so.1"}
+TARGETS = {f"{arch}-{vendor}-linux-musl": f"/lib/ld-musl-{arch}.so.1"
+           for arch in ("x86_64", "aarch64") for vendor in ("unknown", "alpine")}
 RECEIPT = "L400_RPG_RELEASE_V1"
 PROFILES = {"runtime": ("cargo-core.jsonl", "l400", ".rlib"),
             "frontend": ("cargo-frontend.jsonl", "l400_rpg_frontend", ".rlib"),
@@ -88,9 +88,14 @@ def artifact(messages, name, suffix):
     if profile.get("opt_level") != "3" or profile.get("debug_assertions") is not False or profile.get("test") is not False:
         raise ValueError("Cargo release opt-level3/non-test/debug-assertions-off evidence required")
     paths = [p for p in event.get("filenames", []) if p.endswith(suffix)] if suffix else [event.get("executable")]
-    if len(paths) != 1 or not paths[0] or Path(paths[0]).parent.name != "release":
+    if len(paths) != 1 or not paths[0]:
         raise ValueError("Missing unique Cargo native artifact")
-    return Path(paths[0]), profile
+    path = Path(paths[0])
+    dependency = (suffix == ".rlib" and path.parent.name == "deps" and path.parent.parent.name == "release"
+                  and re.fullmatch(rf"lib{re.escape(name)}-[0-9a-f]{{16}}\.rlib", path.name))
+    if path.parent.name != "release" and not dependency:
+        raise ValueError("Expected a release artifact from Cargo")
+    return path, profile
 
 
 def source_inputs(source):

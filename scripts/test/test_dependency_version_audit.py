@@ -17,7 +17,7 @@ SPEC.loader.exec_module(AUDIT)
 
 
 class DependencyVersionAuditTests(unittest.TestCase):
-    def audit(self, declaration="1.0.154", llvm="221.1.1"):
+    def audit(self, declaration="1.0.154", llvm="231.0.6"):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "libl400").mkdir()
@@ -29,16 +29,16 @@ class DependencyVersionAuditTests(unittest.TestCase):
             )
             (root / "cl_compiler/clc/Cargo.toml").write_text(
                 '[package]\nname="clc"\nversion="0.1.0"\n[dependencies]\n'
-                'inkwell={version="0.11.0",features=["llvm22-1"]}\n'
+                'inkwell={version="0.11.0",features=["llvm23-1"]}\n'
                 f'llvm-sys={{version="{llvm}"}}\n'
             )
             lock = ('version=4\n[[package]]\nname="serde_json"\nversion="1.0.154"\n'
                     '[[package]]\nname="inkwell"\nversion="0.11.0"\n'
-                    '[[package]]\nname="llvm-sys"\nversion="221.1.1"\n')
+                    '[[package]]\nname="llvm-sys"\nversion="231.0.6"\n')
             (root / "Cargo.lock").write_text(lock)
             (root / "cl_compiler/Cargo.lock").write_text(lock)
             (root / "rust-toolchain.toml").write_text('[toolchain]\nchannel="1.99.1"\n')
-            versions = {"serde_json": "1.0.154", "inkwell": "0.11.0", "llvm-sys": "231.0.1"}
+            versions = {"serde_json": "1.0.154", "inkwell": "0.11.0", "llvm-sys": "231.0.6"}
 
             def fetch(url):
                 if url == "https://static.rust-lang.org/dist/channel-rust-stable.toml":
@@ -80,13 +80,45 @@ class DependencyVersionAuditTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(report["unresolved"], ["serde_json"])
 
-    def test_exact_selected_llvm22_pin_retains_its_explicit_exception(self):
+    def test_obsolete_llvm_abi_is_no_longer_an_exception(self):
         code, report = self.audit("=1.0.154", "=221.1.1")
-        self.assertEqual(code, 0, report["unresolved"])
+        self.assertEqual(code, 1)
+        self.assertEqual(report["unresolved"], ["llvm-sys"])
         llvm = next(c for c in report["crates"] if c["crate"] == "llvm-sys")
         self.assertFalse(llvm["declarations_current"])
-        self.assertIn("exception", llvm)
+        self.assertNotIn("exception", llvm)
         self.assertEqual(llvm["declared"][0]["version"], "=221.1.1")
+
+    def test_standalone_target_build_alias_and_inherited_dependencies(self):
+        with tempfile.TemporaryDirectory() as temporary, contextlib.chdir(temporary):
+            for folder in ["standalone", "target/artifacts", "output/build", ".git/work"]:
+                path = Path(folder) / "Cargo.toml"
+                path.parent.mkdir(parents=True)
+                path.write_text('[workspace.dependencies]\nserde="1.0.230"\n'
+                                '[dependencies]\nserde.workspace=true\ncore.path="../core"\n'
+                                '[target.\'cfg(unix)\'.build-dependencies]\n'
+                                'alias={package="cc",version="1.15.0"}\n')
+            self.assertEqual(list(AUDIT.cargo_files()), [Path("standalone/Cargo.toml")])
+            direct = list(AUDIT.direct_dependencies(Path("standalone/Cargo.toml")))
+            self.assertEqual([(n, d["version"]) for n, d in direct],
+                             [("serde", "1.0.230"), ("cc", "1.15.0")])
+
+    def test_read_only_cargo_resolution_distinguishes_changes_limits_and_errors(self):
+        for diagnostic, success, current in [
+            ("Locking 0 packages to highest compatible versions\n"
+             "   Unchanged generic-array v0.14.7 (available: v0.14.9)", True, True),
+            ("Locking 1 package\nUpdating cc v1.0.1 -> v1.0.2", True, False),
+            ("registry unavailable", False, False),
+            ("unknown output format", True, False),
+        ]:
+            with self.subTest(diagnostic=diagnostic), mock.patch.object(AUDIT.subprocess, "run") as run:
+                run.return_value = mock.Mock(stdout="", stderr=diagnostic, returncode=0 if success else 1)
+                result = AUDIT.check_lock(Path("nested/Cargo.lock"))
+                self.assertEqual(result["current"], current)
+                self.assertIn("--dry-run", run.call_args.args[0])
+                self.assertIn("nested/Cargo.toml", run.call_args.args[0])
+                self.assertEqual(bool(result["constrained"]), "Unchanged" in diagnostic)
+                self.assertEqual(bool(result["changes"]), "Updating cc" in diagnostic)
 
 
 if __name__ == "__main__":

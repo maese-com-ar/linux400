@@ -1,3 +1,12 @@
+## 2026-12-24 · Actualización y comprobación de dependencias
+
+El auditor con `--check-locks` pasó para las 29 dependencias directas y los 13
+locks. La versión exacta de `generic-array` impuesta por el grafo opcional de
+Termwiz se revisará al cambiar sus requisitos. [Detalle](../DEPENDENCIES.md).
+Se migró CL al SDK 23.1.8 con bindings estrictos y pasaron las 157 pruebas de
+`clc` con LLVM. El gate de compilación de eBPF encontró BTF, BTF.ext y 13
+hooks. Falta demostrar su activación y persistencia en el sistema instalado.
+
 ## 2026-12-23 · Integración local sobre f971af5
 
 [Estado y reproducción](integracion-20261223.md). Primer ensayo de instalación

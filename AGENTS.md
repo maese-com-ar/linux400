@@ -56,9 +56,12 @@ with the affected component, reason, evidence and adaptation plan in
 `docs/plan/resume.md`; an exception is not a completed upgrade or accepted gate.
 Keep specialized eBPF toolchain requirements separate from userspace validation.
 Do not update unrelated host tools or operational configuration.
-Use `scripts/dev/audit_dependency_versions.py` for the official Rust/direct
-crate audit and consult `docs/DEPENDENCIES.md` for dated compatibility exceptions,
-platform-source blockers and the optional LLVM/BPF validation limits.
+When starting work on a component, run
+`python3 -B scripts/dev/audit_dependency_versions.py --check-locks --output target/dependencies.json`
+from the root. Check its external tools, images and OS packages against their
+stable upstreams too. Review Cargo's constrained versions even when the audit
+passes. Record dated evidence and outstanding exceptions in `docs/DEPENDENCIES.md`.
+Reuse a current audit for components in the same change if inputs are unchanged.
 
 Use targeted Cargo commands from the repository root. Plain `cargo build` pulls in `l400-ebpf` and may fail without the BPF toolchain.
 

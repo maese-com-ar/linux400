@@ -29,6 +29,19 @@ def messages(event):
 
 
 class ReleaseGateContracts(unittest.TestCase):
+    def test_native_alpine_targets_keep_their_exact_identity(self):
+        for arch in ('x86_64', 'aarch64'):
+            self.assertEqual(REL.TARGETS[f"{arch}-alpine-linux-musl"], f"/lib/ld-musl-{arch}.so.1")
+        self.assertNotIn("x86_64-alpine-linux-gnu", REL.TARGETS)
+
+    def test_only_the_reported_release_dependency_rlib_is_accepted(self):
+        path = "/fixture/release/deps/libprobe-0123456789abcdef.rlib"
+        self.assertEqual(REL.artifact(messages(cargo_event(path=path)), "probe", ".rlib")[0], Path(path))
+        for wrong in [path.replace("release", "debug"), path.replace("probe", "other"),
+                      path.replace("abcdef", "oops"), path.replace("/deps/", "/misc/")]:
+            with self.assertRaises(ValueError):
+                REL.artifact(messages(cargo_event(path=wrong)), "probe", ".rlib")
+
     def test_release_profile_requires_successful_unique_actual_cargo_shape(self):
         path, profile = REL.artifact(messages(cargo_event()), "probe", None)
         self.assertEqual(path, Path("/fixture/release/probe"))

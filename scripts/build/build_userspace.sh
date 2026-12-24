@@ -131,14 +131,15 @@ echo "Target : ${TARGET_TRIPLE}"
 echo "Perfil : ${PROFILE}"
 echo "Modo   : ${ARTIFACT_PROFILE}"
 
-if ! rustup target list --installed | grep -qx "${TARGET_TRIPLE}"; then
+if ! rustc -vV | grep -Fxq "host: ${TARGET_TRIPLE}" &&
+   ! rustup target list --installed | grep -Fxq "${TARGET_TRIPLE}"; then
     echo ">> Instalando target Rust ${TARGET_TRIPLE}..."
     rustup target add "${TARGET_TRIPLE}"
 fi
 
 cd "${L400_SRC_DIR}"
 
-COMMON_CARGO_ARGS=(--target "${TARGET_TRIPLE}")
+COMMON_CARGO_ARGS=(--locked --target "${TARGET_TRIPLE}")
 if [ "${PROFILE}" = "release" ]; then
     COMMON_CARGO_ARGS+=(--release)
 fi
@@ -241,7 +242,7 @@ if [ -n "${RPG_TOOLCHAIN_PACKAGE:-}" ]; then
     : "${RPG_RUSTC_PATH:?RPG_RUSTC_PATH must name the intended installed Rustc explicitly}"
     python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" stage \
         --package "${RPG_TOOLCHAIN_PACKAGE}" --destination "${USERSPACE_DIR}/rpg" \
-        --target "${TARGET_TRIPLE}"
+        --target "${RPG_TARGET_TRIPLE:-${TARGET_TRIPLE}}"
     python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" candidate \
         --package "${USERSPACE_DIR}/rpg" --prefix /opt/l400/rpg \
         --rustc-path "${RPG_RUSTC_PATH}" --output "${USERSPACE_DIR}/rpg-toolchain.candidate.json"
@@ -258,7 +259,7 @@ if [ "${BUILD_EBPF}" = "1" ]; then
     BPF_TOOLCHAIN="${BPF_TOOLCHAIN:-nightly}"
     EBPF_LOG="${LOG_DIR}/l400-ebpf.log"
     if run_ebpf_build "${EBPF_LOG}" \
-        cargo "+${BPF_TOOLCHAIN}" build -Z build-std=core \
+        cargo "+${BPF_TOOLCHAIN}" build --locked -Z build-std=core \
             --manifest-path "${L400_SRC_DIR}/l400-ebpf/Cargo.toml" \
             --target bpfel-unknown-none --release; then
         copy_required \
