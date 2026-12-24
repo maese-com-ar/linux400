@@ -225,7 +225,7 @@ fi
 echo """ + "a" * 40 + "\n")
         git.chmod(0o755)
         for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py", "test_installed_kernel.py",
-                       "system_image_probe.py"):
+                       "system_image_probe.py", "installed_ptf_probe.py"):
             shutil.copyfile(Path(__file__).with_name(script), source / "scripts/test" / script)
         gate = source / "scripts/test/test_release_rc.sh"
         gate.write_text(r'''#!/bin/bash
@@ -283,6 +283,20 @@ for phase in ['save', 'restore']:
     (logs / f'{phase}.log').write_text(checks[phase] + 'L400-IMAGE-OK ' + json.dumps(entry) + '\n')
 (logs / 'recovered-boot.log').write_text('AABBCCDDEEFF 001122334455\n')
 restore['logs'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in logs.glob('*.log')}
+logs = directory / 'maintenance'
+logs.mkdir()
+ptf = report['maintenance'] = dict(original_sha256=restore['original_sha256'],
+    operator_sha256=hashlib.sha256(helper.with_name('installed_ptf_probe.py').read_bytes()).hexdigest())
+ptf['interrupt'] = dict(uuid=str(uuid.uuid4()), phase='interrupt')
+(logs / 'interrupt.log').write_text('PASS untrusted signer, bad signature and incompatible prerequisite rejected\n'
+                                    'L400-PTF-POWER-LOSS\n')
+for phase in ['interrupt', 'schedule', 'remove']:
+    (logs / (phase + '-boot.log')).write_text('AABBCCDDEEFF 001122334455\n')
+for phase, event in [('schedule', 'RECOVER-APYPTF'), ('remove', 'COMMIT-APYPTF'), ('verify', 'COMMIT-RMVPTF')]:
+    entry = ptf[phase] = dict(uuid=str(uuid.uuid4()), phase=phase, last_event=event, base='0.2.0',
+        version='0.2.1' if phase == 'remove' else '0.2.0', active=['PTFVERIFY'] if phase == 'remove' else [])
+    (logs / (phase + '.log')).write_text('L400-PTF-OK ' + json.dumps(entry) + '\n')
+ptf['logs'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in logs.glob('*.log')}
 receipt.write_text(json.dumps(report, separators=(',', ':')) + '\n')
 CLIENT
     case "${FAKE_DEFECT:-}" in
@@ -292,6 +306,8 @@ CLIENT
         lost-recovery) rm "$evidence/recovery/restore.log" ;;
         changed-disk) echo altered >> "$evidence/guest.qcow2" ;;
         changed-recovery) echo altered >> "$evidence/recovery/recovered-boot.log" ;;
+        missing-ptf) rm "$evidence/maintenance/interrupt.log" ;;
+        changed-ptf) echo altered >> "$evidence/maintenance/remove-boot.log" ;;
         missing) rm "$evidence/summary.json" ;;
         interrupted) sed -i 's/,"retrieve"//' "$evidence/summary.json" ;;
         altered) echo changed >> "$L400_RC_ISO_PATH" ;;
@@ -387,7 +403,7 @@ exit "${FAKE_GATE_STATUS:-0}"
     def test_altered_iso_or_incomplete_install_receipt_never_qualifies(self):
         for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
                        "duplicate-marker", "wrong-report", "missing-ssh", "changed-ssh", "wrong-key", "reused-job",
-                       "lost-recovery", "changed-disk", "changed-recovery"):
+                       "lost-recovery", "changed-disk", "changed-recovery", "missing-ptf", "changed-ptf"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 result = self.run_wrapper(self.environment(root, FAKE_DEFECT=defect))

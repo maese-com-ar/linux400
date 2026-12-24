@@ -26,13 +26,13 @@ poweroff -f
 """
 
 
-def layer(stage, ticket, phase):
+def layer(stage, ticket, phase, operator=PROBE):
     probe = stage / 'probe'
     probe.mkdir(exist_ok=True)
     (probe / 'uuid').write_text(ticket)
     (probe / 'phase').write_text(phase)
-    shutil.copyfile(PROBE, probe / PROBE.name)
-    for name, script in [('init', SHIM), ('launch', LAUNCH)]:
+    shutil.copyfile(operator, probe / operator.name)
+    for name, script in [('init', SHIM), ('launch', LAUNCH.replace(PROBE.name, operator.name))]:
         path = probe / name
         path.write_text(script)
         path.chmod(0o755)

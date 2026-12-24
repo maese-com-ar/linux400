@@ -46,9 +46,10 @@ def provision():
     marker.write_text("install\n")
     for name in ["var/lib", "etc", "opt/l400"]:
         (STAGE / name).mkdir(parents=True)
-    for name in ["live-demo-toolchain.json", "rpg-toolchain.candidate.json"]:
+    for name in ["live-demo-toolchain.json", "rpg-toolchain.candidate.json", "base-version", "profile"]:
         source = Path("/opt/l400", name)
         shutil.copy2(source, STAGE / source.relative_to("/"))
+    shutil.copytree(BIN, STAGE / 'opt/l400/bin', symlinks=True)
     subprocess.run(["python3", "-I", "/opt/l400/scripts/runtime/l400_installed_database.py",
                     "provision", STAGE], check=True, timeout=180)
     for name in ["etc/l400", "var/lib/l400"]:

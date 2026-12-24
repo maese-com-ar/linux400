@@ -157,6 +157,9 @@ def provision(root, account):
             raise RuntimeError('Invalid RPG toolchain fragment')
         tools.update(fragment)
     write_config(config / 'toolchain.json', json.dumps(tools, sort_keys=True) + '\n')
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import l400_maintenance
+    l400_maintenance.Maintenance(root).initialize(read_config(toolkit / 'base-version', False).strip())
 
 
 def request_stop(_signal, _frame):
@@ -168,6 +171,7 @@ def supervise(account):
     # Only load the system-owned siblings, never the caller's working directory.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import l400_installed_access
+    import l400_maintenance
     config = Path('/') / ETC
     check_directory(config)
     if ((RUN / 'boot-mode').read_text().strip() != 'installed'
@@ -175,6 +179,7 @@ def supervise(account):
             or read_config(config / 'database.conf') != CONFIG):
         raise RuntimeError('Invalid installed configuration')
     read_config(config / 'toolchain.json')
+    l400_maintenance.installed()
     expected = read_config(config / 'postgres.id')
     group = grp.getgrnam('l400users').gr_gid
     if group == 0:
@@ -211,6 +216,7 @@ def supervise(account):
                     if not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o007:
                         raise RuntimeError('Invalid installed runtime socket')
                     if stat.S_IMODE(info.st_mode) == 0o660:
+                        l400_maintenance.installed(confirm=True)
                         os.chown(endpoint, 0, group, follow_symlinks=False)
                         published = True
                         listener = l400_installed_access.start()

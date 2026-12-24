@@ -63,6 +63,11 @@ def check_policy(path, fingerprint):
         if meta.st_uid not in (0, os.geteuid()) or meta.st_mode & 0o022:
             raise ValueError("Trust policy must be operator-owned and protected against writes")
         raw = stream.read(16 * 1024 + 1)
+    return authorize(raw, fingerprint)
+
+
+def authorize(raw, fingerprint):
+    """Match exactly one locally managed allow entry, never a package hint."""
     lines = raw.decode("ascii").splitlines()
     if not lines or lines[0] != "L400-PTF-TRUST-V1" or len(lines) > 129:
         raise ValueError("Invalid or oversized trust policy")
@@ -103,6 +108,13 @@ def validate(validator, archive, digest):
         raise ValueError("Unexpected staging receipt or archive digest mismatch")
 
 
+def authenticate(validator, archive, message, digest, detached, key):
+    """Verify only private snapshots. Return before the caller can consume any member."""
+    run([OPENSSL, "pkeyutl", "-rawin", "-inkey", "/proc/self/fd/0", "-keyform", "PEM",
+         "-in", message, "-verify", "-pubin", "-sigfile", detached], "Ed25519 verification failed", key)
+    validate(validator, archive, digest)
+
+
 def publish(path, signature):
     parent = path.parent.lstat()
     if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
@@ -120,7 +132,7 @@ def process(args):
     with tempfile.TemporaryDirectory(prefix="l400-ptf-") as directory:
         archive, message, detached = (Path(directory) / name for name in ("archive", "message", "sig"))
         digest = snapshot(args.archive, archive, message)
-        pkey = [OPENSSL, "pkeyutl", "-rawin", "-inkey", "/dev/stdin", "-keyform", "PEM", "-in", message]
+        pkey = [OPENSSL, "pkeyutl", "-rawin", "-inkey", "/proc/self/fd/0", "-keyform", "PEM", "-in", message]
         if signing:
             validate(args.validator, archive, digest)
             key, fingerprint = load_key(args.private_key, True)
@@ -138,8 +150,7 @@ def process(args):
             key, fingerprint = load_key(args.public_key, False)
             if args.trust_policy is not None:
                 policy = " policy_sha256=" + check_policy(args.trust_policy, fingerprint)
-            run([*pkey, "-verify", "-pubin", "-sigfile", detached], "Ed25519 verification failed", key)
-            validate(args.validator, archive, digest)
+            authenticate(args.validator, archive, message, digest, detached, key)
             state = "VERIFIED"
     print(f"PTF staging v1 signature={state} archive_sha256={digest} "
           f"public_key_sha256={fingerprint}{policy} application=NOT_AUTHORIZED")

@@ -1,11 +1,60 @@
 # Formato PTF y estado de mantenimiento
 
-El creador produce **staging sin firma** para revisión. Una herramienta offline
-permite firmar el archivo y comprobar la firma con una clave pública explícita.
-La distribución de confianza y revocaciones, carga, aplicación, reversión, recuperación
-e inventario instalado siguen pendientes en R14/F09–F13.
+El creador produce **staging sin firma** para revisión. La firma se realiza en
+una estación independiente. El instalador registra la versión de `libl400`, el
+perfil, la arquitectura y las huellas de los ejecutables. Las instalaciones
+con este inventario admiten mantenimiento firmado desde rescate.
 Ver [D13A](architecture/D13A-ptf-package-construction.md) y el
 [plan maestro](plan/implementation_plan.md#f09--backup-restore-migraciones-y-ptfs).
+
+## Operación en el sistema instalado
+
+1. Guardar y [verificar una copia del disco](BACKUP_RESTORE.md). Apagar el
+   equipo con `PWRDWNSYS`. Arrancar su medio de confianza en modo de rescate
+   y entrar en la opción 6. `DSPPTF` muestra el nivel confirmado, las claves
+   permitidas o revocadas, el paquete cargado, las operaciones pendientes y
+   los últimos eventos. La consulta monta la raíz en sólo lectura.
+2. Obtener por un canal independiente la huella SHA-256 de la clave pública
+   Ed25519 codificada en DER. Compararla y registrarla con `TRUST`. Se parte
+   de una lista vacía. `REVOKE` es permanente para esa huella y cancela cargas
+   y aplicaciones diferidas de esa clave. En una rotación, verificar y
+   registrar la nueva clave por el mismo procedimiento.
+3. Preparar un volumen ext4 separado, etiqueta `L400PTF`. En su raíz colocar
+   `package.tar.gz`, `signature` y `public.pem`. La clave privada permanece
+   en la estación de firma. `LODPTF` compara la clave con la lista local,
+   valida la firma y el archivo completo, después comprueba versión, destinos,
+   modos y ELF. No ejecuta código del paquete. Hay una sola carga pendiente.
+4. Revisar con `DSPPTF`. Elegir `APYPTF`, el identificador y `AHORA` para
+   preparar los archivos en frío, o `IPL` para diferirlos al próximo inicio.
+   Para retirar el nivel superior usar `RMVPTF`. Hay que confirmar disco,
+   acción, identificador y momento. `CANCEL` cancela un pedido diferido o
+   recupera los archivos previos a un cambio sin confirmar.
+5. Arrancar desde disco. Se comprueban archivos y servicios antes de confirmar
+   el nivel. Un corte entre reemplazos revierte al último nivel confirmado.
+   Si el inicio de prueba falla antes de la confirmación, el siguiente IPL
+   recupera el nivel anterior. Ante un archivo de contenido desconocido, se
+   bloquea el inicio del servicio y se debe revisar la copia de recuperación.
+
+El inventario privado reside en `/var/lib/l400/maintenance`. Se sincronizan
+originales, intención, reemplazos y directorios. La operación sólo modifica
+archivos regulares previamente inventariados. Cada versión requiere exactamente
+su predecesora, con parche creciente y la misma versión mayor y menor. El
+identificador empieza con letra mayúscula y contiene hasta 32 letras mayúsculas,
+dígitos o guiones bajos. Se aceptan hasta 128 niveles y 64 MiB por paquete y
+por conjunto expandido. Los destinos se enumeran en
+[`l400_ptf_payload.py`](../scripts/runtime/l400_ptf_payload.py). Son rutas
+reales bajo `/opt/l400/bin`, modo 0755. En full el loader y
+`/opt/l400/hooks/l400-ebpf` (0644) se incluyen juntos. La validación de ELF
+controla arquitectura, intérprete y segmentos. El firmante sigue siendo
+responsable de la compatibilidad funcional.
+
+Este canal no modifica el núcleo Linux, el arranque, el verificador, los
+usuarios o los esquemas de datos. Los cambios que los requieran necesitan
+un procedimiento separado de migración y restauración. Una instalación
+anterior sin inventario no se adopta silenciosamente. No se reactivaron
+instaladores de paquetes sin firma, scripts de paquetes ni el servidor HTTP.
+
+## Antecedentes de la revisión de staging
 
 [D13B](architecture/D13B-ptf-staging-integrity.md) añade inspección readonly del
 staging canónico con `l400-ptf-create --verify-staging ARCHIVE`. Comprueba
@@ -131,8 +180,7 @@ El límite de entrada es 513 MiB. Se necesitan dos copias temporales del tamaño
 del archivo más el prefijo y memoria suficiente para la operación de una sola
 vez de [OpenSSL pkeyutl](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/).
 La identificación de la clave sigue [RFC 8410](https://www.rfc-editor.org/rfc/rfc8410.html).
-Quedan pendientes la autorización de destinos, la actualización segura de la lista y
-la comprobación de la versión instalada.
+La verificación en esta estación no concede autorización de instalación.
 El inventario y la TUI conservan su revisión de integridad independiente.
 
 La prueba genera claves sintéticas en un directorio temporal y usa el creador
@@ -141,17 +189,12 @@ y verificador reales. Se ejecuta con
 
 ## Contratos que siguen abiertos
 
-- Integración de la firma con autoridades, revisión de destinos, distribución
-  de claves de confianza, rotación y revocación.
-- Verificación estricta antes de scripts, destinos o cualquier modificación;
-  versiones, dependencias, perfiles, espacio y destinos permitidos por autoridad.
-- LODPTF/APYPTF/RMVPTF/DSPPTF operacionales, revisión/inventario y auditoría con
-  estados observables; mantenimiento inmediato/diferido al IPL.
-- Apply atómico o recuperable, rollback compatible con datos/migraciones y cortes
-  en cada etapa; pre/post scripts sólo dentro de un contrato autorizado.
+- Distribución central de claves y administración delegada en línea.
+- Migraciones entre versiones mayores o menores, dependencias ajenas a la
+  cadena lineal de parches y cambios de núcleo o datos.
 - SERVICE local/remoto con transporte y validación apropiados. El servidor HTTP
   prototipo no valida firmas/checksums ni acredita distribución de confianza.
-- Instalación, reboot/rescate y aceptación independiente de mantenimiento.
+- Aceptación independiente de mantenimiento con operadores humanos.
 
 Estos requisitos son originales y no se trasladan a v2. Tapes permanecen fuera
 del subconjunto SERVICE acordado. Los paths históricos de caché/backup/auditoría

@@ -128,8 +128,9 @@ case "${boot_mode}" in
         echo "  3) Upgrade check"
         echo "  4) Guardar, verificar o restaurar el sistema"
         echo "  5) Shell"
+        echo "  6) Mantenimiento PTF firmado"
         echo ""
-        printf "Seleccione una opción [1-5]: "
+        printf "Seleccione una opción [1-6]: "
         read -r rescue_option
 
         case "${rescue_option}" in
@@ -177,9 +178,16 @@ case "${boot_mode}" in
                 read -r
                 exec /usr/local/bin/l400-session
                 ;;
-            5|*)
+            6)
+                /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_service_ptf.py || true
+                echo "Presione Enter para continuar..."
+                read -r
+                exec /usr/local/bin/l400-session
+                ;;
+            5)
                 exec "${fallback_shell}"
                 ;;
+            *) exec /usr/local/bin/l400-session ;;
         esac
         ;;
 esac

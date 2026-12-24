@@ -360,11 +360,15 @@ install_userspace() {
     chmod 600 "${ROOTFS_DIR}/opt/l400/live-demo-toolchain.json"
     stage_optional_rpg_toolchain
     cp "${USERSPACE_DIR}/profile" "${ROOTFS_DIR}/opt/l400/profile"
+    python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["package"]["version"])' \
+        "${L400_SRC_DIR}/libl400/Cargo.toml" > "${ROOTFS_DIR}/opt/l400/base-version"
+    chmod 644 "${ROOTFS_DIR}/opt/l400/"{profile,base-version}
     cp "${RUNTIME_DIR}/l400_live_demo.py" "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
     chmod +x "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
 
     for binary in "${ROOTFS_USERSPACE_BINARIES[@]}"; do
         cp "${USERSPACE_DIR}/bin/${binary}" "${ROOTFS_DIR}/opt/l400/bin/"
+        chmod 755 "${ROOTFS_DIR}/opt/l400/bin/${binary}"
     done
     cp "${USERSPACE_DIR}/include/l400_runtime.h" "${ROOTFS_DIR}/usr/include/"
     cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/include/"
@@ -376,6 +380,7 @@ install_userspace() {
 
     if [ -f "${USERSPACE_DIR}/hooks/l400-ebpf" ]; then
         cp "${USERSPACE_DIR}/hooks/l400-ebpf" "${ROOTFS_DIR}/opt/l400/hooks/"
+        chmod 644 "${ROOTFS_DIR}/opt/l400/hooks/l400-ebpf"
     fi
 
     cp "${RUNTIME_DIR}/l400-session.sh" "${ROOTFS_DIR}/usr/local/bin/l400-session"

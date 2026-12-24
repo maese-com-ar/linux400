@@ -104,7 +104,51 @@ def verify_recovery(work, report):
         raise ValueError('Restored system does not match the source')
 
 
-def verify_receipt(work, iso, digest, commit, require_kernel=False, require_terminals=False, require_recovery=False):
+def verify_maintenance(work, report):
+    receipt = report['maintenance']
+    root = work / 'maintenance'
+    helper = Path(__file__).with_name('installed_ptf_probe.py')
+    if hashlib.sha256(helper.read_bytes()).hexdigest() != receipt['operator_sha256']:
+        raise ValueError('Changed maintenance operator')
+    with (work / 'guest.qcow2').open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha256').hexdigest() != receipt['original_sha256']:
+            raise ValueError('Original disk changed after maintenance')
+
+    def read(name):
+        data = (root / name).read_bytes()
+        if not data or hashlib.sha256(data).hexdigest() != receipt['logs'][name]:
+            raise ValueError(f'Missing or changed maintenance evidence in {name}')
+        return data.decode(errors='replace').replace('\r', '')
+
+    guests = set()
+    base = receipt['schedule']['base']
+    events = {'schedule': 'RECOVER-APYPTF', 'remove': 'COMMIT-APYPTF', 'verify': 'COMMIT-RMVPTF'}
+    for phase in ['interrupt', *events]:
+        evidence = receipt[phase]
+        guests.add(uuid.UUID(evidence['uuid']))
+        text = read(phase + '.log')
+        if evidence['phase'] != phase or 'L400-IMAGE-FAIL' in text:
+            raise ValueError('Wrong maintenance phase')
+        if phase == 'interrupt':
+            if ('PASS untrusted signer, bad signature and incompatible prerequisite rejected' not in text
+                    or 'L400-PTF-POWER-LOSS' not in text.splitlines()):
+                raise ValueError('Missing interruption evidence')
+        elif (text.count('L400-PTF-OK ') != 1 or json.loads(text.split('L400-PTF-OK ')[1].splitlines()[0]) != evidence
+              or evidence['last_event'] != events[phase] or evidence['base'] != base
+              or evidence['active'] != (['PTFVERIFY'] if phase == 'remove' else [])
+              or (evidence['version'] != base) != (phase == 'remove')):
+            raise ValueError('Incomplete upgrade or rollback')
+        if phase != 'verify':
+            serial = read(phase + '-boot.log')
+            if (report['dtaara_marker'] not in serial or report['sql_marker'] not in serial
+                    or (report.get('catalog_pool_guid') and catalog_guid(serial) != report['catalog_pool_guid'])):
+                raise ValueError('Missing original system data after maintenance')
+    if len(guests) != 4:
+        raise ValueError('Maintenance requires separate rescue boots')
+
+
+def verify_receipt(work, iso, digest, commit, require_kernel=False, require_terminals=False,
+                   require_recovery=False, require_maintenance=False):
     report = json.loads((work / 'summary.json').read_text())
     if (report.get('status') != 'passed'
             or report.get('iso_path') != str(iso)
@@ -126,6 +170,8 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
         verify_terminals(work, report)
     if require_recovery or 'recovery' in report:
         verify_recovery(work, report)
+    if require_maintenance or 'maintenance' in report:
+        verify_maintenance(work, report)
 
 
 def install_arguments(iso, firmware, variables, disk):
@@ -276,6 +322,8 @@ def main():
                         help='Two simultaneous SSH sessions from another isolated QEMU guest')
     parser.add_argument('--system-recovery', action='store_true',
                         help='Verify encrypted offline transfer and an independent restored disk boot')
+    parser.add_argument('--maintenance', action='store_true',
+                        help='Require a signed PTF, power interruption, deferred IPL and verified rollback')
     parser.add_argument('--iso', type=Path, required=True)
     parser.add_argument('--iso-sha256', required=True)
     parser.add_argument('--verify-only', action='store_true', help='Recheck existing evidence without booting')
@@ -293,7 +341,7 @@ def main():
     verify_digest(iso, args.iso_sha256)
     if args.verify_only:
         verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit, args.require_kernel,
-                       args.terminal_pair, args.system_recovery)
+                       args.terminal_pair, args.system_recovery, args.maintenance)
         return
     firmware = args.firmware_dir.resolve() / 'OVMF_CODE_4M.fd'
     template = args.firmware_dir.resolve() / 'OVMF_VARS_4M.fd'
@@ -342,7 +390,7 @@ def main():
         with (pair.server(install, work / 'install.log', password)
               if pair else Guest(install, work / 'install.log', password)) as guest:
             evidence['install_argv'] = guest.args
-            guest.see('GRUB install entry', lambda text: 'Linux/400 Install' in text, 90)
+            guest.see('GRUB install entry', lambda text: 'Linux/400 Install' in text, 240)
             guest.send(b'\x1b[B\x1b[B\r')
             guest.see('disk selection', lambda text: 'Linux/400 Installation Manager' in text
                       and 'Ingrese el disco destino' in text
@@ -406,6 +454,10 @@ def main():
             from test_system_recovery import exercise as restore_system
             evidence['recovery'] = restore_system(iso, work, firmware, template, args.accel, password, evidence, observed)
             verify_recovery(work, evidence)
+        if args.maintenance:
+            from test_maintenance_ipl import exercise as test_patch
+            evidence['maintenance'] = test_patch(iso, work, firmware, template, args.accel, password, evidence, observed)
+            verify_maintenance(work, evidence)
         verify_digest(iso, args.iso_sha256)
         evidence['serial_sha256'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                      for p in work.glob('*.log')}

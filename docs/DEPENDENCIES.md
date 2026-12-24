@@ -41,6 +41,17 @@ imágenes por digest y los paquetes estables de la distribución.
   herramientas, origen y destino coincidan. Se probó también con 18.7.
   Las imágenes de ensayos están identificadas en
   `scripts/test/fixture_images.py` y `scripts/test/test_private_pg_lifetime.sh`.
+- En la imagen se verificaron las revisiones ofrecidas en la rama estable
+  Alpine 3.25 para [Python 3.14.11](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/python3),
+  [OpenSSL 3.5.10](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/openssl),
+  [zlib 1.4](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/zlib),
+  [util-linux 2.42.4-r3](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/util-linux)
+  y e2fsprogs 1.47.4. En una compilación local aislada se verificaron los
+  SHA-256 oficiales de [Python 3.15.3](https://www.python.org/downloads/release/python-3153/)
+  y [OpenSSL 4.1.1](https://github.com/openssl/openssl/releases/tag/openssl-4.1.1).
+  Pasaron las 17 pruebas de mantenimiento y formato de imagen con esas dos
+  versiones. La imagen conserva la ABI de Python y libcrypto de su rama
+  firmada. Verificar el salto al cambiar la base de distribución.
 - La recuperación usa [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0)
   y `age-keygen` del mismo [paquete estable de Alpine](https://pkgs.alpinelinux.org/package/v3.25/community/x86_64/age).
   Se verificaron el paquete con el índice firmado, la versión del ejecutable y
