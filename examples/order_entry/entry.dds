@@ -1,0 +1,70 @@
+     A          R ENTER
+     A                                      CA03(03 'Exit')
+     A                                      CA12(12 'Cancel')
+     A                                  1  1'ORDAPP'
+     A                                  1 32'Enter a new order'
+     A                                  3  1'Order . . .'
+     A            OID           10A  I  3 14
+     A                                  3 28'Customer . .'
+     A            CID           10A  I  3 42
+     A                                  5  1'Item'
+     A                                  5 13'Description'
+     A                                  5 42'Price'
+     A                                  5 52'Available'
+     A                                  5 67'Quantity'
+     A                                 20  1'Tab to Quantity. Move with Up/Down. Leave blank to skip an item.'
+     A                                 21  1'Enter whole units on up to 8 items per order.'
+     A                                 23  1'Enter=Review    F1=Help    F3=Exit    F12=Cancel    PgUp/PgDn=More'
+     A          R ITEM
+     A            SKU           10A  O  1  1
+     A            ITEM          24A  O  1 13
+     A            PRICE          8S 2O  1 38
+     A            STOCK         10S 0O  1 51
+     A            QTY           10A  I  1 67
+     A          R ENTERW
+     A                                      CA03(03 'Exit')
+     A                                      CA12(12 'Cancel')
+     A                                  1  1'ORDAPP'
+     A                                  1 32'Enter a new order'
+     A                                  3  1'Order . . .'
+     A            OID           10A  I  3 14
+     A                                  3 28'Customer . .'
+     A            CID           10A  I  3 42
+     A                                  5  1'Item'
+     A                                  5 13'Description'
+     A                                  5 82'Price'
+     A                                  5 92'Available'
+     A                                  5107'Quantity'
+     A                                 23  1'Tab to Quantity. Move with Up/Down. Leave blank to skip an item.'
+     A                                 24  1'Enter whole units on up to 8 items per order.'
+     A                                 26  1'Enter=Review    F1=Help    F3=Exit    F12=Cancel    PgUp/PgDn=More'
+     A          R ITEMW
+     A            SKU           10A  O  1  1
+     A            ITEM          64A  O  1 13
+     A            PRICE          8S 2O  1 78
+     A            STOCK         10S 0O  1 91
+     A            QTY           10A  I  1107
+     A          R REVIEW
+     A                                      CA03(03 'Exit')
+     A                                      CA12(12 'Cancel')
+     A                                  1  1'ORDAPP'
+     A                                  1 31'Review order'
+     A                                  3  1'Order . . .'
+     A            OID           10A  O  3 14
+     A                                  3 28'Customer . .'
+     A            CID           10A  O  3 42
+     A                                  5  1'Item'
+     A                                  5 22'Quantity'
+     A                                  5 38'Price'
+     A                                  5 61'Amount'
+     A                                 16 36'Total'
+     A            NET           18S 2O 16 47
+     A                                 19  1'Confirm to save this order and deduct its quantities from stock.'
+     A                                 21  1'Confirm (Y)'
+     A            CONFIRM        1A  I 21 14
+     A                                 23  1'Enter=Save    F1=Help    F3=Exit    F12=Cancel'
+     A          R LINE
+     A            SKU           10A  O  1  1
+     A            QTY           10S 0O  1 19
+     A            PRICE          8S 2O  1 33
+     A            AMOUNT        18S 2O  1 47

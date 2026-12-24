@@ -124,6 +124,13 @@ class OrderEntryContract(unittest.TestCase):
     def test_create_commits_header_detail_stock_and_movement_in_one_owned_unit(self):
         self.queue(scenario()); self.run_entry()
 
+    def test_display_quote_is_checked_while_article_is_locked(self):
+        self.queue(scenario())
+        self.run_entry(('O1', 'C1', '0', 'NUT:2@1.25'))
+
+    def test_changed_display_price_rolls_back_before_header_insert(self):
+        self.fail_at('article:NUT', args=('O1', 'C1', '0', 'NUT:2@1.24'))
+
     def test_edit_uses_revision_and_current_article_price(self):
         self.queue(scenario(new=[('NUT',3)], old=[('NUT',2,'1.25')], rev=1, cid='C2', prices={'NUT':'1.50'}, balances={'NUT':97}))
         self.run_entry(('O1','C2','1','NUT:3'))
@@ -223,6 +230,8 @@ class OrderEntryContract(unittest.TestCase):
                ('O1','C1','0','NUT:1,'),('O1','C1','0','NUT:1,,TAPE:2'),
                ('O1','C1','0',','.join(f'S{i}:1' for i in range(9))),('O1','C1','2147483647','NUT:1'),
                ("O1'",'C1','0','NUT:1'),('o1','C1','0','NUT:1'),('O1','C1','0','NUT:1:2')]
+        cases += [('O1','C1','0','NUT:1@' + value) for value in
+                  ['', '1.2', '-1.00', '01.00', '1000000.00', '1.00@0.00', '1.00:1', "1.00'"]]
         for args in cases:
             with self.subTest(args=args):
                 self.c.mock_reset();self.run_entry(args,6);self.assertEqual(self.c.mock_remaining(),0);self.assertEqual(self.c.mock_error(),b'')

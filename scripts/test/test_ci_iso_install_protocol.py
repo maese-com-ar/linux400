@@ -51,6 +51,34 @@ class SerialFixture:
 
 
 class InstallationProtocolTests(unittest.TestCase):
+    def test_console_receipt_depends_on_order_total_and_private_disk_overlay(self):
+        from installed_console_probe import LOG, steps, verify
+        oid = 'QA' + SQL_MARKER[:8]
+        positions = []
+        trace = ''
+        for _, title, value in steps(oid):
+            trace += f'\x1b[2J\x1b[H{title}\r\n{value}'
+            positions.append(len(trace))
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            drive = 'if=virtio,format=qcow2,file=guest.qcow2'
+            argv = ['-nic', 'none', '-drive', drive]
+            console = dict(oid=oid, positions=positions, original_disk='b' * 64,
+                           argv=[*argv[:-1], drive + ',snapshot=on'])
+            receipt = dict(console=console, sql_marker=SQL_MARKER, disk_only_argv=argv,
+                           serial_sha256={LOG: hashlib.sha256(trace.encode()).hexdigest()})
+            (work / LOG).write_bytes(trace.encode())
+            verify(work, receipt)
+            with self.assertRaises(ValueError):
+                verify(work, dict(receipt, console=dict(console, argv=argv)))
+            with self.assertRaises(ValueError):
+                verify(work, dict(receipt, console=dict(console, positions=positions[:-1])))
+            wrong = trace.replace('Net 3.20', 'Net 0.00')
+            (work / LOG).write_bytes(wrong.encode())
+            receipt['serial_sha256'][LOG] = hashlib.sha256(wrong.encode()).hexdigest()
+            with self.assertRaises(ValueError):
+                verify(work, receipt)
+
     def test_read_preserves_utf8_across_arbitrary_serial_boundaries(self):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch('test_ci_iso_install.subprocess.Popen'), \

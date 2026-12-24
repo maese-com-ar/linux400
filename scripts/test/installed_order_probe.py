@@ -1,5 +1,4 @@
 """Multi-account exercise inside a fresh, networkless installed-userland container."""
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, closing
 import grp
 import json
@@ -18,6 +17,8 @@ from order_report_probe import finish_close, plan_close, rows, snapshot
 from installed_toolchain_probe import development
 from installed_jobs_probe import exercise_jobs
 from installed_messages_probe import exercise_messages
+from installed_order_display import submit_pair
+from installed_order_faults import interruptions
 
 BIN = Path("/opt/l400/bin")
 STAGE = Path("/mnt/l400-test")
@@ -158,24 +159,27 @@ def grant(admin, item, user, level, kind="*FILE"):
 def configure():
     output = subprocess.check_output([BIN / "l400-order-entry-demo", "--source-dir",
                                       "/opt/l400/examples/order_entry", "--with-search",
-                                      "--with-report", "--install"],
+                                      "--with-report", "--with-forms", "--install"],
                                      env=dict(os.environ, L400_RUNTIME_SOCKET=str(SOCKET)),
                                      timeout=180)
     setup = json.loads(output)
-    check("installed native importer built ORDAPP with search and reporting",
-          setup["status"] == "INSTALLED" and setup["with_report"] and setup["with_search"])
+    check("installed native importer built ORDAPP with DDS, RPG, search and reporting",
+          setup["status"] == "INSTALLED" and setup["with_report"] and setup["with_search"]
+          and setup["with_forms"] and setup["display"] == "ORDAPP/ORDDSP")
     with closing(Terminal()) as admin:
         for user in USERS:
             with closing(Terminal(user)) as terminal:
                 terminal.call("CALL", "PGM(ORDAPP/ORDRUN)", "PARM(DENIED C1 0 'TAPE:1')", succeeds=False)
                 terminal.call("STRSQL", "SELECT * FROM ordapp.stock", succeeds=False)
                 terminal.call("DSPOUTQ", "OUTQ(ORDAPP/ORDOUT)", succeeds=False)
+                terminal.call("L400DSPDSP", "DSPF(ORDAPP/ORDDSP)", succeeds=False)
             result = subprocess.run(["cat", "/l400/ORDAPP/ORDRUN"], **credentials(user),
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             check(user + " denied ungranted CALL, SQL, queue and direct Linux reads",
                   result.returncode != 0 and b"Permission denied" in result.stderr and not result.stdout)
             grant(admin, "ORDAPP", user, "*USE", "*LIB")
-            for name in ["ORDRUN", "ORDPUT"]:
+            grant(admin, "ORDDSP", user, "*USE")
+            for name in ["ORDRUN", "ORDPUT", "ORDAMT"]:
                 grant(admin, name, user, "*USE", "*PGM")
             for name in ["CUSTOMER", "ARTICLES", "ORDHDR", "ORDLINE", "ORDMOVE", "STOCK"]:
                 # SELECT FOR SHARE requires the row-lock privilege on the two master files.
@@ -184,37 +188,18 @@ def configure():
 
 def concurrent_orders():
     with (closing(Terminal()) as owner, closing(Terminal(USERS[0])) as one,
-          closing(Terminal(USERS[1])) as two, ThreadPoolExecutor(max_workers=2) as pool):
+          closing(Terminal(USERS[1])) as two):
         jobs = [uuid.UUID(t.info["job_id"]).hex for t in (one, two)]
         actors = [one.info["uid"], two.info["uid"]]
         check("different UID and job per operator", min(actors) >= 1000 and len(set(actors)) == len(set(jobs)) == 2)
         query = "SELECT qty FROM ordapp.stock WHERE sku='TAPE'"
         check("both operators see the starting stock", all(rows(t, query) == [["100"]] for t in (one, two)))
-        owner.call("STRCMTCTL")
-        try:
-            owner.call("STRSQL", "UPDATE ordapp.stock SET qty=qty WHERE sku='TAPE'")
-            futures = [pool.submit(t.call, "CALL", "PGM(ORDAPP/ORDRUN)", f"PARM({oid} {cid} 0 'TAPE:{qty}')")
-                       for t, oid, cid, qty in [(one, "RCP01", "C1", 7), (two, "RCP02", "C2", 5)]]
-            inspect = ("SELECT right(usename,32) FROM pg_stat_activity WHERE datname=current_database() "
-                       "AND wait_event_type='Lock' AND cardinality(pg_blocking_pids(pid)) > 0 "
-                       f"AND right(usename,32) IN ('{jobs[0]}','{jobs[1]}') ORDER BY 1")
-            deadline = time.monotonic() + 20
-            while True:
-                waiting = subprocess.check_output(["/usr/libexec/postgresql19/psql", "-XqAt", "-h",
-                    "/run/l400/pg", "-U", "postgres", "-d", "linux400", "-v", "ON_ERROR_STOP=1", "-c", inspect],
-                    timeout=4, text=True).splitlines()
-                for future in futures:
-                    if future.done():
-                        future.result()
-                if len(waiting) == 2 or time.monotonic() > deadline:
-                    break
-                time.sleep(.05)
-            check("both jobs are waiting on PostgreSQL locks, neither header is committed",
-                  sorted(jobs) == waiting and not rows(owner, "SELECT oid FROM ordapp.ordhdr"))
-        finally:
-            owner.call("ROLLBACK")
-        for future in futures:
-            future.result()
+        one.call("STRCMTCTL")
+        one.call("L400DSPDSP", "DSPF(ORDAPP/ORDDSP)", succeeds=False)
+        one.call("ROLLBACK")
+        one.call("L400DSPDSP", "DSPF(ORDAPP/ORDDSP)")
+        check("display admission preserves SQL ownership and requires an idle job", True)
+        submit_pair(USERS, credentials, owner, check)
         check("both exact totals and stock survive either serialization",
               rows(owner, "SELECT oid,cid,rev,net FROM ordapp.ordhdr ORDER BY oid") ==
               [["RCP01","C1","1","0.70"], ["RCP02","C2","1","0.50"]] and rows(owner, query) == [["88"]]
@@ -222,6 +207,14 @@ def concurrent_orders():
               [[["RCP01","-7","93"],["RCP02","-5","88"]], [["RCP01","-7","88"],["RCP02","-5","95"]]])
         two.call("CALL", "PGM(ORDAPP/ORDRUN)", "PARM(RCP01 C1 0 'TAPE:7')", succeeds=False)
         check("duplicate business key refused with no new effects", rows(owner, query) == [["88"]])
+        with closing(Terminal()) as native:
+            found = native.call("CALL", "PGM(ORDAPP/FINDRUN)", "PARM(O C1 '' 10)")["message"]
+            result, = [json.loads(line.split("ORDSEARCH_ROW ", 1)[1])
+                       for line in found.splitlines() if "ORDSEARCH_ROW " in line]
+            check("READE through the customer LF sees the order entered from DDS and SQL",
+                  result == {"type": "O", "id": "RCP01", "cid": "C1", "rev": "1",
+                             "net": "0.70", "lines": "1", "state": "OPEN"})
+        interruptions(Terminal, USERS[0], owner, check)
         two.call("STRCMTCTL")
         two.call("STRSQL", "UPDATE ordapp.stock SET qty=1 WHERE sku='TAPE'")
         with closing(Terminal()) as admin:

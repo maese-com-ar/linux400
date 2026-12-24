@@ -11,6 +11,90 @@ use ratatui::{
 };
 use std::io;
 use unicode_width::UnicodeWidthStr;
+
+/// Both program-driven DSPF calls and ORDAPP use the same raw terminal.
+/// Order help is local. CA03 and CA12 reach the authenticated exchange.
+pub(crate) fn drive<T>(
+    terminal: &mut ratatui::Terminal<T>,
+    image: &Image,
+    mut help: Option<&str>,
+    order: bool,
+) -> io::Result<Input>
+where
+    T: ratatui::backend::Backend,
+    T::Error: std::error::Error + Send + Sync + 'static,
+{
+    let mut notice = help.is_some() || !image.errors.is_empty();
+    loop {
+        let mut painted = Ok(false);
+        terminal
+            .draw(|frame| painted = render(frame, image, help, notice))
+            .map_err(io::Error::other)?;
+        let usable = painted?;
+        let crossterm::event::Event::Key(key) = crossterm::event::read()? else {
+            continue;
+        };
+        let Some(mapped) = input(key) else { continue };
+        if matches!(mapped, Input::Cancel | Input::EndOfInput) {
+            return Ok(mapped);
+        }
+        if !usable {
+            continue;
+        }
+        if notice {
+            notice = false;
+            continue;
+        }
+        if order
+            && let Input::Event(Event::Function(n)) = mapped
+            && !matches!(n, 3 | 12)
+        {
+            help = Some(match n {
+                1 if image.lines[0].contains("Review order") => {
+                    "Check quantities and net. Type Y and press Enter to save. F12 leaves without saving. If prices or stock changed, enter the order again."
+                }
+                1 => {
+                    "Enter a unique order number and customer ID (1 to 10 uppercase letters, digits or underscore). Tab to Quantity. Move with Up/Down. Enter whole units for up to eight items. Enter reviews the order. F12 cancels."
+                }
+                _ => "Use F1 for help, F3 to exit or F12 to cancel.",
+            });
+            notice = true;
+            continue;
+        }
+        return Ok(mapped);
+    }
+}
+
+pub(crate) struct OrderDialog<'a, T: ratatui::backend::Backend> {
+    terminal: &'a mut ratatui::Terminal<T>,
+    pending: Option<Input>,
+}
+
+impl<'a, T: ratatui::backend::Backend> OrderDialog<'a, T> {
+    pub(crate) fn new(terminal: &'a mut ratatui::Terminal<T>) -> Self {
+        Self {
+            terminal,
+            pending: None,
+        }
+    }
+}
+
+impl<T> l400::display_exchange::DisplayTransport for OrderDialog<'_, T>
+where
+    T: ratatui::backend::Backend,
+    T::Error: std::error::Error + Send + Sync + 'static,
+{
+    fn present(&mut self, frame: &Image, help: Option<&str>) -> Result<(), String> {
+        self.pending = Some(drive(self.terminal, frame, help, true).map_err(|e| e.to_string())?);
+        Ok(())
+    }
+    fn read(&mut self) -> Result<Input, String> {
+        self.pending
+            .take()
+            .ok_or_else(|| "Order display not presented".into())
+    }
+}
+
 pub(crate) fn input(key: KeyEvent) -> Option<Input> {
     let key = crate::keyboard::translate(key)?;
     if key.code == KeyCode::Esc

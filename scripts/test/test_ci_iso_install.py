@@ -189,7 +189,7 @@ def verify_maintenance(work, report):
 
 
 def verify_receipt(work, iso, digest, commit, require_kernel=False, require_terminals=False,
-                   require_recovery=False, require_maintenance=False):
+                   require_recovery=False, require_maintenance=False, require_console=False):
     report = json.loads((work / 'summary.json').read_text())
     if (report.get('status') != 'passed'
             or report.get('iso_path') != str(iso)
@@ -209,6 +209,9 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
                 raise ValueError("Installed ZFS pool identity changed")
     if require_terminals or 'terminal_sessions' in report:
         verify_terminals(work, report)
+    if require_console or 'console' in report:
+        from installed_console_probe import verify
+        verify(work, report)
     if require_recovery or 'recovery' in report:
         verify_recovery(work, report)
     if require_maintenance or 'maintenance' in report:
@@ -366,6 +369,8 @@ def main():
     parser.add_argument('--accel', choices=('tcg', 'kvm'), default='tcg')
     parser.add_argument('--terminal-pair', action='store_true',
                         help='Two simultaneous SSH sessions from another isolated QEMU guest')
+    parser.add_argument('--order-console', action='store_true',
+                        help='Install and operate ORDAPP via the product console on a private snapshot')
     parser.add_argument('--system-recovery', action='store_true',
                         help='Verify encrypted offline transfer and an independent restored disk boot')
     parser.add_argument('--maintenance', action='store_true',
@@ -387,7 +392,7 @@ def main():
     verify_digest(iso, args.iso_sha256)
     if args.verify_only:
         verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit, args.require_kernel,
-                       args.terminal_pair, args.system_recovery, args.maintenance)
+                       args.terminal_pair, args.system_recovery, args.maintenance, args.order_console)
         return
     firmware = args.firmware_dir.resolve() / 'OVMF_CODE_4M.fd'
     template = args.firmware_dir.resolve() / 'OVMF_VARS_4M.fd'
@@ -499,6 +504,9 @@ def main():
                         raise ValueError("ZFS pool changed across installed boots")
                     observed('Bound ZFS catalog, xattr=sa, 25 LSM hooks, BTF and cgroup2 controllers')
             evidence['completed_stages'].append(stage)
+        if args.order_console:
+            from installed_console_probe import exercise as orders
+            orders(disk_only, work, password, evidence, observed)
         if args.system_recovery:
             from test_system_recovery import exercise as restore_system
             evidence['recovery'] = restore_system(iso, work, firmware, template, args.accel, password,
@@ -514,6 +522,9 @@ def main():
                                      for p in work.glob('*.log')}
         if pair:
             verify_terminals(work, evidence)
+        if args.order_console:
+            from installed_console_probe import verify
+            verify(work, evidence)
         evidence['status'] = 'passed'
     except Exception as error:
         evidence['error'] = str(error)

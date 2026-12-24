@@ -139,7 +139,9 @@ def source_inputs(source):
     roots = ("libl400/", "sql_session/", "l400-ebpf-common/", "rpg_frontend/", "source_tools/", "format_file/", "format_bindings/", "dspf_compiler/", "prtf_compiler/")
     files = subprocess.check_output(["git", "ls-files"], cwd=source, text=True).splitlines()
     workspace = tomllib.loads((source / "Cargo.toml").read_text())["workspace"]
+    # libl400 embeds this exact layout to bind protected order review fields.
     manifests = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml",
+                 "examples/order_entry/entry.dds",
                  *(m + "/Cargo.toml" for m in workspace["members"])}
     selected = [n for n in files if n in manifests or any(
         n in {root + "Cargo.toml", root + "Cargo.lock", root + "build.rs"}

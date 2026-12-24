@@ -2181,20 +2181,29 @@ fn execute_request_inner(
     let parked_spool = bound
         && matches!(
             command.as_str(),
-            "DSPOUTQ" | "DSPSPLF" | "WRKSPLF" | "L400SPOOL"
+            "DSPOUTQ" | "DSPSPLF" | "WRKSPLF" | "L400SPOOL" | "L400DSPDSP"
         );
     if parked_spool {
         if let Err(error) = resources.check_parked_job(session) {
             return Response::status("CPF0001", error);
         }
-        if command == "L400SPOOL"
+        // A display snapshot can start an interactive wait. Require an idle
+        // caller too, without ending any existing unit of work on its behalf.
+        if matches!(command.as_str(), "L400SPOOL" | "L400DSPDSP")
             && !matches!(
                 resources.with_sql(session, |s| Ok(s.is_usable()
                     && s.transaction_state() == l400_sql_session::TransactionState::Idle)),
                 Ok(true)
             )
         {
-            return Response::status("CPF0001", "Spool admission requires an idle SQL job");
+            return Response::status(
+                "CPF0001",
+                if command == "L400DSPDSP" {
+                    "Display admission requires an idle SQL job"
+                } else {
+                    "Spool admission requires an idle SQL job"
+                },
+            );
         }
     }
     // Parked SQL owns its cursor/generation context. Do not allow other command

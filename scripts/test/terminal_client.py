@@ -32,8 +32,8 @@ class Screen:
         self.master = master
         self.data = bytearray()
 
-    def see(self, label, predicate):
-        end = time.monotonic() + 20
+    def see(self, label, predicate, timeout=20):
+        end = time.monotonic() + timeout
         while time.monotonic() < end:
             if not select.select([self.master], [], [], .2)[0]:
                 if self.proc.poll() is not None:
@@ -120,6 +120,11 @@ def main():
             modes[name] = status.split()[-1]
             print(f'PASS {name} {width}x{height} {jobs[name]}')
         for name, screen in zip(jobs, sessions):
+            screen.send(b'GO ORDAPP\r')
+            screen.see('order menu', lambda s: 'Work with Orders' in s and 'Enter a new order' in s
+                       and 'Install the sample' not in s)
+            screen.send(b'\x1b[24~')
+            screen.see('back from orders', lambda s: 'Linux/400 Main Menu' in s)
             screen.execute(f'CRTDTAARA DTAARA(QTEMP/LOCAL) TYPE(*CHAR) LEN(7) VALUE({name.upper()})',
                            'CPF0000 Data area created')
         for name, screen in zip(jobs, sessions):

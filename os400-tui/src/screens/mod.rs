@@ -146,6 +146,10 @@ impl ScreenResult {
 }
 
 pub trait Screen {
+    fn take_order_action(&mut self) -> Option<main_menu::OrderAction> {
+        None
+    }
+    fn finish_order_action(&mut self, _result: Result<String, String>) {}
     fn take_runtime_call(&mut self) -> Option<Vec<String>> {
         None
     }

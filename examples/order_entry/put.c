@@ -14,7 +14,7 @@ extern void l400_clear_status(void),l400_set_status_cpf(const char *);
 #define MAX_LINES 8
 #define MAX_MONEY UINT64_C(999999999999999999)
 #define MAX_PRICE UINT64_C(99999999)
-typedef struct {char sku[11];uint32_t qty;uint64_t price,amount;} Line;
+typedef struct {char sku[11];uint32_t qty;uint64_t price,amount,quoted_price;bool quoted;} Line;
 typedef struct {char sku[11];uint32_t old_qty,new_qty,balance;} Change;
 static uint32_t invalid(const char *reason) {
  fprintf(stderr,"Order entry rejected: %s\n",reason);
@@ -92,6 +92,14 @@ static bool items(char *text,Line lines[MAX_LINES],int *count) {
   char *end=strchr(next,',');if(end)*end=0;
   char *colon=strchr(next,':');if(!colon||strchr(colon+1,':'))return false;
   *colon=0;Line *line=&lines[*count];
+  /* A display order binds the exact price seen at confirmation. Compare it
+     under the same row lock as the debit, never trust it as the sale price. */
+  char *quote=strchr(colon+1,'@');
+  if(quote) {
+   *quote=0;
+   if(!money(quote+1,MAX_PRICE,&line->quoted_price))return false;
+   line->quoted=true;
+  }
   if(!identifier(next)||!integer(colon+1,INT_MAX,&line->qty)||!line->qty)return false;
   strcpy(line->sku,next);
   for(int i=0;i<*count;i++)if(!strcmp(lines[i].sku,next))return false;
@@ -111,7 +119,7 @@ static void abort_owned(bool *owned) {
  (void)snprintf(cpf,sizeof cpf,"CPF%04u",code?code:9898);l400_set_status_cpf(cpf);
 }
 int main(int argc,char **argv) {
- bool owned=false,exists=false;char oid[11],cid[11],rev_text[11],input[176],value[64],extra[64];
+ bool owned=false,exists=false;char oid[11],cid[11],rev_text[11],input[256],value[64],extra[64];
  uint32_t expected=0,old_count=0,history_revision=0;uint64_t old_net=0,old_sum=0,total=0;
  Line fresh[MAX_LINES]={0},old[MAX_LINES]={0};int count=0,previous=0;
  Change changes[MAX_LINES*2]={0};int change_count=0;
@@ -119,7 +127,7 @@ int main(int argc,char **argv) {
     !argument(argv[2],cid,sizeof cid)||!identifier(cid)||
     !argument(argv[3],rev_text,sizeof rev_text)||!integer(rev_text,INT_MAX-1,&expected)||
     !argument(argv[4],input,sizeof input)||!items(input,fresh,&count)) {
-  invalid("OID CID REV and1..8 distinct SKU:quantity entries required");goto finished;
+  invalid("OID CID REV and 1..8 distinct SKU:quantity or SKU:quantity@price entries required");goto finished;
  }
  if(!l400_runtime_configured()){invalid("Authenticated configured runtime required; no local fallback");goto finished;}
  if(command("STRCMTCTL"))goto finished;
@@ -166,6 +174,9 @@ int main(int argc,char **argv) {
   if(sql("SELECT sku,price,active FROM ordapp.articles WHERE sku='%s' FOR SHARE",fresh[i].sku))goto failed;
   if(!one(fresh[i].sku)||field(0,1,value,sizeof value)||!money(value,MAX_PRICE,&fresh[i].price)||
      field(0,2,value,sizeof value)||strcmp(value,"Y")) {invalid("Active article and exact price required");goto failed;}
+  if(fresh[i].quoted&&fresh[i].quoted_price!=fresh[i].price) {
+   invalid("Article price changed. Review the order with current prices");goto failed;
+  }
   fresh[i].amount=fresh[i].price*fresh[i].qty;
   if(fresh[i].amount>MAX_MONEY||total>MAX_MONEY-fresh[i].amount) {invalid("Order net exceeds DEC18:2");goto failed;}
   total+=fresh[i].amount;

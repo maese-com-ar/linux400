@@ -159,7 +159,7 @@ run_install_qemu() {
             requirements+=(--require-kernel)
         fi
         if [[ "$L400_RELEASE_GATE" == all ]]; then
-            requirements+=(--terminal-pair --system-recovery --maintenance)
+            requirements+=(--terminal-pair --system-recovery --maintenance --order-console)
         fi
         echo "=== Offline UEFI install and runtime persistence in ${L400_RC_EVIDENCE_DIR}/install-qemu ==="
         python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" \

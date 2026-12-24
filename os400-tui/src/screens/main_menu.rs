@@ -8,11 +8,20 @@ use crate::widgets::{
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderAction {
+    Enter,
+    Install,
+}
+
 pub struct MainMenu {
     command_input: CommandInput,
     session: SessionContext,
     kind: String,
     retrieve_index: usize,
+    order_action: Option<OrderAction>,
+    install_pending: bool,
+    order_result: Option<Result<String, String>>,
 }
 
 impl MainMenu {
@@ -27,6 +36,9 @@ impl MainMenu {
             session,
             kind: "MAIN".into(),
             retrieve_index: 0,
+            order_action: None,
+            install_pending: false,
+            order_result: None,
         }
     }
     pub fn command_menu(target: &str, session: SessionContext) -> Self {
@@ -40,6 +52,7 @@ impl MainMenu {
             target,
             "MAIN"
                 | "USER"
+                | "ORDAPP"
                 | "OFFICE"
                 | "GENERAL"
                 | "FILES"
@@ -58,6 +71,7 @@ impl MainMenu {
         match self.kind.as_str() {
             "MAIN" => "Linux/400 Main Menu",
             "USER" => "User Tasks",
+            "ORDAPP" => "Work with Orders",
             "OFFICE" => "Office Tasks",
             "GENERAL" => "General System Tasks",
             "FILES" => "Files, Libraries, and Folders",
@@ -91,7 +105,20 @@ impl MainMenu {
                 ("1", "Work with jobs", "WRKACTJOB"),
                 ("2", "Work with spooled files", "WRKSPLF"),
                 ("3", "Command entry", "CMD"),
+                ("4", "Work with orders", "GO ORDAPP"),
             ],
+            "ORDAPP" => {
+                let mut items = vec![
+                    ("1", "Enter a new order", ""),
+                    ("2", "Work with spooled files", "WRKSPLF"),
+                    ("3", "Work with output queues", "WRKOUTQ"),
+                    ("4", "Work with source members", "STRPDM"),
+                ];
+                if self.may_install() {
+                    items.push(("9", "Install the sample order application", ""));
+                }
+                items
+            }
             "OFFICE" => vec![
                 ("1", "Work with spooled files", "WRKSPLF"),
                 ("2", "Work with output queues", "WRKOUTQ"),
@@ -151,6 +178,9 @@ impl MainMenu {
             ],
         }
     }
+    fn may_install(&self) -> bool {
+        self.session.uses_runtime() && self.session.snapshot().user_profile == "QSECOFR"
+    }
     fn selected_command(&self) -> Option<String> {
         let value = self.command_input.value.trim();
         if value.is_empty() {
@@ -160,6 +190,7 @@ impl MainMenu {
             self.menu_items()
                 .into_iter()
                 .find(|item| item.0 == value)
+                .filter(|item| !item.2.is_empty())
                 .map(|item| item.2.to_string())
         } else {
             Some(value.to_string())
@@ -210,9 +241,38 @@ impl MainMenu {
     }
 }
 impl Screen for MainMenu {
+    fn take_order_action(&mut self) -> Option<OrderAction> {
+        self.order_action.take()
+    }
+    fn finish_order_action(&mut self, result: Result<String, String>) {
+        self.order_result = Some(result.map_err(|message| {
+            message
+                .chars()
+                .take(1024)
+                .map(|c| if c.is_ascii_graphic() { c } else { ' ' })
+                .collect()
+        }));
+    }
     fn render(&mut self, frame: &mut Frame) {
         let area = crate::screens::screen_area(frame);
         classic::title(frame, area, &self.kind, self.title());
+        if self.install_pending {
+            for (index, text) in [
+                "Create library ORDAPP with sample customers, articles and stock?",
+                "This compiles the sources on this system. Allow several minutes.",
+                "An existing library cannot be replaced. A failed install can leave",
+                "a partial library. Review it before taking further action.",
+                "Operators need separate grants to use the application.",
+                "",
+                "F10=Create    F12=Cancel    F3=Sign off",
+            ]
+            .iter()
+            .enumerate()
+            {
+                classic::line(frame, area, 5 + index as u16, 4, *text, STYLE_NORMAL);
+            }
+            return;
+        }
         classic::line(
             frame,
             area,
@@ -230,6 +290,23 @@ impl Screen for MainMenu {
                 5,
                 format!("{number:>2}. {label}"),
                 STYLE_NORMAL,
+            );
+        }
+        if let Some(result) = &self.order_result {
+            let (text, style) = match result {
+                Ok(text) => (text, STYLE_NORMAL),
+                Err(text) => (text, STYLE_ERROR),
+            };
+            frame.render_widget(
+                ratatui::widgets::Paragraph::new(text.as_str())
+                    .style(style)
+                    .wrap(ratatui::widgets::Wrap { trim: true }),
+                ratatui::layout::Rect::new(
+                    area.x + 2,
+                    area.y + 11,
+                    area.width.saturating_sub(4),
+                    area.height.saturating_sub(17),
+                ),
             );
         }
         classic::line(
@@ -257,6 +334,19 @@ impl Screen for MainMenu {
             );
     }
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if self.install_pending {
+            match key.code {
+                KeyCode::F(10) if self.may_install() => {
+                    self.install_pending = false;
+                    self.order_action = Some(OrderAction::Install);
+                    self.order_result = Some(Ok("Installing ORDAPP. Please wait...".into()));
+                }
+                KeyCode::F(12) | KeyCode::Esc => self.install_pending = false,
+                KeyCode::F(3) => return ScreenResult::goto(ScreenId::SignOn),
+                _ => {}
+            }
+            return ScreenResult::none();
+        }
         match key.code {
             KeyCode::F(3) => ScreenResult::goto(ScreenId::SignOn),
             KeyCode::F(12) | KeyCode::Esc => {
@@ -289,6 +379,18 @@ impl Screen for MainMenu {
                 ScreenResult::none()
             }
             KeyCode::Enter => {
+                if self.kind == "ORDAPP" {
+                    self.order_result = None;
+                    match self.command_input.value.trim() {
+                        "1" => self.order_action = Some(OrderAction::Enter),
+                        "9" if self.may_install() => self.install_pending = true,
+                        _ => {}
+                    }
+                    if self.order_action.is_some() || self.install_pending {
+                        self.command_input.clear();
+                        return ScreenResult::none();
+                    }
+                }
                 let Some(command) = self.selected_command() else {
                     if !self.command_input.value.trim().is_empty() {
                         self.session
@@ -347,6 +449,37 @@ mod tests {
     use super::*;
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::from(code)
+    }
+    #[test]
+    fn orders_start_only_after_selection_and_install_requires_confirmation() {
+        let root = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(700102, root.path().join("not-connected.sock"));
+        let mut menu = MainMenu::command_menu("USER", session.clone());
+        menu.handle_key(key(KeyCode::Char('4')));
+        assert_eq!(
+            menu.handle_key(key(KeyCode::Enter)).data.as_deref(),
+            Some("ORDAPP")
+        );
+        let mut menu = MainMenu::command_menu("ORDAPP", session);
+        menu.handle_key(key(KeyCode::Char('1')));
+        assert_eq!(menu.take_order_action(), None);
+        assert_eq!(menu.handle_key(key(KeyCode::F(4))).next, None);
+        assert_eq!(menu.handle_key(key(KeyCode::Enter)).next, None);
+        assert_eq!(menu.take_order_action(), Some(OrderAction::Enter));
+        assert_eq!(menu.take_order_action(), None);
+        for action in [KeyCode::F(12), KeyCode::F(10)] {
+            menu.handle_key(key(KeyCode::Char('9')));
+            menu.handle_key(key(KeyCode::Enter));
+            menu.handle_key(key(KeyCode::Enter));
+            assert_eq!(menu.take_order_action(), None);
+            menu.handle_key(key(action));
+            assert_eq!(
+                menu.take_order_action(),
+                (action == KeyCode::F(10)).then_some(OrderAction::Install)
+            );
+        }
+        menu.finish_order_action(Err("bad\u{1b}[0m\r\nmessage".into()));
+        assert_eq!(menu.order_result, Some(Err("bad [0m  message".into())));
     }
     #[test]
     fn audit_menu_preserves_explicit_scope_in_view() {

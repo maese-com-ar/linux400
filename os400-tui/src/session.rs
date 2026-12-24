@@ -159,6 +159,67 @@ impl SessionContext {
         self.require_runtime || self.runtime.is_some()
     }
 
+    /// Menu visibility is a hint. Verify the job before entering either path.
+    pub(crate) fn order_action(
+        &self,
+        action: crate::screens::main_menu::OrderAction,
+        wide: bool,
+        display: &mut impl l400::display_exchange::DisplayTransport,
+    ) -> Result<String, String> {
+        use crate::screens::main_menu::OrderAction;
+        let signed = self.snapshot();
+        let mut runtime = self
+            .runtime
+            .as_ref()
+            .ok_or("Orders require an authenticated runtime.")?
+            .lock()
+            .map_err(|_| "Runtime connection unavailable")?;
+        let reply = runtime
+            .structured("SESSION", &[])
+            .map_err(|e| e.to_string())?;
+        let info = reply
+            .session
+            .as_ref()
+            .ok_or("Missing order session identity")?;
+        if !reply.succeeded()
+            || signed.runtime_job_id.as_ref() != Some(&info.job_id)
+            || signed.user_profile != info.profile
+            || info.uid != l400::identity::current_uid()
+        {
+            return Err("Order session changed. Sign on again.".into());
+        }
+        match action {
+            OrderAction::Enter => l400::orders::enter(&mut runtime, wide, display),
+            OrderAction::Install => {
+                use l400::orders::kit::{Options, provision};
+                let socket = Path::new("/run/l400/runtime.sock");
+                if info.uid != 0
+                    || info.profile != "QSECOFR"
+                    || runtime.socket() != socket
+                    || std::env::var_os("L400_RUNTIME_SOCKET").as_deref()
+                        != Some(socket.as_os_str())
+                    || std::env::var_os("L400_RUNTIME_FD").is_some()
+                    || std::fs::read_to_string("/etc/l400/installed")
+                        .as_deref()
+                        .ok()
+                        != Some("installed-pg19\n")
+                {
+                    return Err("Install ORDAPP from the installed QSECOFR console.".into());
+                }
+                provision(
+                    Path::new("/opt/l400/examples/order_entry"),
+                    Options {
+                        search: true,
+                        report: true,
+                        forms: true,
+                    },
+                    true,
+                )?;
+                Ok("ORDAPP installed. Review operator grants. Sample customers C1 and C2.".into())
+            }
+        }
+    }
+
     pub fn execute_runtime(
         &self,
         command: &str,

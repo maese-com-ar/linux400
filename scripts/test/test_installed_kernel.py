@@ -23,6 +23,7 @@ from test_ci_iso_install import verify_digest, verify_receipt
 TESTS = Path(__file__).resolve().parent
 FILES = ["installed_kernel_probe.py", "installed_order_probe.py", "installed_toolchain_probe.py", "installed_jobs_probe.py",
          "installed_messages_probe.py", "installed_authority_probe.py",
+         "installed_order_display.py", "installed_order_faults.py", "terminal_client.py", "test_ci_iso_boot.py",
          "order_report_probe.py", "test_runtime_database.py", "fixture_images.py", "runtime_g06_readiness.py"]
 SHIM = """#!/bin/busybox sh
 set -eu
@@ -32,6 +33,8 @@ exec /bin/busybox sh -c "$(/bin/busybox sed 's|^    exec switch_root /mnt/newroo
 LAUNCH = """#!/bin/sh
 export PATH=/usr/local/sbin:/usr/local/bin:/opt/l400/bin:/usr/sbin:/usr/bin:/sbin:/bin
 unset LD_LIBRARY_PATH
+mkdir -p /dev/pts
+grep -qs ' /dev/pts devpts ' /proc/mounts || mount -t devpts devpts /dev/pts || exit 1
 /usr/bin/python3 -B -u /run/probe/installed_kernel_probe.py || {
     echo L400-TEST-FAILED
     tail -30 /run/l400/runtime.log

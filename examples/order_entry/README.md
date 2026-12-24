@@ -1,4 +1,31 @@
-# Clientes, artículos y pedidos: circuito D11G/H/I de §8/A04
+# Clientes, artículos y pedidos
+
+## Uso desde la terminal instalada
+
+1. Ingresá en la consola como `QSECOFR`. Elegí **User tasks → Work with orders**
+   o escribí `GO ORDAPP`. La opción **9** explica qué se creará. F12 cancela
+   y F10 instala las fuentes, los programas y los datos de ejemplo. Si ya
+   existe `ORDAPP`, la instalación se detiene. Revisá cualquier instalación
+   parcial antes de intervenir.
+2. Concedé al perfil del operador `*USE` sobre la biblioteca `QSYS/ORDAPP`,
+   el archivo `ORDAPP/ORDDSP` y los programas `ORDAMT`, `ORDRUN`, `ORDPUT`.
+   En esta aplicación de prueba, `CUSTOMER`, `ARTICLES`, `ORDHDR`, `ORDLINE`,
+   `ORDMOVE` y `STOCK` requieren `*CHANGE` por las escrituras y los bloqueos
+   de filas. El permiso también permite SQL directo. Usá perfiles de prueba.
+   El instalador no concede permisos a terceros.
+3. En la sesión del operador, elegí **1**. Escribí `RCP01`, Tab, `C1`, Tab.
+   Bajá una fila hasta `TAPE` e ingresá `7`. Enter presenta el precio unitario
+   de 0,10 y el total de 0,70 calculado por RPG. F1 muestra ayuda. F3 y F12
+   abandonan el pedido en cualquiera de las dos pantallas.
+4. Revisá el detalle y confirmá con `Y` y Enter. El programa CL llama a C para
+   volver a comprobar precio y stock bajo bloqueo y confirmar una sola vez.
+   Un cambio de precio exige volver a revisar el pedido. Ante una desconexión
+   comprobá la cabecera, las líneas, los movimientos y el stock antes de repetir.
+
+Las pantallas admiten 80×24 y 132×27, hasta 128 artículos activos con stock
+registrado, ocho líneas por pedido y dos decimales exactos. Usá las flechas
+para recorrer artículos y PgUp/PgDn para cambiar de página. La edición de
+pedidos existentes sigue disponible mediante la revisión de `ORDRUN`.
 
 ## Pedido y cierre batch con reporte
 
@@ -6,7 +33,7 @@ Para una biblioteca nueva con PostgreSQL y el SDK instalado, ejecutar con el
 socket autenticado configurado en `L400_RUNTIME_SOCKET`
 
 ```sh
-l400-order-entry-demo --source-dir /opt/l400/examples/order_entry --with-search --with-report --install
+l400-order-entry-demo --source-dir /opt/l400/examples/order_entry --with-search --with-report --with-forms --install
 ```
 
 Un operador da de alta el pedido y el responsable del cierre envía el batch.
@@ -114,9 +141,11 @@ No se añaden FKs/triggers ni autoridad nueva: referencias/reglas de negocio las
 valida este programa. Las modificaciones SQL/nativas autorizadas por fuera de la
 operación pueden romperlas; el programa detecta estados actuales inconsistentes,
 no ofrece auditoría criptográfica ni impide esas escrituras. Identificadores con
-movimientos retenidos no se reutilizan aunque falte su cabecera. La gestión básica de maestros/recepción se incorpora en D11H abajo. La cancelación/cierre de estado se incorpora en D11I abajo. Faltan
-concurrencia PG real del nuevo modelo, interfaz
-RPG/DSPF/subfile, batch COBOL/PRTF y recovery coordinado; A04/F11 siguen abiertos.
+movimientos retenidos no se reutilizan aunque falte su cabecera.
+
+El argumento opcional de precio en `TAPE:7@0.10` fija la cotización esperada
+en el alta o la edición. Sin él, el programa toma el precio vigente al ejecutar.
+La forma con precio requiere dos decimales y la misma escala que el maestro.
 
 ## Chequeos
 

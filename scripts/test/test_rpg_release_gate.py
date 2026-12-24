@@ -100,6 +100,7 @@ class ReleaseGateContracts(unittest.TestCase):
                 "Cargo.lock": b"fixture registry pins\n",
                 "libl400/Cargo.toml": b"fixture manifest\n",
                 "libl400/src/lib.rs": b"pub mod embedded_sql;\n",
+                "examples/order_entry/entry.dds": b"     A          R ENTER\n",
                 "sql_session/Cargo.toml": b"fixture SQL session manifest\n",
                 "sql_session/Cargo.lock": b"fixture SQL session pins\n",
                 "sql_session/src/lib.rs": b"pub trait Driver {}\n",
@@ -120,6 +121,7 @@ class ReleaseGateContracts(unittest.TestCase):
                 _, inputs = REL.source_inputs(root)
                 self.assertEqual(inputs["sql_session/src/lib.rs"], PKG.digest(snapshot["sql_session/src/lib.rs"]))
                 self.assertIn("sql_session/Cargo.lock", inputs)
+                self.assertEqual(inputs["examples/order_entry/entry.dds"], PKG.digest(snapshot["examples/order_entry/entry.dds"]))
                 (root / "sql_session/src/lib.rs").write_text("changed SQL driver\n")
                 with self.assertRaisesRegex(ValueError, "Build input differs"):
                     REL.source_inputs(root)
@@ -225,7 +227,7 @@ fi
 echo """ + "a" * 40 + "\n")
         git.chmod(0o755)
         for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py", "test_installed_kernel.py",
-                       "system_image_probe.py", "installed_ptf_probe.py"):
+                       "system_image_probe.py", "installed_ptf_probe.py", "installed_console_probe.py"):
             shutil.copyfile(Path(__file__).with_name(script), source / "scripts/test" / script)
         gate = source / "scripts/test/test_release_rc.sh"
         gate.write_text(r'''#!/bin/bash
@@ -254,6 +256,19 @@ report = json.loads(receipt.read_text())
 def record(name, text):
     (directory / name).write_text(text)
     report['serial_sha256'][name] = hashlib.sha256(text.encode()).hexdigest()
+sys.path.insert(0, str(Path(sys.argv[2]).parent))
+from installed_console_probe import LOG, steps
+offsets = []
+trace = ''
+oid = 'QA' + report['sql_marker'][:8]
+for _, label, result in steps(oid):
+    trace += f'\x1b[2J\x1b[H{label}\r\n{result}'
+    offsets.append(len(trace))
+record(LOG, trace)
+drive = 'if=virtio,format=qcow2,file=guest.qcow2'
+report['disk_only_argv'] = ['-nic', 'none', '-drive', drive]
+report['console'] = dict(oid=oid, positions=offsets, original_disk=hashlib.sha256(b'fixture').hexdigest(),
+                         argv=['-nic', 'none', '-drive', drive + ',snapshot=on'])
 key = 'ssh-ed25519 ' + 'A' * 68
 record('install.log', f'Clave de host: {key} Linux400\n')
 sessions = report['terminal_sessions'] = {}
@@ -323,6 +338,7 @@ CLIENT
     case "${FAKE_DEFECT:-}" in
         missing-ssh) rm "$evidence/ssh-create.log" ;;
         changed-ssh) echo altered >> "$evidence/ssh-retrieve.log" ;;
+        changed-console) echo altered >> "$evidence/console-orders.log" ;;
         wrong-key) sed -i 's/"server_key_hash":"/"server_key_hash":"0/' "$evidence/summary.json" ;;
         lost-recovery) rm "$evidence/recovery/restore.log" ;;
         changed-disk) echo altered >> "$evidence/guest.qcow2" ;;
@@ -424,7 +440,7 @@ exit "${FAKE_GATE_STATUS:-0}"
     def test_altered_iso_or_incomplete_install_receipt_never_qualifies(self):
         for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
                        "duplicate-marker", "wrong-report", "missing-ssh", "changed-ssh", "wrong-key", "reused-job",
-                       "lost-recovery", "changed-disk", "changed-recovery", "missing-ptf", "changed-ptf",
+                       "changed-console", "lost-recovery", "changed-disk", "changed-recovery", "missing-ptf", "changed-ptf",
                        "compare", "recheck", "wrong-level"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)

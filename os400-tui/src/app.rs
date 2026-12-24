@@ -171,41 +171,17 @@ impl App {
                 let result = self
                     .session
                     .call_runtime_display(&arguments, &mut |image, help| {
-                        let mut notice = help.is_some() || !image.errors.is_empty();
-                        loop {
-                            let mut painted = Ok(false);
-                            terminal
-                                .draw(|frame| {
-                                    painted =
-                                        crate::runtime_display::render(frame, image, help, notice)
-                                })
-                                .map_err(std::io::Error::other)?;
-                            let usable = painted?;
-                            match crossterm::event::read()? {
-                                crossterm::event::Event::Key(key) => {
-                                    let mapped = crate::runtime_display::input(key);
-                                    if matches!(
-                                        mapped,
-                                        Some(
-                                            l400::display_transport::channel::DisplayInput::Cancel
-                                        )
-                                    ) {
-                                        return Ok(mapped.unwrap());
-                                    }
-                                    if notice {
-                                        notice = false;
-                                        continue;
-                                    }
-                                    if usable && let Some(event) = mapped {
-                                        return Ok(event);
-                                    }
-                                }
-                                crossterm::event::Event::Resize(_, _) => continue,
-                                _ => {}
-                            }
-                        }
+                        crate::runtime_display::drive(terminal, image, help, false)
                     });
                 self.current_screen.finish_runtime_call(result);
+            }
+            if let Some(action) = self.current_screen.take_order_action() {
+                terminal.draw(|frame| self.render(frame))?;
+                let size = terminal.size()?;
+                let wide = size.width >= 132 && size.height >= 27;
+                let mut dialog = crate::runtime_display::OrderDialog::new(terminal);
+                let result = self.session.order_action(action, wide, &mut dialog);
+                self.current_screen.finish_order_action(result);
             }
             if let Some(request) = self.current_screen.take_local_debug_request() {
                 let result = l400_source_tools::debugger::dialog::run(request, |panel| {
