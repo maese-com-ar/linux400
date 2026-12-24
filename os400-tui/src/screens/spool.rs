@@ -111,7 +111,7 @@ impl Row {
                     || !r.queue_id.bytes().all(|b| b.is_ascii_graphic())
                     || !matches!(
                         r.state.as_str(),
-                        "Ready" | "Held" | "Writing" | "Delivered" | "Interrupted"
+                        "Ready" | "Held" | "Writing" | "Delivered" | "Interrupted" | "Retained"
                     )
                 {
                     return Err("Invalid spool identity/state/bounds".into());
@@ -135,6 +135,59 @@ impl Row {
 enum Modal {
     Detail(Row, String),
     Confirm(Row, ConfirmDialog),
+    Change(Row, Change, InputField),
+}
+#[derive(Clone, Copy)]
+enum Change {
+    Copy,
+    Move,
+    Keep,
+}
+impl Change {
+    fn input(self) -> InputField {
+        let (label, width) = match self {
+            Self::Copy => ("Copy to LIB/PF", 52),
+            Self::Move => ("Move to LIB/OUTQ", 52),
+            Self::Keep => ("Retain for days (1-3650)", 4),
+        };
+        let mut input = InputField::new(label, width).uppercase();
+        input.active = true;
+        input
+    }
+    fn instruction(self) -> &'static str {
+        match self {
+            Self::Copy => "Use a keyed PF with CHAR fields SPLF(20), SHA256(64), PAYLOAD(65536).",
+            Self::Move => {
+                "Move ready or held output to an authorized queue. A held file stays held."
+            }
+            Self::Keep => {
+                "The deadline can only be extended. Expired files require explicit deletion."
+            }
+        }
+    }
+    fn command(self, value: &str) -> Result<(&'static str, String), String> {
+        if matches!(self, Self::Keep) {
+            let days = value
+                .parse::<u16>()
+                .ok()
+                .filter(|n| (1..=3650).contains(n) && n.to_string() == value)
+                .ok_or("Specify a whole number of days from 1 to 3650.")?;
+            return Ok(("CHGSPLFA", format!("RTNDAYS({days})")));
+        }
+        if !value.split_once('/').is_some_and(|(library, file)| {
+            [library, file]
+                .into_iter()
+                .all(|name| l400::object::validate_object_name(name).is_ok())
+        }) {
+            return Err("Enter a qualified library and object name.".into());
+        }
+        let value = l400::cl::quote_value(value);
+        if matches!(self, Self::Copy) {
+            Ok(("CPYSPLF", format!("TOFILE({value})")))
+        } else {
+            Ok(("CHGSPLFA", format!("OUTQ({value})")))
+        }
+    }
 }
 pub(super) fn job_spool_lines(
     response: &Response,
@@ -340,7 +393,7 @@ impl SpoolView {
             || l400::spool::digest(content.as_bytes()) != row.digest
             || !matches!(
                 cells[3].as_deref(),
-                Some("Ready" | "Held" | "Writing" | "Delivered" | "Interrupted")
+                Some("Ready" | "Held" | "Writing" | "Delivered" | "Interrupted" | "Retained")
             )
         {
             return Err("Spool content identity/digest/bounds differ".into());
@@ -358,9 +411,72 @@ impl SpoolView {
         self.session.execute_runtime(command, &args)?;
         Ok(())
     }
+    fn change(&mut self, row: &Row, change: Change) -> Result<(), String> {
+        let current = self.current(row, true)?;
+        self.status = if matches!(change, Change::Keep) {
+            self.session
+                .execute_runtime(
+                    "DSPSPLF",
+                    &[format!("SPLF({})", row.number), "DETAIL(*RETENTION)".into()],
+                )?
+                .message
+        } else {
+            format!(
+                "SPLF {} {} on {}. Review the destination before applying.",
+                row.number, row.name, row.queue
+            )
+        };
+        self.modal = Some(Modal::Change(current, change, change.input()));
+        Ok(())
+    }
+    fn edit(&mut self, row: Row, change: Change, mut input: InputField, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc | KeyCode::F(3) | KeyCode::F(12) => {
+                self.refresh();
+                return;
+            }
+            KeyCode::F(10) => match change.command(input.value.trim()) {
+                Err(message) => self.status = message,
+                Ok((command, argument)) => {
+                    let result = self.current(&row, true).and_then(|_| {
+                        self.session
+                            .execute_runtime(command, &[format!("SPLF({})", row.number), argument])
+                    });
+                    match result {
+                        Err(error) => self.fail(error),
+                        Ok(response) => {
+                            self.modal = None;
+                            let last = self.pending.is_empty();
+                            self.advance();
+                            if last && !self.rows.is_empty() && !matches!(change, Change::Move) {
+                                self.status = response.message;
+                            }
+                        }
+                    }
+                    return;
+                }
+            },
+            KeyCode::Enter => self.status = "Review the value and press F10 to apply.".into(),
+            KeyCode::Char(c) if c.is_ascii_graphic() => input.insert_char(c),
+            KeyCode::Backspace => input.delete_back(),
+            _ => {}
+        }
+        self.modal = Some(Modal::Change(row, change, input));
+    }
     fn advance(&mut self) {
         while let Some((row, option)) = self.pending.pop_front() {
-            let result=match option.as_str(){"2"=>self.mutate(&row,"HLDSPOOL"),"3"=>self.mutate(&row,"RLSSPOOL"),"5"=>self.display(&row),"4"=>self.current(&row,true).map(|current|{self.modal=Some(Modal::Confirm(current,ConfirmDialog::new("Cancel spooled file",format!("OUTQ {} SPLF {} {}\nCancel and clear payload? External output cannot be undone.",row.queue,row.number,row.state))));}),_=>Err(format!("Unknown spool option {option}; remaining batch cancelled"))};
+            let result = match option.as_str(){
+                "2"=>self.mutate(&row,"HLDSPOOL"),
+                "3"=>self.mutate(&row,"RLSSPOOL"),
+                "4"=>self.current(&row,true).map(|current|{
+                    self.modal=Some(Modal::Confirm(current,ConfirmDialog::new("Cancel spooled file",format!("OUTQ {} SPLF {} {}\nCancel and clear payload? External output cannot be undone.",row.queue,row.number,row.state))));
+                }),
+                "5"=>self.display(&row),
+                "6"=>self.change(&row,Change::Copy),
+                "7"=>self.change(&row,Change::Move),
+                "8"=>self.change(&row,Change::Keep),
+                _=>Err(format!("Unknown spool option {option}. Remaining batch cancelled.")),
+            };
             if let Err(e) = result {
                 self.fail(e);
                 return;
@@ -389,7 +505,12 @@ impl Screen for SpoolView {
         ScreenResult::none()
     }
     fn contextual_help(&self) -> Vec<String> {
-        vec![match &self.modal{Some(Modal::Confirm(..))=>"Enter confirms this captured file after another authority/state check; F12 cancels batch.",Some(Modal::Detail(..))=>"F5 revalidates content; F12 continues options, Esc cancels batch.",None=>"2=Hold 3=Release 4=Cancel 5=Display. Enter processes multiple options by durable number."}.into(),"Current OUTQ authority and owner apply on every operation. Transport/revocation errors purge cached metadata and content; no local paths or automatic replay.".into()]
+        vec![match &self.modal{
+            Some(Modal::Confirm(..))=>"Enter confirms deletion after another authority and state check. F12 cancels.",
+            Some(Modal::Detail(..))=>"F5 revalidates content. F12 continues options. Esc cancels the batch.",
+            Some(Modal::Change(_,change,_))=>change.instruction(),
+            None=>"2=Hold 3=Release 4=Cancel 5=Display 6=Copy to PF 7=Move 8=Retention. Enter processes selected rows.",
+        }.into(),"Every action checks the current queue and owner. If access changes, refresh the list before continuing.".into()]
     }
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
         if self.choosing {
@@ -413,6 +534,7 @@ impl Screen for SpoolView {
         }
         if let Some(modal) = self.modal.clone() {
             match modal {
+                Modal::Change(row, change, input) => self.edit(row, change, input, key),
                 Modal::Confirm(row, mut dialog) => {
                     dialog.handle_key(key);
                     match dialog.result() {
@@ -507,7 +629,7 @@ impl Screen for SpoolView {
             parts[0],
             3,
             1,
-            "2=Hold 3=Release 4=Cancel 5=Display",
+            "2=Hold 3=Release 4=Cancel 5=Display 6=Copy to PF 7=Move 8=Retention",
             STYLE_NORMAL,
         );
         if self.choosing {
@@ -515,6 +637,32 @@ impl Screen for SpoolView {
             self.input.render(frame, parts[1]);
         } else if let Some(modal) = &self.modal {
             match modal {
+                Modal::Change(row, change, input) => {
+                    let lines = Layout::vertical([
+                        Constraint::Length(2),
+                        Constraint::Length(2),
+                        Constraint::Min(2),
+                    ])
+                    .split(parts[1]);
+                    classic::line(
+                        frame,
+                        lines[0],
+                        0,
+                        1,
+                        format!(
+                            "SPLF {} {}   {}   {}",
+                            row.number, row.name, row.queue, row.state
+                        ),
+                        STYLE_NORMAL,
+                    );
+                    input.render(frame, lines[1]);
+                    frame.render_widget(
+                        Paragraph::new(change.instruction())
+                            .style(STYLE_NORMAL)
+                            .wrap(Wrap { trim: false }),
+                        lines[2],
+                    );
+                }
                 Modal::Detail(row, text) => frame.render_widget(
                     Paragraph::new(format!(
                         "SPLF {} {} UID {} {}\nSession {} Job {}\nOUTQ {} {}\n\n{}",
@@ -549,7 +697,9 @@ impl Screen for SpoolView {
             parts[3],
             0,
             1,
-            if self.modal.is_some() {
+            if matches!(self.modal, Some(Modal::Change(..))) {
+                "F1=Help F10=Apply F12=Cancel"
+            } else if self.modal.is_some() {
                 "F1=Help F5=Reload F12=Continue/cancel Esc=Cancel batch"
             } else {
                 "F1=Help F3=Back F5=Refresh F6=OUTQ filter"
@@ -711,6 +861,69 @@ mod tests {
         let mut r = rows(&[1]);
         r.tables[0].columns[1] = "NUMBER".into();
         assert!(Row::decode(&r).is_err());
+    }
+    #[test]
+    fn copy_move_and_retention_require_review_and_fresh_file_identity() {
+        for (opt, value, command, argument) in [
+            ('6', "qgpl/copy", "CPYSPLF", "TOFILE('QGPL/COPY')"),
+            ('7', "qgpl/other", "CHGSPLFA", "OUTQ('QGPL/OTHER')"),
+            ('8', "14", "CHGSPLFA", "RTNDAYS(14)"),
+        ] {
+            let mut replies = vec![rows(&[1]), rows(&[1])];
+            if opt == '8' {
+                replies.push(status("CPF0000", "SPLF 1 has no retention deadline."));
+            }
+            replies.extend([rows(&[1]), status("CPF0000", "Confirmed"), rows(&[1])]);
+            let (_root, session, worker) = server(replies);
+            let mut screen = SpoolView::new(None, session);
+            key(&mut screen, KeyCode::Char(opt));
+            key(&mut screen, KeyCode::Enter);
+            key(&mut screen, KeyCode::F(10));
+            assert!(matches!(screen.modal, Some(Modal::Change(..))));
+            for c in value.chars() {
+                key(&mut screen, KeyCode::Char(c));
+            }
+            key(&mut screen, KeyCode::Enter);
+            for (w, h) in [(80, 24), (132, 27)] {
+                let text = rendered(&mut screen, w, h);
+                assert!(
+                    text.contains("F10=Apply") && text.contains(&value.to_ascii_uppercase()),
+                    "{text}"
+                );
+            }
+            key(&mut screen, KeyCode::F(10));
+            let requests = worker.join().unwrap();
+            let n = requests.len();
+            if opt == '8' {
+                assert_eq!(requests[2].command, "DSPSPLF");
+                assert_eq!(requests[2].arguments, ["SPLF(1)", "DETAIL(*RETENTION)"]);
+            }
+            assert_eq!(requests[n - 3].command, "WRKSPLF");
+            assert_eq!(requests[n - 2].command, command);
+            assert_eq!(requests[n - 2].arguments, ["SPLF(1)", argument]);
+            assert_eq!(requests[n - 1].command, "WRKSPLF");
+        }
+    }
+    #[test]
+    fn changing_output_while_copy_prompt_is_open_blocks_the_write() {
+        let mut changed = rows(&[1]);
+        changed.tables[0].rows[0][8] = Some("Delivered".into());
+        let (_root, session, worker) = server(vec![rows(&[1]), rows(&[1]), changed]);
+        let mut view = SpoolView::new(None, session);
+        key(&mut view, KeyCode::Char('6'));
+        key(&mut view, KeyCode::Enter);
+        for c in "QGPL/DST".chars() {
+            key(&mut view, KeyCode::Char(c));
+        }
+        key(&mut view, KeyCode::F(10));
+        assert_eq!(view.cached_count(), 0);
+        assert!(
+            worker
+                .join()
+                .unwrap()
+                .iter()
+                .all(|request| request.command == "WRKSPLF")
+        );
     }
     #[test]
     fn returning_to_idle_screen_revalidates_and_purges_revoked_rows() {

@@ -85,6 +85,34 @@ y conserva su número y trabajo. Si el contenido cambió, se movió el
 archivo o ya salió de los estados Ready o Held, revisá el trabajo y la
 cola antes de solicitar otro corte.
 
+### Conservar o exportar
+
+En `WRKSPLF`, usá 5 para ver el contenido, 6 para copiarlo, 7 para
+moverlo a otra cola u 8 para consultar y extender el plazo de retención.
+F10 aplica el cambio y F12 cancela. El mismo flujo admite comandos.
+Creá el destino una sola vez y sustituí `1` por el número real.
+
+```text
+CRTPF FILE(ORDAPP/DAYCOPY) FIELDS(SPLF:CHAR:20,SHA256:CHAR:64,PAYLOAD:CHAR:65536) KEY(SPLF) UNIQUE(*YES)
+CHGSPLFA SPLF(1) RTNDAYS(7)
+DSPSPLF SPLF(1) DETAIL(*RETENTION)
+CPYSPLF SPLF(1) TOFILE(ORDAPP/DAYCOPY)
+```
+
+El archivo de destino requiere autoridad de cambio. La copia se efectúa
+como una sola escritura en PostgreSQL, con número, hash y texto completo.
+El número es clave única. Si hay una transacción abierta, `COMMIT` confirma
+la copia y `ROLLBACK` la descarta. Ante una desconexión, verificá el número y
+el hash en el destino antes de repetir. La copia queda sujeta a los permisos
+y al ciclo de vida del destino. Restringí su lectura al personal autorizado.
+
+El plazo de 1 a 3650 días de 24 horas protege el original frente a borrado
+y se mantiene después del traslado, el arranque y la restauración. Un archivo
+reconciliado sin entrega durante ese plazo queda `Retained`, legible y fuera
+de la cola de impresión activa. Tras vencer el plazo, el borrado sigue siendo
+explícito. La exportación a PF permite usar los datos desde SQL y programas.
+Los escritores de prueba usan un destino sintético.
+
 ## Antecedentes del kit
 
 D11N está calificado en Codex Cloud release: build/Rust1.99.1,1303Rust,

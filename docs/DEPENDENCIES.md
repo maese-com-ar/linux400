@@ -68,6 +68,13 @@ imágenes por digest y los paquetes estables de la distribución.
   requiere `target-cpu=v3` por las operaciones atómicas del registro de
   autoridades. La prueba de carga coteja el hash antes de la relocación.
 
+- A las 17:19 UTC se repitió la auditoría para ORDAPP, PRTF, spool y
+  las pruebas de capacidad. El canal estable conserva Rust 1.101.0,
+  los 29 crates directos están al día y los 13 locks resuelven sin
+  cambios. El informe COBOL usa la biblioteca estática musl de la
+  compilación optimizada. Las pruebas nativas de reportes requieren
+  el entorno preparado por `scripts/test/test_workspace.py`.
+
 ## 2026-12-23 · Rust 1.100.1 y Aya eBPF 0.3.0
 
 El auditor `python3 -B scripts/dev/audit_dependency_versions.py` contrastó

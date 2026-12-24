@@ -1,6 +1,7 @@
 //! Authenticated spool subset. Writers are trusted-core/synthetic only; no
-//! remote activation, real destination, automatic output or retention.
+//! remote activation, real printer destination or automatic deletion.
 mod continuous;
+pub(super) mod export;
 mod lifecycle;
 mod ownership;
 pub(in crate::service) mod printer;
@@ -293,10 +294,10 @@ impl Manager {
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         let allowed: &[&str] = match command {
             "L400SPOOL" => &["OUTQ", "OUTQID", "KEY", "NAME", "TEXT"],
-            "DSPSPLF" => &["SPLF", "OUTQID", "KEY"],
+            "DSPSPLF" => &["SPLF", "OUTQID", "KEY", "DETAIL"],
             "WRKSPLF" => &["OUTQ", "SPLF", "JOB"],
             "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" => &["OUTQ"],
-            "CHGSPLFA" => &["SPLF", "STATUS", "OUTQ"],
+            "CHGSPLFA" => &["SPLF", "STATUS", "OUTQ", "RTNDAYS"],
             "DLTSPLF" => &["SPLF", "CONFIRM"],
             _ => &["SPLF"],
         };
@@ -329,7 +330,16 @@ impl Manager {
         if command == "DLTSPLF" && required("CONFIRM")? != "*YES" {
             return Err(invalid("DLTSPLF requires CONFIRM(*YES)"));
         }
-        let status = if command == "CHGSPLFA" {
+        let retention = if let Some(value) = fields.get("RTNDAYS") {
+            let days = value.parse::<u16>().map_err(invalid)?;
+            if !(1..=3650).contains(&days) || days.to_string() != *value || fields.len() != 2 {
+                return Err(invalid("Specify only SPLF and RTNDAYS(1..3650)"));
+            }
+            Some(days)
+        } else {
+            None
+        };
+        let status = if command == "CHGSPLFA" && retention.is_none() {
             match (fields.get("STATUS"), fields.get("OUTQ")) {
                 (Some(s), None) => match s.as_str() {
                     "READY" | "*READY" => Some(false),
@@ -349,7 +359,7 @@ impl Manager {
                 }
                 _ => {
                     return Err(invalid(
-                        "CHGSPLFA requires exactly one of STATUS or explicit OUTQ",
+                        "CHGSPLFA requires exactly one of STATUS, RTNDAYS or explicit OUTQ",
                     ));
                 }
             }
@@ -539,6 +549,12 @@ impl Manager {
             {
                 return Err(denied());
             }
+            if let Some(detail) = fields.get("DETAIL") {
+                if detail != "*RETENTION" || fields.len() != 2 {
+                    return Err(invalid("Specify only SPLF and DETAIL(*RETENTION)"));
+                }
+                return retention_table(&f);
+            }
             return Ok(Response {
                 tables: vec![ResultTable {
                     columns: ["NUMBER", "CONTENT", "SHA256", "STATE"]
@@ -559,7 +575,10 @@ impl Manager {
             "HLDSPOOL" => store.hold(f.number, true)?,
             "RLSSPOOL" => store.hold(f.number, false)?,
             "CHGSPLFA" => {
-                if let Some((destination, _)) = query_queue {
+                if let Some(days) = retention {
+                    store.retain(f.number, days)?;
+                    return retention_table(store.file(f.number)?);
+                } else if let Some((destination, _)) = query_queue {
                     store.route(f.number, destination)?;
                 } else {
                     store.hold(f.number, status.unwrap())?;
@@ -570,6 +589,48 @@ impl Manager {
         }
         Ok(list_table(vec![row(store, store.file(f.number)?)?]))
     }
+}
+fn retention_table(file: &spool::Spool) -> io::Result<Response> {
+    let until = file.retain_until_utc.map(|n| n.to_string());
+    let protected = if file.protected()? { "*YES" } else { "*NO" };
+    let message = if let Some(timestamp) = file.retain_until_utc {
+        let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
+        let seconds = u64::try_from(timestamp)
+            .map_err(invalid)?
+            .try_into()
+            .map_err(invalid)?;
+        // gmtime_r only writes the caller's buffer, without changing local TZ.
+        if unsafe { libc::gmtime_r(&seconds, tm.as_mut_ptr()) }.is_null() {
+            return Err(invalid("Invalid retention timestamp"));
+        }
+        let tm = unsafe { tm.assume_init() };
+        format!(
+            "SPLF {} protected {}. Deadline {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
+            file.number,
+            protected,
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec
+        )
+    } else {
+        format!("SPLF {} has no retention deadline.", file.number)
+    };
+    Ok(Response {
+        tables: vec![ResultTable {
+            columns: ["NUMBER", "RETAIN_UNTIL_UTC", "PROTECTED"]
+                .map(String::from)
+                .to_vec(),
+            rows: vec![vec![
+                Some(file.number.to_string()),
+                until,
+                Some(protected.into()),
+            ]],
+        }],
+        ..Response::status("CPF0000", message)
+    })
 }
 fn row(store: &spool::Store, f: &spool::Spool) -> io::Result<Vec<Option<String>>> {
     let q = &store.queue(&f.queue)?.ok_or_else(denied)?.identity;

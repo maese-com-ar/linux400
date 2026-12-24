@@ -20,6 +20,7 @@ from installed_messages_probe import exercise_messages
 from installed_order_display import submit_pair
 from installed_order_faults import interruptions
 from installed_daily_probe import daily
+from installed_export_probe import export
 
 BIN = Path("/opt/l400/bin")
 STAGE = Path("/mnt/l400-test")
@@ -245,7 +246,8 @@ def exercise():
             peer.call("DSPSPLF", "SPLF(" + expected["outputs"][0]["NUMBER"] + ")", succeeds=False)
             peer.call("STRSQL", "SELECT * FROM ordapp.ordprint", succeeds=False)
             check("report content and recovery ledger stay private", True)
-        daily(Terminal, USERS[1], check)
+        receipt = daily(Terminal, USERS[1], check)
+        export(Terminal, USERS[1], check, receipt)
     with runtime(), closing(Terminal()) as app:
         check("third database and service start retains the exact ledger and spool", snapshot(app) == expected)
         with closing(Terminal(USERS[1])) as peer:

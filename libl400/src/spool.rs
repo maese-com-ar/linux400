@@ -1,5 +1,5 @@
 //! Trusted single-owner spool decisions. This core does not authenticate,
-//! print, export, run a writer, enforce retention or create PRTF reports.
+//! print, export, run a writer or create PRTF reports.
 //! The service must revalidate producer/queue identity and rights per operation.
 use crate::scheduler::SessionId;
 use serde::{Deserialize, Serialize};
@@ -92,6 +92,9 @@ pub enum State {
     Delivered,
     Cancelled,
     Interrupted,
+    /// Reconciled without a delivery receipt during mandatory retention.
+    /// Readable, but never claimable or eligible for another submission.
+    Retained,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -106,6 +109,23 @@ pub struct Spool {
     pub digest: String,
     pub state: State,
     pub receipt: Option<Receipt>,
+    /// Minimum preservation deadline in UTC Unix seconds. Legacy entries
+    /// have no deadline. Expiry only permits an explicit deletion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retain_until_utc: Option<i64>,
+}
+impl Spool {
+    pub fn protected(&self) -> io::Result<bool> {
+        match self.retain_until_utc {
+            Some(until) => Ok(crate::scheduler::calendar::utc_now()? < until),
+            None => Ok(false),
+        }
+    }
+    fn retire(&mut self) {
+        self.content.clear();
+        self.retain_until_utc = None;
+        self.state = State::Cancelled;
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -286,6 +306,9 @@ impl Store {
             token(&f.key)?;
             if f.number <= previous
                 || f.number >= s.next
+                || f.retain_until_utc
+                    .is_some_and(|t| t <= 0 || f.state == State::Cancelled)
+                || (f.state == State::Retained && f.retain_until_utc.is_none())
                 || !queues.contains(&f.queue)
                 || !queues.contains(&f.admission_queue)
                 || !keys.insert((&f.admission_queue, f.source.uid, &f.source.profile, &f.key))
@@ -600,6 +623,7 @@ impl Store {
                 digest: hash,
                 state: if held { State::Held } else { State::Ready },
                 receipt: None,
+                retain_until_utc: None,
             };
             s.files.push(f.clone());
             Ok(f)
@@ -642,6 +666,26 @@ impl Store {
             Ok(file.clone())
         })
     }
+    /// Set or extend a per-file deletion floor. Holds, routing and successful
+    /// writer delivery leave the absolute UTC deadline unchanged.
+    pub fn retain(&mut self, n: u64, days: u16) -> io::Result<i64> {
+        if !(1..=3650).contains(&days) {
+            return Err(invalid("RTNDAYS requires 1..3650 days"));
+        }
+        self.change(|s| {
+            let f = get_file(s, n)?;
+            let until = crate::scheduler::calendar::utc_now()?
+                .checked_add(i64::from(days) * 86_400)
+                .ok_or_else(|| invalid("Spool retention deadline exceeds clock range"))?;
+            if f.state == State::Cancelled || f.retain_until_utc.is_some_and(|old| until < old) {
+                return Err(invalid(
+                    "Cannot retain cancelled output or shorten its retention",
+                ));
+            }
+            f.retain_until_utc = Some(until);
+            Ok(until)
+        })
+    }
     pub fn cancel(&mut self, n: u64) -> io::Result<()> {
         self.change(|s| {
             let f = get_file(s, n)?;
@@ -650,8 +694,12 @@ impl Store {
                     "In-flight spool requires explicit writer reconciliation",
                 ));
             }
-            f.state = State::Cancelled;
-            f.content.clear();
+            if f.protected()? {
+                return Err(invalid(
+                    "Spool retention is active; inspect DSPSPLF DETAIL(*RETENTION) before deletion",
+                ));
+            }
+            f.retire();
             Ok(())
         })
     }
@@ -844,15 +892,14 @@ impl Store {
                 return Err(invalid("Receipt differs from exact durable claim"));
             }
             let f = get_file(s, claim.spool)?;
-            f.state = if receipt.is_some() {
-                State::Delivered
+            if receipt.is_some() {
+                f.state = State::Delivered;
+            } else if f.protected()? {
+                f.state = State::Retained;
             } else {
-                State::Cancelled
-            };
-            f.receipt = receipt;
-            if f.receipt.is_none() {
-                f.content.clear();
+                f.retire();
             }
+            f.receipt = receipt;
             let w = get_writer(s, label)?;
             w.claim = None;
             if recovery || stop {
@@ -1044,6 +1091,52 @@ mod tests {
         assert_eq!(fs::read(&sink).unwrap(), bytes);
         assert_eq!(s.file(f.number).unwrap().state, State::Delivered);
         assert_eq!(s.writers().unwrap()[0].state, WriterState::Stopped);
+    }
+    #[test]
+    fn retention_survives_reopen_routing_and_writer_reconciliation_without_requeue() {
+        let (root, mut store) = fixture();
+        let first = file(&mut store, "protected");
+        // Existing snapshots are stable when no retention was requested.
+        assert!(
+            !serde_json::to_string(&first)
+                .unwrap()
+                .contains("retain_until_utc")
+        );
+        assert!(store.retain(first.number, 0).is_err());
+        assert!(store.retain(first.number, 3651).is_err());
+        let until = store.retain(first.number, 7).unwrap();
+        assert!(store.retain(first.number, 6).is_err());
+        assert!(store.cancel(first.number).is_err());
+        store.hold(first.number, true).unwrap();
+        store.route(first.number, queue(2)).unwrap();
+        store.route(first.number, queue(1)).unwrap();
+        store.hold(first.number, false).unwrap();
+        writer(&mut store);
+        store.claim("W1").unwrap().unwrap();
+        drop(store);
+        let mut store = Store::open(&root.path().join("spool")).unwrap();
+        store.reconcile("W1", None).unwrap();
+        let retained = store.file(first.number).unwrap();
+        assert_eq!(retained.state, State::Retained);
+        assert_eq!(retained.retain_until_utc, Some(until));
+        assert_eq!(retained.content, first.content);
+        assert!(store.cancel(first.number).is_err());
+        assert!(store.hold(first.number, false).is_err());
+        store.start_writer("W1").unwrap();
+        assert!(store.claim("W1").unwrap().is_none());
+        // A historical deadline allows deletion, never automatic dispatch.
+        store
+            .change(|s| {
+                get_file(s, first.number)?.retain_until_utc = Some(1);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(store.file(first.number).unwrap().content, first.content);
+        store.cancel(first.number).unwrap();
+        assert!(store.retain(first.number, 1).is_err());
+        let retired = store.file(first.number).unwrap();
+        assert_eq!(retired.state, State::Cancelled);
+        assert!(retired.content.is_empty() && retired.retain_until_utc.is_none());
     }
     #[test]
     fn interrupted_reconciliation_can_cancel_but_never_automatically_requeue() {

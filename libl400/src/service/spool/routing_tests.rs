@@ -75,6 +75,64 @@ fn state(f: &Fixture) -> Vec<u8> {
     std::fs::read(f.root.path().join(".spool/state.json")).unwrap()
 }
 #[test]
+fn retention_rechecks_authority_and_preserves_ordinary_list_and_content_protocol() {
+    let f = fixture();
+    admit(&f);
+    let detail = "SPLF(1) DETAIL(*RETENTION)";
+    let first = run(&f, "DSPSPLF", detail).unwrap();
+    assert_eq!(
+        first.tables[0].rows[0],
+        [Some("1".into()), None, Some("*NO".into())]
+    );
+    let listed = run(&f, "WRKSPLF", "SPLF(1)").unwrap();
+    let original = run(&f, "DSPSPLF", "SPLF(1)").unwrap();
+    let updated = run(&f, "CHGSPLFA", "SPLF(1) RTNDAYS(7)").unwrap();
+    assert_eq!(updated.tables[0].rows[0][2].as_deref(), Some("*YES"));
+    let deadline = updated.tables[0].rows[0][1]
+        .as_ref()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    assert!(
+        (604790..=604800).contains(&(deadline - crate::scheduler::calendar::utc_now().unwrap()))
+    );
+    let protected = state(&f);
+    for bad in [
+        "RTNDAYS(0)",
+        "RTNDAYS(-1)",
+        "RTNDAYS(3651)",
+        "RTNDAYS(07)",
+        "RTNDAYS(6)",
+        "RTNDAYS(20) OUTQ(QGPL/DEST)",
+        "RTNDAYS(20) STATUS(*READY)",
+    ] {
+        assert!(
+            run(&f, "CHGSPLFA", &format!("SPLF(1) {bad}")).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(run(&f, "DLTSPLF", "SPLF(1) CONFIRM(*YES)").is_err());
+    assert!(run(&f, "DSPSPLF", "SPLF(1) DETAIL(*ANY)").is_err());
+    let path = f.root.path().join("QGPL/SOURCE");
+    rights(&path, &f.session, L400Authority::Use);
+    assert!(run(&f, "CHGSPLFA", "SPLF(1) RTNDAYS(9)").is_err());
+    assert_eq!(
+        run(&f, "DSPSPLF", detail).unwrap().tables[0].rows,
+        updated.tables[0].rows
+    );
+    assert_eq!(
+        run(&f, "WRKSPLF", "SPLF(1)").unwrap().tables[0].rows,
+        listed.tables[0].rows
+    );
+    assert_eq!(
+        run(&f, "DSPSPLF", "SPLF(1)").unwrap().tables[0].rows,
+        original.tables[0].rows
+    );
+    rights(&path, &f.session, L400Authority::Exclude);
+    assert!(run(&f, "DSPSPLF", detail).is_err());
+    assert_eq!(protected, state(&f));
+}
+#[test]
 fn authorized_route_is_visible_in_both_queue_views_and_original_key_stays_deduplicated() {
     let f = fixture();
     admit(&f);

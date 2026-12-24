@@ -2168,6 +2168,19 @@ fn execute_request_inner(
             && crate::context::with_context(&session.context, || source::manages(&raw))
     };
     let source_addpfm = command == "ADDPFM" && is_source_addpfm(session, &request);
+    if command == "CPYSPLF" {
+        let result = spool::export::copy(
+            resources,
+            session,
+            &request.arguments.join(" "),
+            catalog_lock,
+            kernel_guard,
+        );
+        return Response {
+            session: Some(session.info()),
+            ..result.unwrap_or_else(|e| Response::status("CPF0001", e))
+        };
+    }
     let bound = resources.bound() || session.resource_job.is_some();
     // These routes inspect the catalog via the existing job's admin handle.
     // No data SQL, cursor, authority mutation or repair can enter here.
@@ -2184,6 +2197,10 @@ fn execute_request_inner(
             "DSPOUTQ"
                 | "DSPSPLF"
                 | "WRKSPLF"
+                | "HLDSPOOL"
+                | "RLSSPOOL"
+                | "CHGSPLFA"
+                | "DLTSPLF"
                 | "L400SPOOL"
                 | "L400DSPDSP"
                 | "L400DSPPRT"
@@ -2197,7 +2214,14 @@ fn execute_request_inner(
         // caller too, without ending any existing unit of work on its behalf.
         if matches!(
             command.as_str(),
-            "L400SPOOL" | "L400DSPDSP" | "L400DSPPRT" | "L400PRTF"
+            "L400SPOOL"
+                | "L400DSPDSP"
+                | "L400DSPPRT"
+                | "L400PRTF"
+                | "HLDSPOOL"
+                | "RLSSPOOL"
+                | "CHGSPLFA"
+                | "DLTSPLF"
         ) && !matches!(
             resources.with_sql(session, |s| Ok(
                 s.is_usable() && s.transaction_state() == l400_sql_session::TransactionState::Idle

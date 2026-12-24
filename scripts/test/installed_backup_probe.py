@@ -13,6 +13,7 @@ from installed_order_probe import (BIN, CHECKS, Terminal, USERS, check, concurre
                                    configure, enroll, runtime)
 from order_report_probe import finish_close, plan_close, records, rows, snapshot
 from installed_daily_probe import daily, inspect as inspect_daily
+from installed_export_probe import export, retention, verify_copy
 
 sys.path.insert(0, '/opt/l400/scripts/runtime')
 import l400_installed_storage
@@ -101,7 +102,8 @@ def prepare():
     with runtime(), closing(Terminal()) as admin, closing(Terminal()) as app:
         finish_close(admin, app, number, check)
     with runtime():
-        daily(Terminal, USERS[1], check)
+        receipt = daily(Terminal, USERS[1], check)
+        export(Terminal, USERS[1], check, receipt)
 
 
 def inspect_application():
@@ -111,6 +113,9 @@ def inspect_application():
         result['lines'] = rows(app, 'SELECT oid,sku,qty,price,amount FROM ordapp.ordline ORDER BY oid,sku')
         day, = records(admin, 'WRKSPLF', 'OUTQ(ORDAPP/DAYFILE)')
         result['daily'] = [day, inspect_daily(admin, day['NUMBER'])]
+        result['retention'] = retention(admin, day['NUMBER'])
+        result['export'] = verify_copy(app, day['NUMBER'], result['daily'][1])
+        admin.call('DLTSPLF', f"SPLF({day['NUMBER']})", 'CONFIRM(*YES)', succeeds=False)
         result['closes'] = rows(app, 'SELECT oid,action,rev,net FROM ordapp.ordend ORDER BY oid')
         check('the same closed orders match both pages and the batch total after transfer',
               day['STATE'] == 'Ready' and day['NAME'] == 'DAYCLOSE'
@@ -132,6 +137,7 @@ def inspect_application():
             excluded.call('STRSQL', 'SELECT * FROM ordapp.stock', succeeds=False)
             excluded.call('DSPPFM', 'FILE(ORDAPP/STOCK)', succeeds=False)
             excluded.call('DSPSPLF', f"SPLF({day['NUMBER']})", succeeds=False)
+            excluded.call('STRSQL', 'SELECT * FROM ordapp.daycopy', succeeds=False)
             check('selective restore retains exact decimal and two independent authority decisions',
                   '9007199254740992.03' in value and rows(permitted, 'SELECT qty FROM ordapp.stock WHERE sku=\'TAPE\'') == [['88']])
         return digest(json.dumps(result, sort_keys=True, separators=(',', ':')).encode())
