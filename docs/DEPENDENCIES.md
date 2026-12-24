@@ -37,6 +37,15 @@ imágenes por digest y los paquetes estables de la distribución.
   1.38.0 con el índice del proyecto y la revisión r13 en Alpine 3.25.
   En el mismo índice se confirmaron musl 1.2.6-r7, OpenSSH 10.6_p2-r0,
   PostgreSQL 19.0-r1 y Python 3.14.11-r0 con su módulo zstd.
+- En la misma jornada se verificaron los dos índices APK de Alpine 3.25
+  contra el origen oficial. La imagen inicial de los constructores incluía
+  BusyBox r9 y apk-tools 3.0.12. Los dos entornos efímeros se actualizan
+  desde la caché firmada antes de compilar. También se actualiza el
+  minirootfs de destino. Se aborta si `apk -q version -l '<'` informa
+  paquetes atrasados. En la prueba sin red se instalaron 145 paquetes
+  del perfil full, con BusyBox 1.38.0-r13 y apk-tools y libapk 3.0.15-r0.
+  Conservar el índice y las actualizaciones de los paquetes base junto con
+  las dependencias de las herramientas en la caché de cada construcción.
 - CL con Inkwell 0.11, `llvm23-1`, `llvm-sys` 231.0.6 y SDK LLVM 23.1.8
   (`LLVM_SYS_231_PREFIX`). Para obtener el SDK y bpf-linker 0.13.0 se usa
   `scripts/build/fetch_native_tool.sh` con `llvm` o `bpf-linker` y un destino

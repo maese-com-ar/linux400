@@ -50,7 +50,10 @@ docker run --pull=never --rm -i --network none --pids-limit 256 --ulimit nofile=
     -e RPG_TARGET_TRIPLE="${RPG_TARGET_TRIPLE:-x86_64-alpine-linux-musl}" \
     "${sdk[@]}" -e RPG_RUSTC_PATH="${RPG_RUSTC_PATH:-/usr/bin/rustc}" "$image" sh -eu <<'INSIDE' | tar --no-same-owner -xpf - -C "$OUTPUT_DIR"
 printf '/cache/main\n/cache/community\n' > /etc/apk/repositories
+apk --no-network upgrade >&2
 apk --no-network add bash python3 tar coreutils >&2
+older=$(apk --no-network -q version -l '<')
+if [ -n "$older" ]; then echo "Outdated Alpine builder packages $older" >&2; exit 1; fi
 cd /build
 bash /src/scripts/build/build_alpine_base.sh >&2
 mkdir kernel

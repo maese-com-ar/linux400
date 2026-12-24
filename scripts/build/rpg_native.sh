@@ -40,7 +40,10 @@ docker run --pull=never --rm --network none --pids-limit 256 --memory 5g --cpus 
     -v "$work:/out" "${mounts[@]}" -w /source -e CARGO_HOME=/cargo -e CARGO_NET_OFFLINE=true \
     -e CARGO_BUILD_JOBS=2 -e "OWNER=$(id -u)" -e "GROUP=$(id -g)" "$image" /bin/sh -ec '
         printf "/cache/main\n/cache/community\n" > /etc/apk/repositories
+        apk --no-network upgrade >&2
         apk --no-network add git python3 binutils gcc musl-dev >&2
+        older=$(apk --no-network -q version -l "<")
+        if [ -n "$older" ]; then echo "Outdated RPG builder packages $older" >&2; exit 1; fi
         export PATH=/opt/l400/rust/bin:$PATH HOME=/tmp
         exec python3 -I -c "import os, sys
 os.setgroups([])

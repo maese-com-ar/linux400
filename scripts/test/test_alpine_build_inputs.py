@@ -142,12 +142,13 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             self.assertEqual(marker.read_text(),'preserve')
             self.assertFalse((root/'output').exists())
 
-    def apk(self, root, fail_update=False, **options):
+    def apk(self, root, fail_update=False, older=False, **options):
         tools=root/'tools';tools.mkdir()
         (root/'rootfs/etc/apk').mkdir(parents=True)
         executable=tools/'apk'
         executable.write_text(f'#!{sys.executable}\nimport sys,json,os\n'
             'with open(os.environ["APK_REQUESTS"],"a") as stream: stream.write(json.dumps(sys.argv[1:])+"\\n")\n'
+            f'if {older!r} and "version" in sys.argv: print("libapk")\n'
             f'sys.exit(23 if {fail_update!r} and "update" in sys.argv else 0)\n')
         executable.chmod(0o700)
         return self.packaging(root,'status=0; maybe_install_extra_packages || status=$?; exit "$status"',
@@ -169,7 +170,12 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
                     self.assertFalse((root/'requests').exists())
                     continue
                 self.assertEqual(result.returncode, 0, result.stderr)
-                request = json.loads((root/'requests').read_text())
+                upgrade, request, check = [json.loads(line) for line in (root/'requests').read_text().splitlines()]
+                self.assertEqual(upgrade[-2:], ['upgrade','--no-self-upgrade'])
+                self.assertEqual(check[-4:], ['-q','version','-l','<'])
+                for invocation in (upgrade, request, check):
+                    self.assertIn('--no-network',invocation)
+                    self.assertNotIn('--allow-untrusted',invocation)
                 for arg in ['--no-network', 'add', 'rust', 'zfs', 'sfdisk', 'postgresql19']:
                     self.assertIn(arg, request)
                 self.assertNotIn('--allow-untrusted', request)
@@ -183,7 +189,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             (root/'output/userspace/rpg').mkdir(parents=True)
             result = self.apk(root, L400_RPG_RUST_HOME='/opt/l400/rust')
             self.assertEqual(result.returncode, 0, result.stderr)
-            request = json.loads((root/'requests').read_text().splitlines()[-1])
+            request = json.loads((root/'requests').read_text().splitlines()[-2])
             self.assertNotIn('rust', request)
             for package in ['gcc', 'musl-dev', 'gnucobol', 'postgresql19', 'age']:
                 self.assertIn(package, request)
@@ -193,15 +199,23 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             root=Path(temporary);result=self.apk(root)
             self.assertEqual(result.returncode,0,result.stderr)
             requests=[json.loads(line) for line in (root/'requests').read_text().splitlines()]
-            self.assertEqual(len(requests),2)
+            self.assertEqual(len(requests),4)
+            self.assertEqual(requests[1][-2:],['upgrade','--no-self-upgrade'])
+            self.assertEqual(requests[3][-4:],['-q','version','-l','<'])
             for request in requests:
                 self.assertEqual(request[:2],['--root',str(root/'rootfs')])
             self.assertEqual(requests[0][-1],'update')
             for package in ['gnucobol','gcc','musl-dev','postgresql19-client','python3','python3-zstd']:
-                self.assertIn(package,requests[1])
+                self.assertIn(package,requests[2])
             repositories=(root/'rootfs/etc/apk/repositories').read_text()
             self.assertIn('/v3.25/community',repositories)
             self.assertNotIn('/edge/',repositories)
+
+    def test_outdated_target_after_upgrade_fails_the_build(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = self.apk(Path(temporary), older=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('libapk', result.stderr)
 
     def test_failed_apk_update_does_not_continue_to_add_or_report_ready(self):
         with tempfile.TemporaryDirectory() as temporary:

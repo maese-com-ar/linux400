@@ -262,7 +262,16 @@ maybe_install_extra_packages() {
         printf '%s/main\n%s/community\n' "$upstream" "$upstream" > "$repositories"
         apk "${apk_args[@]}" update || return $?
     fi
+    # A pinned minirootfs may predate package fixes in this same stable
+    # branch. Upgrade the target, including its own apk-tools, never the host.
+    apk "${apk_args[@]}" upgrade --no-self-upgrade || return $?
     apk "${apk_args[@]}" add "${packages[@]}" || return $?
+    local older
+    older=$(apk "${apk_args[@]}" -q version -l '<') || return $?
+    if [[ -n "$older" ]]; then
+        printf 'ERROR: target packages behind the Alpine index\n%s\n' "$older" >&2
+        return 1
+    fi
     printf '%s/main\n%s/community\n' "$upstream" "$upstream" > "$repositories"
 }
 
