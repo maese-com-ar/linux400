@@ -66,6 +66,9 @@ def membership():
               and config["WORKER_CPU_MAX"] == "100000 100000" and config["WORKER_MEMORY_MAX"] == "1073741824"
               and config["WORKER_PIDS_MAX"] == "512")
         report = support()
+        check("support reports the software version confirmed at IPL",
+              report.get("ptf_confirmed_version") == Path("/opt/l400/base-version").read_text().strip()
+              and report.get("ptf_active_count") == "0")
         check("independent support report verifies the service and delegation",
               report.get("job_cgroup_enforcement") == "active"
               and report.get("phase3_enforcement_ready") == "yes"

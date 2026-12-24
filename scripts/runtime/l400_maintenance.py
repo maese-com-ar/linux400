@@ -150,6 +150,16 @@ class Maintenance:
                     loaded=s['loaded'], scheduled=s['scheduled'], trust=s['trust'],
                     transition=pending, audit=s['audit'][-16:])
 
+    def confirmed_level(self, boot_id):
+        """Only public software identifiers, never the offline trust policy or history."""
+        uuid.UUID(boot_id)
+        require(not self.state['transition'], 'El IPL aún no ha confirmado el nivel.')
+        lines = [f"L400PTF1 {boot_id} {self.state['base']} {self.current}"]
+        for row in self.state['active']:
+            digest = check_hash(row['package']['package.tar.gz'])
+            lines.append(f"{row['id']} {row['origin']} {row['target']} {digest}")
+        return ('\n'.join(lines) + '\n').encode('ascii')
+
     def get(self, digest):
         raw = regular(self.store / check_hash(digest), mode=0o600)
         require(sha(raw) == digest, 'Copia de mantenimiento dañada.')
@@ -347,9 +357,12 @@ def opened(root, validator=VALIDATOR):
 
 def installed(confirm=False):
     boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    level = Path('/run/l400/ptf-level')
     with opened(Path('/')) as session:
         if confirm:
             session.confirm(boot_id)
+            atomic(level, session.confirmed_level(boot_id), mode=0o644)
             print(f'Linux/400 PTF {session.current} IPL verificado', flush=True)
         else:
+            level.unlink(missing_ok=True)
             session.boot(boot_id)

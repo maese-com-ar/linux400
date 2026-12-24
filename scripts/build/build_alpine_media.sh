@@ -43,6 +43,7 @@ fi
 # even on hosts whose default per-process limit is in the billions.
 docker run --pull=never --rm -i --network none --pids-limit 256 --ulimit nofile=4096:4096 \
     -v "$L400_SRC_DIR/scripts:/src/scripts:ro" -v "$L400_SRC_DIR/examples:/src/examples:ro" \
+    -v "$L400_SRC_DIR/libl400/Cargo.toml:/src/libl400/Cargo.toml:ro" \
     -v "$L400_APK_CACHE:/cache:ro" \
     -v "$OUTPUT_DIR/$MINIROOT:/build/$MINIROOT:ro" -v "$USERSPACE_DIR:/build/userspace:ro" \
     -e OUTPUT_DIR=/build -e L400_SRC_DIR=/src -e L400_APK_CACHE=/cache \

@@ -299,8 +299,19 @@ ptf = report['maintenance'] = dict(original_sha256=restore['recovered_sha256'],
 ptf['interrupt'] = dict(uuid=str(uuid.uuid4()), phase='interrupt')
 (logs / 'interrupt.log').write_text('PASS untrusted signer, bad signature and incompatible prerequisite rejected\n'
                                     'L400-PTF-POWER-LOSS\n')
+ptf['screens'] = {}
 for phase in ['interrupt', 'schedule', 'remove']:
-    (logs / (phase + '-boot.log')).write_text('AABBCCDDEEFF 001122334455\n')
+    active = phase == 'schedule' and os.environ.get('FAKE_DEFECT') != 'wrong-level'
+    frame = ('\x1b[2J\x1b[HInstalled PTFs\n\rConfirmed level  0.2.' + str(int(active))
+             + '\n\rActive PTFs      ' + str(int(active)) + '\n\rF10=Staging'
+             + (' PTFVERIFY' if active else ''))
+    text = 'AABBCCDDEEFF 001122334455\n' + frame
+    frames = ptf['screens'][phase] = [len(text)]
+    text += '\x1b[2J\x1b[HPTF Staging'
+    frames.append(len(text))
+    text += frame
+    frames.append(len(text))
+    (logs / (phase + '-boot.log')).write_text(text + '\n')
 for phase, event in [('schedule', 'RECOVER-APYPTF'), ('remove', 'COMMIT-APYPTF'), ('verify', 'COMMIT-RMVPTF')]:
     entry = ptf[phase] = dict(uuid=str(uuid.uuid4()), phase=phase, last_event=event, base='0.2.0',
         version='0.2.1' if phase == 'remove' else '0.2.0', active=['PTFVERIFY'] if phase == 'remove' else [])
@@ -414,7 +425,7 @@ exit "${FAKE_GATE_STATUS:-0}"
         for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
                        "duplicate-marker", "wrong-report", "missing-ssh", "changed-ssh", "wrong-key", "reused-job",
                        "lost-recovery", "changed-disk", "changed-recovery", "missing-ptf", "changed-ptf",
-                       "compare", "recheck"):
+                       "compare", "recheck", "wrong-level"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 result = self.run_wrapper(self.environment(root, FAKE_DEFECT=defect))

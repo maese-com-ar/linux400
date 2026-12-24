@@ -9,6 +9,14 @@ Ver [D13A](architecture/D13A-ptf-package-construction.md) y el
 
 ## Operación en el sistema instalado
 
+En el menú principal, `WRKPTF` muestra la versión de base, el nivel confirmado
+en el IPL actual y los identificadores y huellas de los parches activos.
+`F5` actualiza la lectura, `F10` alterna con la revisión de paquetes sin firma
+y `F12` vuelve al menú. El supervisor publica únicamente estos datos en
+`/run/l400/ptf-level` después de comprobar el arranque. Si falta el comprobante,
+corresponde a otro IPL o está dañado, la pantalla informa que el nivel no
+está disponible. Consultar los servicios y usar `DSPPTF` en rescate.
+
 1. Guardar y [verificar una copia del disco](BACKUP_RESTORE.md). Apagar el
    equipo con `PWRDWNSYS`. Arrancar su medio de confianza en modo de rescate
    y entrar en la opción 6. `DSPPTF` muestra el nivel confirmado, las claves

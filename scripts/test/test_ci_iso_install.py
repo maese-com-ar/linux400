@@ -121,6 +121,15 @@ def verify_recovery(work, report):
         raise ValueError('Restored system does not match the source')
 
 
+def ptf_screen_visible(serial, active, level=None):
+    text = visible_text(serial)
+    return ('Installed PTFs' in text and 'Confirmed level' in text
+            and (level is None or f'Confirmed level  {level}' in text)
+            and ('PTFVERIFY' in text) == active
+            and f'Active PTFs      {int(active)}' in text
+            and 'F10=Staging' in text and 'IPL receipt unavailable' not in text)
+
+
 def verify_maintenance(work, report):
     receipt = report['maintenance']
     root = work / 'maintenance'
@@ -140,7 +149,7 @@ def verify_maintenance(work, report):
         data = (root / name).read_bytes()
         if not data or hashlib.sha256(data).hexdigest() != receipt['logs'][name]:
             raise ValueError(f'Missing or changed maintenance evidence in {name}')
-        return data.decode(errors='replace').replace('\r', '')
+        return data.decode(errors='replace')
 
     guests = set()
     base = receipt['schedule']['base']
@@ -165,6 +174,14 @@ def verify_maintenance(work, report):
             if (report['dtaara_marker'] not in serial or report['sql_marker'] not in serial
                     or (report.get('catalog_pool_guid') and catalog_guid(serial) != report['catalog_pool_guid'])):
                 raise ValueError('Missing original system data after maintenance')
+            first, staging, second = receipt['screens'][phase]
+            active = phase == 'schedule'
+            level = receipt['remove']['version'] if active else base
+            if (not 0 < first < staging < second < len(serial)
+                    or not ptf_screen_visible(serial[:first], active, level)
+                    or 'PTF Staging' not in visible_text(serial[:staging])
+                    or not ptf_screen_visible(serial[:second], active, level)):
+                raise ValueError('WRKPTF does not match the confirmed system level')
     if len(guests) != 4:
         raise ValueError('Maintenance requires separate rescue boots')
 

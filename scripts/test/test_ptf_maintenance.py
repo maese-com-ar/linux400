@@ -103,6 +103,10 @@ class PtfLifecycle(unittest.TestCase):
             state.confirm(boot)
         with self.open() as state:
             self.assertEqual(state.report()['version'], expected)
+            public = state.confirmed_level(boot)
+            self.assertTrue(public.startswith(f'L400PTF1 {boot} 0.2.0 {expected}\n'.encode()))
+            self.assertNotIn(self.fingerprint.encode(), public)
+            self.assertEqual(len(public.splitlines()), len(state.state['active']) + 1)
             self.assertIsNone(state.state['transition'])
             for filename in (FIRST, SECOND):
                 self.assertEqual((self.bin / filename).read_bytes(), self.binaries[revision])
@@ -144,6 +148,8 @@ class PtfLifecycle(unittest.TestCase):
             state.load(self.package('0.2.1', '0.2.2', 'PTF002', 2))
             state.change('APYPTF', 'PTF002')
             self.assertEqual(state.current, '0.2.1')
+            with self.assertRaises(ValueError):
+                state.confirmed_level(ticket())
         self.startup('0.2.2', 2)
         with self.open() as state:
             with self.assertRaises(ValueError):

@@ -1,4 +1,5 @@
-//! Read-only unsigned staging inventory. No maintenance process is launched.
+//! Read-only IPL receipt and unsigned staging inventory. Never starts maintenance.
+mod installed;
 use crate::{
     screens::{Screen, ScreenId, ScreenResult},
     style::*,
@@ -10,9 +11,9 @@ use ratatui::{
     text::Line,
     widgets::{Block, Borders, List, ListItem, Paragraph},
 };
-const UNAVAILABLE: &str =
-    "Apply/rollback unavailable: trusted signature and installed-state checks required.";
+const UNAVAILABLE: &str = "Use rescue option 6 for signed maintenance. This screen is read only.";
 pub struct PtfMaintenanceScreen {
+    confirmed: bool,
     ptf_list: Vec<PtfInfo>,
     selected_index: usize,
     scroll_offset: usize,
@@ -112,11 +113,16 @@ impl Default for PtfMaintenanceScreen {
 impl PtfMaintenanceScreen {
     pub fn new() -> Self {
         let mut s = Self::empty();
-        s.load_ptf_list();
+        if installed::installed() {
+            s.load_level(installed::display());
+        } else {
+            s.load_ptf_list();
+        }
         s
     }
     fn empty() -> Self {
         Self {
+            confirmed: false,
             ptf_list: vec![],
             selected_index: 0,
             scroll_offset: 0,
@@ -127,7 +133,16 @@ impl PtfMaintenanceScreen {
             review_last: 0,
         }
     }
+    fn load_level(&mut self, text: Option<String>) {
+        *self = Self::empty();
+        self.confirmed = true;
+        self.review = Some(text.unwrap_or_else(|| {
+            "IPL receipt unavailable. Check the service and run DSPPTF in rescue.".into()
+        }));
+        self.status_message = UNAVAILABLE.into();
+    }
     fn set_inventory(&mut self, result: std::io::Result<Report>) {
+        self.confirmed = false;
         self.review = None;
         self.review_scroll = 0;
         self.ptf_list.clear();
@@ -186,17 +201,22 @@ impl Screen for PtfMaintenanceScreen {
                 Constraint::Length(1),
             ])
             .split(frame.area());
-        let header = Paragraph::new(vec![
-            Line::from("PTF ID     NAME                      VERSION    STATUS"),
-            Line::from("Unsigned staging review; no installed inventory"),
-        ])
-        .block(
-            Block::default()
-                .title(" PTF Staging (read only) ")
-                .borders(Borders::ALL)
-                .border_style(STYLE_BORDER),
-        )
-        .style(STYLE_HEADER);
+        let (title, heading) = if self.confirmed {
+            (" Installed PTFs (read only) ", "Software confirmed at IPL")
+        } else {
+            (
+                " PTF Staging (read only) ",
+                "PTF ID     NAME                      VERSION    STATUS",
+            )
+        };
+        let header = Paragraph::new(heading)
+            .block(
+                Block::default()
+                    .title(title)
+                    .borders(Borders::ALL)
+                    .border_style(STYLE_BORDER),
+            )
+            .style(STYLE_HEADER);
         frame.render_widget(header, chunks[0]);
         if let Some(text) = &self.review {
             let area = chunks[1];
@@ -229,10 +249,12 @@ impl Screen for PtfMaintenanceScreen {
             chunks[2],
         );
         frame.render_widget(
-            Paragraph::new(if self.review.is_some() {
+            Paragraph::new(if self.confirmed {
+                " Up/Down/PgUp/PgDn=Scroll  F5=Refresh  F10=Staging  F3/F12=Exit "
+            } else if self.review.is_some() {
                 " Up/Down/PgUp/PgDn/Home/End=Scroll F3/F12=Back "
             } else {
-                " F3/F12=Exit F4=Payloads F5=Refresh F6/F7=Unavailable "
+                " F3/F12=Exit F4=Payloads F5=Refresh F10=Installed "
             })
             .style(STYLE_NORMAL),
             chunks[3],
@@ -240,6 +262,27 @@ impl Screen for PtfMaintenanceScreen {
     }
     fn handle_key(&mut self, key: crossterm::event::KeyEvent) -> ScreenResult {
         use crossterm::event::KeyCode;
+        if key.code == KeyCode::F(10) {
+            if self.confirmed {
+                self.load_ptf_list();
+            } else {
+                self.load_level(installed::display());
+            }
+            return ScreenResult::none();
+        }
+        if self.confirmed {
+            match key.code {
+                KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => {
+                    return ScreenResult::goto(ScreenId::MainMenu);
+                }
+                KeyCode::F(5) => {
+                    self.load_level(installed::display());
+                    return ScreenResult::none();
+                }
+                KeyCode::F(4) => return ScreenResult::none(),
+                _ => {}
+            }
+        }
         if self.review.is_some() {
             match key.code {
                 KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc | KeyCode::F(4) => {
@@ -449,6 +492,29 @@ mod content_tests {
             .map(|c| c.symbol())
             .collect()
     }
+    #[test]
+    fn confirmed_level_and_missing_receipt_use_a_separate_view_at_both_widths() {
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut screen = PtfMaintenanceScreen::empty();
+            screen.load_level(Some(
+                "Confirmed level  0.2.1\nPTFVERIFY    0.2.0 -> 0.2.1".into(),
+            ));
+            let text = draw(&mut screen, width, height);
+            assert!(text.contains("Installed PTFs") && text.contains("PTFVERIFY"));
+            assert!(text.contains("F10=Staging") && !text.contains("UNSIGNED"));
+            key(&mut screen, KeyCode::F(4));
+            assert_eq!(draw(&mut screen, width, height), text);
+            screen.set_inventory(Ok(Report::default()));
+            let staging = draw(&mut screen, width, height);
+            assert!(staging.contains("PTF Staging") && !staging.contains("PTFVERIFY"));
+            screen.load_level(None);
+            let unavailable = draw(&mut screen, width, height);
+            assert!(
+                unavailable.contains("IPL receipt unavailable") && !unavailable.contains("0.2.1")
+            );
+        }
+    }
+
     #[test]
     fn real_archive_report_reaches_scrollable_full_content_view_without_maintenance() {
         let (root, _) = fixture();

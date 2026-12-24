@@ -7,12 +7,33 @@ import tempfile
 import time
 import uuid
 
-from test_ci_iso_install import Guest, catalog_guid, disk_only_arguments, installed_session
+from test_ci_iso_install import Guest, catalog_guid, disk_only_arguments, installed_session, ptf_screen_visible
+from test_ci_iso_boot import stage_visible, visible_text
 from test_installed_kernel import digest
 from test_system_recovery import drive, layer
 
 OPERATOR = Path(__file__).with_name('installed_ptf_probe.py')
 LOSS = 'L400-PTF-POWER-LOSS'
+
+
+def verify_screen(guest, phase):
+    active = phase == 'schedule'
+
+    def confirmed(serial):
+        return ptf_screen_visible(serial, active)
+
+    guest.send(b'WRKPTF\r')
+    guest.see('installed PTF level', confirmed, seconds=30)
+    frames = [len(guest.serial)]
+    guest.send(b'\x1b[21~')
+    guest.see('separate staging view', lambda t: 'PTF Staging' in visible_text(t), seconds=30)
+    frames.append(len(guest.serial))
+    guest.send(b'\x1b[21~')
+    guest.see('return to installed PTFs', confirmed, seconds=30)
+    frames.append(len(guest.serial))
+    guest.send(b'\x1b[24~')
+    guest.see('main menu after WRKPTF', lambda t: stage_visible(t, 'menu'), seconds=30)
+    return frames
 
 
 def run_guest(argv, log, interrupt):
@@ -74,7 +95,7 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, r
     logs.mkdir(mode=0o700)
     source = recovered or work / 'guest.qcow2'
     before = digest(source)
-    result = {}
+    result = {'screens': {}}
     with tempfile.TemporaryDirectory(dir=logs) as name:
         stage = Path(name)
         disk = stage / 'maintenance.qcow2'
@@ -93,7 +114,11 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, r
             argv = disk_only_arguments(iso, firmware, variables, disk)
             argv[argv.index('-accel') + 1] = accel
             with Guest(argv, logs / f'{phase}-boot.log', password) as guest:
-                installed_session(guest, report['dtaara_marker'], report['sql_marker'], False, observed)
+                def inspect():
+                    result['screens'][phase] = verify_screen(guest, phase)
+
+                installed_session(guest, report['dtaara_marker'], report['sql_marker'], False, observed,
+                                  inspect)
                 if report.get('catalog_pool_guid') and catalog_guid(guest.serial) != report['catalog_pool_guid']:
                     raise ValueError('Wrong ZFS pool after maintenance')
             observed(f'PTF {phase} verified by a disk-only UEFI boot')

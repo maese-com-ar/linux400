@@ -60,6 +60,24 @@ loader_full_permitted="$(status_field loader_full_permitted || true)"
 expected_policy_version="$(status_field expected_policy_version || true)"
 expected_hooks="$(status_field expected_hooks || true)"
 boot_mode="$(cat "${run_dir}/boot-mode" 2>/dev/null || true)"
+ptf_version=unknown
+ptf_count=unknown
+level=/run/l400/ptf-level
+if [ "$boot_mode" = installed ] && [ "$run_dir" = /run/l400 ] && [ -f "$level" ] &&
+   [ ! -L "$level" ] && [ "$(stat -c '%u/%a/%h' "$level" 2>/dev/null)" = 0/644/1 ]; then
+    boot_id="$(cat /proc/sys/kernel/random/boot_id)"
+    summary="$(awk -v boot="$boot_id" '
+        NF != 4 { bad=1 }
+        NR == 1 { if ($1 != "L400PTF1" || $2 != boot || $4 !~ /^[0-9]+\.[0-9]+\.[0-9]+$/) bad=1
+                  current=$3; expected=$4; next }
+        { if ($2 != current) bad=1; current=$3 }
+        END { if (!bad && current==expected && NR>=1 && NR<=129) print expected, NR-1 }
+    ' "$level" 2>/dev/null || true)"
+    if [ -n "$summary" ]; then
+        ptf_version=${summary% *}
+        ptf_count=${summary#* }
+    fi
+fi
 
 kernel_release="$(uname -r)"
 kernel_minimum_ok="$(printf '%s\n' "${kernel_release}" | awk -F '[.-]' '
@@ -218,6 +236,8 @@ report="kernel_release=${kernel_release}
 kernel_minimum_ok=${kernel_minimum_ok}
 arch=${arch}
 boot_mode=${boot_mode:-unknown}
+ptf_confirmed_version=${ptf_version}
+ptf_active_count=${ptf_count}
 loader_mode=${loader_mode:-unknown}
 loader_phase=${loader_phase:-unknown}
 loader_protection_active=${loader_protection:-no}
