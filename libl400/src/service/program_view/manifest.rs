@@ -55,6 +55,18 @@ fn row(values: impl IntoIterator<Item = String>) -> Vec<Option<String>> {
     values.into_iter().map(Some).collect()
 }
 
+fn auxiliary_input(fields: &mut Fields<'_>, prefix: &str, schema: &str) -> io::Result<()> {
+    if required(fields, &format!("{prefix}_schema"))? != schema
+        || !source(required(fields, &format!("{prefix}_source"))?)
+        || !identity(required(fields, &format!("{prefix}_file_id"))?)
+        || !digest(required(fields, &format!("{prefix}_source_sha256"))?)
+        || !digest(required(fields, &format!("{prefix}_config_sha256"))?)
+    {
+        return Err(invalid("Invalid program configuration provenance"));
+    }
+    Ok(())
+}
+
 pub(super) fn parse(text: &str, actual_size: u64, actual_sha: &str) -> io::Result<Record> {
     if text.len() > 8192 {
         return Err(invalid("Program constructor exceeds 8192 bytes"));
@@ -72,7 +84,7 @@ pub(super) fn parse(text: &str, actual_size: u64, actual_sha: &str) -> io::Resul
     let toolchain = required(&mut fields, "toolchain")?;
     let tool_version = required(&mut fields, "toolchain_version")?;
     if version != "1"
-        || !matches!(toolchain, "c400c" | "clc" | "cob400c")
+        || !matches!(toolchain, "c400c" | "clc" | "cob400c" | "rpg400c")
         || tool_version.is_empty()
         || tool_version.len() > 64
         || !tool_version.bytes().all(|b| b.is_ascii_graphic())
@@ -111,6 +123,36 @@ pub(super) fn parse(text: &str, actual_size: u64, actual_sha: &str) -> io::Resul
                 sha.into(),
             ]));
         }
+    }
+    let report = fields.contains_key("program_prtf_schema");
+    if toolchain == "rpg400c" {
+        if sources.len() != 1
+            || fields.contains_key("binding_version")
+            || required(&mut fields, "rpg_entry_schema")? != "L400RPGARGV1"
+            || !digest(required(&mut fields, "rpg_entry_sha256")?)
+        {
+            return Err(invalid("Invalid native RPG entry descriptor"));
+        }
+        match required(&mut fields, "rpg_source_format")? {
+            "free" => (),
+            "column" if !report => (),
+            "records" if !report => auxiliary_input(&mut fields, "rpg_records", "RPGREC1")?,
+            _ => return Err(invalid("Unsupported RPG constructor profile")),
+        }
+    }
+    if report {
+        if sources.len() != 1
+            || fields.contains_key("binding_version")
+            || fields.contains_key("program_sql_profile")
+        {
+            return Err(invalid("Invalid program report constructor"));
+        }
+        let schema = match toolchain {
+            "rpg400c" => "PRTFPGM2",
+            "c400c" | "cob400c" => "PRTFPGM1",
+            _ => return Err(invalid("Unsupported report toolchain")),
+        };
+        auxiliary_input(&mut fields, "program_prtf", schema)?;
     }
     match (
         fields.remove("program_sql_profile"),
@@ -222,6 +264,58 @@ mod tests {
             "manifest_version=1\ntoolchain=c400c\ntoolchain_version=0.2.0\nsize=64\nchecksum={}\nsource=/private/not-exposed.c\n",
             "a".repeat(64)
         )
+    }
+    #[test]
+    fn rpg_and_report_programs_require_the_exact_captured_profile() {
+        let sha = "a".repeat(64);
+        let program = format!(
+            "{}inputs_version=1\ninput_count=1\ninput_0_source=L/S(M)\ninput_0_file_id=id\ninput_0_sha256={sha}\n",
+            base()
+        );
+        let rpg = format!(
+            "{}rpg_entry_schema=L400RPGARGV1\nrpg_entry_sha256={sha}\nrpg_source_format=free\n",
+            program.replace("c400c", "rpg400c")
+        );
+        let report = format!(
+            "program_prtf_schema=PRTFPGM2\nprogram_prtf_source=L/S(R)\nprogram_prtf_file_id=id\nprogram_prtf_source_sha256={sha}\nprogram_prtf_config_sha256={sha}\n"
+        );
+        let records = report
+            .replace("program_prtf", "rpg_records")
+            .replace("PRTFPGM2", "RPGREC1");
+        let column = rpg.replace("=free", "=column");
+        let io = rpg.replace("=free", "=records");
+        let c_report = report.replace("PRTFPGM2", "PRTFPGM1");
+        for valid in [
+            rpg.clone(),
+            column.clone(),
+            format!("{rpg}{report}"),
+            format!("{io}{records}"),
+            format!("{program}{c_report}"),
+            format!("{}{c_report}", program.replace("c400c", "cob400c")),
+        ] {
+            let parsed = parse(&valid, 64, &sha).unwrap();
+            assert_eq!(parsed.sources.len(), 1);
+        }
+        for invalid in [
+            program.replace("c400c", "rpg400c"),
+            rpg.replace("rpg400c", "c400c"),
+            rpg.replace("L400RPGARGV1", "L400RPGARGV2"),
+            rpg.replace("rpg_entry_sha256=", "rpg_entry_sha256=x"),
+            rpg.replace("=free", "=fixed"),
+            format!("{column}{report}"),
+            format!("{rpg}{c_report}"),
+            format!("{program}{report}"),
+            format!("{rpg}{records}"),
+            format!("{io}{records}{report}"),
+            io,
+            format!("{rpg}{}", report.replace("L/S(R)", "L/S(../R)")),
+            format!(
+                "{rpg}{}",
+                report.replace("config_sha256=", "config_sha256=bad")
+            ),
+        ] {
+            assert!(parse(&invalid, 64, &sha).is_err(), "{invalid}");
+        }
     }
     #[test]
     fn legacy_raw_and_catalog_captured_rows_preserve_order_and_scope() {

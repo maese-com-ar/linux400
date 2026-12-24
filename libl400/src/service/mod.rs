@@ -64,6 +64,7 @@ pub(crate) mod lifetime;
 mod message_queue;
 mod policy_view;
 mod program_view;
+pub(crate) use program_view::verify_rpg_constructor;
 mod root_lock;
 mod service_program;
 pub(crate) mod source;

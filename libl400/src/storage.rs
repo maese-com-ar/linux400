@@ -337,7 +337,7 @@ pub fn verify_toolchain_manifest(path: &Path) -> Result<(), String> {
         return Err("unsupported toolchain manifest version".to_string());
     }
     let toolchain = fields.get("toolchain").map(String::as_str).unwrap_or("");
-    if !matches!(toolchain, "clc" | "c400c" | "cob400c") {
+    if !matches!(toolchain, "clc" | "c400c" | "cob400c" | "rpg400c") {
         return Err(format!("unsupported toolchain '{toolchain}'"));
     }
     let expected = fields
@@ -346,6 +346,16 @@ pub fn verify_toolchain_manifest(path: &Path) -> Result<(), String> {
     let actual = file_checksum(path).map_err(|error| error.to_string())?;
     if expected != &actual {
         return Err("toolchain manifest checksum mismatch".to_string());
+    }
+    let attribute = read_string_attr(path, crate::object::L400_OBJATTR_ATTR)
+        .map_err(|error| error.to_string())?;
+    if toolchain == "rpg400c" || attribute.as_deref() == Some("RPGLE") {
+        if attribute.as_deref() != Some("RPGLE") {
+            return Err("RPG program attribute mismatch".into());
+        }
+        let size = fs::metadata(path).map_err(|error| error.to_string())?.len();
+        crate::service::verify_rpg_constructor(&manifest, size, &actual)
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }

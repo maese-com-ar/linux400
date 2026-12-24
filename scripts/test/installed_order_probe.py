@@ -15,6 +15,7 @@ import time
 import uuid
 
 from order_report_probe import finish_close, plan_close, rows, snapshot
+from installed_toolchain_probe import development
 
 BIN = Path("/opt/l400/bin")
 STAGE = Path("/mnt/l400-test")
@@ -221,6 +222,7 @@ def concurrent_orders():
 def main():
     provision()
     with runtime():
+        development(SOCKET, check)
         configure()
         concurrent_orders()
         with closing(Terminal()) as admin, closing(Terminal()) as app:

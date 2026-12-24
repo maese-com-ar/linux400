@@ -46,6 +46,13 @@ fn object_id(file: &File) -> io::Result<Vec<u8>> {
         })
         .ok_or_else(|| invalid("Program catalog identity missing or invalid"))
 }
+
+pub(crate) fn verify_rpg_constructor(text: &str, size: u64, checksum: &str) -> io::Result<()> {
+    if manifest::parse(text, size, checksum)?.toolchain != "rpg400c" {
+        return Err(invalid("Invalid RPG toolchain"));
+    }
+    Ok(())
+}
 /// Only a catalog compilation with captured inputs may use the retained SQL
 /// broker. Validate the bytes actually sealed for execution, not another path.
 pub(super) fn verify_broker_image(file: &File, bytes: &[u8]) -> io::Result<()> {
@@ -67,7 +74,10 @@ pub(super) fn verify_broker_image(file: &File, bytes: &[u8]) -> io::Result<()> {
     if record.sources.is_empty()
         || !matches!(
             (record.toolchain.as_str(), attribute.as_deref()),
-            ("clc", Some(b"CL")) | ("c400c", Some(b"C")) | ("cob400c", Some(b"CBL"))
+            ("clc", Some(b"CL"))
+                | ("c400c", Some(b"C"))
+                | ("cob400c", Some(b"CBL"))
+                | ("rpg400c", Some(b"RPGLE"))
         )
     {
         return Err(invalid(
@@ -234,7 +244,10 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
             )
         });
     }
-    if !matches!(attribute.as_slice(), b"C" | b"CL" | b"CBL" | b"ELF") {
+    if !matches!(
+        attribute.as_slice(),
+        b"C" | b"CL" | b"CBL" | b"ELF" | b"RPGLE"
+    ) {
         return Err(invalid("Unsupported compiled program attribute"));
     }
     let raw = file
@@ -276,7 +289,9 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     let toolchain_attribute = match record.toolchain.as_str() {
         "c400c" => b"C".as_slice(),
         "clc" => b"CL".as_slice(),
-        _ => b"CBL".as_slice(),
+        "cob400c" => b"CBL".as_slice(),
+        "rpg400c" => b"RPGLE".as_slice(),
+        _ => return Err(invalid("Unsupported compiler")),
     };
     let legacy_cobol = record.toolchain == "cob400c" && attribute == b"ELF";
     if attribute != toolchain_attribute && !legacy_cobol {
