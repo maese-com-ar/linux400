@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -15,9 +16,34 @@ SCRIPT = Path(__file__).resolve().parents[1] / "build/package_rpg_toolchain.py"
 SPEC = importlib.util.spec_from_file_location("rpg_package", SCRIPT)
 PKG = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PKG)
+SDK_SPEC = importlib.util.spec_from_file_location("rpg_sdk", SCRIPT.with_name("stage_rpg_sdk.py"))
+SDK = importlib.util.module_from_spec(SDK_SPEC)
+with mock.patch.dict(sys.modules, {"package_rpg_toolchain": PKG}):
+    SDK_SPEC.loader.exec_module(SDK)
 
 
 class RpgPackageTests(unittest.TestCase):
+    def test_sdk_copies_only_the_requested_target_with_the_pinned_producer(self):
+        target = "x86_64-unknown-linux-musl"
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            sdk = base / "sdk"
+            for name in ["bin/rustc", "bin/cargo", "lib/librustc_driver-sample.so",
+                         f"lib/rustlib/{target}/lib/libstd-sample.rlib", "share/doc/rust/LICENSE"]:
+                PKG.new_file(sdk / name, b"fixture")
+            compiler = {"verbose": "release: 1.2.3\n", "sha256": "00"}
+            with (mock.patch.object(SDK, "verify", return_value={"rustc": compiler}),
+                  mock.patch.object(SDK, "rustc_identity", return_value=compiler)):
+                with self.assertRaisesRegex(ValueError, "pin"):
+                    SDK.stage(sdk, "fixture", base / "out", target, "1.2.4")
+                SDK.stage(sdk, "fixture", base / "out", target, "1.2.3")
+                staged = json.loads((base / "out/sdk.json").read_text())
+                self.assertIn("lib/librustc_driver-sample.so", staged["files"])
+                self.assertFalse((base / "out/bin/cargo").exists())
+                (sdk / "share/doc/rust/link").symlink_to(sdk / "bin/cargo")
+                with self.assertRaisesRegex(ValueError, "symlink"):
+                    SDK.stage(sdk, "fixture", base / "bad", target, "1.2.3")
+
     def fixture(self, root):
         root.mkdir()
         header = bytearray(64)

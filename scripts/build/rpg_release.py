@@ -139,7 +139,8 @@ def source_inputs(source):
     roots = ("libl400/", "sql_session/", "l400-ebpf-common/", "rpg_frontend/", "source_tools/", "format_file/", "format_bindings/", "dspf_compiler/", "prtf_compiler/")
     files = subprocess.check_output(["git", "ls-files"], cwd=source, text=True).splitlines()
     workspace = tomllib.loads((source / "Cargo.toml").read_text())["workspace"]
-    manifests = {"Cargo.toml", "Cargo.lock", *(m + "/Cargo.toml" for m in workspace["members"])}
+    manifests = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml",
+                 *(m + "/Cargo.toml" for m in workspace["members"])}
     selected = [n for n in files if n in manifests or any(
         n in {root + "Cargo.toml", root + "Cargo.lock", root + "build.rs"}
         or n.startswith(root + "src/") or n.startswith(root + "include/") for root in roots)]
@@ -159,6 +160,10 @@ def build(args, report):
     destination = Path(args.destination).absolute()
     commit, inputs = source_inputs(source)
     cargo_identity = {"sha256": sha(cargo), "version": PKG.run([cargo, "--version"], source, report["commands"]).decode().strip()}
+    pin = tomllib.loads((source / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+    if ("release: " + pin not in identity["verbose"].splitlines()
+            or not cargo_identity["version"].startswith("cargo " + pin + " ")):
+        raise ValueError("Rustc and Cargo must both match the project's stable release")
     destination.mkdir()  # Never replace an earlier build or its evidence.
     environment = os.environ.copy()
     for name in ["CARGO_BUILD_TARGET", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"]:

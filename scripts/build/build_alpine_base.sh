@@ -234,7 +234,7 @@ maybe_install_extra_packages() {
         musl-dev
         gnucobol
     )
-    if [ -d "${USERSPACE_DIR}/rpg" ]; then
+    if [[ -d "${USERSPACE_DIR}/rpg" && -z "${L400_RPG_RUST_HOME:-}" ]]; then
         packages+=(rust)
     fi
     if [[ -f "${USERSPACE_DIR}/profile" ]] && grep -qx 'artifact_profile=full' "${USERSPACE_DIR}/profile"; then
@@ -315,6 +315,23 @@ stage_optional_rpg_toolchain() {
     python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" stage \
         --package "${USERSPACE_DIR}/rpg" --destination "${ROOTFS_DIR}/opt/l400/rpg" \
         --target "${expected_target}" || return
+    if [[ -n "${L400_RPG_RUST_HOME:-}" ]]; then
+        [[ "$RPG_RUSTC_PATH" == /opt/l400/rust/bin/rustc ]] || return 1
+        python3 -B "${L400_SRC_DIR}/scripts/build/stage_rpg_sdk.py" \
+            --sdk "$L400_RPG_RUST_HOME" --target "$expected_target" \
+            --package "$USERSPACE_DIR/rpg" --pin "$L400_SRC_DIR/rust-toolchain.toml" \
+            --destination "$ROOTFS_DIR/opt/l400/rust" || return
+    elif [[ "$RPG_RUSTC_PATH" != /usr/bin/rustc ]]; then
+        echo 'Expected the Alpine package or an explicit native SDK' >&2
+        return 1
+    fi
+    python3 -B - "$ROOTFS_DIR$RPG_RUSTC_PATH" "$USERSPACE_DIR/rpg/manifest.json" <<'VERIFY' || return
+import hashlib, json, sys
+from pathlib import Path
+rustc, manifest = map(Path, sys.argv[1:])
+if rustc.is_symlink() or hashlib.sha256(rustc.read_bytes()).hexdigest() != json.loads(manifest.read_text())["rustc"]["sha256"]:
+    raise SystemExit("Installed Rustc differs from the release package")
+VERIFY
     python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" candidate \
         --package "${ROOTFS_DIR}/opt/l400/rpg" --prefix /opt/l400/rpg \
         --rustc-path "${RPG_RUSTC_PATH}" --output "${ROOTFS_DIR}/opt/l400/rpg-toolchain.candidate.json"
