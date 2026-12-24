@@ -1,3 +1,15 @@
+## 2026-12-24 · Sistema instalado y cobertura de la entrega
+
+La primera imagen full de laboratorio superó los arranques UEFI,
+las sesiones SSH, la recuperación en otro disco y el ciclo de PTF.
+Sobre esa base se ampliaron el catálogo, el manejo de perfiles y
+permisos, los respaldos selectivos, la depuración en SEU y la
+actualización de una instalación anterior. Las pruebas de cada revisión
+se detallan en el [informe de integración](plan/integracion-20261224.md).
+Para operar el sistema consultá la [guía de consola](OPERACION.md).
+La [aceptación](plan/gates/README.md) requiere resultados de los dos
+perfiles en una misma revisión y una jornada con usuarios independientes.
+
 ## 2026-12-23 · Integración local en desarrollo
 
 La sesión instalada utiliza el runtime autenticado. Se comprobó en QEMU la

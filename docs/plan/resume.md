@@ -1,3 +1,22 @@
+## 2026-12-24 · Continuación de la integración
+
+Usar el [informe de integración](integracion-20261224.md) y la
+[matriz de verificación](verification_matrix.md). El nivel de destino
+es 0.2.0 con 190 comandos, esquema 114 y catálogo PostgreSQL 8.
+Para la [actualización](../architecture/D13G-upgrade.md), partir del nivel
+103 con 173 comandos y catálogo 7. Exigir las huellas independientes del
+medio anterior y del nuevo en cada perfil. El [registro de aceptación](gates/README.md)
+separa los dos medios, el ensayo de carga, el de desastre y la jornada.
+
+Rust 1.101.0 y los 30 crates directos pasaron el control de los 13 locks.
+LLVM 23.1.8 y el frontend CL se verificaron en conjunto. Cargo rechazó
+`generic-array` 0.14.9 en la ruta opcional de Termwiz por la fijación a
+0.14.7 de `crypto-common` 0.1.7. Repetir la resolución al cambiar la
+restricción. Alpine 3.25 conserva las ABI de Python y libcrypto de su
+canal firmado. Se probaron Python 3.15.3 y OpenSSL 4.1.1 por separado
+con 17 pruebas locales. Recalificar ambas bibliotecas al migrar de rama.
+Consultar [versiones, orígenes y excepciones](../DEPENDENCIES.md).
+
 ## 2026-12-24 · Actualización y comprobación de dependencias
 
 El auditor con `--check-locks` pasó para las 29 dependencias directas y los 13

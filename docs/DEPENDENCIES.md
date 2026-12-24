@@ -1,5 +1,26 @@
 ## 2026-12-24 · Auditoría de componentes
 
+A las 23:21 UTC, antes de preparar los nuevos medios, se comprobaron el
+canal de Rust, los 30 crates directos, los 13 locks y ambos índices APK.
+Se actualizó la caché privada del constructor nativo con las seis versiones
+de la familia WebAssembly resueltas anteriormente y se verificó el grafo
+para x86_64 musl con `cargo metadata --locked --offline`.
+
+A las 23:09 UTC se repitió el control de componentes para la distribución
+del SDK C y los enlaces de servicios. Rust estable 1.101.0, los 30 crates
+directos y los 13 locks se mantienen al día dentro de los requisitos
+documentados. La cabecera `l400_service_v1.h` es parte del SDK del proyecto.
+El ensamblado usa las herramientas de Alpine 3.25 verificadas en este corte.
+
+Las verificaciones de las 22:47 y 22:58 UTC cubren la gestión de colas
+y del journal, el historial interactivo y la verificación del candidato.
+Se confirmaron Rust estable 1.101.0, las 30 dependencias directas y
+los 13 locks. Esos cambios reutilizan la biblioteca estándar de Python,
+serde, serde_json y las dependencias ya resueltas del servicio. A las
+23:02 UTC se cotejaron de nuevo ambos índices APK oficiales de Alpine
+3.25 con los que se usan sin red en la construcción. Coincidieron
+byte por byte.
+
 Al implementar las autoridades especiales y la pantalla de perfiles se
 repitió la verificación a las 22:37 y 22:41 UTC. Se confirmaron el canal de
 Rust 1.101.0, los 30 crates directos y los 13 locks. El primer intento
