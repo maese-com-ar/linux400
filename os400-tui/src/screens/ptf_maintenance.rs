@@ -200,7 +200,7 @@ impl Screen for PtfMaintenanceScreen {
                 Constraint::Length(1),
                 Constraint::Length(1),
             ])
-            .split(frame.area());
+            .split(crate::screens::screen_area(frame));
         let (title, heading) = if self.confirmed {
             (" Installed PTFs (read only) ", "Software confirmed at IPL")
         } else {
@@ -484,7 +484,13 @@ mod content_tests {
     fn draw(s: &mut PtfMaintenanceScreen, width: u16, height: u16) -> String {
         let mut t =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
-        t.draw(|f| s.render(f)).unwrap();
+        t.draw(|f| {
+            let content = Rect::new(0, 0, width, height - 1);
+            crate::screens::with_screen_area_override(content, || s.render(f));
+            // Match the last row reserved by App::render.
+            f.render_widget(Paragraph::new("STATUS"), Rect::new(0, height - 1, width, 1));
+        })
+        .unwrap();
         t.backend()
             .buffer()
             .content
@@ -502,11 +508,13 @@ mod content_tests {
             let text = draw(&mut screen, width, height);
             assert!(text.contains("Installed PTFs") && text.contains("PTFVERIFY"));
             assert!(text.contains("F10=Staging") && !text.contains("UNSIGNED"));
+            assert!(text.contains("F3/F12=Exit") && text.contains("STATUS"));
             key(&mut screen, KeyCode::F(4));
             assert_eq!(draw(&mut screen, width, height), text);
             screen.set_inventory(Ok(Report::default()));
             let staging = draw(&mut screen, width, height);
             assert!(staging.contains("PTF Staging") && !staging.contains("PTFVERIFY"));
+            assert!(staging.contains("F10=Installed"));
             screen.load_level(None);
             let unavailable = draw(&mut screen, width, height);
             assert!(
