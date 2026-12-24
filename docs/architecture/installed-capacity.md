@@ -58,7 +58,25 @@ preparación. Una ejecución reducida o abreviada se identifica en `RESULT.json`
   y pausas de más de siete minutos entre observaciones de recursos.
 - Conservar `guest.log`, `RESULT.json`, el recibo de instalación y las
   imágenes ensayadas. `--verify-only` recalcula tiempos y resultados desde
-  la serie original. Revisar el mínimo de memoria y espacio disponible y
-  el RSS del servicio durante toda la serie. Cumplir el tiempo y el volumen
-  por sí solos no justifica cerrar N05. Queda la revisión del crecimiento
-  y del presupuesto de recursos acordado para la plataforma.
+  la serie original. El segundo resultado JSON muestra la cobertura,
+  la mediana horaria del RSS en KiB y los motivos que requieren revisión.
+
+## Presupuesto propuesto para la referencia N05
+
+Aplicar a las 24 horas de carga tras la preparación. La medición tiene que
+cubrir al menos 86.400 menos 420 segundos entre la primera y última muestra
+y contar con ocho observaciones o más en cada hora. Se exige un único
+proceso de servicio y en todo momento al menos 512 MiB de memoria disponible
+y 512 MiB libres tanto para PostgreSQL como para el catálogo. Se registra
+si el disco de evidencias es SSD. Un almacenamiento desconocido requiere
+evidencia adicional.
+
+Marcar para investigación un aumento superior a 64 MiB entre la primera y
+la última mediana horaria del RSS. También señalar más de 16 MiB en seis
+medianas consecutivas de crecimiento estricto. Conservar los datos originales
+para revisar picos, retención de trabajos y espacio consumido por WAL,
+journal y spool. El umbral cuantitativo sirve para detectar desvíos. El
+revisor independiente debe explicar todo crecimiento sostenido, incluso el
+que quede por debajo del umbral. Los valores quedan sujetos a ratificación
+G01. El verificador devuelve un error para una ejecución de 24 horas con
+desvíos o datos incompletos. Un ensayo breve sólo puede aportar un parcial.

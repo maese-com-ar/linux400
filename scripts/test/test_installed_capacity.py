@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+from statistics import median
 import subprocess
 import tempfile
 import uuid
@@ -89,6 +90,47 @@ def assess(witness, plan, ticket, pool):
             "resources": resources,
             "resource_samples": len(trace), "transactions": last, "committed": witness["committed"],
             "rolled_back": last//4}
+
+
+def stability(result):
+    """Review a verified serial receipt without changing its stored assessment."""
+    witness = result["witness"]
+    summary = assess(witness, witness["plan"], witness["id"], witness["pool"])
+    trace = [point for wave in witness["rounds"] for point in wave["trace"]]
+    problems = []
+    if not summary["reference_dataset"]:
+        problems.append("reduced-dataset")
+    if not summary["full_duration"]:
+        problems.append("partial-duration")
+    if result["storage"]["rotational"] is not False:
+        problems.append("ssd-unconfirmed")
+    if summary["exceeded"]:
+        problems.append("latency")
+    hours = {}
+    span = 0
+    if trace:
+        first = trace[0]["uptime"]
+        span = trace[-1]["uptime"] - first
+        for point in trace:
+            hours.setdefault((point["uptime"] - first) // 3600, []).append(point["runtime_kib"])
+        if any(point["runtime_processes"] != 1 for point in trace):
+            problems.append("service-process-count")
+        if min(p["available_kib"] for p in trace) < 512 * 1024:
+            problems.append("available-memory")
+        for key in ("data_free", "catalog_free"):
+            if min(p[key] for p in trace) < 512 * 1024**2:
+                problems.append(key)
+    if summary["full_duration"] and (span < 86400 - 420 or span > witness["elapsed_ns"] // 10**9 + 1
+                                    or any(len(hours.get(h, [])) < 8 for h in range(24))):
+        problems.append("coverage")
+    # Median over comparable hours, keeping the raw witness for independent review.
+    rss = [median(values) for values in hours.values() if len(values) >= 8]
+    if len(rss) >= 6 and (rss[-1] - rss[0] > 64 * 1024 or any(
+            window[-1] - window[0] > 16 * 1024 and all(b > a for a, b in zip(window, window[1:]))
+            for i in range(len(rss)-5) for window in [rss[i:i+6]])):
+        problems.append("rss-growth")
+    return {"resource_span_seconds": span, "hourly_median_rss_kib": rss,
+            "review": problems, "eligible_for_independent_review": not problems}
 
 
 def replay(log, ticket, pool, plan):
@@ -197,8 +239,12 @@ def main():
     operation = verify if args.verify_only else run
     result = operation(args.iso.resolve(strict=True), args.install.resolve(strict=True), args.evidence_dir.resolve(), plan)
     print(json.dumps(result["assessment"], sort_keys=True))
+    review = stability(result)
+    print(json.dumps(review, sort_keys=True))
     if result["assessment"]["exceeded"]:
         raise SystemExit("Measured latency exceeded the N04 reference")
+    if plan["seconds"] == 86_400 and review["review"]:
+        raise SystemExit("N05 requires review of " + ", ".join(review["review"]))
 
 
 if __name__ == "__main__":

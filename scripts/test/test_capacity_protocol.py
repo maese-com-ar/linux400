@@ -1,10 +1,11 @@
 """Offline checks for the installed capacity evidence reader."""
+from copy import deepcopy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from test_installed_capacity import BUDGET_MS, assess, percentile, replay
+from test_installed_capacity import BUDGET_MS, assess, percentile, replay, stability
 
 
 def fixture():
@@ -21,7 +22,51 @@ def fixture():
     }
 
 
+def full_witness():
+    sample = fixture()
+    sample.update(elapsed_ns=86400 * 10**9, records=1_000_000, spool=1000, committed=4320)
+    sample["plan"].update(records=1_000_000, spool=1000, seconds=86400)
+    template, = sample["rounds"]
+    sample["rounds"] = []
+    for h in range(24):
+        batch = [str(h*10+i+1) for i in range(10)]
+        trace = [dict(step=20*i+1, uptime=20+i*300, available_kib=600*1024, runtime_processes=1,
+                      runtime_kib=14000, data_free=1024**3, catalog_free=2*1024**3)
+                 for i in range(h*12, (h+1)*12)]
+        sample["rounds"].append(dict(template, sessions=[f"{20*h+i:08x}" for i in range(20)], batch=batch,
+                                     completed=batch, last=(h+1)*240, trace=trace))
+    return {"witness": sample, "storage": {"rotational": False}}
+
+
 class TestCapacityProtocol(unittest.TestCase):
+    def test_stability_requires_full_trace_physical_storage_and_capacity(self):
+        sample = full_witness()
+        original = deepcopy(sample)
+        self.assertTrue(stability(sample)["eligible_for_independent_review"])
+        self.assertEqual(sample, original)
+        for key, value, reason in [
+                ("available_kib", 512*1024-1, "available-memory"), ("runtime_processes", 2, "service-process-count"),
+                ("data_free", 512*1024**2-1, "data_free"), ("catalog_free", 512*1024**2-1, "catalog_free")]:
+            changed = deepcopy(sample)
+            changed["witness"]["rounds"][2]["trace"][4][key] = value
+            self.assertEqual(stability(changed)["review"], [reason])
+        sample["storage"]["rotational"] = None
+        self.assertEqual(stability(sample)["review"], ["ssd-unconfirmed"])
+        sample["witness"]["rounds"][-1]["trace"].pop()
+        self.assertIn("coverage", stability(sample)["review"])
+
+    def test_growth_and_isolated_peak_are_distinguished(self):
+        sample = full_witness()
+        sample["witness"]["rounds"][1]["trace"][4]["runtime_kib"] += 90*1024
+        self.assertEqual(stability(sample)["review"], [])
+        for i, wave in enumerate(sample["witness"]["rounds"][2:8]):
+            for point in wave["trace"]:
+                point["runtime_kib"] += i * 4096
+        self.assertEqual(stability(sample)["review"], ["rss-growth"])
+        partial = {"witness": fixture(), "storage": {"rotational": False}}
+        self.assertIn("partial-duration", stability(partial)["review"])
+        self.assertIn("reduced-dataset", stability(partial)["review"])
+
     def test_nearest_rank_and_strict_positive_nanoseconds(self):
         self.assertEqual(percentile([i * 1_000_000 for i in range(20, 0, -1)]), 19)
         for values in [[], [None], [1, True], [1, 0], [-1], [1.0], "text"]:
