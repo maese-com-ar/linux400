@@ -354,14 +354,14 @@ mod tests {
         assert_eq!(response.tables[0].rows[0][1].as_deref(), Some("WRKUSRJOB"));
         assert_eq!(response.tables[1].rows[0][0].as_deref(), Some("USER"));
         assert_eq!(response.tables[1].rows[0][4].as_deref(), Some("*CURRENT"));
-        assert_eq!(
-            query(&session, "WRKCMD", "CMD(WRKUSR*) STATUS(L2)")
-                .unwrap()
-                .tables[0]
-                .rows
-                .len(),
-            1
-        );
+        let filtered = query(&session, "WRKCMD", "CMD(WRKUSR*) STATUS(L2)").unwrap();
+        let mut names: Vec<_> = filtered.tables[0]
+            .rows
+            .iter()
+            .map(|row| row[1].as_deref().unwrap())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["WRKUSRJOB", "WRKUSRPRF"]);
         assert!(
             query(&session, "WRKCMD", "CMD(WRKUSRJOB) AUTH(*CHANGE)")
                 .unwrap()

@@ -113,7 +113,9 @@ def main():
             complete_catalog = call("WRKCMD")["tables"][0]["rows"]
             check("whole compiled catalog is bounded and contains unique authorized current definitions", len(complete_catalog) > 100 and len({row[1] for row in complete_catalog}) == len(complete_catalog) and all(row[0] == "QSYS" and row[2] and row[3] == schema_text for row in complete_catalog))
             listed = call("WRKCMD", "CMD(WRKUSR*)", "STATUS(L2)")
-            check("prefix and level filters select only current authorized compiled user-job command", [row[1] for row in listed["tables"][0]["rows"]] == ["WRKUSRJOB"] and call("WRKCMD", "CMD(WRKUSRJOB)", "AUTH(*CHANGE)")["tables"][0]["rows"] == [])
+            check("prefix and level filters select only current authorized user commands",
+                  sorted(row[1] for row in listed["tables"][0]["rows"]) == ["WRKUSRJOB", "WRKUSRPRF"]
+                  and call("WRKCMD", "CMD(WRKUSRJOB)", "AUTH(*CHANGE)")["tables"][0]["rows"] == [])
             for command, arguments in [("DSPCMD", ["CMD(QGPL/WRKUSRJOB)"]), ("WRKCMD", ["CMD(*WRK)"]), ("WRKCMD", ["CMD(WRK*)", "STATUS(UNKNOWN)"]), ("DSPCMD", ["CMD(WRKUSRJOB)", "CMD(CALL)"])]:
                 check("invalid catalog selector fails explicitly: " + " ".join(arguments), call(command, *arguments, success=False)["code"] != "CPF0000")
             with stale_command_schema(command_object, b"999"):
