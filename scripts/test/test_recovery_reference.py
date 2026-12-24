@@ -121,6 +121,19 @@ class ReferenceRecovery(unittest.TestCase):
         self.assertEqual(argv[3:9], ['-m', '8192', '-smp', '4', '-nic', 'none'])
         self.assertEqual(argv[-1].split(), ['console=ttyS0', 'rdinit=/probe/init', 'l400.dr=reference'])
 
+    def test_file_ram_never_disables_flush_or_reconfigures_the_iso(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', L400_TEST_FILE_RAM='1'):
+            args = ['qemu-system-x86_64','-machine','q35','-accel','kvm','-m','2048','-smp','2',
+                    '-drive','if=none,id=orders,format=qcow2,file=synthetic',
+                    '-drive','if=none,id=transfer,format=raw,file=/proc/self/fd/9',
+                    '-drive','if=ide,media=cdrom,format=raw,file=image']
+            configure(args,Path(tmp))
+            self.assertIn('if=none,id=orders,format=qcow2,file=synthetic,cache=none',args)
+            self.assertIn('if=ide,media=cdrom,format=raw,file=image',args)
+            self.assertIn('if=none,id=transfer,format=raw,file=/proc/self/fd/9',args)
+            with self.assertRaises(ValueError):
+                configure(args,Path(tmp))
+
     def test_lab_ram_rejects_a_shared_directory(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', L400_TEST_FILE_RAM='1'):
             argv = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm', '-m', '2048', '-smp', '2']

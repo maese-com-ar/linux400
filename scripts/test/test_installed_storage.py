@@ -76,6 +76,29 @@ class InstalledStorage(unittest.TestCase):
             with self.subTest(index=index), patch.object(storage, "run", side_effect=answers), self.assertRaises(RuntimeError):
                 storage.validate(self.pool, "123", "/dev/vda3")
 
+    def test_live_sample_binds_health_and_guid_to_one_observation(self):
+        replies = {'findmnt': self.pool, 'zpool': 'health\tONLINE\nguid\t123',
+                   'zfs': 'sa', storage.LOADER: 'loader_status_trusted=yes'}
+        def observe(*args, timeout):
+            self.assertEqual(timeout, 8)
+            if args[0] == 'zpool':
+                self.assertEqual(args[1:], ('get', '-Hpo', 'property,value', 'guid,health', self.pool))
+            return replies[args[0]]
+
+        with patch.object(storage, 'run', side_effect=observe) as commands:
+            self.assertEqual(storage.sample(self.pool, '123'), {'loader_status_trusted': 'yes'})
+            self.assertEqual(commands.call_count, 4)
+            for name, value in [('findmnt', 'other'), ('zpool', 'guid\t456\nhealth\tONLINE'),
+                                ('zpool', 'guid\t123\nhealth\tDEGRADED'),
+                                ('zpool', 'guid\t123\nhealth\tONLINE\nguid\t123'),
+                                ('zfs', 'on'), (storage.LOADER, 'invalid')]:
+                with self.subTest(name=name), patch.dict(replies, {name:value}):
+                    with self.assertRaises((RuntimeError, ValueError)):
+                        storage.sample(self.pool, '123')
+        with patch.object(storage, 'run', side_effect=TimeoutError('delayed')):
+            with self.assertRaises(TimeoutError):
+                storage.sample(self.pool, '123')
+
     def test_serial_requires_single_complete_boot(self):
         good = "Linux/400 ZFS 456 xattr=sa /l400 | BPF LSM 25 | BTF | cgroup2 cpu memory pids\r\n"
         self.assertEqual(catalog_guid(good), "456")

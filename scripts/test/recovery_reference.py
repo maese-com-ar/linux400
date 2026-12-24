@@ -27,6 +27,15 @@ def configure(argv, private_dir=None):
         if (not private_dir.is_dir() or private_dir.is_symlink() or ',' in str(private_dir)
                 or private_dir.stat().st_mode & 0o077 or private_dir.stat().st_uid != os.geteuid()):
             raise ValueError('Expected a private test directory for the guest memory')
+        # The PF, journal and WAL can exceed guest memory. Keep a single
+        # filesystem page cache for those disks in the guest. Preserve disk
+        # flushes and never apply this to the firmware or optical drive.
+        for index, token in enumerate(argv[:-1]):
+            if (token == '-drive' and argv[index + 1].startswith('if=none,id=')
+                    and 'format=qcow2' in argv[index + 1].split(',')):
+                if 'cache=' in argv[index + 1]:
+                    raise ValueError('Unexpected test disk caching policy')
+                argv[index + 1] += ',cache=none'
         argv[argv.index('-machine') + 1] += ',memory-backend=drmem'
         argv.extend(['-object', 'memory-backend-file,id=drmem,size=8G,share=on,dump=off,'
                      f'mem-path={private_dir}'])

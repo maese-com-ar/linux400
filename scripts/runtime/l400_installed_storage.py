@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """One-disk full installations. Never scan or import unrelated ZFS pools."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import os
@@ -35,9 +36,9 @@ def require(condition, reason):
         raise RuntimeError(reason)
 
 
-def run(*args):
+def run(*args, timeout=60):
     return subprocess.check_output(args, env=ENV, cwd="/", stdin=subprocess.DEVNULL,
-                                   text=True, timeout=60).strip()
+                                   text=True, timeout=timeout).strip()
 
 
 def platform(mode):
@@ -192,6 +193,24 @@ def receipt(stamp, digest, identities, workers, report):
     return f"L400PLAT1 {stamp} {digest} {loader} {supervisor} {runtime} {database}\n".encode("ascii")
 
 
+def sample(pool, guid):
+    # These observations are independent and must all succeed in the same
+    # window. In particular, do not serialize cold binary reads behind ZFS
+    # I/O or extend the validity of a receipt under load.
+    commands = [
+        ("findmnt", "-n", "-o", "SOURCE", "-M", "/l400"),
+        ("zpool", "get", "-Hpo", "property,value", "guid,health", pool),
+        ("zfs", "get", "-Ho", "value", "xattr", pool),
+        (LOADER, "--status-report", "--catalog-root", "/l400"),
+    ]
+    with ThreadPoolExecutor(max_workers=len(commands)) as executor:
+        requests = [executor.submit(run, *command, timeout=8) for command in commands]
+        mount, properties, xattr, output = [request.result() for request in requests]
+    require(mount == pool and sorted(properties.splitlines()) == [f"guid\t{guid}", "health\tONLINE"]
+            and xattr == "sa", "Lost catalog or pool health")
+    return dict(line.split("=", 1) for line in output.splitlines())
+
+
 def confirm_live(loader, runtime, postgres, workers):
     # The supervisor samples all services before opening access, then renews
     # the public, non-secret record only while the original instances are live.
@@ -199,12 +218,7 @@ def confirm_live(loader, runtime, postgres, workers):
     now = time.clock_gettime(time.CLOCK_BOOTTIME)
     platform("installed")
     pool, guid, _ = read_record(ROOT / POOL_RECORD)
-    require(run("findmnt", "-n", "-o", "SOURCE", "-M", "/l400") == pool
-            and run("zpool", "get", "-Hpo", "value", "guid", pool) == guid
-            and run("zpool", "get", "-Ho", "value", "health", pool) == "ONLINE"
-            and run("zfs", "get", "-Ho", "value", "xattr", pool) == "sa", "Lost catalog or pool health")
-    output = run(LOADER, "--status-report", "--catalog-root", "/l400")
-    report = dict(line.split("=", 1) for line in output.splitlines())
+    report = sample(pool, guid)
     ids = tuple(instance(pid) for pid in (loader.pid, os.getpid(), runtime.pid, postgres.pid))
     data = receipt(int(now), hashlib.sha256(BPF.read_bytes()).hexdigest(), ids, workers, report)
     require(time.clock_gettime(time.CLOCK_BOOTTIME) - now < 10, "Platform verification timed out")

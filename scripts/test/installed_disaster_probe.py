@@ -35,14 +35,14 @@ def inspect_journal():
     # Use a read-only independent observation to verify every journal after
     # image and the underlying physical footprint, not just the view count.
     sql = """BEGIN READ ONLY;
-        SELECT count(*), sum(octet_length(j.after_image->>'payload')),
-               count(DISTINCT (j.after_image->>'k')::int),
+        SELECT count(*), sum(octet_length(image.payload)), count(DISTINCT image.k),
                count(*) FILTER (WHERE j.operation <> 'INSERT' OR j.before_image IS NOT NULL
-                            OR f.k IS NULL OR (j.after_image->>'payload') IS DISTINCT FROM f.payload),
+                            OR f.k IS NULL OR image.payload IS DISTINCT FROM f.payload),
                pg_database_size(current_database())
         FROM l400_catalog.journal j
         JOIN l400_catalog.objects o ON o.id=j.object_id
-        LEFT JOIN qgpl.drfiles f ON f.k=(j.after_image->>'k')::int
+        LEFT JOIN LATERAL jsonb_to_record(j.after_image) AS image(k int, payload text) ON true
+        LEFT JOIN qgpl.drfiles f ON f.k=image.k
         WHERE o.library='QGPL' AND o.name='DRFILES' AND o.scope='';
         COMMIT;"""
     result = subprocess.check_output([

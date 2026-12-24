@@ -134,6 +134,17 @@ generada a partir del commit indicado. Ejecutar como usuario sin privilegios
 con KVM y al menos 40 GiB libres. Reservar espacio adicional para la memoria
 del invitado si se usa `L400_TEST_FILE_RAM=1` en un equipo de laboratorio.
 Esa opción usa archivos temporales privados para la memoria sintética.
+En ese modo los discos qcow2 de la prueba usan `cache=none`. Se conserva
+el vaciado solicitado por el invitado y se evita duplicar las páginas de
+datos en la caché del anfitrión. El soporte de instalación, la EFI y el
+canal de identidad en memoria conservan su configuración original.
+
+El supervisor comprueba en paralelo el montaje, GUID y salud del pool,
+`xattr=sa` y el estado del loader. Cada consulta tiene un límite de ocho
+segundos. La renovación completa debe terminar en menos de diez segundos.
+Una muestra incompleta o tardía sigue invalidando la verificación. Para
+comparar el journal con el PF se extraen juntos la clave y el contenido
+de cada imagen. Se cotejan todos los registros en ambos equipos.
 
 ```sh
 python3 -B scripts/test/test_ci_iso_install.py --accel kvm --require-kernel \
