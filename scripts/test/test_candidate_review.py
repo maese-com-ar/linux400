@@ -54,14 +54,50 @@ class TestCandidate(unittest.TestCase):
         with TemporaryDirectory() as name, patch.object(review, "receipt", side_effect=lambda root, p: (metadata()[p], None)):
             path = Path(name, "workday.json")
             args = SimpleNamespace(full=None, degraded=None, capacity_full=None, capacity_degraded=None,
-                                   reference_full=None, reference_degraded=None, workday=None, template=path)
+                                   reference_full=None, reference_degraded=None, upgrade_full=None,
+                                   upgrade_degraded=None, workday=None, template=path)
             result = review.review(args)
-            self.assertEqual(len(result["pending"]), 5)
+            self.assertEqual(set(result["pending"]),
+                             {"N07", *(f"{p}/{gate}" for p in PROFILES
+                                      for gate in ("N03-N05", "N06", "A10-upgrade"))})
             self.assertEqual(read(path), template(self.candidate))
             with self.assertRaises(ValueError):
                 assess(read(path), self.candidate)
             with self.assertRaises(FileExistsError):
                 review.review(args)
+
+    def test_upgrade_requires_external_pins_and_binds_both_systems_to_this_candidate(self):
+        current = metadata()["full"]
+        with TemporaryDirectory() as directory:
+            work = Path(directory).resolve()
+            old = work / "previous.iso"
+            old.write_bytes(b"previous")
+            pin = sha256(old.read_bytes()).hexdigest()
+            revision = "f" * 40
+            previous = [work, old, pin, revision]
+            before = dict(commands=103, database=7, upgrade=None)
+            after = dict(commands=114, database=8, upgrade="CONFIRMED")
+            data = dict(prepare=dict(levels=before, digest="c" * 64), compare=dict(levels=before),
+                        recheck=dict(levels=after))
+            summary = work / "summary.json"
+            summary.write_text(json.dumps(dict(catalog_pool_guid="17", recovery=data)))
+            with patch.object(review, "verify_receipt") as check:
+                result = review.transition(previous, "full", current)
+                self.assertEqual(result["after"], after)
+                self.assertEqual(result["rollback"], before)
+                check.assert_called_once_with(work, old, pin, revision, require_kernel=True,
+                                              require_recovery=True,
+                                              upgrade=(current["source_commit"], current["iso_sha256"]))
+                with self.assertRaises(ValueError):
+                    review.transition(previous, "degraded", current)
+                for bad in [[work, old, pin, current["source_commit"]], [work, old, pin, revision[:12]],
+                            [work, old, current["iso_sha256"], revision]]:
+                    with self.assertRaises(ValueError):
+                        review.transition(bad, "full", current)
+                old.write_bytes(b"modified")
+                with self.assertRaises(ValueError):
+                    review.transition(previous, "full", current)
+                check.assert_called_once()
 
     def test_workday_denominators_are_separate_and_integrated_help_is_permitted(self):
         record = sample(self.candidate)

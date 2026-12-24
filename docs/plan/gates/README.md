@@ -32,11 +32,17 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
    absolutas de ambos directorios `rc-evidence/<versión>`. Mantener los
    originales en sus ubicaciones. Usar `CAP_FULL` y `CAP_DEGRADED` para las
    mediciones de carga y `DR_FULL` y `DR_DEGRADED` para las de desastre.
+   Usar `UP_FULL` y `UP_DEGRADED` para las pruebas de
+   [actualización y vuelta atrás](../../architecture/D13G-upgrade.md).
+   Tomar la ISO de partida, su SHA-256 y commit completo del inventario de
+   procedencia de cada perfil, de forma independiente del informe de prueba.
    Guardar el formulario fuera del árbol de distribución.
 
 ```sh
 umask 077
 set -- --full "$FULL" --degraded "$DEGRADED" \
+  --upgrade-full "$UP_FULL" "$OLD_FULL" "$SHA_FULL" "$COMMIT_FULL" \
+  --upgrade-degraded "$UP_DEGRADED" "$OLD_DEGRADED" "$SHA_DEGRADED" "$COMMIT_DEGRADED" \
   --capacity-full "$CAP_FULL" --capacity-degraded "$CAP_DEGRADED" \
   --reference-full "$DR_FULL" --reference-degraded "$DR_DEGRADED"
 python3 -B scripts/test/candidate_review.py "$@" --template jornada.json
@@ -44,7 +50,8 @@ python3 -B scripts/test/candidate_review.py "$@" --template jornada.json
 
 El primer comando de revisión devuelve 1 con N07 pendiente. También se puede
 generar la plantilla sólo con ambos directorios de RC. El verificador explicita
-qué mediciones faltan. Rechaza mezclar versiones, commits, archivos de arranque,
+qué mediciones faltan y marca A10 pendiente en cada perfil sin migración
+y reversión verificadas. Rechaza mezclar versiones, commits, archivos de arranque,
 registros o medios alterados y evita sobrescribir una plantilla previa. Tras
 recoger las observaciones, conservar su registro y ejecutar de nuevo.
 

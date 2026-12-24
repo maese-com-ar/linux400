@@ -77,6 +77,30 @@ def identify(records):
     return candidate
 
 
+def transition(supplied, profile, candidate):
+    # The earlier image, digest and revision come from the reviewer, never
+    # from a path or digest chosen by the evidence being assessed.
+    work, old_media, pin, commit = supplied
+    work = Path(work).resolve(strict=True)
+    old_media = Path(old_media)
+    if (not re.fullmatch("[a-f0-9]{40}", commit) or not re.fullmatch("[a-f0-9]{64}", pin)
+            or commit == candidate["source_commit"] or pin == candidate["iso_sha256"]
+            or old_media.is_symlink()):
+        raise ValueError("Expected a prior source revision and independent installation image")
+    old_media = old_media.resolve(strict=True)
+    verify_digest(old_media, pin)
+    report = read(work / "summary.json")
+    if bool(report.get("catalog_pool_guid")) != (profile == "full"):
+        raise ValueError("Upgrade profile mismatch")
+    target = candidate["source_commit"], candidate["iso_sha256"]
+    verify_receipt(work, old_media, pin, commit, require_kernel=profile == "full",
+                   require_recovery=True, upgrade=target)
+    transfer = report["recovery"]
+    return {"source_commit": commit, "iso_sha256": pin,
+            "before": transfer["prepare"]["levels"], "after": transfer["recheck"]["levels"],
+            "rollback": transfer["compare"]["levels"], "application": transfer["prepare"]["digest"]}
+
+
 def review(args):
     result = {"pending": [], "profiles": {}}
     records = {}
@@ -85,6 +109,11 @@ def review(args):
         info, iso = receipt(directory, profile)
         records[profile] = info
         outcome = result["profiles"][profile] = {}
+        upgrade = getattr(args, f"upgrade_{profile}")
+        if upgrade:
+            outcome["upgrade"] = transition(upgrade, profile, info)
+        else:
+            result["pending"].append(f"{profile}/A10-upgrade")
         capacity = getattr(args, f"capacity_{profile}")
         reference = getattr(args, f"reference_{profile}")
         if capacity:
@@ -124,6 +153,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for profile in PROFILES:
         parser.add_argument(f"--{profile}", required=True, type=Path, help="RC evidence directory for this version")
+        parser.add_argument(f"--upgrade-{profile}", nargs=4,
+                            metavar=("WORK", "PREVIOUS_ISO", "PREVIOUS_SHA256", "PREVIOUS_COMMIT"),
+                            help="Evidence of a catalog upgrade on a spare and an independent rollback")
         parser.add_argument(f"--capacity-{profile}", type=Path, help="Reference capacity evidence with 86400 seconds")
         parser.add_argument(f"--reference-{profile}", type=Path, help="10 GiB disaster recovery evidence")
     group = parser.add_mutually_exclusive_group()
