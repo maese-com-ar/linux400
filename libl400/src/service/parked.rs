@@ -11,6 +11,7 @@ pub(super) enum Access {
     Publish,
     SystemValue,
     Operator,
+    Recovery,
 }
 
 pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> Option<Access> {
@@ -30,6 +31,7 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         // The PF overload goes through the existing SQL data facade.
         "ADDPFM" if source_addpfm => Publish,
         "CHGSYSVAL" => SystemValue,
+        name if super::data_area::backup::commands::handles(name) => Recovery,
         "L400OPS" if super::operations::inspect(args) => Inspect,
         "WRKUSRPRF" if super::operations::profiles::inspect(args) => Inspect,
         "L400OPS" | "WRKUSRPRF" => Operator,
@@ -55,6 +57,8 @@ impl Access {
         {
             let message = if self == Self::Operator {
                 "Operator changes require an idle SQL job. Review COMMIT or ROLLBACK first."
+            } else if self == Self::Recovery {
+                "Selective backup requires an idle SQL job. Review COMMIT or ROLLBACK first."
             } else if self == Self::SystemValue {
                 "Changing system values requires an idle SQL job. Review COMMIT or ROLLBACK first."
             } else {
@@ -71,6 +75,10 @@ impl Access {
             Self::Operator => Response::status(
                 "CPF9898",
                 "Job validation failed. Review L400OPS before retrying the operation.",
+            ),
+            Self::Recovery => Response::status(
+                "CPF9898",
+                "Job validation failed. Inspect the save and object before retrying.",
             ),
             Self::SystemValue => Response::status(
                 "CPF9898",

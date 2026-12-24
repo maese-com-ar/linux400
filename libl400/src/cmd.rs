@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 107;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 108;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -49,7 +49,8 @@ impl CommandMetadata {
             | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
             | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ"
             | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG"
-            | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF" => "L2",
+            | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF" | "SAVOBJ" | "DSPSAVF"
+            | "RSTOBJ" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -76,6 +77,7 @@ impl CommandMetadata {
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
             "DSPPOLICY" => &["DSPPOLICY SCOPE(*RUNTIME)"],
             "L400OPS" => &["L400OPS OP(STATUS)", "L400OPS OP(EVENTS)"],
+            "SAVOBJ" => &["SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(MON1)"],
             "CHGSYSVAL" => &["CHGSYSVAL SYSVAL(QDATEFMT) VALUE(DMY) REVISION(0)"],
             "DSPPGM" => &["DSPPGM PGM(QGPL/BOUND) DETAIL(*BINDING)"],
             "DSPAUD" => &[
@@ -1985,6 +1987,34 @@ const WRKCMD_PARAMS: &[CommandParameter] = &[
         default: "*ALL",
     },
 ];
+const SAVE_NAME: CommandParameter = CommandParameter {
+    name: "SAVF",
+    type_: "NAME",
+    required: true,
+    values: "local save name, up to 10 letters or digits",
+    default: "",
+};
+const AREA_TARGET: CommandParameter = CommandParameter {
+    name: "OBJ",
+    type_: "QUAL",
+    required: true,
+    values: "permanent LIB/AREA",
+    default: "",
+};
+const AREA_KIND: CommandParameter = CommandParameter {
+    name: "OBJTYPE",
+    type_: "CHAR",
+    required: true,
+    values: "*DTAARA",
+    default: "",
+};
+const SAVE_HASH: CommandParameter = CommandParameter {
+    name: "SHA256",
+    type_: "CHAR",
+    required: true,
+    values: "64 hex digits from trusted SAVOBJ receipt",
+    default: "",
+};
 const USER_PROFILE_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "USRPRF",
@@ -3958,6 +3988,36 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         ],
     },
     CommandMetadata {
+        name: "SAVOBJ",
+        text: "Save a typed data area and authorities to a new local save",
+        authority: "interactive service owner with *ALL",
+        parameters: &[AREA_TARGET, AREA_KIND, SAVE_NAME],
+    },
+    CommandMetadata {
+        name: "DSPSAVF",
+        text: "Verify a local save against the original SHA256 receipt",
+        authority: "interactive service owner with *ALL",
+        parameters: &[SAVE_NAME, SAVE_HASH],
+    },
+    CommandMetadata {
+        name: "RSTOBJ",
+        text: "Restore one absent data area into its original library",
+        authority: "interactive service owner with *ALL",
+        parameters: &[
+            AREA_TARGET,
+            AREA_KIND,
+            SAVE_NAME,
+            SAVE_HASH,
+            CommandParameter {
+                name: "CONFIRM",
+                type_: "CHAR",
+                required: true,
+                values: "*YES",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "WRKUSRPRF",
         text: "Work with installed terminal profiles",
         authority: "installed interactive QSECOFR and command *ALL",
@@ -5176,6 +5236,9 @@ mod tests {
         "WRKCMD",
         "CRTCMD",
         "WRKUSRPRF",
+        "SAVOBJ",
+        "DSPSAVF",
+        "RSTOBJ",
         "WRKSPLF",
         "WRKOUTQ",
         "CRTOUTQ",

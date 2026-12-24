@@ -2514,48 +2514,52 @@ fn execute_request_inner(
     }
     let root = session.context.root.clone();
     let command = request.command.trim().to_ascii_uppercase();
-    let exclusive = matches!(
-        command.as_str(),
-        "CRTLIB"
-            | "CHGSYSVAL"
-            | "CRTPGM"
-            | "CRTCMOD"
-            | "CRTCLMOD"
-            | "CRTCBLMOD"
-            | "CRTCLPGM"
-            | "CRTCBLPGM"
-            | "CRTRPGPGM"
-            | "CRTSRCPF"
-            | "ADDPFM"
-            | "L400SRC"
-            | "CPYMBR"
-            | "CPYSRCF"
-            | "CHGMBRD"
-            | "CHGPFM"
-            | "DLTMBR"
-            | "RMVM"
-            | "CRTPF"
-            | "CRTLF"
-            | "CRTDTAQ"
-            | "CRTDTAARA"
-            | "CRTMSGF"
-            | "CRTMSGQ"
-            | "DLTMSGQ"
-            | "ADDMSGD"
-            | "CHGDTAARA"
-            | "CHGOBJD"
-            | "RNMOBJ"
-            | "DLTOBJ"
-            | "CPYOBJ"
-            | "GRTOBJAUT"
-            | "RVKOBJAUT"
-    );
+    let saving = data_area::backup::commands::handles(&command);
+    let exclusive = saving
+        || matches!(
+            command.as_str(),
+            "CRTLIB"
+                | "CHGSYSVAL"
+                | "CRTPGM"
+                | "CRTCMOD"
+                | "CRTCLMOD"
+                | "CRTCBLMOD"
+                | "CRTCLPGM"
+                | "CRTCBLPGM"
+                | "CRTRPGPGM"
+                | "CRTSRCPF"
+                | "ADDPFM"
+                | "L400SRC"
+                | "CPYMBR"
+                | "CPYSRCF"
+                | "CHGMBRD"
+                | "CHGPFM"
+                | "DLTMBR"
+                | "RMVM"
+                | "CRTPF"
+                | "CRTLF"
+                | "CRTDTAQ"
+                | "CRTDTAARA"
+                | "CRTMSGF"
+                | "CRTMSGQ"
+                | "DLTMSGQ"
+                | "ADDMSGD"
+                | "CHGDTAARA"
+                | "CHGOBJD"
+                | "RNMOBJ"
+                | "DLTOBJ"
+                | "CPYOBJ"
+                | "GRTOBJAUT"
+                | "RVKOBJAUT"
+        );
     let catalog_error = || match filesystem::pending(&root) {
         Ok(false) => None,
         Ok(true) => Some(filesystem::RETAINED_CATALOG),
         Err(_) => Some("Cannot inspect catalog intents"),
     };
-    let execute = |session: &mut Session, request: Request| {
+    let execute = |session: &mut Session,
+                   request: Request,
+                   guard: Option<&std::sync::RwLockWriteGuard<'_, ()>>| {
         if crate::cancellation::requested() {
             return Response::status("CPF9898", "Service is stopping");
         }
@@ -2575,7 +2579,20 @@ fn execute_request_inner(
         {
             return Response::status("CPF0001", error);
         }
-        let response = session.execute(request);
+        let response = if saving {
+            let Some(guard) = guard else {
+                return Response::status("CPF9898", "Save requires exclusive catalog access.");
+            };
+            let result = crate::context::with_context(&session.context, || {
+                data_area::backup::commands::execute(session, &command, &request, guard)
+            });
+            Response {
+                session: Some(session.info()),
+                ..result.unwrap_or_else(|e| Response::status("CPF0001", e))
+            }
+        } else {
+            session.execute(request)
+        };
         if let Some(access) = extra
             && let Err(error) = resources.check_parked_job(session)
         {
@@ -2587,7 +2604,7 @@ fn execute_request_inner(
         // Existing one-second authority arbitration also applies to source/object
         // mutations. Execute exactly once only after the exclusive guard exists.
         match catalog_write_before_effect(catalog_lock, Duration::from_secs(1)) {
-            Ok(_guard) => execute(session, request),
+            Ok(guard) => execute(session, request, Some(&guard)),
             Err((code, message)) => Response::status(code, message),
         }
     } else if session.database.is_some() && matches!(command.as_str(), "STRSQL" | "RUNSQL") {
@@ -2612,7 +2629,7 @@ fn execute_request_inner(
                 break Response::status("CPF9898", "Execution cancelled while waiting for catalog");
             }
             match catalog_lock.try_read() {
-                Ok(_guard) => break execute(session, request),
+                Ok(_guard) => break execute(session, request, None),
                 Err(std::sync::TryLockError::WouldBlock) => {
                     std::thread::sleep(Duration::from_millis(2))
                 }

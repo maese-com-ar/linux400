@@ -1,5 +1,35 @@
 # Copia y recuperación de Linux/400
 
+## Área de datos con el servicio activo
+
+Desde un trabajo interactivo del propietario del servicio, con *ALL sobre
+QSYS, el comando, la biblioteca y el área a guardar, usar F4 o la línea de
+comandos. Terminar primero la transacción del propio trabajo. Otros trabajos
+pueden seguir conectados, incluso con transacciones independientes abiertas.
+El servicio serializa el acceso al catálogo durante la operación.
+
+```text
+SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1)
+DSPSAVF SAVF(LUN1) SHA256(huella)
+RSTOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1) SHA256(huella) CONFIRM(*YES)
+```
+
+Registrar los 64 dígitos hexadecimales devueltos por SAVOBJ fuera del disco.
+Sustituir `huella` por ese valor. DSPSAVF materializa una copia temporal y
+valida los metadatos, el valor y los perfiles sin publicar el área. Comparar
+biblioteca, nombre y tipo. Restaurar sólo ante una ausencia comprobada.
+Cotejar DSPOBJD, DSPOBJAUT y RTVDTAARA desde los perfiles correspondientes.
+Ante una respuesta incierta revisar el catálogo y la copia antes de reintentar.
+
+La biblioteca debe conservar identidad y autoridades. El área puede ser
+`*CHAR`, `*LGL` o `*DEC`. Quedan excluidas QTEMP, QSYS y QUSRSYS. SAVF admite
+de una a diez letras o dígitos y empieza por una letra. El archivo local
+permanece en el directorio privado `.save-files`, sin cifrado adicional,
+con un máximo de 1 MiB. No se reemplazan copias ni objetos existentes.
+La pérdida del medio requiere la copia independiente de sistema descrita abajo.
+La prueba `scripts/test/installed_save_probe.py` incluye una copia truncada,
+un trabajo SQL concurrente, denegaciones y la recuperación tras el reinicio.
+
 ## Disco completo desde la consola de rescate
 
 Esta operación trabaja sin red y con los servicios detenidos. La copia contiene

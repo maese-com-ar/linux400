@@ -1,4 +1,6 @@
-//! One cold typed area and its captured private library; no remapping or system save.
+//! One typed area and its captured private library. Offline callers acquire
+//! the root lease. Interactive commands also require a catalog writer guard.
+pub(in crate::service) mod commands;
 use super::{Area, Kind, VALUE_ATTR, catalog};
 use crate::{
     component_backup::{CatalogEntry, ProfileBindings, observed_identity},
@@ -381,6 +383,14 @@ pub fn capture(root: &Path, area: &str, output: &Path) -> io::Result<Summary> {
     let root = fs::canonicalize(root)?;
     same_dir(&pinned, &root)?;
     let _lease = crate::service::lock_catalog_root(&root)?;
+    same_dir(&pinned, &root)?;
+    capture_locked(&root, area, output)
+}
+
+fn capture_locked(root: &Path, area: &str, output: &Path) -> io::Result<Summary> {
+    let pinned = private_dir(root)?;
+    let root = fs::canonicalize(root)?;
+    same_dir(&pinned, &root)?;
     crate::service::require_component_catalog_ready(&root)?;
     let catalog = observe(&root, area, None)?;
     let (identity, profile_bindings) = observed_identity(&catalog, &[])?;
@@ -489,11 +499,25 @@ fn restore_selected(
     before_publish: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<Summary> {
     let (p, hash) = load(input, expected)?;
-    let (lib, name) = qualified(&p.area)?;
     let rootfd = private_dir(root)?;
     let root = fs::canonicalize(root)?;
     same_dir(&rootfd, &root)?;
     let _lease = crate::service::lock_catalog_root(&root)?;
+    same_dir(&rootfd, &root)?;
+    restore_locked(&root, p, hash, restore_library, before_publish)
+}
+
+fn restore_locked(
+    root: &Path,
+    p: Package,
+    hash: String,
+    restore_library: bool,
+    before_publish: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<Summary> {
+    let (lib, name) = qualified(&p.area)?;
+    let rootfd = private_dir(root)?;
+    let root = fs::canonicalize(root)?;
+    same_dir(&rootfd, &root)?;
     crate::service::require_component_catalog_ready(&root)?;
     let libpath = root.join(lib);
     let library = match private_dir(&libpath) {
