@@ -1,6 +1,7 @@
 //! Existing integrated CL/DDS orchestration shared by provider adapters.
 use super::{
-    CatalogLookup, FIRST_MEMBER, Field, FieldType, Result, Values, name, operations::Operations,
+    CatalogLookup, Error, FIRST_MEMBER, Field, FieldType, Result, Values, name,
+    operations::Operations,
 };
 use crate::service::CommandOutput;
 use std::collections::BTreeMap;
@@ -190,7 +191,7 @@ fn execute_record<B: Operations + ?Sized>(
     command: &str,
     raw: &str,
 ) -> Result<(String, Vec<crate::service::ResultTable>)> {
-    let mut fields = crate::cl::parse_fields(raw).map_err(|e| invalid(e.to_string()))?;
+    let mut fields = crate::cl::parse_fields(raw).map_err(|e| Error::parameter(e.to_string()))?;
     let allowed: &[&str] = match command {
         "CRTPF" => &[
             "FILE", "LIB", "FIELDS", "KEY", "UNIQUE", "DDS", "SRCFILE", "SRCMBR",
@@ -210,10 +211,10 @@ fn execute_record<B: Operations + ?Sized>(
         "GRTOBJAUT" | "RVKOBJAUT" => &["OBJ", "OBJTYPE", "USER", "GROUP", "AUT"],
         "DSPOBJAUT" => &["OBJ", "OBJTYPE"],
         "CHKOBJAUT" => &["OBJ", "OBJTYPE", "USER", "AUT"],
-        _ => return Err(invalid("Unsupported database command")),
+        _ => return Err(Error::parameter("Unsupported database command")),
     };
     if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
-        return Err(invalid("Unsupported command parameter"));
+        return Err(Error::parameter("Unsupported command parameter"));
     }
     match command {
         "STRCMTCTL" => {
@@ -235,7 +236,9 @@ fn execute_record<B: Operations + ?Sized>(
         "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT"
     ) {
         if required(&fields, "OBJTYPE")? != "*FILE" {
-            return Err(invalid("Database authorities require OBJTYPE(*FILE)"));
+            return Err(Error::parameter(
+                "Database authorities require OBJTYPE(*FILE)",
+            ));
         }
         let (library, file) = target(&fields, "OBJ", "LIB", job, false)?;
         let file = job.lookup(&library, &file)?;
@@ -249,7 +252,7 @@ fn execute_record<B: Operations + ?Sized>(
             return Ok(("Authority verified".into(), vec![]));
         }
         if command == "RVKOBJAUT" && authority != 3 {
-            return Err(invalid(
+            return Err(Error::parameter(
                 "RVKOBJAUT requires AUT(*ALL) to remove the explicit entry",
             ));
         }
@@ -267,28 +270,28 @@ fn execute_record<B: Operations + ?Sized>(
         "LIB",
         job,
         matches!(command, "CRTPF" | "CRTLF"),
-    )?
+    )
+    .map_err(Error::before_command)?
     .ok_or_else(|| {
-        let message = "File not found in library list";
-        if command == "DSPPFM" {
-            super::Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local("42P01", message))
-        } else {
-            invalid(message)
-        }
+        Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local(
+            "42P01",
+            "File not found in library list",
+        ))
     })?;
     if fields.contains_key("SRCMBR") || (command == "CRTPF" && fields.contains_key("SRCFILE")) {
         if fields
             .keys()
             .any(|k| !["FILE", "LIB", "SRCFILE", "SRCMBR"].contains(&k.as_str()))
         {
-            return Err(invalid(
+            return Err(Error::parameter(
                 "Source compilation cannot be combined with inline definitions",
             ));
         }
         let source = crate::service::source::read(
-            required(&fields, "SRCFILE")?,
-            required(&fields, "SRCMBR")?,
-        )?;
+            required(&fields, "SRCFILE").map_err(Error::before_command)?,
+            required(&fields, "SRCMBR").map_err(Error::before_command)?,
+        )
+        .map_err(Error::before_command)?;
         fields.remove("SRCFILE");
         fields.remove("SRCMBR");
         fields.insert("DDS".into(), source);
@@ -302,12 +305,12 @@ fn execute_record<B: Operations + ?Sized>(
             .keys()
             .any(|k| !["FILE", "LIB", "DDS"].contains(&k.as_str()))
         {
-            return Err(invalid(
+            return Err(Error::parameter(
                 "DDS cannot be combined with another field, key or source declaration",
             ));
         }
-        let definition = crate::dds::parse(source).map_err(|e| invalid(e.to_string()))?;
-        authorize_creation(&library, &file)?;
+        let definition = crate::dds::parse(source).map_err(|e| Error::parameter(e.to_string()))?;
+        authorize_creation(&library, &file).map_err(Error::before_command)?;
         match (command, definition.base.as_ref()) {
             ("CRTPF", None) => job.create_pf_source(
                 &library,
@@ -319,27 +322,39 @@ fn execute_record<B: Operations + ?Sized>(
             )?,
             ("CRTLF", Some(base)) => {
                 let source_fields = BTreeMap::from([("FILE".into(), base.clone())]);
-                let (base_library, base_file) = target(&source_fields, "FILE", "LIB", job, false)?;
+                let (base_library, base_file) = target(&source_fields, "FILE", "LIB", job, false)
+                    .map_err(Error::before_command)?;
                 let base = job.lookup(&base_library, &base_file)?;
                 job.create_lf_source(&library, &file, &base, definition.keys, Some(source))?;
             }
-            _ => return Err(invalid("DDS definition does not match PF/LF command")),
+            _ => {
+                return Err(Error::parameter(
+                    "DDS definition does not match PF/LF command",
+                ));
+            }
         }
         return Ok(("DDS file created".into(), vec![]));
     }
     if command == "CRTPF" {
-        authorize_creation(&library, &file)?;
+        authorize_creation(&library, &file).map_err(Error::before_command)?;
         let unique = match fields.get("UNIQUE").map(String::as_str).unwrap_or("*NO") {
             "*YES" => true,
             "*NO" => false,
-            _ => return Err(invalid("UNIQUE requires *YES or *NO")),
+            _ => return Err(Error::parameter("UNIQUE requires *YES or *NO")),
         };
-        job.create_pf(&library, &file, schema(fields.get("FIELDS"))?, keys, unique)?;
+        job.create_pf(
+            &library,
+            &file,
+            schema(fields.get("FIELDS")).map_err(Error::before_command)?,
+            keys,
+            unique,
+        )?;
         return Ok(("Physical file created".into(), Vec::new()));
     }
     if command == "CRTLF" {
-        authorize_creation(&library, &file)?;
-        let (source_library, source) = target(&fields, "SRCFILE", "SRCLIB", job, false)?;
+        authorize_creation(&library, &file).map_err(Error::before_command)?;
+        let (source_library, source) =
+            target(&fields, "SRCFILE", "SRCLIB", job, false).map_err(Error::before_command)?;
         let base = job.lookup(&source_library, &source)?;
         let keys = if keys.is_empty() {
             base.keys.clone()
@@ -360,7 +375,7 @@ fn execute_record<B: Operations + ?Sized>(
     }
     if matches!(command, "DSPFD" | "DSPDBR") {
         if fields.get("OUTPUT").is_some_and(|value| value != "*") {
-            return Err(invalid(
+            return Err(Error::parameter(
                 "OUTPUT supports *; print and outfile output are not implemented",
             ));
         }
@@ -383,7 +398,7 @@ fn execute_record<B: Operations + ?Sized>(
     };
     let message = match command {
         "ADDPFM" => {
-            required(&fields, "MBR")?;
+            required(&fields, "MBR").map_err(Error::before_command)?;
             job.add_member(&definition, member)?;
             Ok("Member added".into())
         }
@@ -395,7 +410,7 @@ fn execute_record<B: Operations + ?Sized>(
             let lock = match fields.get("LOCK").map(String::as_str).unwrap_or("*NONE") {
                 "*NONE" => false,
                 "*UPDATE" => true,
-                _ => return Err(invalid("LOCK requires *NONE or *UPDATE")),
+                _ => return Err(Error::parameter("LOCK requires *NONE or *UPDATE")),
             };
             let table = job.read_records(&definition, member, lock)?;
             return Ok((table.display(), vec![table]));
@@ -403,33 +418,54 @@ fn execute_record<B: Operations + ?Sized>(
         "WRTPFM" => {
             let values: Values = if let Some(source) = fields.get("VALUES") {
                 if fields.contains_key("KEY") || fields.contains_key("DATA") {
-                    return Err(invalid("VALUES cannot be combined with KEY/DATA"));
+                    return Err(Error::parameter("VALUES cannot be combined with KEY/DATA"));
                 }
-                let values: Values = serde_json::from_str(source)?;
+                let values: Values =
+                    serde_json::from_str(source).map_err(|e| Error::parameter(e.to_string()))?;
                 let mut normalized = Values::new();
                 for (key, value) in values {
-                    if normalized.insert(name(&key)?, value).is_some() {
-                        return Err(invalid("Duplicate record field"));
+                    if normalized
+                        .insert(name(&key).map_err(Error::before_command)?, value)
+                        .is_some()
+                    {
+                        return Err(Error::parameter("Duplicate record field"));
                     }
                 }
                 normalized
             } else {
                 [
-                    ("KEY".into(), Some(required(&fields, "KEY")?.into())),
-                    ("DATA".into(), Some(required(&fields, "DATA")?.into())),
+                    (
+                        "KEY".into(),
+                        Some(
+                            required(&fields, "KEY")
+                                .map_err(Error::before_command)?
+                                .into(),
+                        ),
+                    ),
+                    (
+                        "DATA".into(),
+                        Some(
+                            required(&fields, "DATA")
+                                .map_err(Error::before_command)?
+                                .into(),
+                        ),
+                    ),
                 ]
                 .into()
             };
             let rrn = fields
                 .get("RRN")
-                .map(|v| v.parse::<i64>().map_err(|_| invalid("Invalid RRN")))
+                .map(|v| {
+                    v.parse::<i64>()
+                        .map_err(|_| Error::parameter("Invalid RRN"))
+                })
                 .transpose()?;
             Ok(format!(
                 "Record written: RRN({})",
                 job.write_record(&definition, member, &values, rrn)?
             ))
         }
-        _ => Err(invalid("Unsupported database command")),
+        _ => Err(Error::parameter("Unsupported database command")),
     }?;
     Ok((message, Vec::new()))
 }

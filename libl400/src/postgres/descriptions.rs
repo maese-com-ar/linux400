@@ -53,7 +53,7 @@ impl Job {
                 .len()
                 != types.len()
         {
-            return Err(invalid(
+            return Err(Error::parameter(
                 "TYPE supports *ALL or distinct *ATR, *ACCPTH, *RCDFMT, *MBRLIST, *MBR values",
             ));
         }
@@ -82,7 +82,7 @@ impl Job {
             let members = if types.iter().any(|t| matches!(*t, "*MBR" | "*MBRLIST")) {
                 let rows = admin.query("SELECT name FROM l400_catalog.members WHERE object_id=$1 ORDER BY name LIMIT 1001", &[&file.physical_id()])?;
                 if rows.len() > 1000 {
-                    return Err(invalid("Member list exceeds 1000 rows"));
+                    return Err(Error::parameter("Member list exceeds 1000 rows"));
                 }
                 rows.into_iter()
                     .map(|r| r.get::<_, String>(0))
@@ -139,13 +139,14 @@ impl Job {
         let member = match fields.get("MBR").map(String::as_str).unwrap_or("*NONE") {
             "*NONE" => None,
             value => {
-                let member = name(value)?;
-                self.check_member(file, &member)?;
+                let member = name(value).map_err(Error::before_command)?;
+                self.check_member(file, &member)
+                    .map_err(Error::before_command)?;
                 Some(member)
             }
         };
         if fields.get("RCDFMT").is_some_and(|v| v != "*NONE") {
-            return Err(invalid(
+            return Err(Error::parameter(
                 "Shared record-format relations are not implemented; RCDFMT supports *NONE",
             ));
         }
@@ -164,7 +165,7 @@ impl Job {
         }
         let rows = admin.query("SELECT * FROM l400_catalog.objects WHERE base_id=$1 AND (scope='' OR scope=$2) ORDER BY library,name LIMIT 1001", &[&file.id, &self.job_id])?;
         if rows.len() > 1000 {
-            return Err(invalid("Dependency list exceeds 1000 rows"));
+            return Err(Error::parameter("Dependency list exceeds 1000 rows"));
         }
         let mut relations = Vec::new();
         for related in rows {

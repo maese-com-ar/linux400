@@ -164,8 +164,10 @@ def exercise(first, second, connect, admin, check):
     first.sql("ROLLBACK TO SAVEPOINT record_probe")
     second.write("QGPL/CURDATA", {"AMOUNT": "99"}, "RRN(2)")
     error = record(first, "UPDATE", "U", VALUES='{"AMOUNT":"88"}', succeeds=False)
+    # The refused cursor operation must leave the replacement unlocked.
+    second.write("QGPL/CURDATA", {"AMOUNT": "98"}, "RRN(2)")
     check("savepoint rollback cannot turn a stale cursor read into a lost update",
-          "changed since read" in error["message"] and "99.00" in first.sql("SELECT amount FROM qgpl.curdata WHERE rrn=2"))
+          "changed since read" in error["message"] and "98.00" in first.sql("SELECT amount FROM qgpl.curdata WHERE rrn=2"))
     first.call("ROLLBACK")
     first.sql("UPDATE qgpl.curdata SET amount=2 WHERE rrn=2")
     record(first, "WRITE", "U", VALUES='{"GRP":"W","SEQ":"1","AMOUNT":"8.88"}')
@@ -180,19 +182,32 @@ def exercise(first, second, connect, admin, check):
     first.call("RNMOBJ", "OBJ(QGPL/CURSTALE)", "NEWNAME(CURMOVED)")
     first.call("CRTPF", "FILE(QGPL/CURSTALE)")
     first.write("QGPL/CURSTALE", {"KEY": "BAD", "DATA": "replacement"})
-    record(first, "READ", succeeds=False)
-    check("cursor cannot switch to a replacement object with the same name", True)
+    stale = record(first, "READ", succeeds=False)
+    check("cursor cannot switch to a replacement object with the same name",
+          "NotSent" in stale["message"] and "another job or object" in stale["message"])
     record(first, "CLOSE")
 
     first.call("CRTPF", "FILE(QGPL/CURMANY)")
     first.sql("INSERT INTO qgpl.curmany(key,data) SELECT i::text,'record' FROM generate_series(1,1005) i")
     record(first, "OPEN", FILE="QGPL/CURMANY")
-    rrns = [int(record(first, "READ")[0]) for _ in range(1005)]
+    def scan(direction):
+        # A slow instrumented scan can outlast the second job's 300 s
+        # idle timeout. Exercise its independent SQL view throughout.
+        rrns = []
+        for _ in range(0, 1005, 100):
+            report = second.call("STRSQL", "SELECT count(*),min(rrn),max(rrn) FROM qgpl.curmany",
+                                 structured=True)
+            if report["tables"][0]["rows"] != [["1005", "1", "1005"]]:
+                raise AssertionError("The concurrent observer saw a partial record stream")
+            rrns.extend(int(record(first, direction)[0]) for _ in range(min(100, 1005-len(rrns))))
+        return rrns
+
+    rrns = scan("READ")
     record(first, "READ", status="10")
     check("sequential cursor streams beyond the display limit without skips", rrns, list(range(1,1006)))
     record(first, "SETLL", KEYS="*END")
     check("reverse cursor streams beyond the presentation limit",
-          [int(record(first, "READP")[0]) for _ in range(1005)], list(range(1005, 0, -1)))
+          scan("READP"), list(range(1005, 0, -1)))
     record(first, "READP", status="10")
     record(first, "SETLL", RRN="500")
     check("RRN lower bound is inclusive", record(first, "READ")[0], "500")

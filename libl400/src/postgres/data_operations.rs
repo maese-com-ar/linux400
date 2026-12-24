@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 
 impl Operations for Job {
     fn execute_overrides(&mut self, command: &str, raw: &str) -> Result<CommandOutput> {
-        super::overrides::execute(self, command, raw)
+        // Override changes are applied only after all input checks pass.
+        super::overrides::execute(self, command, raw).map_err(Error::before_command)
     }
     fn execute_record(&mut self, raw: &str) -> Result<CommandOutput> {
         super::records::execute(self, raw)
@@ -143,11 +144,6 @@ impl Operations for Job {
         rrn: Option<i64>,
     ) -> Result<i64> {
         // Only lexical validation, before constructing or sending the write.
-        self.write_record_checked(file, member, values, rrn, |error| match error {
-            Error::Invalid(message) => {
-                Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local("22023", message))
-            }
-            other => other,
-        })
+        self.write_record_checked(file, member, values, rrn, Error::before_command)
     }
 }

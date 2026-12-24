@@ -32,7 +32,8 @@ def exercise(session, directory, compile, admin, check):
     session.call('L400RCD','OP(CHAIN)','ID(TEMP)', 'KEYS(\'["2025-01-01","2025-01-01 00:00:00"]\')')
     result=session.call('L400RCD','OP(READP)','ID(TEMP)',structured=True)
     check('temporal reverse cursor preserves microsecond precision', result['tables'][1]['rows'][0][1:], expected)
-    session.call('L400RCD','OP(CHAIN)','ID(TEMP)', 'KEYS(\'["29/02/2024"]\')', succeeds=False)
+    rejected = session.call('L400RCD','OP(CHAIN)','ID(TEMP)', 'KEYS(\'["29/02/2024"]\')', succeeds=False)
+    check('invalid temporal key is rejected before cursor dispatch', 'NotSent' in rejected['message'])
     session.call('L400RCD','OP(CLOSE)','ID(TEMP)')
     session.sql("SET DateStyle='ISO, YMD'; SET TimeZone='UTC'")
     invalid = [

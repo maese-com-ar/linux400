@@ -59,6 +59,17 @@ pub enum Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 impl Error {
+    /// Use only at a known input check, before sending the requested operation.
+    /// A provider error after dispatch can have effects even if it is Invalid.
+    pub(crate) fn parameter(message: impl Into<String>) -> Self {
+        Self::EmbeddedSql(crate::embedded_sql::wire::Fault::local("22023", message))
+    }
+    pub(crate) fn before_command(self) -> Self {
+        match self {
+            Self::Invalid(message) => Self::parameter(message),
+            other => other,
+        }
+    }
     pub fn detail(&self) -> String {
         match self {
             Self::EmbeddedSql(fault) => fault.message.clone(),

@@ -311,8 +311,17 @@ fn unsupported_commands_and_parameters_do_not_query_provider() {
         ("UNKNOWN", ""),
         ("DSPFFD", "FILE(QGPL/ORDERS) EXTRA(X)"),
         ("STRCMTCTL", "X(Y)"),
+        ("DSPFD", "FILE(QGPL/FD*)"),
+        ("DSPDBR", "FILE(QGPL/*ALL)"),
+        ("DSPFD", "FILE(QGPL/FD) UNSUPPORTED(X)"),
+        ("CRTPF", "FILE(QGPL/DD) DDS('BAD') KEY(K)"),
+        ("CRTPF", "FILE(QGPL/DD) DDS('BAD')"),
     ] {
-        assert!(execute(&mut f, command, raw, "QGPL").is_err());
+        let Err(Error::EmbeddedSql(fault)) = execute(&mut f, command, raw, "QGPL") else {
+            panic!("Expected a pre-dispatch error for {command} {raw}");
+        };
+        assert_eq!(fault.state.as_deref(), Some("22023"));
+        assert_eq!(fault.effect, "NotSent");
     }
     assert!(f.calls.borrow().is_empty());
 }

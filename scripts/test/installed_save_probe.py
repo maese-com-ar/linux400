@@ -27,6 +27,7 @@ def selective_save(runtime, terminal, check):
         owner.call('SAVOBJ', *args, succeeds=False)
         admin.call('STRCMTCTL')
         admin.call('SAVOBJ', *args, succeeds=False)
+        admin.call('DLTOBJ', *args[:2], 'CONFIRM(*YES)', succeeds=False)
         admin.call('ROLLBACK')
         if path.exists():
             raise AssertionError('An invalid save published data')
@@ -47,11 +48,8 @@ def selective_save(runtime, terminal, check):
         check('save digest and object scope survive refusal to overwrite',
               records(admin, 'DSPSAVF', save, trusted) == [saved])
         admin.call('RSTOBJ', *args, trusted, 'CONFIRM(*YES)', succeeds=False)
-        # The SQL job cannot also publish a catalog deletion. Keep that
-        # restriction even after ROLLBACK, then delete from a separate job.
-        admin.call('DLTOBJ', *args[:2], 'CONFIRM(*YES)', succeeds=False)
-        with closing(terminal()) as catalog:
-            catalog.call('DLTOBJ', *args[:2], 'CONFIRM(*YES)')
+        # The original job can publish only after its transaction ended.
+        admin.call('DLTOBJ', *args[:2], 'CONFIRM(*YES)')
         owner.call('RTVDTAARA', key, succeeds=False)
         admin.call('RSTOBJ', *args, trusted, succeeds=False)
         admin.call('RSTOBJ', 'OBJ(SAVEDATA/OTHER)', *args[1:], trusted, 'CONFIRM(*YES)', succeeds=False)

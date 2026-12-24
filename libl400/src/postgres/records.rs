@@ -33,7 +33,7 @@ fn required<'a>(fields: &'a BTreeMap<String, String>, key: &str) -> Result<&'a s
         .get(key)
         .map(String::as_str)
         .filter(|v| !v.is_empty())
-        .ok_or_else(|| invalid(format!("{key} is required")))
+        .ok_or_else(|| Error::parameter(format!("{key} is required")))
 }
 
 fn output(status: &str, data: Option<ResultTable>) -> CommandOutput {
@@ -87,9 +87,10 @@ fn key_fields(file: &FileDefinition) -> Result<Vec<&Field>> {
 }
 
 fn keys(fields: &BTreeMap<String, String>, file: &FileDefinition) -> Result<Vec<Option<String>>> {
-    let keys: Vec<Option<String>> = serde_json::from_str(required(fields, "KEYS")?)?;
+    let keys: Vec<Option<String>> = serde_json::from_str(required(fields, "KEYS")?)
+        .map_err(|e| Error::parameter(e.to_string()))?;
     if keys.len() > file.keys.len() {
-        return Err(invalid("Key exceeds file key field count"));
+        return Err(Error::parameter("Key exceeds file key field count"));
     }
     Ok(keys)
 }
@@ -100,11 +101,13 @@ fn relative(fields: &BTreeMap<String, String>) -> Result<Option<i64>> {
         return Ok(None);
     };
     if fields.contains_key("KEYS") {
-        return Err(invalid("Specify either KEYS or RRN"));
+        return Err(Error::parameter("Specify either KEYS or RRN"));
     }
-    let rrn = raw.parse::<i64>().map_err(|_| invalid("Invalid RRN"))?;
+    let rrn = raw
+        .parse::<i64>()
+        .map_err(|_| Error::parameter("Invalid RRN"))?;
     if rrn <= 0 {
-        return Err(invalid("RRN must be positive"));
+        return Err(Error::parameter("RRN must be positive"));
     }
     Ok(Some(rrn))
 }
@@ -143,7 +146,9 @@ fn comparison(
 impl Job {
     fn cursor_transaction(&mut self) -> Result<String> {
         if self.transaction_state()?.is_none() {
-            return Err(invalid("Update cursor requires commitment control"));
+            return Err(Error::parameter(
+                "Update cursor requires commitment control",
+            ));
         }
         Ok(self
             .client()
@@ -156,7 +161,10 @@ impl Job {
             return Ok(());
         }
         for (field, value) in key_fields(file)?.into_iter().zip(keys) {
-            field.kind.validate_text(value)?;
+            field
+                .kind
+                .validate_text(value)
+                .map_err(Error::before_command)?;
         }
         let expressions = key_fields(file)?
             .into_iter()
@@ -350,32 +358,29 @@ impl Job {
 
     fn cursor_current(&mut self, cursor: &Cursor) -> Result<i64> {
         if !cursor.update {
-            return Err(invalid("Cursor is input only"));
+            return Err(Error::parameter("Cursor is input only"));
         }
         let current = cursor
             .current
             .as_ref()
-            .ok_or_else(|| invalid("Read a locked record before update or delete"))?;
+            .ok_or_else(|| Error::parameter("Read a locked record before update or delete"))?;
         if self.cursor_transaction()? != current.transaction {
-            return Err(invalid(
+            return Err(Error::parameter(
                 "Record lock belongs to an ended transaction; read again",
             ));
         }
-        // ROLLBACK TO SAVEPOINT can release a row lock without ending the
-        // transaction. Reacquire it and verify the tuple version before writing.
-        let row = self
-            .client()
+        // ROLLBACK TO SAVEPOINT can release the previous lock. Only
+        // reacquire the exact observed version. A stale cursor must never
+        // lock another writer's replacement row or dispatch an update.
+        self.client()
             .query_opt(
                 &format!(
-                    "SELECT xmin::text,ctid::text FROM {} WHERE _member=$1 AND _rrn=$2 FOR UPDATE",
+                    "SELECT 1 FROM {} WHERE _member=$1 AND _rrn=$2 AND xmin::text=$3 AND ctid::text=$4 FOR UPDATE",
                     table(cursor.file.physical_id())
                 ),
-                &[&cursor.member, &current.rrn],
+                &[&cursor.member, &current.rrn, &current.xmin, &current.ctid],
             )?
-            .ok_or_else(|| invalid("Record removed since read; read again"))?;
-        if row.get::<_, String>(0) != current.xmin || row.get::<_, String>(1) != current.ctid {
-            return Err(invalid("Record changed since read; read again"));
-        }
+            .ok_or_else(|| Error::parameter("Record changed since read or was removed. Read again."))?;
         Ok(current.rrn)
     }
 }
@@ -393,7 +398,7 @@ fn after_row_lock(error: Error) -> Error {
 }
 
 pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
-    let fields = crate::cl::parse_fields(raw).map_err(|e| invalid(e.to_string()))?;
+    let fields = crate::cl::parse_fields(raw).map_err(|e| Error::parameter(e.to_string()))?;
     let operation = required(&fields, "OP")?.to_ascii_uppercase();
     let allowed: &[&str] = match operation.as_str() {
         "OPEN" => &["OP", "ID", "FILE", "LIB", "MBR", "MODE", "DETAIL"],
@@ -402,12 +407,12 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
         "SETGT" | "CHAIN" => &["OP", "ID", "KEYS", "RRN"],
         "READE" | "READPE" => &["OP", "ID", "KEYS"],
         "WRITE" | "UPDATE" => &["OP", "ID", "VALUES"],
-        _ => return Err(invalid("Unknown record operation")),
+        _ => return Err(Error::parameter("Unknown record operation")),
     };
     if fields.keys().any(|k| !allowed.contains(&k.as_str())) {
-        return Err(invalid("Unknown record parameter"));
+        return Err(Error::parameter("Unknown record parameter"));
     }
-    let id = name(required(&fields, "ID")?)?;
+    let id = name(required(&fields, "ID")?).map_err(Error::before_command)?;
     if operation == "OPEN" {
         if job.cursors.contains_key(&id) {
             // Both refusals precede override consumption, catalog lookup,
@@ -423,19 +428,25 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
                 "Open cursor limit reached",
             )));
         }
-        let (fields, end) = job.overridden_open(&fields)?;
-        let (library, file) = commands::target(&fields, "FILE", "LIB", job, false)?;
-        let file = job.lookup(&library, &file)?;
+        // Override resolution only reads the stack. OPEN publishes the
+        // cursor after the entire target and member preflight succeeds.
+        let (fields, end) = job
+            .overridden_open(&fields)
+            .map_err(Error::before_command)?;
+        let (library, file) =
+            commands::target(&fields, "FILE", "LIB", job, false).map_err(Error::before_command)?;
+        let file = job.lookup(&library, &file).map_err(Error::before_command)?;
         let member = match fields.get("MBR").map(String::as_str).unwrap_or("*FIRST") {
             "*FIRST" => FIRST_MEMBER.to_string(),
-            value => name(value)?,
+            value => name(value).map_err(Error::before_command)?,
         };
-        job.check_member(&file, &member)?;
+        job.check_member(&file, &member)
+            .map_err(Error::before_command)?;
         key_fields(&file)?;
         let update = match fields.get("MODE").map(String::as_str).unwrap_or("*INPUT") {
             "*INPUT" => false,
             "*UPDATE" => true,
-            _ => return Err(invalid("MODE requires *INPUT or *UPDATE")),
+            _ => return Err(Error::parameter("MODE requires *INPUT or *UPDATE")),
         };
         if update {
             job.check_authority(&file, 2)?;
@@ -445,7 +456,7 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
         let detail = match fields.get("DETAIL").map(String::as_str).unwrap_or("*NO") {
             "*NO" => false,
             "*YES" => true,
-            _ => return Err(invalid("DETAIL requires *YES or *NO")),
+            _ => return Err(Error::parameter("DETAIL requires *YES or *NO")),
         };
         let description = detail.then(|| job.field_information(&file)).transpose()?;
         let opened = open_output(&file, &member, update, description);
@@ -461,15 +472,20 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
         );
         return Ok(opened);
     }
-    let mut cursor = job
-        .cursors
-        .remove(&id)
-        .ok_or_else(|| invalid("Cursor is not open in this job"))?;
+    let mut cursor = job.cursors.remove(&id).ok_or_else(|| {
+        Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local(
+            "34000",
+            "Cursor is not open in this job",
+        ))
+    })?;
     if operation == "CLOSE" {
         return Ok(output("00", None));
     }
     let result = (|| {
-        job.check_member(&cursor.file, &cursor.member)?;
+        // Recheck the original file generation before any cursor I/O.
+        // A replacement cannot inherit this handle. CLOSE remains available.
+        job.check_member(&cursor.file, &cursor.member)
+            .map_err(Error::before_command)?;
         if cursor.update {
             job.check_authority(&cursor.file, 2)?;
         }
@@ -479,11 +495,13 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
                 let detail = match fields.get("DETAIL").map(String::as_str).unwrap_or("*NO") {
                     "*NO" => false,
                     "*YES" => true,
-                    _ => return Err(invalid("DETAIL requires *YES or *NO")),
+                    _ => return Err(Error::parameter("DETAIL requires *YES or *NO")),
                 };
                 cursor.position = if let Some(rrn) = relative(&fields)? {
                     if !cursor.file.keys.is_empty() || cursor.file.base_id.is_some() {
-                        return Err(invalid("RRN positioning requires an arrival-sequence PF"));
+                        return Err(Error::parameter(
+                            "RRN positioning requires an arrival-sequence PF",
+                        ));
                     }
                     Position::Relative(rrn, greater)
                 } else {
@@ -512,14 +530,16 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
             "READ" | "READP" | "CHAIN" | "READE" | "READPE" => {
                 let rrn = relative(&fields)?;
                 if rrn.is_some() && cursor.file.base_id.is_some() {
-                    return Err(invalid("CHAIN by RRN requires a PF"));
+                    return Err(Error::parameter("CHAIN by RRN requires a PF"));
                 }
                 let keys = if matches!(operation.as_str(), "READ" | "READP") || rrn.is_some() {
                     None
                 } else {
                     let keys = keys(&fields, &cursor.file)?;
                     if keys.is_empty() {
-                        return Err(invalid("Keyed read requires at least one key field"));
+                        return Err(Error::parameter(
+                            "Keyed read requires at least one key field",
+                        ));
                     }
                     job.validate_keys(&cursor.file, &keys)?;
                     Some(keys)
@@ -547,13 +567,17 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
             }
             "WRITE" | "UPDATE" => {
                 if !cursor.update {
-                    return Err(invalid("Cursor is input only"));
+                    return Err(Error::parameter("Cursor is input only"));
                 }
-                let values: Values = serde_json::from_str(required(&fields, "VALUES")?)?;
+                let values: Values = serde_json::from_str(required(&fields, "VALUES")?)
+                    .map_err(|e| Error::parameter(e.to_string()))?;
                 let mut normalized = Values::new();
                 for (key, value) in values {
-                    if normalized.insert(name(&key)?, value).is_some() {
-                        return Err(invalid("Duplicate record field"));
+                    if normalized
+                        .insert(name(&key).map_err(Error::before_command)?, value)
+                        .is_some()
+                    {
+                        return Err(Error::parameter("Duplicate record field"));
                     }
                 }
                 let rrn = if operation == "UPDATE" {
@@ -561,7 +585,13 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
                 } else {
                     None
                 };
-                let write = job.write_record(&cursor.file, &cursor.member, &normalized, rrn);
+                let write = job.write_record_checked(
+                    &cursor.file,
+                    &cursor.member,
+                    &normalized,
+                    rrn,
+                    Error::before_command,
+                );
                 if rrn.is_some() {
                     write.map_err(after_row_lock)?;
                 } else {
@@ -571,10 +601,10 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
                 Ok(output("00", None))
             }
             "DELETE" => {
-                let rrn = job.cursor_current(&cursor)?;
                 if cursor.file.base_id.is_some() {
-                    return Err(invalid("Delete requires a PF"));
+                    return Err(Error::parameter("Delete requires a PF"));
                 }
+                let rrn = job.cursor_current(&cursor)?;
                 let count = job.client().execute(
                     &format!(
                         "DELETE FROM {} WHERE _member=$1 AND _rrn=$2",

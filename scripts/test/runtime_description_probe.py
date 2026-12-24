@@ -78,7 +78,8 @@ def exercise(first, second, admin, check):
         ('DSPDBR', ['MBR(ABSENT)']), ('DSPDBR', ['RCDFMT(*ALL)']),
         ('DSPDBR', ['OUTPUT(*PRINT)']), ('DSPDBR', ['UNSUPPORTED(*YES)']),
     ]:
-        first.call(command, 'FILE(QGPL/FDRENAMED)', *arguments, succeeds=False)
+        refusal = first.call(command, 'FILE(QGPL/FDRENAMED)', *arguments, succeeds=False)
+        assert 'NotSent' in refusal['message'], refusal
     check('description commands reject unsupported and ambiguous requests', True)
     first.call('DSPFD', 'FILE(QGPL/FD*)', succeeds=False)
     first.call('DSPDBR', 'FILE(QGPL/*ALL)', succeeds=False)
@@ -86,7 +87,7 @@ def exercise(first, second, admin, check):
     admin(f"INSERT INTO l400_catalog.members(object_id,name) SELECT {oid},'M'||i FROM generate_series(1,1000) i")
     try:
         failed = first.call('DSPFD', 'FILE(QGPL/FDARRIVAL)', 'TYPE(*MBRLIST)', succeeds=False)
-        check('DSPFD refuses oversized member lists without silent truncation', '1000' in failed['message'])
+        check('DSPFD refuses oversized member lists without silent truncation', '1000' in failed['message'] and 'NotSent' in failed['message'])
     finally:
         admin(f"DELETE FROM l400_catalog.members WHERE object_id={oid} AND name<>'PF_MEMBER'")
     check('description limit failure leaves the data connection usable', '1 row(s)' in first.sql('SELECT 1'))
