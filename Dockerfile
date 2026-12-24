@@ -33,7 +33,7 @@ RUN fetch_native_tool.sh llvm /opt/llvm && fetch_native_tool.sh bpf-linker /opt/
 # 2. Instalar Rust via rustup
 # Se usa el PATH definido en ENV para que rustup sea reconocido inmediatamente
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
-    --default-toolchain 1.100.1 && \
+    --default-toolchain 1.101.0 && \
     # Usamos la ruta completa o confiamos en el ENV PATH definido arriba
     /usr/local/cargo/bin/rustup component add rust-src
 

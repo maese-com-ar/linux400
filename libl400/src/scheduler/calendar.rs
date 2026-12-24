@@ -226,7 +226,7 @@ fn tzif(bytes: &[u8]) -> io::Result<Zone> {
         Ok(c)
     }
     let first = header(bytes, 0)?;
-    let (p, w, c) = if matches!(bytes[4], b'2' | b'3' | b'4') {
+    let (p, w, c) = if matches!(bytes[4], b'2'..=b'4') {
         let p = 44 + first[3] * 5 + first[4] * 6 + first[5] + first[2] * 8 + first[0] + first[1];
         (p, 8, header(bytes, p)?)
     } else if bytes[4] == 0 {

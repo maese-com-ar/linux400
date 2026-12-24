@@ -15,7 +15,11 @@ afectado. Repetir la auditoría y las pruebas con `--locked`, incluidas las
 features opcionales y las herramientas nativas. Comprobar por separado las
 imágenes por digest y los paquetes estables de la distribución.
 
-- Rust 1.100.1, 29 de 29 crates directos en su versión estable actual.
+- A las 14:12 UTC del 24 de diciembre, el canal estable ya ofrecía
+  Rust 1.101.0 (4fe83d837). Se actualizaron el proyecto, la imagen de desarrollo
+  y `cargo-platform` 0.3.5 de la cadena de compilación de Aya. Se verificaron
+  el compilador GNU, el destino musl y el compilador nativo musl de Rust.
+  La auditoría pasó para 29 de 29 crates directos y los 13 locks.
   Al volver a revisar la TUI durante el desarrollo, Cargo detectó
   `line-clipping` 0.3.9. Se actualizó desde 0.3.8 y se repitió la resolución
   de los 13 locks sin más actualizaciones compatibles. La dependencia
@@ -28,7 +32,10 @@ imágenes por digest y los paquetes estables de la distribución.
   `scripts/build/fetch_native_tool.sh` con `llvm` o `bpf-linker` y un destino
   absoluto nuevo. Verifica SHA-256 y versión. El compilador estable se usa para
   espacio de usuario. La construcción eBPF con nightly es independiente.
-- Alpine 3.25.1, Rust nativo musl 1.100.1, GnuCOBOL 3.2 y PostgreSQL 19.0.
+- Alpine 3.25.1, GnuCOBOL 3.2 y PostgreSQL 19.0. La imagen de prueba inicial
+  usó el paquete Rust de Alpine 1.100.1. El SDK oficial 1.101.0 tiene un
+  triple distinto, `x86_64-unknown-linux-musl`. Recompilar las bibliotecas de
+  RPG y el productor con el mismo SDK que se instala.
   La copia lógica identifica la versión principal del servidor y exige que
   herramientas, origen y destino coincidan. Se probó también con 18.7.
   Las imágenes de ensayos están identificadas en
