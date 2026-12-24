@@ -46,6 +46,33 @@ pub(crate) struct Identity {
     users: Vec<User>,
     groups: Vec<(u32, Option<String>)>,
 }
+impl Identity {
+    /// Only an explicitly requested interactive recovery may rebind the
+    /// volatile boot ID. Numeric maps, namespace and every NSS subject must
+    /// still match. Offline formats retain their strict equality check.
+    pub(crate) fn matches_for_save(&self, live: &Self, revalidate: bool) -> bool {
+        let valid_boot = |value: &str| {
+            value.len() == 37
+                && value.ends_with('\n')
+                && value.as_bytes()[..36].iter().enumerate().all(|(i, c)| {
+                    if matches!(i, 8 | 13 | 18 | 23) {
+                        *c == b'-'
+                    } else {
+                        c.is_ascii_hexdigit()
+                    }
+                })
+        };
+        self == live
+            || revalidate
+                && valid_boot(&self.boot)
+                && valid_boot(&live.boot)
+                && self.namespace == live.namespace
+                && self.uid_map == live.uid_map
+                && self.gid_map == live.gid_map
+                && self.users == live.users
+                && self.groups == live.groups
+    }
+}
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
 struct Definition {

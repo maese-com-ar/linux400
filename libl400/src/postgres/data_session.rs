@@ -96,6 +96,20 @@ impl JobSession for Job {
     ) -> Result<()> {
         Job::copy_file(self, library, name, expected_id, target)
     }
+    fn save_files(
+        &self,
+        library: &str,
+        selected: Option<&str>,
+    ) -> Result<crate::data::transfer::FileSet> {
+        Job::save_files(self, library, selected)
+    }
+    fn restore_files(
+        &self,
+        snapshot: &crate::data::transfer::FileSet,
+        check: &dyn Fn() -> std::io::Result<()>,
+    ) -> Result<()> {
+        Job::restore_files(self, snapshot, check)
+    }
     fn check_integrity(
         &mut self,
         library: &str,

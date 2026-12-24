@@ -3,7 +3,7 @@
 //! a save is captured or a missing area is restored. No caller paths or SQL
 //! connection strings enter this interface.
 use super::{
-    Summary, absent, bad, capture_locked, private_dir, qualified, restore_locked, same_dir, verify,
+    Summary, absent, bad, capture_locked, files, private_dir, qualified, restore_locked, same_dir,
 };
 use crate::{
     auth::{L400Authority, check_authority_for_identity},
@@ -17,19 +17,25 @@ use std::{
     sync::RwLockWriteGuard,
 };
 
-const USAGE: &str = "Use F4. Supply a local save name, a permanent LIB/AREA and OBJTYPE(*DTAARA).";
+const USAGE: &str =
+    "Use F4. Supply a save name and select a permanent object or a PostgreSQL data library.";
 const DENIED: &str =
     "Use the interactive service owner with *ALL on QSYS, the command and the selected objects.";
 const CHECK: &str = "Check the save name, SHA256, library identity, authorities and target absence. Review effects before retrying.";
 
 pub(in crate::service) fn handles(command: &str) -> bool {
-    matches!(command, "SAVOBJ" | "DSPSAVF" | "RSTOBJ")
+    matches!(
+        command,
+        "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB"
+    )
 }
 
 #[derive(Debug, PartialEq)]
 struct Selection {
     save: String,
-    area: Option<String>,
+    target: Option<String>,
+    kind: &'static str,
+    revalidate: bool,
     sha256: Option<String>,
 }
 
@@ -56,21 +62,39 @@ fn parse(command: &str, args: &[String]) -> io::Result<Selection> {
             "SAVF requires one local name, 1 to 10 letters or digits starting with a letter.",
         ));
     }
-    let area = if command == "DSPSAVF" {
-        None
-    } else {
-        let area = fields.remove("OBJ").ok_or_else(|| bad(USAGE))?;
-        let (lib, name) = qualified(&area).map_err(|_| bad(USAGE))?;
-        if matches!(lib, "QSYS" | "QUSRSYS")
-            || lib.len() > 10
-            || name.len() > 10
-            || fields.remove("OBJTYPE").as_deref() != Some("*DTAARA")
-        {
-            return Err(bad(USAGE));
+    let (target, kind) = match command {
+        "DSPSAVF" => (None, ""),
+        "SAVLIB" | "RSTLIB" => {
+            let lib = fields.remove("LIB").ok_or_else(|| bad(USAGE))?;
+            crate::object::validate_object_name(&lib).map_err(|_| bad(USAGE))?;
+            if lib.len() > 10 || matches!(lib.as_str(), "QSYS" | "QUSRSYS" | "QTEMP") {
+                return Err(bad(USAGE));
+            }
+            (Some(lib), "*LIB")
         }
-        Some(area)
+        "SAVOBJ" | "RSTOBJ" => {
+            let object = fields.remove("OBJ").ok_or_else(|| bad(USAGE))?;
+            let (lib, name) = qualified(&object).map_err(|_| bad(USAGE))?;
+            if matches!(lib, "QSYS" | "QUSRSYS") || lib.len() > 10 || name.len() > 10 {
+                return Err(bad(USAGE));
+            }
+            let kind = match fields.remove("OBJTYPE").as_deref() {
+                Some("*DTAARA") => "*DTAARA",
+                Some("*FILE") => "*FILE",
+                _ => return Err(bad(USAGE)),
+            };
+            (Some(object), kind)
+        }
+        _ => return Err(bad(USAGE)),
     };
-    let sha256 = if command == "SAVOBJ" {
+    let saving = matches!(command, "SAVOBJ" | "SAVLIB");
+    let revalidate = match fields.remove("IDENTITY").as_deref() {
+        None => false,
+        Some("*SAMEBOOT") if !saving => false,
+        Some("*REVALIDATE") if !saving => true,
+        _ => return Err(bad(USAGE)),
+    };
+    let sha256 = if saving {
         None
     } else {
         let hash = fields
@@ -84,7 +108,8 @@ fn parse(command: &str, args: &[String]) -> io::Result<Selection> {
         }
         Some(hash)
     };
-    if command == "RSTOBJ" && fields.remove("CONFIRM").as_deref() != Some("*YES") {
+    if matches!(command, "RSTOBJ" | "RSTLIB") && fields.remove("CONFIRM").as_deref() != Some("*YES")
+    {
         return Err(bad(
             "Check DSPSAVF before using CONFIRM(*YES) for a missing object.",
         ));
@@ -92,7 +117,13 @@ fn parse(command: &str, args: &[String]) -> io::Result<Selection> {
     if !handles(command) || !fields.is_empty() {
         return Err(bad(USAGE));
     }
-    Ok(Selection { save, area, sha256 })
+    Ok(Selection {
+        save,
+        target,
+        kind,
+        revalidate,
+        sha256,
+    })
 }
 
 fn require_all(session: &Session, path: &Path) -> io::Result<()> {
@@ -132,54 +163,99 @@ fn repository(root: &Path, create: bool) -> io::Result<(PathBuf, File)> {
     Ok((path, handle))
 }
 
+pub(super) struct Receipt {
+    pub object: String,
+    pub kind: &'static str,
+    pub description: String,
+    pub sha256: String,
+}
+
+impl From<Summary> for Receipt {
+    fn from(info: Summary) -> Self {
+        Self {
+            object: info.area,
+            kind: "*DTAARA",
+            description: info.data_type,
+            sha256: info.sha256,
+        }
+    }
+}
+
 fn process(
     session: &Session,
     command: &str,
     selected: &Selection,
     _exclusive: &RwLockWriteGuard<'_, ()>,
-) -> io::Result<Summary> {
+) -> io::Result<Receipt> {
     let root = &session.context.root;
     let rootfd = private_dir(root)?;
     crate::service::require_component_catalog_ready(root)?;
-    if let Some(area) = &selected.area {
-        let (lib, name) = qualified(area)?;
+    let saving = selected.sha256.is_none();
+    if let Some(target) = &selected.target {
+        let (lib, name) = target.split_once('/').unwrap_or((target, ""));
         let library = root.join(lib);
         private_dir(&library)?;
         require_all(session, &library)?;
-        if let Some(db) = session.database.as_ref()
-            && db.contains_file(lib, name).map_err(bad)?
-        {
-            return Err(bad(CHECK));
-        }
-        if command == "SAVOBJ" {
-            require_all(session, &root.join(area))?;
-        } else {
-            absent(&root.join(area))?;
+        if selected.kind == "*DTAARA" {
+            if let Some(db) = session.database.as_ref()
+                && db.contains_file(lib, name).map_err(bad)?
+            {
+                return Err(bad(CHECK));
+            }
+            if saving {
+                require_all(session, &root.join(target))?;
+            } else {
+                absent(&root.join(target))?;
+            }
         }
     }
-    let (dir, pinned) = repository(root, command == "SAVOBJ")?;
+    let (dir, pinned) = repository(root, saving)?;
     let path = dir.join(format!("{}.savf", selected.save));
     let recheck = || {
         same_dir(&rootfd, root)?;
         same_dir(&pinned, &dir)?;
         authorize(session, command)?;
+        crate::service::require_component_catalog_ready(root)?;
         if crate::cancellation::requested() {
             return Err(bad("Service is stopping."));
         }
         Ok(())
     };
     recheck()?;
-    match (&selected.area, &selected.sha256) {
-        (Some(area), None) => capture_locked(root, area, &path),
-        (None, Some(pin)) => verify(&path, pin),
-        (Some(area), Some(pin)) => {
-            let (package, hash) = super::load(&path, pin)?;
-            if package.area != *area {
+    let Some(pin) = &selected.sha256 else {
+        absent(&path)?;
+        let target = selected.target.as_ref().ok_or_else(|| bad(USAGE))?;
+        return match selected.kind {
+            "*DTAARA" => capture_locked(root, target, &path).map(Receipt::from),
+            "*FILE" => {
+                let (lib, name) = qualified(target)?;
+                files::capture(session, lib, Some(name), &path, recheck)
+            }
+            "*LIB" => files::capture(session, target, None, &path, recheck),
+            _ => Err(bad(USAGE)),
+        };
+    };
+    let bytes = super::read_verified(&path, pin, files::MAX_SIZE)?;
+    if bytes.starts_with(files::MAGIC) {
+        let package = files::Save::decode(&bytes, selected.revalidate)?;
+        let receipt = package.receipt(pin.clone());
+        if let Some(target) = &selected.target {
+            if *target != receipt.object || selected.kind != receipt.kind {
                 return Err(bad(CHECK));
             }
-            restore_locked(root, package, hash, false, |_| recheck())
+            package.restore(session, selected.revalidate, recheck)?;
         }
-        _ => Err(bad(USAGE)),
+        Ok(receipt)
+    } else {
+        let package = super::decode(&bytes, selected.revalidate)?;
+        if let Some(target) = &selected.target {
+            if *target != package.area || selected.kind != "*DTAARA" {
+                return Err(bad(CHECK));
+            }
+            restore_locked(root, package, pin.clone(), false, |_| recheck()).map(Receipt::from)
+        } else {
+            super::summary(&package, pin.clone()).map(Receipt::from)
+        }
     }
 }
 
@@ -193,13 +269,13 @@ pub(in crate::service) fn execute(
     let selected = parse(command, &request.arguments)?;
     let info = process(session, command, &selected, exclusive).map_err(|_| bad(CHECK))?;
     let operation = match command {
-        "SAVOBJ" => "Saved",
-        "RSTOBJ" => "Restored",
+        "SAVOBJ" | "SAVLIB" => "Saved",
+        "RSTOBJ" | "RSTLIB" => "Restored",
         _ => "Verified",
     };
     let message = format!(
-        "{operation} {} *DTAARA ({})  SAVF({})\nSHA256 {}",
-        info.area, info.data_type, selected.save, info.sha256
+        "{operation} {} {} ({})  SAVF({})\nSHA256 {}",
+        info.object, info.kind, info.description, selected.save, info.sha256
     );
     let mut response = Response::status("CPF0000", message);
     if request.structured {
@@ -210,9 +286,9 @@ pub(in crate::service) fn execute(
             rows: vec![
                 [
                     selected.save,
-                    info.area,
-                    "*DTAARA".into(),
-                    info.data_type,
+                    info.object,
+                    info.kind.into(),
+                    info.description,
                     info.sha256,
                 ]
                 .map(Some)
@@ -233,7 +309,7 @@ mod tests {
     fn exact_local_selection_never_accepts_paths_or_other_targets() {
         let good = "SAVF(MON1) OBJ(A/B) OBJTYPE(*DTAARA)";
         assert_eq!(
-            parse("SAVOBJ", &fields(good)).unwrap().area.as_deref(),
+            parse("SAVOBJ", &fields(good)).unwrap().target.as_deref(),
             Some("A/B")
         );
         for (field, bad_value) in [
@@ -244,7 +320,7 @@ mod tests {
             ("A/B", "QTEMP/X"),
             ("A/B", "QSYS/X"),
             ("A/B", "A/../B"),
-            ("*DTAARA", "*FILE"),
+            ("*DTAARA", "*PGM"),
         ] {
             assert!(parse("SAVOBJ", &fields(&good.replace(field, bad_value))).is_err());
         }
@@ -265,6 +341,32 @@ mod tests {
         );
         assert!(parse("DSPSAVF", &fields(&format!("SAVF(MON1) SHA256({pin})"))).is_ok());
         assert!(parse("DSPSAVF", &fields(&format!("{good} SHA256({pin})"))).is_err());
+    }
+
+    #[test]
+    fn require_explicit_library_scope_and_identity_policy() {
+        let good = "SAVF(WEEK1) LIB(SQLOBJ)";
+        let selection = parse("SAVLIB", &fields(good)).unwrap();
+        assert_eq!(selection.kind, "*LIB");
+        assert_eq!(selection.target.as_deref(), Some("SQLOBJ"));
+        assert!(parse("SAVLIB", &fields("LIB(QTEMP) SAVF(WEEK1)")).is_err());
+        assert!(parse("SAVLIB", &fields("LIB(A/B) SAVF(WEEK1)")).is_err());
+        assert!(parse("SAVLIB", &fields(&format!("{good} IDENTITY(*REVALIDATE)"))).is_err());
+        assert!(parse("SAVOBJ", &fields(good)).is_err());
+        assert!(parse("SAVOBJ", &fields("OBJ(A/F) OBJTYPE(*FILE) SAVF(WEEK1)")).is_ok());
+        let hash = "a".repeat(64);
+        let restore = format!("{good} SHA256({hash}) CONFIRM(*YES)");
+        assert!(!parse("RSTLIB", &fields(&restore)).unwrap().revalidate);
+        assert!(
+            parse(
+                "RSTLIB",
+                &fields(&format!("{restore} IDENTITY(*REVALIDATE)"))
+            )
+            .unwrap()
+            .revalidate
+        );
+        assert!(parse("RSTLIB", &fields(&format!("{restore} IDENTITY(*ANY)"))).is_err());
+        assert!(parse("RSTLIB", &fields(&restore.replace("CONFIRM(*YES)", ""))).is_err());
     }
 
     #[test]

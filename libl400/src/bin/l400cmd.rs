@@ -37,6 +37,8 @@ const COMMAND_BINARIES: &[&str] = &[
     "SAVOBJ",
     "DSPSAVF",
     "RSTOBJ",
+    "SAVLIB",
+    "RSTLIB",
     "WRKSPLF",
     "WRKOUTQ",
     "CRTOUTQ",

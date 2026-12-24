@@ -1,6 +1,7 @@
 //! One typed area and its captured private library. Offline callers acquire
 //! the root lease. Interactive commands also require a catalog writer guard.
 pub(in crate::service) mod commands;
+mod files;
 use super::{Area, Kind, VALUE_ATTR, catalog};
 use crate::{
     component_backup::{CatalogEntry, ProfileBindings, observed_identity},
@@ -335,6 +336,11 @@ fn validate(p: &Package) -> io::Result<()> {
     Ok(())
 }
 fn load(input: &Path, expected: &str) -> io::Result<(Package, String)> {
+    let bytes = read_verified(input, expected, LIMIT)?;
+    Ok((decode(&bytes, false)?, expected.into()))
+}
+
+fn read_verified(input: &Path, expected: &str, limit: u64) -> io::Result<Vec<u8>> {
     if expected.len() != 64
         || !expected
             .bytes()
@@ -352,15 +358,15 @@ fn load(input: &Path, expected: &str) -> io::Result<(Package, String)> {
         || before.uid() != unsafe { libc::geteuid() }
         || before.mode() & 0o7777 != 0o600
         || before.len() == 0
-        || before.len() > LIMIT
+        || before.len() > limit
     {
         return Err(bad("Private single-link bounded component file required"));
     }
     let mut bytes = Vec::new();
     Read::by_ref(&mut file)
-        .take(LIMIT + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LIMIT
+    if bytes.len() as u64 > limit
         || stamp(&before) != stamp(&file.metadata()?)
         || stamp(&before) != stamp(&fs::symlink_metadata(input)?)
     {
@@ -370,12 +376,26 @@ fn load(input: &Path, expected: &str) -> io::Result<(Package, String)> {
     if hash != expected {
         return Err(bad("Component SHA256 differs"));
     }
-    let p: Package = serde_json::from_slice(&bytes).map_err(bad)?;
+    Ok(bytes)
+}
+
+fn decode(bytes: &[u8], revalidate: bool) -> io::Result<Package> {
+    if bytes.len() as u64 > LIMIT {
+        return Err(bad("Oversized data-area save"));
+    }
+    let mut p: Package = serde_json::from_slice(bytes).map_err(bad)?;
     if serde_json::to_vec(&p).map_err(bad)? != bytes {
         return Err(bad("Noncanonical or ambiguous component JSON"));
     }
+    if revalidate {
+        let (live, _) = observed_identity(&p.catalog, &[])?;
+        if !p.identity.matches_for_save(&live, true) {
+            return Err(bad("Current identity mapping differs"));
+        }
+        p.identity = live;
+    }
     validate(&p)?;
-    Ok((p, hash))
+    Ok(p)
 }
 /// Snapshot one cold area, including its canonical CHAR/LGL/DEC payload in xattrs.
 pub fn capture(root: &Path, area: &str, output: &Path) -> io::Result<Summary> {
@@ -684,6 +704,30 @@ fn restore_missing_library(
 mod tests {
     use super::*;
     use std::os::unix::ffi::OsStrExt;
+    #[test]
+    fn explicit_ipl_revalidation_still_requires_the_same_principals_and_maps() {
+        let root = fixture("TYPE(*DEC) LEN(8 2) VALUE(123.45)");
+        let saves = tempfile::tempdir().unwrap();
+        let file = saves.path().join("area");
+        capture(root.path(), "QGPL/AREA", &file).unwrap();
+        let mut package = serde_json::from_slice::<Package>(&fs::read(&file).unwrap()).unwrap();
+        let mut identity = serde_json::to_value(&package.identity).unwrap();
+        identity["boot"] = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n".into();
+        package.identity = serde_json::from_value(identity.clone()).unwrap();
+        let different = serde_json::to_vec(&package).unwrap();
+        assert!(decode(&different, false).is_err());
+        assert!(decode(&different, true).is_ok());
+        for field in ["uid_map", "gid_map", "namespace", "boot"] {
+            let mut altered = identity.clone();
+            altered[field] = "different".into();
+            package.identity = serde_json::from_value(altered).unwrap();
+            assert!(decode(&serde_json::to_vec(&package).unwrap(), true).is_err());
+        }
+        identity["users"] = serde_json::json!([]);
+        package.identity = serde_json::from_value(identity).unwrap();
+        assert!(decode(&serde_json::to_vec(&package).unwrap(), true).is_err());
+    }
+
     fn fixture(definition: &str) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         let ctx = context(root.path(), "QGPL").unwrap();

@@ -86,6 +86,24 @@ pub(crate) trait JobSession: CatalogLookup + Send {
         None
     }
     fn catalog_backend(&self) -> &'static str;
+    fn save_files(
+        &self,
+        _library: &str,
+        _selected: Option<&str>,
+    ) -> Result<super::transfer::FileSet> {
+        Err(super::Error::Invalid(
+            "Provider has no file snapshot support".into(),
+        ))
+    }
+    fn restore_files(
+        &self,
+        _snapshot: &super::transfer::FileSet,
+        _check: &dyn Fn() -> std::io::Result<()>,
+    ) -> Result<()> {
+        Err(super::Error::Invalid(
+            "Provider has no file restore support".into(),
+        ))
+    }
     fn execute_command(&mut self, command: &str, raw: &str, library: &str)
     -> Result<CommandOutput>;
     /// Retained-facade handoff; unsupported providers fail before dispatch.

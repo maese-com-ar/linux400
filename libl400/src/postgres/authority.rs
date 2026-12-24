@@ -141,6 +141,22 @@ fn terminate_principal(
     Ok(())
 }
 
+/// The restored object did not exist before this transaction. Project all
+/// connected principals, including explicit exclusions, before it appears.
+pub(super) fn project_restored(
+    tx: &mut admin::Transaction<'_>,
+    row: &Row,
+    principals: &HashMap<u32, Vec<u32>>,
+    database_id: i64,
+) -> Result<()> {
+    let grants = entries(tx, row.get("id"))?;
+    for (&uid, groups) in principals {
+        let level = effective(row.get("owner_uid"), uid, groups, &grants);
+        project(tx, row, &format!("l400_{database_id}_u_{uid}"), level)?;
+    }
+    Ok(())
+}
+
 pub(super) fn project_principal(
     client: &mut admin::Borrow<'_>,
     uid: u32,

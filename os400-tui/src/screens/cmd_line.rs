@@ -226,6 +226,12 @@ impl CommandLine {
                             }
                             Err(error) => self.output = vec![error],
                         }
+                    } else if matches!(
+                        tokens[0].to_ascii_uppercase().as_str(),
+                        "SAVOBJ" | "SAVLIB" | "RSTOBJ" | "RSTLIB" | "DSPSAVF"
+                    ) && response.succeeded()
+                    {
+                        self.receive_save(&response);
                     } else if retention_plan {
                         match super::retention_plan::project(&response, fields.as_ref().unwrap()) {
                             Ok(lines) => {
@@ -704,6 +710,50 @@ impl CommandLine {
 
     /// Pure presentation of a completed response. Never starts an RPC or adopts
     /// a job/identity; stale data is discarded on malformed/error responses.
+    fn receive_save(&mut self, response: &l400::service::Response) {
+        // The ordinary table would clip most of the SHA-256 in 80 columns.
+        // Only display a complete, unambiguous receipt tied to this reply.
+        let receipt = (|| {
+            let [table] = response.tables.as_slice() else {
+                return None;
+            };
+            if table.columns != ["SAVF", "OBJECT", "TYPE", "DATA_TYPE", "SHA256"] {
+                return None;
+            }
+            let [row] = table.rows.as_slice() else {
+                return None;
+            };
+            let [
+                Some(save),
+                Some(object),
+                Some(kind),
+                Some(description),
+                Some(hash),
+            ] = row.as_slice()
+            else {
+                return None;
+            };
+            if hash.len() != 64
+                || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+                || !response.message.ends_with(&format!("\nSHA256 {hash}"))
+            {
+                return None;
+            }
+            Some([
+                format!("{}  SAVF({save})  {object} {kind}", response.code),
+                description.clone(),
+                "SHA256".to_string(),
+                hash.clone(),
+            ])
+        })();
+        if let Some(lines) = receipt {
+            self.output.extend(lines);
+        } else {
+            self.output
+                .push("CPF9898 Incomplete receipt. Verify the save before retrying.".into());
+        }
+    }
+
     fn receive_journal(&mut self, response: &l400::service::Response, query: &str) {
         self.output_scroll = 0;
         self.journal_query = None;
@@ -1648,6 +1698,39 @@ mod journal_view_tests {
             .map(|c| c.symbol())
             .collect()
     }
+    #[test]
+    fn save_receipt_and_restore_prompt_preserve_every_digest_digit() {
+        let root = tempfile::tempdir().unwrap();
+        let hash = "0123456789abcdef".repeat(4);
+        let mut response = fixture();
+        response.message = format!("Saved DATA *LIB\nSHA256 {hash}");
+        response.tables.truncate(1);
+        response.tables[0].columns = ["SAVF", "OBJECT", "TYPE", "DATA_TYPE", "SHA256"]
+            .map(String::from)
+            .into();
+        response.tables[0].rows = vec![
+            ["WEEK1", "DATA", "*LIB", "3 files, 4 rows", &hash]
+                .map(|s| Some(s.to_string()))
+                .into(),
+        ];
+        for width in [80, 132] {
+            let mut s = screen(root.path());
+            s.show_output = true;
+            s.receive_save(&response);
+            let text = draw(&mut s, width);
+            assert!(text.contains(&hash) && text.contains("SAVF(WEEK1)"));
+            s.command = format!("RSTLIB LIB(DATA) SAVF(WEEK1) SHA256({hash}) CONFIRM(*YES)");
+            s.start_prompt();
+            assert!(s.finish_prompt());
+            assert!(s.command.contains(&format!("SHA256({hash})")));
+            assert!(s.command.contains("IDENTITY(*SAMEBOOT)"));
+        }
+        response.tables[0].rows[0][4] = Some("f".repeat(64));
+        let mut s = screen(root.path());
+        s.receive_save(&response);
+        assert!(s.output.last().unwrap().contains("CPF9898"));
+    }
+
     #[test]
     fn journal_page_presentation_scrolls_complete_validated_data_and_keeps_query() {
         let root = tempfile::tempdir().unwrap();

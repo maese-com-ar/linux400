@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 108;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 109;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -50,7 +50,7 @@ impl CommandMetadata {
             | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ"
             | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG"
             | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF" | "SAVOBJ" | "DSPSAVF"
-            | "RSTOBJ" => "L2",
+            | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -77,7 +77,11 @@ impl CommandMetadata {
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
             "DSPPOLICY" => &["DSPPOLICY SCOPE(*RUNTIME)"],
             "L400OPS" => &["L400OPS OP(STATUS)", "L400OPS OP(EVENTS)"],
-            "SAVOBJ" => &["SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(MON1)"],
+            "SAVOBJ" => &[
+                "SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(MON1)",
+                "SAVOBJ OBJ(DATA/SALES) OBJTYPE(*FILE) SAVF(TUE1)",
+            ],
+            "SAVLIB" => &["SAVLIB LIB(DATA) SAVF(WEEK1)"],
             "CHGSYSVAL" => &["CHGSYSVAL SYSVAL(QDATEFMT) VALUE(DMY) REVISION(0)"],
             "DSPPGM" => &["DSPPGM PGM(QGPL/BOUND) DETAIL(*BINDING)"],
             "DSPAUD" => &[
@@ -1994,25 +1998,46 @@ const SAVE_NAME: CommandParameter = CommandParameter {
     values: "local save name, up to 10 letters or digits",
     default: "",
 };
-const AREA_TARGET: CommandParameter = CommandParameter {
+const SAVE_LIBRARY: CommandParameter = CommandParameter {
+    name: "LIB",
+    type_: "NAME",
+    required: true,
+    values: "permanent data library containing only PF and LF",
+    default: "",
+};
+const SAVE_IDENTITY: CommandParameter = CommandParameter {
+    name: "IDENTITY",
+    type_: "CHAR",
+    required: false,
+    values: "*SAMEBOOT|*REVALIDATE (unchanged mappings after IPL)",
+    default: "*SAMEBOOT",
+};
+const SAVE_CONFIRM: CommandParameter = CommandParameter {
+    name: "CONFIRM",
+    type_: "CHAR",
+    required: true,
+    values: "*YES",
+    default: "",
+};
+const SAVE_TARGET: CommandParameter = CommandParameter {
     name: "OBJ",
     type_: "QUAL",
     required: true,
-    values: "permanent LIB/AREA",
+    values: "permanent LIB/OBJECT",
     default: "",
 };
-const AREA_KIND: CommandParameter = CommandParameter {
+const SAVE_KIND: CommandParameter = CommandParameter {
     name: "OBJTYPE",
     type_: "CHAR",
     required: true,
-    values: "*DTAARA",
+    values: "*DTAARA|*FILE (PostgreSQL PF)",
     default: "",
 };
 const SAVE_HASH: CommandParameter = CommandParameter {
     name: "SHA256",
     type_: "CHAR",
     required: true,
-    values: "64 hex digits from trusted SAVOBJ receipt",
+    values: "64 hex digits from trusted save receipt",
     default: "",
 };
 const USER_PROFILE_PARAMS: &[CommandParameter] = &[
@@ -3989,32 +4014,45 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "SAVOBJ",
-        text: "Save a typed data area and authorities to a new local save",
+        text: "Save a data area or physical file and authorities to a new local save",
         authority: "interactive service owner with *ALL",
-        parameters: &[AREA_TARGET, AREA_KIND, SAVE_NAME],
+        parameters: &[SAVE_TARGET, SAVE_KIND, SAVE_NAME],
     },
     CommandMetadata {
         name: "DSPSAVF",
         text: "Verify a local save against the original SHA256 receipt",
         authority: "interactive service owner with *ALL",
-        parameters: &[SAVE_NAME, SAVE_HASH],
+        parameters: &[SAVE_NAME, SAVE_HASH, SAVE_IDENTITY],
     },
     CommandMetadata {
         name: "RSTOBJ",
-        text: "Restore one absent data area into its original library",
+        text: "Restore one absent area or physical file into its original library",
         authority: "interactive service owner with *ALL",
         parameters: &[
-            AREA_TARGET,
-            AREA_KIND,
+            SAVE_TARGET,
+            SAVE_KIND,
             SAVE_NAME,
             SAVE_HASH,
-            CommandParameter {
-                name: "CONFIRM",
-                type_: "CHAR",
-                required: true,
-                values: "*YES",
-                default: "",
-            },
+            SAVE_IDENTITY,
+            SAVE_CONFIRM,
+        ],
+    },
+    CommandMetadata {
+        name: "SAVLIB",
+        text: "Save a complete PostgreSQL data library in a consistent snapshot",
+        authority: "interactive service owner with *ALL",
+        parameters: &[SAVE_LIBRARY, SAVE_NAME],
+    },
+    CommandMetadata {
+        name: "RSTLIB",
+        text: "Restore all saved PF and LF into the original empty data library",
+        authority: "interactive service owner with *ALL",
+        parameters: &[
+            SAVE_LIBRARY,
+            SAVE_NAME,
+            SAVE_HASH,
+            SAVE_IDENTITY,
+            SAVE_CONFIRM,
         ],
     },
     CommandMetadata {
@@ -5239,6 +5277,8 @@ mod tests {
         "SAVOBJ",
         "DSPSAVF",
         "RSTOBJ",
+        "SAVLIB",
+        "RSTLIB",
         "WRKSPLF",
         "WRKOUTQ",
         "CRTOUTQ",

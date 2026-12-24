@@ -5,6 +5,7 @@ mod fields;
 mod model;
 pub(crate) mod operations;
 mod text;
+pub(crate) mod transfer;
 pub(crate) use model::name;
 pub use model::{FIRST_MEMBER, FileDefinition};
 mod session;

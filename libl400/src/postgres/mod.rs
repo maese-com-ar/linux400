@@ -28,6 +28,7 @@ mod metadata;
 mod overrides;
 mod records;
 mod temporal;
+mod transfer;
 pub(crate) use crate::data::CopyTarget;
 pub mod commands;
 mod connection;
@@ -88,6 +89,83 @@ fn random_secret() -> Result<String> {
     let mut bytes = [0u8; 32];
     File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn create_pf_storage(
+    transaction: &mut impl admin::Sql,
+    id: i64,
+    fields: &[Field],
+    keys: &[String],
+    descending: &[String],
+    unique: bool,
+) -> Result<()> {
+    let definitions = fields
+        .iter()
+        .map(|field| {
+            Ok(format!(
+                "{} {} {} {}",
+                identifier(&field.name.to_ascii_lowercase()),
+                field.kind.sql()?,
+                if field.nullable { "" } else { "NOT NULL" },
+                if matches!(field.kind, FieldType::Decimal { .. }) {
+                    format!(
+                        "CHECK ({} <> 'NaN'::numeric)",
+                        identifier(&field.name.to_ascii_lowercase())
+                    )
+                } else {
+                    field
+                        .kind
+                        .temporal_constraint(&identifier(&field.name.to_ascii_lowercase()))
+                        .unwrap_or_default()
+                }
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?
+        .join(",");
+    let physical = table(id);
+    let key_clause = if keys.is_empty() || !unique {
+        String::new()
+    } else {
+        format!(
+            ", UNIQUE(_member,{})",
+            keys.iter()
+                .map(|key| identifier(&key.to_ascii_lowercase()))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    transaction.batch_execute(&format!("CREATE TABLE {physical} (_member text NOT NULL DEFAULT 'PF_MEMBER', _rrn bigint NOT NULL, {definitions}, PRIMARY KEY(_member,_rrn){key_clause})"))?;
+    if !keys.is_empty() && (!unique || !descending.is_empty()) {
+        let columns = key_order(keys, descending, "", false).join(",");
+        transaction.batch_execute(&format!(
+            "CREATE INDEX pf_key_{id} ON {physical}(_member,{columns},_rrn)"
+        ))?;
+    }
+    Ok(())
+}
+
+fn install_lf_interface(
+    transaction: &mut impl admin::Sql,
+    id: i64,
+    base: &FileDefinition,
+    sql_schema: &str,
+    file: &str,
+    keys: &[String],
+    descending: &[String],
+) -> Result<()> {
+    let keys = key_order(keys, descending, "", false).join(",");
+    let columns = base
+        .fields
+        .iter()
+        .map(|f| identifier(&f.name.to_ascii_lowercase()))
+        .collect::<Vec<_>>()
+        .join(",");
+    let table = table(base.id);
+    transaction.batch_execute(&format!(
+        "CREATE INDEX lf_{id} ON {table}(_member,{keys},_rrn);
+         CREATE VIEW {}.{} WITH (security_invoker=true) AS SELECT _rrn AS rrn,{columns} FROM {table} WHERE _member='PF_MEMBER'",
+        identifier(sql_schema), identifier(&file.to_ascii_lowercase())))?;
+    Ok(())
 }
 
 fn install_pf_interface(
@@ -561,29 +639,6 @@ impl Job {
             return Err(invalid("Unique PF requires key fields"));
         }
         let descending = source_directions(source, &keys)?;
-        let definitions = fields
-            .iter()
-            .map(|field| {
-                Ok(format!(
-                    "{} {} {} {}",
-                    identifier(&field.name.to_ascii_lowercase()),
-                    field.kind.sql()?,
-                    if field.nullable { "" } else { "NOT NULL" },
-                    if matches!(field.kind, FieldType::Decimal { .. }) {
-                        format!(
-                            "CHECK ({} <> 'NaN'::numeric)",
-                            identifier(&field.name.to_ascii_lowercase())
-                        )
-                    } else {
-                        field
-                            .kind
-                            .temporal_constraint(&identifier(&field.name.to_ascii_lowercase()))
-                            .unwrap_or_default()
-                    }
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?
-            .join(",");
         let mut admin = self.admin()?;
         let mut transaction = admin.transaction()?;
         transaction.batch_execute(&format!(
@@ -598,19 +653,7 @@ impl Job {
             "INSERT INTO l400_catalog.members(object_id,name) VALUES($1,$2)",
             &[&id, &FIRST_MEMBER],
         )?;
-        let physical = table(id);
-        let key_clause = if keys.is_empty() || !unique {
-            String::new()
-        } else {
-            format!(
-                ", UNIQUE(_member,{})",
-                keys.iter()
-                    .map(|key| identifier(&key.to_ascii_lowercase()))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        };
-        transaction.batch_execute(&format!("CREATE TABLE {physical} (_member text NOT NULL DEFAULT 'PF_MEMBER', _rrn bigint NOT NULL, {definitions}, PRIMARY KEY(_member,_rrn){key_clause})"))?;
+        create_pf_storage(&mut transaction, id, &fields, &keys, &descending, unique)?;
         install_pf_interface(
             &mut transaction,
             id,
@@ -619,12 +662,6 @@ impl Job {
             &fields,
             self.grantee(&library),
         )?;
-        if !keys.is_empty() && (!unique || !descending.is_empty()) {
-            let columns = key_order(&keys, &descending, "", false).join(",");
-            transaction.batch_execute(&format!(
-                "CREATE INDEX pf_key_{id} ON {physical}(_member,{columns},_rrn)"
-            ))?;
-        }
         transaction.commit()?;
         Ok(())
     }
@@ -680,13 +717,27 @@ impl Job {
         let mut transaction = admin.transaction()?;
         let id: i64 = transaction.query_one("INSERT INTO l400_catalog.objects(scope,library,name,attribute,owner_uid,sql_schema,fields_json,keys_json,base_id,dds_source,descending_json) VALUES($1,$2,$3,'LF',$4,$5,$6,$7,$8,$9,$10) RETURNING id",
             &[&self.scope(&library), &library, &file, &(self.uid as i64), &sql_schema, &serde_json::to_string(&base.fields)?, &serde_json::to_string(&keys)?, &base.id, &source, &serde_json::to_string(&descending)?])?.get(0);
-        let keys = key_order(&keys, &descending, "", false).join(",");
-        transaction.batch_execute(&format!("CREATE SCHEMA IF NOT EXISTS {}; CREATE INDEX lf_{id} ON {}(_member,{keys},_rrn);
-            CREATE VIEW {}.{} WITH (security_invoker=true) AS SELECT _rrn AS rrn,{} FROM {} WHERE _member='PF_MEMBER';
-            GRANT USAGE ON SCHEMA {} TO {}; GRANT SELECT ON {}.{} TO {}",
-            identifier(&sql_schema), table(base.id), identifier(&sql_schema), identifier(&file.to_ascii_lowercase()),
-            base.fields.iter().map(|field| identifier(&field.name.to_ascii_lowercase())).collect::<Vec<_>>().join(","), table(base.id),
-            identifier(&sql_schema), identifier(self.grantee(&library)), identifier(&sql_schema), identifier(&file.to_ascii_lowercase()), identifier(self.grantee(&library))))?;
+        transaction.batch_execute(&format!(
+            "CREATE SCHEMA IF NOT EXISTS {}",
+            identifier(&sql_schema)
+        ))?;
+        install_lf_interface(
+            &mut transaction,
+            id,
+            base,
+            &sql_schema,
+            &file,
+            &keys,
+            &descending,
+        )?;
+        transaction.batch_execute(&format!(
+            "GRANT USAGE ON SCHEMA {} TO {}; GRANT SELECT ON {}.{} TO {}",
+            identifier(&sql_schema),
+            identifier(self.grantee(&library)),
+            identifier(&sql_schema),
+            identifier(&file.to_ascii_lowercase()),
+            identifier(self.grantee(&library))
+        ))?;
         transaction.commit()?;
         Ok(())
     }

@@ -23,6 +23,19 @@ impl Job {
             .isolation_level(::postgres::IsolationLevel::RepeatableRead)
             .read_only(true)
             .start()?;
+        let report = self.verify_file_in(&mut tx, &groups, library, file, expected)?;
+        tx.rollback()?;
+        Ok(report)
+    }
+
+    pub(super) fn verify_file_in(
+        &self,
+        tx: &mut admin::Transaction<'_>,
+        groups: &[u32],
+        library: String,
+        file: String,
+        expected: Option<&str>,
+    ) -> Result<Report> {
         tx.batch_execute("SET LOCAL search_path=pg_catalog; SET LOCAL DateStyle='ISO, YMD'")?;
         let row = tx
             .query_opt(
@@ -42,7 +55,7 @@ impl Job {
             base_id: row.get("base_id"),
             dds_source: row.get("dds_source"),
         };
-        authority::require(&mut tx, &definition, self.uid, &groups, 1)?;
+        authority::require(tx, &definition, self.uid, groups, 1)?;
         ensure(
             expected.is_none_or(|id| id == definition.id.to_string()),
             "Object identity changed; refresh the catalog",
@@ -106,7 +119,7 @@ impl Job {
                 .query_opt("SELECT * FROM l400_catalog.objects WHERE id=$1", &[&base])?
                 .ok_or_else(|| invalid("Integrity: LF base missing"))?;
             let base_definition = FileDefinition::from_row(&base_row)?;
-            authority::require(&mut tx, &base_definition, self.uid, &groups, 1)?;
+            authority::require(tx, &base_definition, self.uid, groups, 1)?;
             ensure(
                 base_definition.base_id.is_none()
                     && base_definition.fields == *fields
@@ -307,7 +320,6 @@ impl Job {
             "MEMBERS",
             "Member references and next RRN exceed stored records",
         );
-        tx.rollback()?;
         Ok(report)
     }
 }

@@ -30,6 +30,52 @@ La pérdida del medio requiere la copia independiente de sistema descrita abajo.
 La prueba `scripts/test/installed_save_probe.py` incluye una copia truncada,
 un trabajo SQL concurrente, denegaciones y la recuperación tras el reinicio.
 
+### Archivos y bibliotecas de datos
+
+En el servicio PostgreSQL, SAVOBJ admite un PF con sus miembros. Para
+conservar las LF y sus relaciones, usar SAVLIB sobre una biblioteca que
+contenga exclusivamente PF y LF del mismo conjunto. Se rechaza la copia
+parcial de una biblioteca mixta. El trabajo interactivo debe tener *ALL
+sobre la biblioteca y cada archivo. El respaldo lee catálogo, permisos,
+miembros y registros en una misma transacción de lectura repetible.
+
+```text
+SAVOBJ OBJ(SAVDATA/OTHER) OBJTYPE(*FILE) SAVF(PF1)
+SAVLIB LIB(SAVDATA) SAVF(WEEK1)
+DSPSAVF SAVF(WEEK1) SHA256(huella)
+RSTLIB LIB(SAVDATA) SAVF(WEEK1) SHA256(huella) CONFIRM(*YES)
+```
+
+Guardar las huellas de cada copia por separado. Para restaurar sólo el PF
+ausente, usar `RSTOBJ OBJ(SAVDATA/OTHER) OBJTYPE(*FILE) SAVF(PF1) SHA256(huella) CONFIRM(*YES)`
+con la huella de PF1. RSTLIB requiere la biblioteca original vacía, con la
+misma identidad y autoridades, sin archivos renombrados de la selección
+anterior. No retirar objetos para hacer sitio a una copia sin comprobar antes
+el incidente, las dependencias, la vigencia de los datos y la autorización.
+
+RSTLIB reconstruye PF, miembros, claves, LF, vistas y autorizaciones en una
+sola transacción. Se comprueban las definiciones, el contenido exacto y los
+siguientes números de registro antes de confirmar. Cada archivo recibe un
+ID nuevo. Se conserva el historial previo de los objetos eliminados y se
+registran los nuevos efectos y la relación entre generaciones. Comparar
+DSPOBJD, CHKOBJINT, DSPOBJAUT, DSPPFM por miembro y las consultas SQL.
+Verificar desde otro usuario los permisos de lectura y la denegación esperada.
+
+Límites por selección de datos en esta versión del formato L400-FILES-1
+* 64 archivos y 16.384 registros, con 16 MiB de representaciones de fila.
+* 256 miembros y 256 autoridades por archivo.
+* 32 MiB de archivo final. Usar el medio de sistema para bibliotecas de
+  aplicación mixtas, programas, conjuntos más grandes o pérdida del disco.
+
+### Reinicio e identidad
+
+Las copias locales se verifican en el mismo arranque por defecto.
+Tras un IPL, indicar `IDENTITY(*REVALIDATE)` tanto en DSPSAVF como en
+RSTOBJ o RSTLIB. Se admite el cambio de identificador volátil de arranque
+con el mismo espacio de usuarios, mapas UID/GID, perfiles y grupos. Las
+herramientas en frío conservan su contrato original. La validación no
+permite cambiar propietarios ni transferir permisos a otra cuenta.
+
 ## Disco completo desde la consola de rescate
 
 Esta operación trabaja sin red y con los servicios detenidos. La copia contiene
