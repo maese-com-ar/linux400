@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """One-disk full installations. Never scan or import unrelated ZFS pools."""
 from contextlib import contextmanager
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -20,6 +21,8 @@ PROFILE = Path("/opt/l400/profile")
 PATH = "/usr/local/sbin:/usr/local/bin:/opt/l400/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 ENV = {"PATH": PATH, "LC_ALL": "C", "HOME": "/"}
 POOL_RECORD = "etc/l400/catalog.zfs"
+BPF = Path("/opt/l400/hooks/l400-ebpf")
+LOADER = "/opt/l400/bin/l400-loader"
 
 
 def console(text):
@@ -40,9 +43,10 @@ def run(*args):
 def platform(mode):
     require(os.geteuid() == 0 and PROFILE.read_text().strip() == "artifact_profile=full"
             and (RUN / "boot-mode").read_text().strip() == mode, "Full boot mode required")
+    require(tuple(map(int, os.uname().release.split(".")[:2])) >= (6, 11), "Kernel 6.11 or later required")
     require("bpf" in Path("/sys/kernel/security/lsm").read_text().strip().split(",")
             and Path("/sys/kernel/btf/vmlinux").stat().st_size > 0
-            and Path("/opt/l400/hooks/l400-ebpf").stat().st_size > 0, "BPF LSM or BTF unavailable")
+            and BPF.stat().st_size > 0, "BPF LSM or BTF unavailable")
     require(Path("/dev/zfs").is_char_device(), "ZFS module not loaded")
     require({"memory", "pids", "cpu"}.issubset((CGROUP / "cgroup.controllers").read_text().split()),
             "Required cgroup v2 controllers not available")
@@ -168,12 +172,53 @@ def enable_controllers():
         require({"memory", "pids", "cpu"}.issubset(control.read_text().split()), "Controller activation failed")
 
 
+def instance(pid):
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    namespace = Path("/proc/self/ns/pid").stat().st_ino
+    fields = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[-1].split()
+    require(len(fields) > 19 and fields[0] not in (b"Z", b"X", b"x"), "Installed process no longer live")
+    return f"{boot}:{namespace}:{pid}:{int(fields[19])}"
+
+
+def receipt(stamp, digest, identities, workers, report):
+    loader, supervisor, runtime, database = identities
+    require(len(set(identities)) == 4 and workers == f"L400-WORKERS-1 {loader} {runtime}\n",
+            "Unexpected runtime or loader generation")
+    require(all(report.get(key) == "yes" for key in ("loader_status_trusted", "loader_hooks_ok",
+                "loader_policy_ok", "loader_catalog_ok", "loader_enforcement_ready", "phase3_enforcement_ready"))
+            and report.get("job_cgroup_enforcement") == "active"
+            and re.fullmatch("[a-f0-9]{64}", digest) and report.get("loader_bpf_sha256") == digest,
+            "Unverified worker delegation, enforcement or kernel artifact")
+    return f"L400PLAT1 {stamp} {digest} {loader} {supervisor} {runtime} {database}\n".encode("ascii")
+
+
+def confirm_live(loader, runtime, postgres, workers):
+    # The supervisor samples all services before opening access, then renews
+    # the public, non-secret record only while the original instances are live.
+    from l400_maintenance import atomic
+    now = time.clock_gettime(time.CLOCK_BOOTTIME)
+    platform("installed")
+    pool, guid, _ = read_record(ROOT / POOL_RECORD)
+    require(run("findmnt", "-n", "-o", "SOURCE", "-M", "/l400") == pool
+            and run("zpool", "get", "-Hpo", "value", "guid", pool) == guid
+            and run("zpool", "get", "-Ho", "value", "health", pool) == "ONLINE"
+            and run("zfs", "get", "-Ho", "value", "xattr", pool) == "sa", "Lost catalog or pool health")
+    output = run(LOADER, "--status-report", "--catalog-root", "/l400")
+    report = dict(line.split("=", 1) for line in output.splitlines())
+    ids = tuple(instance(pid) for pid in (loader.pid, os.getpid(), runtime.pid, postgres.pid))
+    data = receipt(int(now), hashlib.sha256(BPF.read_bytes()).hexdigest(), ids, workers, report)
+    require(time.clock_gettime(time.CLOCK_BOOTTIME) - now < 10, "Platform verification timed out")
+    atomic(RUN / "platform-live", data, mode=0o644)
+    return time.monotonic() + 5
+
+
 @contextmanager
 def installed():
     platform("installed")
     device, uuid = target_disk(ROOT)
     pool, guid, saved = read_record(ROOT / POOL_RECORD)
     require(saved == uuid, "Unexpected catalog partition identity")
+    (RUN / "platform-live").unlink(missing_ok=True)
     enable_controllers()
     run("zpool", "import", "-N", "-d", device, "-o", "cachefile=none", guid)
     try:
@@ -185,7 +230,7 @@ def installed():
     try:
         require(all((Path("/l400") / name).is_dir() for name in ["QSYS", "QGPL", "QUSRSYS"]),
                 "Missing installed catalog")
-        loader = subprocess.Popen(["/opt/l400/bin/l400-loader", "--mode", "full", "--service-uid", "0",
+        loader = subprocess.Popen([LOADER, "--mode", "full", "--service-uid", "0",
                                   "--catalog-root", "/l400"], stdin=subprocess.DEVNULL, cwd="/",
                                   env=dict(ENV, L400_RUN_DIR=str(RUN), L400_BPF_PATH="/opt/l400/hooks/l400-ebpf"))
         try:
@@ -205,6 +250,10 @@ def installed():
             require(status.get("catalog_device") == str(meta.st_dev)
                     and status.get("catalog_inode") == str(meta.st_ino)
                     and status.get("service_uid") == "0"
+                    and status.get("loader_instance") == instance(loader.pid)
+                    and status.get("policy_version") == "v2.8"
+                    and status.get("known_gaps") == "installed-service-lease-required"
+                    and status.get("bpf_sha256") == hashlib.sha256(BPF.read_bytes()).hexdigest()
                     and all(status.get(k) == "1" for k in ["btf_available", "cgroups_v2", "xattrs_supported"])
                     and len(set(status.get("attached_hooks", "").split(","))) == 25,
                     "Incomplete loader identity or platform")

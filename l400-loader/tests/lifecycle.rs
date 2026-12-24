@@ -1,9 +1,16 @@
 use std::{
     fs,
+    os::unix::fs::PermissionsExt,
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
+fn private_root() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
 fn loader(root: &std::path::Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_l400-loader"));
     cmd.env("L400_RUN_DIR", root)
@@ -19,7 +26,7 @@ impl Drop for Guard {
 }
 #[test]
 fn duplicate_process_preserves_status_and_sigterm_stops_owner() {
-    let root = tempfile::tempdir().unwrap();
+    let root = private_root();
     let mut child = Guard(
         loader(root.path())
             .args(["--mode", "dev"])
@@ -48,6 +55,10 @@ fn duplicate_process_preserves_status_and_sigterm_stops_owner() {
     assert_eq!(fs::read_to_string(&status).unwrap(), original);
     assert_eq!(unsafe { libc::kill(child.0.id() as i32, libc::SIGTERM) }, 0);
     assert!(child.0.wait().unwrap().success());
+    assert_eq!(
+        fs::metadata(&status).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
     let read = loader(root.path()).arg("--status").output().unwrap();
     assert!(read.status.success());
     let stdout = String::from_utf8(read.stdout).unwrap();
@@ -55,7 +66,7 @@ fn duplicate_process_preserves_status_and_sigterm_stops_owner() {
 }
 #[test]
 fn status_is_read_only_and_rejects_unwitnessed_active_report() {
-    let root = tempfile::tempdir().unwrap();
+    let root = private_root();
     assert!(
         !loader(root.path())
             .arg("--status")
@@ -69,6 +80,7 @@ fn status_is_read_only_and_rejects_unwitnessed_active_report() {
         "mode=full\nphase=active\nprotection_active=1\neffective_mode=full\nknown_gaps=none\n";
     let path = root.path().join("loader-status");
     fs::write(&path, stale).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     let result = loader(root.path()).arg("--status").output().unwrap();
     assert!(result.status.success());
     let text = String::from_utf8(result.stdout).unwrap();
@@ -82,7 +94,7 @@ fn status_is_read_only_and_rejects_unwitnessed_active_report() {
 
 #[test]
 fn fallback_reports_xattrs_for_the_selected_catalog_and_preserves_its_files() {
-    let root = tempfile::tempdir().unwrap();
+    let root = private_root();
     let catalog = root.path().join("catalog");
     fs::create_dir(&catalog).unwrap();
     let existing = catalog.join(".xattr_test");

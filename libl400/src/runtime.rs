@@ -25,6 +25,7 @@ pub struct RuntimeSessionState {
     pub last_message: Option<String>,
 }
 
+pub(crate) mod installed;
 pub mod support;
 pub(crate) mod workers;
 
@@ -36,6 +37,7 @@ pub struct LoaderStatus {
     /// Boot, PID namespace, PID and process start time of the owning loader.
     pub loader_instance: Option<String>,
     pub bpf_path: Option<String>,
+    pub bpf_sha256: Option<String>,
     pub service_uid: Option<u32>,
     pub catalog_device: Option<u64>,
     pub catalog_inode: Option<u64>,
@@ -61,6 +63,7 @@ impl LoaderStatus {
             phase: phase.into(),
             loader_instance: None,
             bpf_path: None,
+            bpf_sha256: None,
             service_uid: None,
             catalog_device: None,
             catalog_inode: None,
@@ -164,6 +167,9 @@ impl LoaderStatus {
         if let Some(path) = &self.bpf_path {
             lines.push(format!("bpf_path={path}"));
         }
+        if let Some(digest) = &self.bpf_sha256 {
+            lines.push(format!("bpf_sha256={digest}"));
+        }
         if let Some(hooks) = &self.attached_hooks {
             lines.push(format!("attached_hooks={hooks}"));
         }
@@ -247,6 +253,7 @@ impl LoaderStatus {
             phase,
             loader_instance: map.get("loader_instance").cloned(),
             bpf_path: map.get("bpf_path").cloned(),
+            bpf_sha256: map.get("bpf_sha256").cloned(),
             service_uid: optional_number(&map, "service_uid")?,
             catalog_device: optional_number(&map, "catalog_device")?,
             catalog_inode: optional_number(&map, "catalog_inode")?,
@@ -473,6 +480,12 @@ fn trusted_status_file(path: &Path) -> Result<std::fs::File, RuntimeStatusError>
 }
 
 pub fn read_loader_status() -> Result<LoaderStatus, RuntimeStatusError> {
+    if Path::new("/etc/l400/installed").exists() {
+        let path = Path::new(installed::STATUS);
+        let mut status = read_trusted_loader_status(path)?;
+        installed::observe(path, &mut status);
+        return Ok(status);
+    }
     read_loader_status_at(&loader_status_path())
 }
 

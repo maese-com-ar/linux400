@@ -171,6 +171,7 @@ pub fn policy_config(bytes: &[u8], service_uid: Option<u32>) -> Result<[u32; POL
         service_uid.unwrap_or(0),
         u32::from(service_uid.is_some()),
         btf.member("dentry", "d_inode", 8)?,
+        0, // Set only after an exclusive scan of the complete installed dataset.
     ])
 }
 fn wrapper_member(btf: &Btf<'_>, name: &str) -> Result<u32> {

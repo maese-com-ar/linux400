@@ -150,6 +150,13 @@ start --service-uid 0
 status >/current-status || fail
 grep -q 'effective_mode=degraded' /current-status || fail
 echo 'PASS attachment does not certify full'
+digest=$(sha256sum /l400-ebpf | cut -d' ' -f1)
+[ "${#digest}" -eq 64 ] || fail
+grep -qx "bpf_sha256=$digest" /run/loader-status || fail
+L400_RUN_DIR=/run /l400-loader --status-report --catalog-root /l400 >/current-report || fail
+grep -qx "loader_bpf_sha256=$digest" /current-report || fail
+grep -qx 'loader_full_permitted=no' /current-report || fail
+echo 'PASS hash describes the original loaded artifact without granting installed status'
 if L400_RUN_DIR=/run L400_BPF_PATH=/l400-ebpf /l400-loader --mode full --once >/second.log 2>&1; then fail; fi
 status >/current-status || fail
 grep -q 'protection_active=1' /current-status || fail

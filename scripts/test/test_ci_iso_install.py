@@ -50,7 +50,9 @@ def verify_terminals(work, report):
             raise ValueError('Missing or changed SSH client trace')
         summary = json.loads(text.split('L400-SSH-OK ')[1].splitlines()[0])
         jobs = summary['jobs']
+        mode = 'FULL' if report.get('catalog_pool_guid') else 'DEGRADED'
         if (summary['dimensions'] != ['80x24', '132x27']
+                or summary.get('modes') != {'operone': mode, 'opertwo': mode}
                 or summary['denied'] != ['different-key', 'admin', 'no-pty', 'exec']
                 or summary['permitted_marker'] != expected_marker
                 or set(jobs) != {'operone', 'opertwo'}
@@ -324,10 +326,15 @@ def runtime_command(guest, command, expected, row=None):
     guest.see('return to main menu', lambda text: stage_visible(text, 'menu'), 30)
 
 
-def installed_session(guest, marker, sql_marker, create, observed, exercise=None):
+def installed_session(guest, marker, sql_marker, create, observed, exercise=None, expected_mode=None):
     guest.see('installed sign-on', lambda text: stage_visible(text, 'sign-on'))
     guest.send(f'QSECOFR\t{guest.password}\r'.encode('ascii'))
     guest.see('installed main menu', lambda text: stage_visible(text, 'menu'), 60)
+    if expected_mode:
+        guest.see('installed platform mode', lambda text: any(
+            line.endswith(' ' + expected_mode) and 'QSECOFR/QGPL ' in line
+            for line in visible_text(text).splitlines()), 15)
+        observed('Installed menu shows ' + expected_mode + ' for the authenticated job')
     runtime_command(guest, 'SESSION', 'Session context')
     observed('Authenticated runtime session on disk-only boot')
     if create:
@@ -422,6 +429,8 @@ def main():
         disk_only = disk_only_arguments(iso, firmware, variables, disk)
         for command in (install, disk_only):
             command[command.index('-accel') + 1] = args.accel
+            if args.accel == 'kvm':
+                command += ['-cpu', 'host']
         pair = None
         if args.terminal_pair:
             from installed_terminal_link import TerminalLink
@@ -482,7 +491,8 @@ def main():
                         raise RuntimeError('Unexpected remote object authority or data')
                     observed(f'SSH 80x24 and 132x27 independent sessions on {stage} boot')
 
-                installed_session(guest, marker, sql_marker, stage == 'create', observed, exercise if pair else None)
+                installed_session(guest, marker, sql_marker, stage == 'create', observed, exercise if pair else None,
+                                  'FULL' if args.require_kernel else 'DEGRADED')
                 if args.require_kernel:
                     guid = catalog_guid(guest.serial)
                     if evidence.setdefault('catalog_pool_guid', guid) != guid:

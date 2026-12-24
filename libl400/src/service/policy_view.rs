@@ -133,7 +133,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         "Compiled expected hooks, not observed attached hooks",
     );
     if let Some(guard) = &session.kernel_guard {
-        let status = guard.current()?;
+        let status = guard.report()?;
         add(
             "KERNEL_GUARD",
             "BOUND_CURRENT".into(),

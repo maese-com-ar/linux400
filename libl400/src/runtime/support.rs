@@ -100,7 +100,10 @@ fn safe(s: &str) -> String {
 
 fn read_status(path: &Path) -> (Option<LoaderStatus>, bool, String) {
     match read_trusted_loader_status(path) {
-        Ok(s) => (Some(s), true, String::new()),
+        Ok(mut s) => {
+            super::installed::observe(path, &mut s);
+            (Some(s), true, String::new())
+        }
         Err(error) => match metadata(path) {
             Ok(s) => (Some(s), false, error.to_string()),
             Err(detail) => (None, false, format!("{error}; {detail}")),
@@ -140,7 +143,7 @@ pub fn report(root: &Path, path: &Path) -> String {
     let a = assess(s, root, trusted);
     let field = |v: &Option<String>| safe(v.as_deref().unwrap_or("unknown"));
     format!(
-        "support_status_format=1\nloader_status_available={}\nloader_status_trusted={}\nloader_status_error={}\nloader_mode={}\nloader_phase={}\nloader_protection_active={}\nloader_reported_protection_active={}\nloader_hooks={}\nloader_policy_version={}\nloader_runtime_version={}\nloader_ebpf_version={}\nloader_effective_mode={}\nloader_known_gaps={}\nloader_error={}\nloader_hooks_ok={}\nloader_policy_ok={}\nloader_catalog_ok={}\nloader_enforcement_ready={}\nphase3_enforcement_ready={}\nloader_full_permitted={}\nexpected_policy_version={}\nexpected_hooks={}\njob_cgroup_enforcement={}\n",
+        "support_status_format=1\nloader_status_available={}\nloader_status_trusted={}\nloader_status_error={}\nloader_mode={}\nloader_phase={}\nloader_protection_active={}\nloader_reported_protection_active={}\nloader_hooks={}\nloader_policy_version={}\nloader_runtime_version={}\nloader_ebpf_version={}\nloader_bpf_sha256={}\nloader_effective_mode={}\nloader_known_gaps={}\nloader_error={}\nloader_hooks_ok={}\nloader_policy_ok={}\nloader_catalog_ok={}\nloader_enforcement_ready={}\nphase3_enforcement_ready={}\nloader_full_permitted={}\nexpected_policy_version={}\nexpected_hooks={}\njob_cgroup_enforcement={}\n",
         yes(available),
         yes(trusted),
         if error.is_empty() {
@@ -156,6 +159,7 @@ pub fn report(root: &Path, path: &Path) -> String {
         field(&s.policy_version),
         field(&s.runtime_version),
         field(&s.ebpf_version),
+        field(&s.bpf_sha256),
         effective(s, &a),
         field(&s.known_gaps),
         field(&s.last_error),
@@ -183,6 +187,12 @@ pub fn report(root: &Path, path: &Path) -> String {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    fn private_root() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap()
+    }
     fn synthetic(root: &Path) -> LoaderStatus {
         let m = std::fs::symlink_metadata(root).unwrap();
         let mut s = LoaderStatus::new("full", true, "active");
@@ -199,7 +209,7 @@ mod tests {
     #[test]
     fn synthetic_assessment_requires_trust_live_policy_hooks_catalog_and_explicit_no_gaps() {
         // Pure assessment only: this does not own any BPF link or certify hardware.
-        let r = tempfile::tempdir().unwrap();
+        let r = private_root();
         let s = synthetic(r.path());
         assert!(assess(&s, r.path(), true).full);
         assert!(!assess(&s, r.path(), false).enforcement);
@@ -227,7 +237,7 @@ mod tests {
     }
     #[test]
     fn actual_uid_metadata_is_bounded_read_only_and_cannot_replace_root_trust() {
-        let r = tempfile::tempdir().unwrap();
+        let r = private_root();
         let p = r.path().join("loader-status");
         let s = synthetic(r.path());
         std::fs::write(&p, s.to_lines()).unwrap();
@@ -252,7 +262,7 @@ mod tests {
     }
     #[test]
     fn aliases_public_files_duplicate_fields_and_oversize_never_report_enforcement() {
-        let r = tempfile::tempdir().unwrap();
+        let r = private_root();
         let p = r.path().join("loader-status");
         for content in ["mode=full\nmode=full\n".into(), "x".repeat(65537)] {
             std::fs::write(&p, content).unwrap();
@@ -275,7 +285,7 @@ mod tests {
     }
     #[test]
     fn basic_status_preserves_fields_and_missing_errors_without_trusting_own_uid() {
-        let r = tempfile::tempdir().unwrap();
+        let r = private_root();
         let p = r.path().join("loader-status");
         assert!(basic_report(r.path(), &p).is_err());
         std::fs::write(&p, synthetic(r.path()).to_lines()).unwrap();

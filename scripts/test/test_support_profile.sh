@@ -42,10 +42,10 @@ printf 'live\n' > "${DEV_RUN}/boot-mode"
 DEV_OUTPUT="$(L400_RUN_DIR="${DEV_RUN}" sh "${ROOT_DIR}/scripts/runtime/l400-support-report.sh" --write)"
 printf '%s\n' "${DEV_OUTPUT}"
 grep -q '^loader_mode=dev$' <<<"${DEV_OUTPUT}"
-grep -q '^expected_policy_version=v2\.6$' <<<"${DEV_OUTPUT}"
+grep -q '^expected_policy_version=v2\.8$' <<<"${DEV_OUTPUT}"
 grep -q '^loader_status_available=yes$' <<<"${DEV_OUTPUT}"
 export FIXTURE_HOOKS="$(sed -n 's/^expected_hooks=//p' <<<"$DEV_OUTPUT")"
-[[ "$(awk -F, '{print NF}' <<<"$FIXTURE_HOOKS")" = 13 ]]
+[[ "$(awk -F, '{print NF}' <<<"$FIXTURE_HOOKS")" = 25 ]]
 grep -q '^effective_mode=dev$' <<<"${DEV_OUTPUT}"
 grep -q '^phase3_enforcement_ready=no$' <<<"${DEV_OUTPUT}"
 assert_non_empty_field "${DEV_OUTPUT}" "loader_runtime_version"
@@ -124,8 +124,8 @@ loader_mode=full
 loader_phase=${PHASE:-active}
 loader_protection_active=yes
 loader_catalog_ok=${CATALOG:-yes}
-loader_policy_version=${POLICY:-v2.7}
-expected_policy_version=${EXPECTED:-v2.7}
+loader_policy_version=${POLICY:-v2.8}
+expected_policy_version=${EXPECTED:-v2.8}
 loader_hooks=${HOOKS:-$FIXTURE_HOOKS}
 expected_hooks=$FIXTURE_HOOKS
 loader_policy_ok=yes

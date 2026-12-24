@@ -31,9 +31,13 @@ pub(super) fn remember_native(file: *mut c_void, key: &[u64; 2]) {
 
 #[inline(always)]
 pub(super) fn confirmed_native(inode: u64, key: &[u64; 2]) -> bool {
-    NATIVE
-        .get_ptr(&inode)
-        .is_some_and(|value| unsafe { *value } == *key)
+    let indexed = CONFIG
+        .get(0)
+        .is_some_and(|config| config[10] != 0 && key[1] == u64::from(config[10]));
+    (indexed
+        || NATIVE
+            .get_ptr(&inode)
+            .is_some_and(|value| unsafe { *value } == *key))
         && CATALOG.get_ptr(key).is_none()
 }
 

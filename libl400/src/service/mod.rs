@@ -732,6 +732,16 @@ impl Service {
     }
 
     pub fn run(&self, stop: &AtomicBool) -> io::Result<()> {
+        self.run_with_ready(stop, || Ok(()))
+    }
+
+    /// Notify the supervisor only after the catalog, configured services and
+    /// optional worker lease belong to this generation of the listener.
+    pub fn run_with_ready(
+        &self,
+        stop: &AtomicBool,
+        ready: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
         self.listener.set_nonblocking(true)?;
         let runtime_lifetime = self.lifetime_owner.lease()?;
         let _worker_status = self
@@ -740,6 +750,10 @@ impl Service {
             .filter(|guard| guard.job_cgroups)
             .map(KernelGuard::publish_worker_status)
             .transpose()?;
+        if stop.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        ready()?;
         let active = Arc::new(AtomicUsize::new(0));
         let catalog_lock = Arc::new(std::sync::RwLock::new(()));
         let mut workers = Vec::new();

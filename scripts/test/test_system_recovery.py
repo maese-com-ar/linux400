@@ -127,10 +127,13 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, m
         shutil.copyfile(template, variables)
         argv = disk_only_arguments(iso, firmware, variables, target)
         argv[argv.index('-accel') + 1] = accel
+        if accel == 'kvm':
+            argv += ['-cpu', 'host']
         results['machine'] = str(uuid.uuid4())
         argv += ['-uuid', results['machine']]
         with Guest(argv, logs / 'recovered-boot.log', password) as restored:
-            installed_session(restored, report['dtaara_marker'], report['sql_marker'], False, observed)
+            installed_session(restored, report['dtaara_marker'], report['sql_marker'], False, observed,
+                              expected_mode='FULL' if report.get('catalog_pool_guid') else 'DEGRADED')
             if metadata['pool_guid'] and catalog_guid(restored.serial) != metadata['pool_guid']:
                 raise ValueError('Recovered session opened an unrelated ZFS pool')
         observed('Another VM with fresh UEFI variables booted the restored disk alone and read both records')

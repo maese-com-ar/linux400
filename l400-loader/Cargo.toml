@@ -11,6 +11,7 @@ tokio = { version = "1.55.0", features = ["macros", "rt", "rt-multi-thread", "si
 anyhow = "1.0.105"
 libc = "0.2.192"
 xattr = "1.7.0"
+sha2 = "0.11.3"
 l400-ebpf-common = { path = "../l400-ebpf-common" }
 l400 = { path = "../libl400" }
 clap = { version = "4.6.10", features = ["derive", "env"] }

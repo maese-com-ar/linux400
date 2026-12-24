@@ -1205,6 +1205,7 @@ dependencies = [
  "l400-ebpf-common",
  "libc",
  "log",
+ "sha2 0.11.3",
  "tempfile",
  "tokio",
  "xattr",

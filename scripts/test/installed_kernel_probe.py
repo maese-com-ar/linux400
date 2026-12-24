@@ -1,6 +1,7 @@
 """Guest-only probes. Activated only by the private initramfs in test_installed_kernel."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from test_runtime_database import Session
 
 BASE = Path("/sys/fs/cgroup/l400")
 STATUS = Path("/run/l400/loader-status")
+LIVE = STATUS.with_name("platform-live")
 CATALOG = Path("/l400")
 PROGRAM = r"""#include <stdio.h>
 #include <unistd.h>
@@ -74,6 +76,10 @@ def membership():
               report.get("job_cgroup_enforcement") == "active"
               and report.get("phase3_enforcement_ready") == "yes"
               and report.get("zfs_xattr_sa") == "yes")
+        check("full mode agrees across DSPPOLICY, supervisor and the actual kernel artifact",
+              report.get("effective_mode") == "full" and report.get("required_for_full") == "yes"
+              and config["LOADER_REPORTED_PROFILE"] == "full" and config["LOADER_REPORTED_GAPS"] == "none"
+              and report["loader_bpf_sha256"] == hashlib.sha256(Path("/opt/l400/hooks/l400-ebpf").read_bytes()).hexdigest())
         session.call("CRTSRCPF", "FILE(QGPL/WORKSRC)")
         source(session, "WORKER", "C", PROGRAM, file="WORKSRC")
         future = clients.submit(session.call, "CRTPGM", "PGM(QGPL/WORKER)", "SRCFILE(QGPL/WORKSRC)",
@@ -113,10 +119,27 @@ def membership():
     check("both worker cgroups retire when the jobs end", wait(lambda: not group.exists() and not batch.exists()))
 
 
+def pause_supervisor(supervisor):
+    # A real timeout, without forging or backdating any root-owned report.
+    supervisor.send_signal(signal.SIGSTOP)
+    try:
+        wait(lambda: time.clock_gettime(time.CLOCK_BOOTTIME) - int(LIVE.read_text().split()[1]) > 20, 30)
+        report = support()
+        with closing(Session(SOCKET)) as session:
+            config = {row["SETTING"]: row["VALUE"] for row in records(session, "DSPPOLICY")}
+        check("unrenewed platform status expires even if all four processes still exist",
+              report["effective_mode"] == config["LOADER_REPORTED_PROFILE"] == "degraded"
+              and report["loader_full_permitted"] == "no" and report["phase3_enforcement_ready"] == "yes")
+    finally:
+        supervisor.send_signal(signal.SIGCONT)
+    check("full mode recovers only after the supervisor rechecks its dependencies",
+          wait(lambda: support()["effective_mode"] == "full"))
+
+
 def loss():
     process = subprocess.Popen([SUPERVISOR])
     try:
-        wait(lambda: SOCKET.is_socket() and STATUS.is_file() and (SOCKET.stat().st_mode & 0o777) == 0o660)
+        wait(lambda: SOCKET.is_socket() and LIVE.is_file() and (SOCKET.stat().st_mode & 0o777) == 0o660)
         with closing(Session(SOCKET)) as session:
             status = dict(line.split("=", 1) for line in STATUS.read_text().splitlines())
             loader = int(status["loader_instance"].rsplit(":", 2)[-2])
@@ -139,8 +162,10 @@ def loss():
                 pass
         check("lost loader stops protected runtime and exports the catalog",
               process.wait(timeout=60) != 0 and not SOCKET.exists() and not CATALOG.is_mount())
+        report = support()
         check("stale runtime lease never attests worker controls",
-              support().get("job_cgroup_enforcement") == "unverified")
+              report["job_cgroup_enforcement"] == "unverified" and report["effective_mode"] != "full"
+              and not LIVE.exists())
     finally:
         if process.poll() is None:
             process.terminate()
@@ -160,11 +185,12 @@ def main():
         before = rows(session, "SELECT trim(data) FROM qgpl.rcsql")
         check("prior IPL data visible on the snapshot", len(before) == 1 and before[0][0] != "INTERRUPTED")
     loss()
-    with runtime():
+    with runtime() as supervisor:
         with closing(Session(SOCKET)) as session:
             check("reloaded service rolled back the uncommitted update",
                   rows(session, "SELECT trim(data) FROM qgpl.rcsql") == before)
         membership()
+        pause_supervisor(supervisor)
         verify_direct_authority()
     exercise()
     check("final shutdown exports ZFS and leaves no worker group", not CATALOG.is_mount() and not list(BASE.glob("job-*")))

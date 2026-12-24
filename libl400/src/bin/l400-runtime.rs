@@ -1,4 +1,5 @@
 use clap::Parser;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -22,6 +23,9 @@ struct Args {
     /// Require a delegated cgroup v2 subtree for native workers in each job.
     #[arg(long, requires = "kernel_status")]
     job_cgroups: bool,
+    /// Send one readiness record to the launching supervisor on stdout.
+    #[arg(long)]
+    notify_ready: bool,
     /// Administrator-owned compiler configuration for source member compilation.
     #[arg(long)]
     toolchain_config: Option<PathBuf>,
@@ -54,8 +58,15 @@ fn main() -> std::io::Result<()> {
         service = service.with_toolchain(config)?;
     }
     service = service.with_batch_execution_seconds(args.batch_execution_seconds)?;
-    println!("Linux/400 runtime ready: {}", args.socket.display());
-    service.run(&STOP)
+    service.run_with_ready(&STOP, || {
+        let mut out = io::stdout().lock();
+        if args.notify_ready {
+            out.write_all(b"L400READY1\n")?;
+        } else {
+            writeln!(out, "Linux/400 runtime ready: {}", args.socket.display())?;
+        }
+        out.flush()
+    })
 }
 
 #[cfg(test)]

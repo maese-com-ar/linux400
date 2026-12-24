@@ -44,6 +44,7 @@ impl KernelGuard {
             || current.service_uid != Some(self.uid)
             || current.catalog_device != Some(self.device)
             || current.catalog_inode != Some(self.inode)
+            || current.attached_hooks.as_deref() != Some(l400_ebpf_common::L400_POLICY_HOOKS)
             || current.policy_version.as_deref() != Some(l400_ebpf_common::L400_POLICY_VERSION)
         {
             return Err(io::Error::new(
@@ -52,6 +53,12 @@ impl KernelGuard {
             ));
         }
         Ok(())
+    }
+
+    pub fn report(&self) -> io::Result<LoaderStatus> {
+        let mut status = self.current()?;
+        crate::runtime::installed::observe(&self.status, &mut status);
+        Ok(status)
     }
 
     pub fn current(&self) -> io::Result<LoaderStatus> {
@@ -83,9 +90,13 @@ mod tests {
     #[test]
     fn writer_snapshot_preserves_bound_guard_and_missing_status_never_becomes_a_report() {
         use super::super::{PeerCredentials, Session};
+        use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixStream;
         use std::sync::{Arc, atomic::AtomicBool};
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         crate::bootstrap_l400_root(root.path()).unwrap();
         super::super::private_directory(&root.path().join(".jobs")).unwrap();
         let mut session = Session::create(
@@ -138,6 +149,8 @@ mod tests {
         status.policy_version = Some("v2.4".into());
         assert!(guard.validate(&status).is_err());
         status.policy_version = Some(l400_ebpf_common::L400_POLICY_VERSION.into());
+        assert!(guard.validate(&status).is_err());
+        status.attached_hooks = Some(l400_ebpf_common::L400_POLICY_HOOKS.into());
         assert!(guard.validate(&status).is_ok());
         assert_eq!(l400_ebpf_common::policy::object_type(b"*JOBD"), Some(15));
         assert_eq!(l400_ebpf_common::policy::object_type(b"*CLS"), Some(16));
@@ -159,8 +172,9 @@ mod tests {
         status.catalog_device = Some(123);
         status.catalog_inode = Some(456);
         status.policy_version = Some(l400_ebpf_common::L400_POLICY_VERSION.into());
+        status.attached_hooks = Some(l400_ebpf_common::L400_POLICY_HOOKS.into());
         assert!(guard.validate(&status).is_ok());
-        for variant in 0..8 {
+        for variant in 0..10 {
             let mut bad = status.clone();
             match variant {
                 0 => bad.protection_active = false,
@@ -170,6 +184,8 @@ mod tests {
                 4 => bad.catalog_device = Some(0),
                 5 => bad.catalog_inode = Some(0),
                 6 => bad.policy_version = None,
+                7 => bad.attached_hooks = None,
+                8 => bad.attached_hooks = Some("file_open".to_owned()),
                 _ => bad.loader_instance = None,
             }
             assert!(guard.validate(&bad).is_err(), "variant {variant}");

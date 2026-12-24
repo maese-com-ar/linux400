@@ -7,6 +7,7 @@ use aya::{Ebpf, programs::Lsm};
 use clap::{Parser, ValueEnum};
 use l400::{LoaderStatus, write_loader_status};
 use log::{info, warn};
+use sha2::{Digest, Sha256};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::{
     fs,
@@ -45,6 +46,8 @@ struct LoaderRuntime {
     mode: LoaderMode,
     bpf: Option<Ebpf>,
     bpf_path: Option<PathBuf>,
+    bpf_sha256: Option<String>,
+    indexed_volume: bool,
     service_uid: Option<u32>,
     catalog_identity: Option<(u64, u64)>,
 }
@@ -64,6 +67,8 @@ impl LoaderRuntime {
             mode,
             bpf: None,
             bpf_path: None,
+            bpf_sha256: None,
+            indexed_volume: false,
             service_uid: None,
             catalog_identity: None,
         }
@@ -73,6 +78,7 @@ impl LoaderRuntime {
         let mut status = LoaderStatus::new(self.mode.as_str(), active, phase);
         status.bpf_path = self.bpf_path.as_ref().map(|p| p.display().to_string());
         if active {
+            status.bpf_sha256 = self.bpf_sha256.clone();
             status.service_uid = self.service_uid;
             if let Some((device, inode)) = self.catalog_identity {
                 status.catalog_device = Some(device);
@@ -92,11 +98,15 @@ impl LoaderRuntime {
             }
             .to_owned(),
         );
-        status.known_gaps = Some(if active {
-            l400_ebpf_common::POLICY_KNOWN_GAPS.to_owned()
-        } else {
-            "kernel-enforcement-inactive,runtime-only-authority".to_owned()
-        });
+        status.known_gaps = Some(
+            if active && self.indexed_volume && matches!(self.mode, LoaderMode::Full) {
+                l400_ebpf_common::INSTALLED_PENDING.to_owned()
+            } else if active {
+                l400_ebpf_common::POLICY_KNOWN_GAPS.to_owned()
+            } else {
+                "kernel-enforcement-inactive,runtime-only-authority".to_owned()
+            },
+        );
         status.last_error = error.map(str::to_owned);
         status
     }
@@ -192,8 +202,13 @@ fn attach(
     }
     let bpf_path = resolve_bpf_path()?;
     let mut bytes = fs::read(&bpf_path).context("No se pudo leer el programa eBPF")?;
+    use std::fmt::Write as _;
+    let mut bpf_sha256 = String::with_capacity(64);
+    for byte in Sha256::digest(&bytes) {
+        write!(bpf_sha256, "{byte:02x}")?;
+    }
     let btf_bytes = fs::read("/sys/kernel/btf/vmlinux").context("BTF del kernel no disponible")?;
-    let config = layout::policy_config(&btf_bytes, service_uid)?;
+    let mut config = layout::policy_config(&btf_bytes, service_uid)?;
     let btf = aya::Btf::from_sys_fs()?;
     kfunc::resolve(&mut bytes, layout::xattr_kfunc_ids(&btf_bytes)?)?;
     let mut bpf = Ebpf::load(&bytes).context("No se pudo cargar el bytecode eBPF")?;
@@ -203,19 +218,27 @@ fn attach(
             bpf.map_mut("L400_POLICY_V2")
                 .context("Artefacto sin contrato de política v2")?,
         )?;
+    let _catalog_guard = l400::service::lock_catalog_root(catalog_root)
+        .context("No se puede cargar la política con el runtime activo")?;
+    let root_metadata = fs::symlink_metadata(catalog_root)?;
+    config[10] = catalog::dedicated_device(catalog_root, &root_metadata, service_uid)?;
     policy.set(0, &config, 0)?;
     let mut catalog_map: aya::maps::HashMap<_, [u64; 2], [u64; 2]> = aya::maps::HashMap::try_from(
         bpf.map_mut("L400_CATALOG")
             .context("Artefacto sin registro de catálogo")?,
     )?;
-    let _catalog_guard = l400::service::lock_catalog_root(catalog_root)
-        .context("No se puede cargar la política con el runtime activo")?;
-    let root_metadata = fs::metadata(catalog_root)?;
     let count = catalog::scan(catalog_root, |key| {
         catalog_map
             .insert(&key, &[1, 0], 0)
             .context("Registro de catálogo lleno o inaccesible")
     })?;
+    let after = fs::symlink_metadata(catalog_root)?;
+    anyhow::ensure!(
+        after.ino() == root_metadata.ino()
+            && after.dev() == root_metadata.dev()
+            && catalog::dedicated_device(catalog_root, &after, service_uid)? == config[10],
+        "La raíz o el montaje del catálogo cambió durante la carga"
+    );
     info!("Catálogo kernel: {count} inodes registrados");
     for hook in HOOKS.split(',') {
         let program: &mut Lsm = bpf
@@ -234,6 +257,8 @@ fn attach(
         mode,
         bpf: Some(bpf),
         bpf_path: Some(bpf_path),
+        bpf_sha256: Some(bpf_sha256),
+        indexed_volume: config[10] != 0,
         service_uid,
         catalog_identity: Some((root_metadata.dev(), root_metadata.ino())),
     })

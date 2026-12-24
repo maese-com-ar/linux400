@@ -62,6 +62,12 @@ imágenes por digest y los paquetes estables de la distribución.
   usa el cliente, el servidor y `ssh-keygen` del medio. No requiere un servicio
   SSH en el anfitrión de las pruebas.
 
+- A las 16:20 UTC se confirmó nuevamente Rust 1.101.0, los 29 crates y los
+  13 locks. El loader usa `sha2` 0.11.3, ya presente en el workspace, para
+  contrastar el ELF original con la imagen instalada. La compilación BPF
+  requiere `target-cpu=v3` por las operaciones atómicas del registro de
+  autoridades. La prueba de carga coteja el hash antes de la relocación.
+
 ## 2026-12-23 · Rust 1.100.1 y Aya eBPF 0.3.0
 
 El auditor `python3 -B scripts/dev/audit_dependency_versions.py` contrastó

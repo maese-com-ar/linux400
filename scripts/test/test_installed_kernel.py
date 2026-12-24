@@ -141,6 +141,8 @@ def run(iso, install, output, accel):
                 "-uuid", identifier, "-drive", f"if=virtio,format=qcow2,snapshot=on,file={disk}",
                 "-kernel", str(stage / "kernel"), "-initrd", str(initrd),
                 "-append", "console=ttyS0,115200 quiet l400.installed=1 root=/dev/vda2 rw rdinit=/probe/init " + lsm]
+        if accel == 'kvm':
+            args += ['-cpu', 'host']
         with log.open("xb") as out:
             subprocess.run(args, check=True, stdin=subprocess.DEVNULL, stdout=out,
                            stderr=subprocess.STDOUT, timeout=1200)

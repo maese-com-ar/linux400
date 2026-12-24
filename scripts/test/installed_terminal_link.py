@@ -117,6 +117,8 @@ class TerminalLink:
                 *nic(self.client, '11'), '-kernel', self.temp / 'kernel', '-initrd', self.temp / 'initrd',
                 '-drive', f'if=ide,media=cdrom,format=raw,readonly=on,file={self.iso}',
                 '-append', f'console=ttyS0,115200 quiet rdinit=/probe/init panic=2 l400.clientstage={stage}']
+        if self.accel == 'kvm':
+            argv += ['-cpu', 'host']
         log = self.work / f'ssh-{stage}.log'
         with log.open('xb') as stream:
             subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,

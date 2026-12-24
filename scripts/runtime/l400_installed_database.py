@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import select
 import signal
 import stat
 import subprocess
@@ -167,6 +168,16 @@ def request_stop(_signal, _frame):
     stopping = True
 
 
+def ready(stream, endpoint):
+    # A socket can outlive its process. Only this child's inherited pipe
+    # identifies a completed startup, including publication of worker limits.
+    if os.read(stream.fileno(), 64) != b'L400READY1\n':
+        raise RuntimeError('Missing runtime startup notification')
+    info = endpoint.lstat()
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o660:
+        raise RuntimeError('Invalid installed runtime socket')
+
+
 def supervise(account):
     # Only load the system-owned siblings, never the caller's working directory.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -184,7 +195,8 @@ def supervise(account):
     group = grp.getgrnam('l400users').gr_gid
     if group == 0:
         raise RuntimeError('Invalid terminal group')
-    command = [RUNTIME, '--root', '/l400', '--socket', RUN / 'runtime.sock',
+    endpoint = RUN / 'runtime.sock'
+    command = [RUNTIME, '--root', '/l400', '--socket', endpoint, '--notify-ready',
                '--database-config', config / 'database.conf',
                '--toolchain-config', config / 'toolchain.json']
     profile = read_config(Path('/opt/l400/profile'), private=False).strip()
@@ -201,25 +213,38 @@ def supervise(account):
     with storage as loader, server(Path('/'), account) as (postgres, identity):
         if expected != identity + '\n' or query('linux400', 'SELECT current_database()') != 'linux400':
             raise RuntimeError('Wrong cluster or missing Linux/400 database')
-        child = subprocess.Popen(command, cwd='/', stdin=subprocess.DEVNULL,
+        child = subprocess.Popen(command, cwd='/', stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  env=dict(ENV, L400_ROOT='/l400', L400_RUN_DIR=str(RUN),
                                           L400_LIB_PATH='/lib/l400', L400_ZFS_CREATE_DATASETS='0'))
         listener = None
+        next_health = 0
+
+        def verify_platform():
+            workers = read_config(RUN / 'runtime-workers')
+            return l400_installed_storage.confirm_live(loader, child, postgres, workers)
+
         try:
             published = False
+            deadline = time.monotonic() + 60
             while (not stopping and not (RUN / "stopping").exists()
                    and child.poll() is None and postgres.poll() is None
                    and (not loader or loader.poll() is None)):
-                endpoint = RUN / 'runtime.sock'
-                if not published and endpoint.is_socket():
-                    info = endpoint.lstat()
-                    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o007:
-                        raise RuntimeError('Invalid installed runtime socket')
-                    if stat.S_IMODE(info.st_mode) == 0o660:
-                        l400_maintenance.installed(confirm=True)
-                        os.chown(endpoint, 0, group, follow_symlinks=False)
-                        published = True
-                        listener = l400_installed_access.start()
+                if not published:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError('Runtime startup timed out')
+                    if not select.select([child.stdout], [], [], .2)[0]:
+                        continue
+                    ready(child.stdout, endpoint)
+                    if loader:
+                        next_health = verify_platform()
+                    if child.poll() is not None or postgres.poll() is not None or (loader and loader.poll() is not None):
+                        raise RuntimeError('A service stopped during startup')
+                    l400_maintenance.installed(confirm=True)
+                    os.chown(endpoint, 0, group, follow_symlinks=False)
+                    published = True
+                    listener = l400_installed_access.start()
+                if loader and published and time.monotonic() >= next_health:
+                    next_health = verify_platform()
                 if listener and listener.poll() is not None:
                     print('SSH detenido. Revise /run/l400/runtime.log desde la consola.', flush=True)
                     listener = None
@@ -228,9 +253,14 @@ def supervise(account):
                 raise RuntimeError('Installed runtime, kernel policy or PostgreSQL stopped')
         finally:
             try:
-                if listener:
-                    stop(listener, signal.SIGTERM)
+                try:
+                    if loader:
+                        (RUN / 'platform-live').unlink(missing_ok=True)
+                finally:
+                    if listener:
+                        stop(listener, signal.SIGTERM)
             finally:
+                child.stdout.close()
                 stop(child, signal.SIGTERM)
 
 

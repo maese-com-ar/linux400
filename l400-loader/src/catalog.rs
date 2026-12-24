@@ -11,6 +11,51 @@ fn identity(meta: &fs::Metadata) -> [u64; 2] {
     ]
 }
 
+fn whole_volume(mounts: &str, device: &str) -> bool {
+    let mut found = false;
+    for line in mounts.lines() {
+        let Some((info, kind)) = line.split_once(" - ") else {
+            return false;
+        };
+        let fields: Vec<_> = info.split_whitespace().take(6).collect();
+        if fields.len() != 6 || fields[4].starts_with("/l400/") {
+            return false;
+        }
+        if fields[4] == "/l400" || fields[2] == device {
+            if found
+                || fields[2] != device
+                || fields[3] != "/"
+                || fields[4] != "/l400"
+                || !kind.starts_with("zfs ")
+                || !fields[5].split(',').any(|option| option == "rw")
+            {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
+}
+
+/// Only a dedicated dataset can be exhaustively indexed. On other mounts
+/// an unreadable dentry may refer to an existing tag outside the scanned tree.
+pub fn dedicated_device(root: &Path, meta: &fs::Metadata, service_uid: Option<u32>) -> Result<u32> {
+    if root != Path::new("/l400")
+        || service_uid != Some(0)
+        || meta.uid() != 0
+        || meta.mode() & 0o777 != 0o700
+    {
+        return Ok(0);
+    }
+    let device = format!("{}:{}", libc::major(meta.dev()), libc::minor(meta.dev()));
+    let mounts = fs::read_to_string("/proc/self/mountinfo")?;
+    Ok(if whole_volume(&mounts, &device) {
+        identity(meta)[1] as u32
+    } else {
+        0
+    })
+}
+
 pub fn scan(root: &Path, mut record: impl FnMut([u64; 2]) -> Result<()>) -> Result<usize> {
     let root_meta = fs::symlink_metadata(root).context("Catálogo kernel no disponible")?;
     ensure!(
@@ -32,7 +77,13 @@ pub fn scan(root: &Path, mut record: impl FnMut([u64; 2]) -> Result<()>) -> Resu
         }
         let tag = match xattr::get(&path, "user.l400.objtype") {
             Ok(value) => value,
-            Err(error) if error.raw_os_error() == Some(libc::EOPNOTSUPP) => None,
+            Err(error)
+                if error.raw_os_error() == Some(libc::EOPNOTSUPP)
+                    && !meta.is_file()
+                    && !meta.is_dir() =>
+            {
+                None
+            }
             Err(error) => {
                 return Err(error).with_context(|| format!("Atributos de {}", path.display()));
             }
@@ -58,6 +109,22 @@ pub fn scan(root: &Path, mut record: impl FnMut([u64; 2]) -> Result<()>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn whole_volume_excludes_aliases_and_hidden_objects() {
+        let root = "1 0 0:73 / /l400 rw,nosuid - zfs l400_pool rw";
+        assert!(whole_volume(root, "0:73"));
+        for bad in [
+            root.replace("0:73", "0:74"),
+            root.replace(" / ", " /subdir "),
+            root.replace("zfs", "ext4"),
+            root.replace("rw,", "ro,"),
+            format!("{root}\n{root}"),
+            format!("{root}\n2 1 0:40 / /l400/hide rw - tmpfs tmpfs rw"),
+            format!("{root}\n2 1 0:73 / /alias rw - zfs l400_pool rw"),
+        ] {
+            assert!(!whole_volume(&bad, "0:73"));
+        }
+    }
     #[test]
     fn finds_tags_and_deduplicates_inodes_without_following_symlinks() {
         let dir = tempfile::tempdir().unwrap();

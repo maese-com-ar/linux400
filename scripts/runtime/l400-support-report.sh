@@ -49,6 +49,7 @@ loader_hooks="$(status_field loader_hooks || true)"
 loader_policy_version="$(status_field loader_policy_version || true)"
 loader_runtime_version="$(status_field loader_runtime_version || true)"
 loader_ebpf_version="$(status_field loader_ebpf_version || true)"
+loader_bpf_sha256="$(status_field loader_bpf_sha256 || true)"
 loader_effective_mode="$(status_field loader_effective_mode || true)"
 loader_known_gaps="$(status_field loader_known_gaps || true)"
 loader_error="$(status_field loader_error || true)"
@@ -173,7 +174,7 @@ if [ "${loader_hooks_ok}" != yes ] || [ -z "${expected_hooks}" ] || [ "${expecte
    [ "${loader_hooks}" != "${expected_hooks}" ]; then
     loader_hooks_ok=no
 fi
-if [ "${loader_policy_ok}" != yes ] || [ "${expected_policy_version}" != v2.7 ] ||
+if [ "${loader_policy_ok}" != yes ] || [ "${expected_policy_version}" != v2.8 ] ||
    [ "${loader_policy_version}" != "${expected_policy_version}" ]; then
     loader_policy_ok=no
 fi
@@ -252,6 +253,7 @@ loader_hooks=${loader_hooks:-unknown}
 loader_policy_version=${loader_policy_version:-unknown}
 loader_runtime_version=${loader_runtime_version:-unknown}
 loader_ebpf_version=${loader_ebpf_version:-unknown}
+loader_bpf_sha256=${loader_bpf_sha256:-unknown}
 loader_effective_mode=${loader_effective_mode:-unknown}
 loader_known_gaps=${loader_known_gaps:-unknown}
 loader_hooks_ok=${loader_hooks_ok}

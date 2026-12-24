@@ -321,6 +321,15 @@ fn check(file: *mut c_void, execute: bool, scratch: &mut Scratch) -> Result<(), 
             }
             return Ok(());
         }
+        Err(-13 | -1)
+            if !snapshot.registered()
+                && registry::confirmed_native(
+                    unsafe { registry::l400_file_inode(file) },
+                    &snapshot.key,
+                ) =>
+        {
+            return Ok(());
+        }
         Err(_) => return Err(EACCES),
     };
     let index = policy::object_type(unsafe { core::slice::from_raw_parts(buffer.as_ptr(), len) })

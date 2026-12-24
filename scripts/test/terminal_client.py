@@ -101,6 +101,7 @@ def main():
         denied.append(label)
     print('PASS rejected', *denied)
     jobs = {}
+    modes = {}
     permitted_marker = None
     granted = 'l400.clientstage=create' in Path('/proc/cmdline').read_text().split()
     with ExitStack() as stack:
@@ -109,12 +110,14 @@ def main():
             screen = stack.enter_context(session(name, width, height))
             sessions.append(screen)
             marker = name.upper() + '/QGPL '
-            text = screen.see('operator main menu', lambda s: 'Linux/400 Main Menu' in s and marker in s)
+            text = screen.see('operator main menu', lambda s: 'Linux/400 Main Menu' in s and marker in s
+                              and len(s.splitlines()) >= height and len(s.splitlines()[height - 1]) == width)
             status = text.splitlines()[height - 1]
             job = re.search(marker + r'([0-9a-fA-F]{8}) ', status)
             if not job or len(status) != width or job.group(1) in jobs.values():
                 raise AssertionError(f'Incorrect terminal geometry or job: {status!r}')
             jobs[name] = job.group(1)
+            modes[name] = status.split()[-1]
             print(f'PASS {name} {width}x{height} {jobs[name]}')
         for name, screen in zip(jobs, sessions):
             screen.execute(f'CRTDTAARA DTAARA(QTEMP/LOCAL) TYPE(*CHAR) LEN(7) VALUE({name.upper()})',
@@ -147,7 +150,7 @@ def main():
                 raise AssertionError('Terminal did not close on signoff')
             print('PASS help, return, SESSION, signoff', name)
     print('L400-SSH-OK ' + json.dumps({'jobs': jobs, 'denied': denied, 'dimensions': ['80x24', '132x27'],
-                                       'permitted_marker': permitted_marker}))
+                                       'permitted_marker': permitted_marker, 'modes': modes}))
 
 
 if __name__ == '__main__':

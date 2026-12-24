@@ -1,6 +1,6 @@
 # Política de objetos en el kernel
 
-El contrato compartido vigente es **v2.7**. La lista de veinte tipos conserva
+El contrato compartido vigente es **v2.8**. La lista de veinte tipos conserva
 los índices de `*JOBD` (15), `*CLS` (16), `*RTGE` (17) y `*MSGF` (18).
 Se incorpora `*MODULE` (19) como objeto no ejecutable. Sólo `*PGM` admite
 ejecución. El runtime que exige `--kernel-status` rechaza las versiones anteriores.
@@ -35,11 +35,15 @@ Sin cuenta de servicio configurada, la política permite consultar y usar objeto
 
 Los destinos todavía inexistentes se identifican antes de consultar atributos. El loader obtiene el desplazamiento de `dentry.d_inode` mediante BTF. El borrado de un enlace simbólico no altera el objeto al que apunta.
 
-La política comprueba primero el registro positivo. Una entrada nativa
-sin permiso de lectura conserva las reglas Linux cuando una consulta anterior
-acreditó la ausencia de etiqueta sobre el mismo inode vivo. La reserva de
-etiqueta tiene precedencia. La expulsión de la prueba de ausencia, un error
-de lectura sin prueba previa o una etiqueta inválida deniegan el cambio.
+La política comprueba primero el registro de etiquetas y sus reservas.
+Cuando Linux impide consultar el atributo por permisos, sólo se reconoce
+como nativo el inode vivo cuyo estado se comprobó previamente o cuya
+ausencia consta en el índice exhaustivo del volumen dedicado. Para este
+último caso el loader exige la raíz real de un único montaje ZFS en
+`/l400`, sin alias ni montajes interiores, con acceso privado del servicio
+UID 0. Verifica otra vez esa identidad después del recorrido. El acceso a
+otros volúmenes carece de esa garantía. Una etiqueta inválida o la falta
+de toda evidencia de ausencia impide la operación.
 
 ## Descriptores abiertos
 
@@ -85,7 +89,11 @@ pueden conservar una marca restrictiva hasta reconstruir el índice.
 
 El artefacto incorpora BTF y un mapa de configuración v2. El loader rechaza artefactos sin ese contrato. Su adaptador de relocación admite exactamente `bpf_get_file_xattr` y `bpf_get_dentry_xattr`; ambos IDs se resuelven en BTF, con validación del objeto ELF y de cada instrucción antes de modificar la imagen en memoria.
 
-`--mode full` exige cargar los 25 hooks. No certifica por sí solo el perfil `full`: `effective_mode` permanece degradado y publica las brechas pendientes. Un error de carga retira cualquier hook parcialmente adjuntado. SIGINT, SIGTERM y `--once` retiran los hooks antes de registrar el estado detenido. Una ruta explícita inexistente nunca selecciona otro artefacto.
+`--mode full` exige los 25 hooks. El informe persistido al cargar se mantiene
+degradado. Incluye el SHA-256 de los bytes eBPF anteriores a las relocaciones.
+El estado efectivo se calcula al consultarlo. Un fallo parcial desengancha los
+hooks. SIGINT, SIGTERM y `--once` retiran la protección antes de informar la
+detención. Una ruta explícita inexistente nunca selecciona otro artefacto.
 
 El reporte activo identifica el arranque del sistema, namespace PID, PID y tiempo de inicio del loader. Cada consulta comprueba esa identidad. Si el proceso terminó, fue reemplazado o no puede verificarse, la consulta devuelve `phase=lost`, protección inactiva y perfil degradado. Los reportes antiguos sin identidad de proceso no acreditan protección activa.
 
@@ -93,7 +101,7 @@ El reporte activo identifica el arranque del sistema, namespace PID, PID y tiemp
 
 `l400-support-report` consulta una sola vez `l400-loader --status-report`.
 Descarta la salida de una ejecución fallida. Comprueba el formato, las
-coincidencias de hooks y versión v2.7, la confianza en el estado y la fase
+coincidencias de hooks y versión v2.8, la confianza en el estado y la fase
 activa. El campo `phase3_enforcement_ready` requiere además que coincidan la
 raíz del catálogo y el UID del servicio. Al cambiar la versión compartida,
 actualizar también la comprobación del script y su prueba de compatibilidad.
@@ -101,6 +109,25 @@ actualizar también la comprobación del script y su prueba de compatibilidad.
 El perfil `full` requiere kernel 6.11 o posterior, BTF, BPF LSM, catálogo
 persistente sobre ZFS con `xattr=sa`, cgroups v2 con control por trabajo y
 autorización del loader sin brechas pendientes. El control por trabajo exige el registro bloqueado por el proceso de servicio, asociado a la misma instancia del loader y con los controladores delegados.
+
+### Estado de una instalación
+
+El servicio emite `L400READY1` a su supervisor por un pipe heredado después de
+abrir sus recursos y adquirir el bloqueo de `runtime-workers`. El supervisor
+verifica el socket, los cuatro procesos distintos, el artefacto medido, el
+catálogo, la salud del pool, los controladores y la identidad del servicio.
+Sólo entonces confirma el IPL de mantenimiento y habilita los operadores.
+
+La verificación se renueva cada cinco segundos. El registro público
+`/run/l400/platform-live` caduca a los veinte segundos de reloj de arranque.
+Cada lectura coteja el digest, la versión, todos los hooks y las identidades
+de loader, supervisor, runtime y PostgreSQL con procfs. La consola y SSH
+leen los informes públicos de UID 0 sin acceder al registro privado de
+trabajadores. El servicio también comprueba el bloqueo y la delegación.
+Si falta evidencia, la TUI indica `DEGRADED`. El supervisor detiene la
+instalación protegida si falla una renovación. La caducidad de un informe
+por sí sola afecta al indicador. La admisión sigue comprobando la protección
+real. La calificación de una distribución exige además los demás hitos.
 
 ## Vinculación con el runtime
 
@@ -117,7 +144,7 @@ arrancar el loader. La instalación ext4 conserva el perfil degradado.
 
 La suite `scripts/test/test_kernel_policy_vm.py` arranca una VM KVM sin discos ni red, con BPF LSM habilitado. Compila una sonda de syscalls, verifica concesiones y exclusiones con credenciales reales y comprueba ejecución, metadata inválida, grupos, cuenta de servicio, atributos reservados, cambios de nombre, reemplazos, enlaces, borrado, altas en bibliotecas, reconstrucción del registro, exclusión durante la carga, propiedad del bloqueo, retiro de hooks, exclusión de procesos duplicados y recuperación del estado tras SIGKILL. Un fallo devuelve estado distinto de cero.
 
-El 24 de diciembre de 2026 pasaron 179 controles en una VM sin discos,
+El 24 de diciembre de 2026 pasaron 180 controles en una VM sin discos,
 con xattrs en tmpfs, kernel 7.3.11 LTS y artefactos identificados por SHA-256.
 Se incluyen la pérdida del loader durante una espera DTAQ bajo UID 1001,
 revocación efectiva sobre el archivo abierto y rechazo de mapas de usuario.

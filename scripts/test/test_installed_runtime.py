@@ -1,4 +1,5 @@
 """Installed script contracts using a private tree, PTYs and stub programs only."""
+import importlib.util
 import os
 from pathlib import Path
 import pty
@@ -8,9 +9,34 @@ import stat
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 RUNTIME = Path(__file__).resolve().parents[1] / 'runtime'
 INSTALLER = (RUNTIME / 'install_linux400.sh').read_text().rsplit('\nmain "$@"', 1)[0]
+
+spec = importlib.util.spec_from_file_location('installed_database', RUNTIME / 'l400_installed_database.py')
+database = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(database)
+
+
+class RuntimeReadiness(unittest.TestCase):
+    def notify(self, payload, mode=stat.S_IFSOCK | 0o660, uid=0):
+        endpoint = Mock()
+        endpoint.lstat.return_value = os.stat_result((mode, 1, 1, 1, uid, 0, 0, 0, 0, 0))
+        read, write = os.pipe()
+        with os.fdopen(read, 'rb') as stream:
+            with os.fdopen(write, 'wb') as sender:
+                sender.write(payload)
+            database.ready(stream, endpoint)
+
+    def test_stale_listener_alone_never_publishes_a_new_ipl(self):
+        self.notify(b'L400READY1\n')
+        for payload in (b'', b'L400READY', b'L400READY2\n', b'L400READY1\nextra'):
+            with self.subTest(payload=payload), self.assertRaisesRegex(RuntimeError, 'notification'):
+                self.notify(payload)
+        for mode, uid in ((stat.S_IFREG | 0o660, 0), (stat.S_IFSOCK | 0o666, 0), (stat.S_IFSOCK | 0o660, 1)):
+            with self.subTest(mode=mode, uid=uid), self.assertRaisesRegex(RuntimeError, 'socket'):
+                self.notify(b'L400READY1\n', mode, uid)
 
 
 class InstalledRuntimeTests(unittest.TestCase):

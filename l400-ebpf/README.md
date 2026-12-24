@@ -1,6 +1,6 @@
 # Política eBPF de Linux/400
 
-El código sigue el contrato v2.7 mediante 25 hooks LSM para apertura, ejecución, atributos reservados y cambios de nombre, eliminación o enlaces de objetos etiquetados y altas en bibliotecas.
+El código sigue el contrato v2.8 mediante 25 hooks LSM para apertura, ejecución, atributos reservados y cambios de nombre, eliminación o enlaces de objetos etiquetados y altas en bibliotecas.
 
 El contrato admite los 20 tipos compartidos y protege los descriptores abiertos
 ante un cambio de autoridad. La [política del kernel](../docs/architecture/kernel-policy.md)

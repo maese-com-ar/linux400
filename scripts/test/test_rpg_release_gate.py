@@ -261,7 +261,7 @@ for index, stage in enumerate(['create', 'retrieve']):
     jobs = dict(operone=f'{index}0000001', opertwo=f'{index}0000002')
     if os.environ.get('FAKE_DEFECT') == 'reused-job':
         jobs['opertwo'] = jobs['operone']
-    data = dict(jobs=jobs, denied=['different-key', 'admin', 'no-pty', 'exec'],
+    data = dict(jobs=jobs, modes=dict.fromkeys(jobs, 'DEGRADED'), denied=['different-key', 'admin', 'no-pty', 'exec'],
                 dimensions=['80x24', '132x27'], permitted_marker=None if index else report['dtaara_marker'])
     lines = []
     for name, size in zip(jobs, data['dimensions']):

@@ -113,12 +113,14 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, r
                 break
             argv = disk_only_arguments(iso, firmware, variables, disk)
             argv[argv.index('-accel') + 1] = accel
+            if accel == 'kvm':
+                argv += ['-cpu', 'host']
             with Guest(argv, logs / f'{phase}-boot.log', password) as guest:
                 def inspect():
                     result['screens'][phase] = verify_screen(guest, phase)
 
                 installed_session(guest, report['dtaara_marker'], report['sql_marker'], False, observed,
-                                  inspect)
+                                  inspect, 'FULL' if report.get('catalog_pool_guid') else 'DEGRADED')
                 if report.get('catalog_pool_guid') and catalog_guid(guest.serial) != report['catalog_pool_guid']:
                     raise ValueError('Wrong ZFS pool after maintenance')
             observed(f'PTF {phase} verified by a disk-only UEFI boot')

@@ -3,7 +3,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -131,7 +131,7 @@ pub fn atomic_write(path: &Path, payload: &[u8], mode: u32) -> io::Result<()> {
         match OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(mode)
+            .mode(0o600)
             .open(&temporary)
         {
             Ok(file) => break (PendingFile(temporary), file),
@@ -140,6 +140,11 @@ pub fn atomic_write(path: &Path, payload: &[u8], mode: u32) -> io::Result<()> {
         }
     };
     file.write_all(payload)?;
+    // Apply the requested public read bits only to the completed file.
+    // The installed supervisor uses umask 077, including for the loader.
+    if mode != 0o600 {
+        file.set_permissions(fs::Permissions::from_mode(mode & 0o777))?;
+    }
     file.sync_all()?;
     fs::rename(&pending.0, path)?;
     #[cfg(test)]

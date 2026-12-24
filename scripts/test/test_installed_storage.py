@@ -1,5 +1,6 @@
 """Protocol checks only. No kernel attachments, block devices or real mounts."""
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,6 +17,26 @@ spec.loader.exec_module(storage)
 class InstalledStorage(unittest.TestCase):
     uuid = "e5b7c642-b362-4119-9802-ddbce87de001"
     pool = "l400_1234567890abcdef"
+
+    def test_receipt_requires_four_live_bindings_and_the_measured_artifact(self):
+        current = storage.instance(os.getpid())
+        self.assertEqual(current.split(":")[2], str(os.getpid()))
+        identities = ("loader", current, "runtime", "postgres")
+        workers = "L400-WORKERS-1 loader runtime\n"
+        digest = "b" * 64
+        report = dict.fromkeys(("loader_status_trusted", "loader_hooks_ok", "loader_policy_ok", "loader_catalog_ok",
+                                "loader_enforcement_ready", "phase3_enforcement_ready"), "yes")
+        report.update(job_cgroup_enforcement="active", loader_bpf_sha256=digest)
+        self.assertEqual(storage.receipt(10, digest, identities, workers, report),
+                         f"L400PLAT1 10 {digest} loader {current} runtime postgres\n".encode())
+        for key in report:
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                storage.receipt(10, digest, identities, workers, {**report, key: "no"})
+        for bad in (workers * 2, workers.replace("loader", "other"), workers.replace("runtime", "stale")):
+            with self.assertRaises(RuntimeError):
+                storage.receipt(10, digest, identities, bad, report)
+        with self.assertRaises(RuntimeError):
+            storage.receipt(10, digest, (*identities[:3], current), workers, report)
 
     def test_exact_pool_and_partition_required(self):
         record = f"l400-zfs-1 {self.pool} 123 {self.uuid}\n"
