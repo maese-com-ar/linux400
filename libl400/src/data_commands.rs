@@ -51,12 +51,17 @@ fn authorize(path: &Path, authority: L400Authority) -> Result<()> {
 }
 
 fn object_path(fields: &BTreeMap<String, String>, key: &str) -> Result<PathBuf> {
-    resolve_object_path(
+    let kind = if key == "DTAQ" { "*DTAQ" } else { "*FILE" };
+    crate::object::resolve_typed_object_path(
         &resolve_l400_root(),
         required(fields, key)?,
         fields.get("LIB").map(String::as_str),
+        kind,
     )
-    .map_err(invalid)
+    .map_err(|e| match e {
+        crate::object::ObjectError::NotFound(_) => error("CPF9801", "Object not found"),
+        other => invalid(other),
+    })
 }
 
 fn creation_target(path: &Path) -> Result<(&Path, &str)> {
@@ -721,7 +726,17 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
     }
     let fields = command_fields(command, raw)?;
     let queue = matches!(command, "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ");
-    let path = object_path(&fields, if queue { "DTAQ" } else { "FILE" })?;
+    let key = if queue { "DTAQ" } else { "FILE" };
+    let path = if matches!(command, "CRTDTAQ" | "CRTPF" | "CRTLF") {
+        resolve_object_path(
+            &resolve_l400_root(),
+            required(&fields, key)?,
+            fields.get("LIB").map(String::as_str),
+        )
+        .map_err(invalid)?
+    } else {
+        object_path(&fields, key)?
+    };
     match command {
         "CRTPF" => {
             let schema = schema(&fields)?;
@@ -741,10 +756,11 @@ pub fn execute(command: &str, raw: &str) -> Result<String> {
                     "Explicit LF key selection requires the transactional backend",
                 ));
             }
-            let source = resolve_object_path(
+            let source = crate::object::resolve_typed_object_path(
                 &resolve_l400_root(),
                 required(&fields, "SRCFILE")?,
                 fields.get("SRCLIB").map(String::as_str),
+                "*FILE",
             )
             .map_err(invalid)?;
             existing(&source, "*FILE", Some("PF"), L400Authority::Use)?;

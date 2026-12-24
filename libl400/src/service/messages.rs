@@ -137,7 +137,8 @@ impl Manager {
         let mut context = session.context.clone();
         context.identity = identity.clone();
         crate::context::with_context(&context, || {
-            let path = object::resolve_object_path(&context.root, spec, None).map_err(invalid)?;
+            let path = object::resolve_typed_object_path(&context.root, spec, None, "*MSGQ")
+                .map_err(invalid)?;
             let library = path.parent().ok_or_else(denied)?;
             let meta = std::fs::symlink_metadata(&path)?;
             use std::os::unix::fs::MetadataExt;

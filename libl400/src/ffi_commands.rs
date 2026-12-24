@@ -70,7 +70,13 @@ fn object_path_from_fields(
     raw: &str,
 ) -> Result<PathBuf, crate::object::ObjectError> {
     let object = field_or_raw(fields, &["OBJ", "FILE", "DTAQ"], raw);
-    crate::object::resolve_object_path(root, &object, fields.get("LIB").map(String::as_str))
+    let library = fields.get("LIB").map(String::as_str);
+    match fields.get("OBJTYPE").map(|v| v.trim().to_ascii_uppercase()) {
+        Some(kind) if kind != "*ALL" => {
+            crate::object::resolve_typed_object_path(root, &object, library, &kind)
+        }
+        _ => crate::object::resolve_object_path(root, &object, library),
+    }
 }
 
 fn objtype_matches(path: &Path, requested: Option<&String>) -> bool {
@@ -1842,15 +1848,18 @@ pub extern "C" fn l400_call(spec: *const c_char) {
         return;
     }
     let root = crate::object::resolve_l400_root();
-    let pgm_path =
-        match crate::object::resolve_object_path(&root, pgm, fields.get("LIB").map(String::as_str))
-        {
-            Ok(path) => path,
-            Err(error) => {
-                emit_status("CPF0001", None, &error.to_string());
-                return;
-            }
-        };
+    let pgm_path = match crate::object::resolve_typed_object_path(
+        &root,
+        pgm,
+        fields.get("LIB").map(String::as_str),
+        "*PGM",
+    ) {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0001", None, &error.to_string());
+            return;
+        }
+    };
     let library = pgm_path
         .parent()
         .and_then(|path| path.file_name())

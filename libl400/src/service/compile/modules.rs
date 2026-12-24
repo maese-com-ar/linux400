@@ -136,7 +136,8 @@ pub(super) fn capture(reference: String, allow_cobol: bool) -> io::Result<Snapsh
     let root = object::resolve_l400_root();
     let (library, _) = reference.split_once('/').unwrap();
     super::super::catalog::library_authority(library, L400Authority::Use).map_err(invalid)?;
-    let path = object::resolve_object_path(&root, &reference, None).map_err(invalid)?;
+    let path =
+        object::resolve_typed_object_path(&root, &reference, None, "*MODULE").map_err(invalid)?;
     if fs::symlink_metadata(
         path.parent()
             .ok_or_else(|| invalid("Missing module library"))?,

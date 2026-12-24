@@ -124,7 +124,8 @@ fn image(
     library: Option<&str>,
     retained: bool,
 ) -> io::Result<Arc<File>> {
-    let path = object::resolve_object_path(root, program, library).map_err(invalid)?;
+    let path =
+        object::resolve_typed_object_path(root, program, library, "*PGM").map_err(invalid)?;
     let parent = path
         .parent()
         .ok_or_else(|| invalid("Missing program library"))?;

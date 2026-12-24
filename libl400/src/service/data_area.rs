@@ -191,8 +191,12 @@ pub(super) fn execute(
         .ok_or_else(|| invalid("DTAARA is required"))?;
     let creating = command == "CRTDTAARA";
     let root = object::resolve_l400_root();
-    let path =
-        object::resolve_object_path(&root, spec, creating.then_some("*CURLIB")).map_err(invalid)?;
+    let path = if creating {
+        object::resolve_object_path(&root, spec, Some("*CURLIB"))
+    } else {
+        object::resolve_typed_object_path(&root, spec, None, "*DTAARA")
+    }
+    .map_err(invalid)?;
     if creating {
         library(&path, L400Authority::Change)?;
         let raw_length = fields

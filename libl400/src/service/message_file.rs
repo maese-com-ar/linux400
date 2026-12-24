@@ -168,8 +168,12 @@ pub(super) fn execute(
         .ok_or_else(|| invalid("MSGF is required"))?;
     let root = object::resolve_l400_root();
     let creating = command == "CRTMSGF";
-    let path =
-        object::resolve_object_path(&root, spec, creating.then_some("*CURLIB")).map_err(invalid)?;
+    let path = if creating {
+        object::resolve_object_path(&root, spec, Some("*CURLIB"))
+    } else {
+        object::resolve_typed_object_path(&root, spec, None, "*MSGF")
+    }
+    .map_err(invalid)?;
     if creating {
         library(&path, L400Authority::Change)?;
         let text = fields.get("TEXT").map(String::as_str).unwrap_or("");
@@ -290,7 +294,7 @@ pub(super) fn resolve(
 ) -> Result<(String, crate::messaging::Kind, String, u8)> {
     validate_id(message_id)?;
     let root = object::resolve_l400_root();
-    let path = object::resolve_object_path(&root, spec, None).map_err(invalid)?;
+    let path = object::resolve_typed_object_path(&root, spec, None, "*MSGF").map_err(invalid)?;
     library(&path, L400Authority::Use)?;
     let metadata = fs::symlink_metadata(&path)?;
     if !metadata.is_file()

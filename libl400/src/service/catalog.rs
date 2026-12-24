@@ -179,10 +179,20 @@ pub(crate) fn execute(
             return Err(error);
         }
         let path = object::resolve_library_path(&root, &library).map_err(failure)?;
-        let exists = path.join(&filter).exists()
-            || job
-                .as_ref()
-                .is_some_and(|job| job.contains_file(&library, &filter).unwrap_or(false));
+        // The first matching type wins even if hidden by its authority.
+        // Provider errors must never silently redirect a mutation.
+        let exists = if mutation {
+            let fs_type = object::existing_type(&path.join(&filter)).map_err(failure)?;
+            fs_type.is_some_and(|t| objtype == "*ALL" || t == objtype)
+                || (matches!(objtype, "*ALL" | "*FILE")
+                    && job
+                        .as_ref()
+                        .map(|db| db.contains_file(&library, &filter))
+                        .transpose()?
+                        .unwrap_or(false))
+        } else {
+            false
+        };
         if let Some(job) = job.as_deref_mut() {
             for row in job.catalog_rows(&library, &filter)? {
                 if matches(row[1].as_deref().unwrap_or_default(), &filter)
@@ -432,12 +442,38 @@ pub(crate) fn filesystem_authority(command: &str, raw: &str) -> Result<CommandOu
     }
     let spec = required(&fields, "OBJ")?;
     let objtype = required(&fields, "OBJTYPE")?;
+    // Never infer the target from the subset visible to the actor.
+    // A hidden first match still shadows later entries of that type.
+    let qualified = if objtype.eq_ignore_ascii_case("*LIB") {
+        let spec = spec.to_ascii_uppercase();
+        let name = spec.strip_prefix("QSYS/").unwrap_or(&spec);
+        object::validate_object_name(name).map_err(failure)?;
+        format!("QSYS/{name}")
+    } else {
+        let path = object::resolve_typed_object_path(
+            &object::resolve_l400_root(),
+            spec,
+            None,
+            &objtype.to_ascii_uppercase(),
+        )
+        .map_err(failure)?;
+        let library = path
+            .parent()
+            .and_then(std::path::Path::file_name)
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| invalid("Missing library"))?;
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| invalid("Missing object"))?;
+        format!("{library}/{name}")
+    };
     let description = execute(
         None,
         "DSPOBJD",
         &format!(
             "OBJ({}) OBJTYPE({})",
-            crate::cl::quote_value(spec),
+            crate::cl::quote_value(&qualified),
             crate::cl::quote_value(objtype)
         ),
     )?;

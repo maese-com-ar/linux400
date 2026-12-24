@@ -552,6 +552,60 @@ pub fn resolve_library_names(root: &Path, library: &str) -> Result<Vec<String>, 
     }
 }
 
+/// Look up an existing object by (library, name, type), never by authority.
+/// The caller must still authorize and validate the selected object. In
+/// particular a denied or damaged first match cannot fall through to a
+/// different library. Creation uses a separate destination resolver.
+pub(crate) fn resolve_typed_object_path(
+    root: &Path,
+    spec: &str,
+    library: Option<&str>,
+    kind: &str,
+) -> Result<PathBuf, ObjectError> {
+    if !validate_objtype(kind) {
+        return Err(ObjectError::InvalidType(kind.into()));
+    }
+    let (selector, name) = spec
+        .split_once('/')
+        .unwrap_or((library.unwrap_or("*LIBL"), spec));
+    let selector = selector.trim().to_ascii_uppercase();
+    if !matches!(selector.as_str(), "*LIBL" | "*CURLIB") {
+        validate_object_name(&selector)?;
+    }
+    let name = name.trim().to_ascii_uppercase();
+    validate_object_name(&name)?;
+    for lib in resolve_library_names(root, &selector)? {
+        let directory = resolve_library_path(root, &lib)?;
+        if existing_type(&directory.join(&name))?.as_deref() == Some(kind) {
+            return Ok(directory.join(name));
+        }
+    }
+    Err(ObjectError::NotFound(format!("{selector}/{name} {kind}")))
+}
+
+/// Absence is the only safe negative result for an untyped candidate.
+/// Broken links, missing attributes and unknown types are catalog errors.
+pub(crate) fn existing_type(path: &Path) -> Result<Option<String>, ObjectError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| ObjectError::InvalidLibrary(path.display().to_string()))?;
+    for candidate in [parent, path] {
+        let meta = match fs::symlink_metadata(candidate) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if meta.file_type().is_symlink() || (candidate == parent && !meta.is_dir()) {
+            return Err(ObjectError::InvalidName(candidate.display().to_string()));
+        }
+    }
+    let kind = get_objtype(path)?;
+    if !validate_objtype(&kind) {
+        return Err(ObjectError::InvalidType(kind));
+    }
+    Ok(Some(kind))
+}
+
 pub fn resolve_object_path(
     root: &Path,
     object_spec: &str,
@@ -767,6 +821,63 @@ mod tests {
 
     fn temp_root() -> TempDir {
         tempfile::tempdir().expect("No se pudo crear root temporal")
+    }
+
+    #[test]
+    fn typed_library_search_preserves_job_precedence_and_fails_on_corruption() {
+        let root = tempfile::tempdir().unwrap();
+        let job = crate::context::ExecutionContext {
+            identity: crate::auth::L400Identity::from_env(),
+            root: root.path().into(),
+            qtemp: root.path().join(".jobs/a/QTEMP"),
+            current_library: "A".into(),
+            library_list: vec!["QTEMP".into(), "B".into(), "C".into()],
+        };
+        crate::context::with_context(&job, || {
+            for lib in ["A", "QTEMP", "B", "C"] {
+                let folder = resolve_library_path(root.path(), lib).unwrap();
+                fs::create_dir_all(&folder).unwrap();
+                set_objtype(&folder, "*LIB").unwrap();
+                let path = folder.join("ITEM");
+                fs::write(&path, []).unwrap();
+                set_objtype(
+                    &path,
+                    match lib {
+                        "A" => "*DTAARA",
+                        "QTEMP" => "*MSGF",
+                        _ => "*PGM",
+                    },
+                )
+                .unwrap();
+            }
+            let lookup =
+                |name: &str, kind: &str| resolve_typed_object_path(root.path(), name, None, kind);
+            assert_eq!(
+                lookup("item", "*DTAARA").unwrap(),
+                root.path().join("A/ITEM")
+            );
+            assert_eq!(
+                lookup("*LIBL/item", "*MSGF").unwrap(),
+                job.qtemp.join("ITEM")
+            );
+            assert_eq!(lookup("ITEM", "*PGM").unwrap(), root.path().join("B/ITEM"));
+            assert_eq!(
+                lookup("C/ITEM", "*PGM").unwrap(),
+                root.path().join("C/ITEM")
+            );
+            for name in ["*CURLIB/ITEM", "A/ITEM", "*ALL/ITEM", "C/../ITEM", "/ITEM"] {
+                assert!(lookup(name, "*PGM").is_err(), "{name}");
+            }
+            assert!(lookup("ITEM", "*INVALID").is_err());
+            let earlier = root.path().join("B/ITEM");
+            xattr::remove(&earlier, crate::zfs::L400_OBJTYPE_ATTR).unwrap();
+            assert!(lookup("ITEM", "*PGM").is_err());
+            fs::remove_file(&earlier).unwrap();
+            std::os::unix::fs::symlink(root.path().join("A/ITEM"), &earlier).unwrap();
+            assert!(lookup("ITEM", "*PGM").is_err());
+            fs::remove_file(&earlier).unwrap();
+            assert_eq!(lookup("ITEM", "*PGM").unwrap(), root.path().join("C/ITEM"));
+        });
     }
 
     struct EnvGuard {

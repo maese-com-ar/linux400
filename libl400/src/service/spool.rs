@@ -166,7 +166,8 @@ impl Manager {
         let mut ctx = session.context.clone();
         ctx.identity = identity.clone();
         crate::context::with_context(&ctx, || {
-            let path = object::resolve_object_path(&self.root, spec, None).map_err(invalid)?;
+            let path = object::resolve_typed_object_path(&self.root, spec, None, "*OUTQ")
+                .map_err(invalid)?;
             let relative = path.strip_prefix(&self.root).map_err(invalid)?;
             if relative.components().count()!=2||relative.components().any(|c|!matches!(c,std::path::Component::Normal(n) if n.to_str().is_some_and(|n|object::validate_object_name(n).is_ok()))){return Err(denied());}
             let m = std::fs::symlink_metadata(&path)?;

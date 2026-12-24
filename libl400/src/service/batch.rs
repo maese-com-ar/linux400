@@ -1277,7 +1277,12 @@ impl Manager {
             }
             let (program, library, values) = super::call::parameters(&tokens[1..])?;
             let path = crate::context::with_context(&effective, || {
-                crate::object::resolve_object_path(&self.root, &program, library.as_deref())
+                crate::object::resolve_typed_object_path(
+                    &self.root,
+                    &program,
+                    library.as_deref(),
+                    "*PGM",
+                )
             })
             .map_err(invalid)?;
             if path.starts_with(&session.context.qtemp) {

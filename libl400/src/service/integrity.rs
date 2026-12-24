@@ -89,12 +89,19 @@ pub(crate) fn execute(mut job: Option<&mut dyn JobSession>, raw: &str) -> Result
         {
             path = root.join(name);
         }
-        let exists = path.symlink_metadata().is_ok();
+        let fs_type = object::existing_type(&path).map_err(failure)?;
+        let exists = fs_type.is_some();
         let pg = match job.as_ref() {
             Some(job) => job.contains_file(&library, name)?,
             None => false,
         };
         ensure(!(exists && pg), "Object exists in both storage catalogs")?;
+        if selector.eq_ignore_ascii_case("*LIBL")
+            && kind != "*ALL"
+            && ((pg && kind != "*FILE") || fs_type.as_ref().is_some_and(|seen| seen != &kind))
+        {
+            continue;
+        }
         if pg {
             ensure(
                 matches!(kind.as_str(), "*ALL" | "*FILE"),

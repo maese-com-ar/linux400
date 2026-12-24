@@ -101,7 +101,8 @@ impl Operations {
         }
         crate::context::with_context(&context, || {
             authenticated(&self.root, &identity)?;
-            let path = object::resolve_object_path(&self.root, spec, None).map_err(invalid)?;
+            let path = object::resolve_typed_object_path(&self.root, spec, None, "*MSGQ")
+                .map_err(invalid)?;
             let relative_path = path.strip_prefix(&self.root).map_err(invalid)?;
             if relative_path.components().count()!=2 || relative_path.components().any(|component|!matches!(component,std::path::Component::Normal(name) if name.to_str().is_some_and(|name|object::validate_object_name(name).is_ok()))) {return Err(invalid("Only permanent library MSGQ objects are supported"));}
             self.authorize(&path, &identity)?;

@@ -62,11 +62,12 @@ fn member_name(file: &Path, command: &str, requested: &str) -> Result<String> {
         .ok_or_else(|| invalid("Source file has no members"))
 }
 fn target(spec: &str, creating: bool) -> Result<PathBuf> {
-    object::resolve_object_path(
-        &object::resolve_l400_root(),
-        spec,
-        creating.then_some("*CURLIB"),
-    )
+    let root = object::resolve_l400_root();
+    if creating {
+        object::resolve_object_path(&root, spec, Some("*CURLIB"))
+    } else {
+        object::resolve_typed_object_path(&root, spec, None, "*FILE")
+    }
     .map_err(invalid)
 }
 fn library(path: &Path, authority: L400Authority) -> Result<()> {

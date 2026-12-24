@@ -171,7 +171,12 @@ fn select_inner(
         .try_read()
         .map_err(|_| invalid("CL selection catalog busy"))?;
     let path = crate::context::with_context(&session.context, || {
-        crate::object::resolve_object_path(&session.context.root, &name, lib.as_deref())
+        crate::object::resolve_typed_object_path(
+            &session.context.root,
+            &name,
+            lib.as_deref(),
+            "*PGM",
+        )
     })
     .map_err(invalid)?;
     let file = std::fs::OpenOptions::new()

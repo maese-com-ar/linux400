@@ -41,7 +41,7 @@ fn read_owned(
     let mut context = caller.clone();
     context.identity = identity;
     crate::context::with_context(&context, || {
-        let path = object::resolve_object_path(root, spec, None).map_err(invalid)?;
+        let path = object::resolve_typed_object_path(root, spec, None, "*FILE").map_err(invalid)?;
         let relative = path.strip_prefix(root).map_err(invalid)?;
         let library = path.parent().ok_or_else(denied)?;
         if relative.components().count() != 2

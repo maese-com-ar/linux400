@@ -10,6 +10,30 @@ Las bibliotecas se presentan como objetos `QSYS/biblioteca`. QTEMP se resuelve e
 
 Las pantallas de bibliotecas, objetos y detalle utilizan esta interfaz cuando se configura `L400_RUNTIME_SOCKET`. La pantalla de autoridades utiliza los comandos del [servicio de datos](D03-data-authorities.md). Un error del servicio se presenta al operador sin ejecutar una ruta directa alternativa.
 
+## Resolución por tipo y por trabajo
+
+El contexto del trabajo determina el orden de búsqueda. Para `*LIBL` se
+recorre primero la biblioteca actual y luego la lista sin repetirla.
+`*CURLIB` restringe la búsqueda a la actual. Una biblioteca calificada
+nunca se sustituye por otra. QTEMP se resuelve en el espacio de ese trabajo.
+
+La resolución de un objeto existente selecciona la primera coincidencia de
+nombre y tipo. Antes de usarla se aplican las autoridades del comando, de la
+biblioteca y del objeto. La denegación sobre esa coincidencia detiene la
+operación. Un enlace simbólico, tipo no reconocido, atributo ausente o error
+del proveedor tampoco autoriza continuar. La creación usa una ruta de
+destino separada. La ocupación de una misma ruta física por dos tipos sigue
+rechazada, incluida la colisión con un PF activo en el catálogo PostgreSQL.
+
+En `scripts/test/installed_catalog_probe.py`, TOPCAT contiene una cola TOTAL
+y MIDCAT y LOWCAT contienen áreas TOTAL. Dos perfiles usan distinto orden de
+búsqueda. Se cambia el texto, se verifica el catálogo y se otorga y revoca
+autoridad sin calificar el nombre con una biblioteca fija. El ensayo comprueba
+la selección por tipo, el evento de cambio de catálogo con `DSPAUD` y el
+código de error del llamador con `L400DSPSESSIONLOG`. El historial no incluye
+el valor del área. Los resultados observados por el trabajo y la confirmación
+de cambios persistentes se consultan por separado.
+
 ## Operaciones PF/LF
 
 ```text
