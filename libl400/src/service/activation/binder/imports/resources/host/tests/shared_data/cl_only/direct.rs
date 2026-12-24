@@ -330,8 +330,10 @@ fn private_broker_child_disconnect_during_partial_delivery_is_not_replayed() {
         .set_write_timeout(Some(std::time::Duration::from_millis(250)))
         .unwrap();
     broker.set_nonblocking(true).unwrap();
+    // The peer starts waiting before the CL program runs. The 250ms broker
+    // write deadline still governs delivery, independently of setup latency.
     child
-        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
         .unwrap();
     let reader = std::thread::spawn(move || {
         let mut header = [0; 4];
@@ -352,6 +354,9 @@ fn private_broker_child_disconnect_during_partial_delivery_is_not_replayed() {
         &mut job,
         &mut None,
     );
+    // Wake the peer promptly if the broker rejected the request before
+    // sending a frame. The partial-read assertions must still succeed.
+    let _ = broker.shutdown(std::net::Shutdown::Write);
     reader.join().unwrap();
     assert!(result.is_err());
     assert_ne!(
