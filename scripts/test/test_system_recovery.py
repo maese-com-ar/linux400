@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import uuid
 
+import recovery_reference as reference_run
 from test_ci_iso_install import Guest, catalog_guid, disk_only_arguments, installed_session
 from test_installed_kernel import SHIM, digest
 
@@ -51,11 +52,13 @@ def drive(name, path, label, ticket, readonly=False, raw=False):
             '-device', f'virtio-blk-pci,drive={name},serial={label}{ticket[:10]}']
 
 
-def transfer(iso, source, stage, accel, logs, pool):
+def transfer(iso, source, stage, accel, logs, pool, *, reference=False):
     from test_application_recovery import observe
     medium = stage / 'savefile.qcow2'
     destination = stage / 'restored.qcow2'
-    for path, size in ((medium, '6G'), (destination, '16G')):
+    disks = (reference_run.MEDIUM_GIB, reference_run.SYSTEM_GIB) if reference else (6, 16)
+    for path, gib in zip((medium, destination), disks):
+        size = f'{gib}G'
         subprocess.run(['qemu-img', 'create', '-q', '-f', 'qcow2', path, size], check=True, timeout=30)
     with (logs / 'extract.log').open('xb') as log:
         subprocess.run(['xorriso', '-osirrox', 'on', '-indev', iso, '-extract', '/boot/vmlinuz',
@@ -64,7 +67,9 @@ def transfer(iso, source, stage, accel, logs, pool):
     application = stage / 'orders.qcow2'
     subprocess.run(['qemu-img', 'convert', '-f', 'qcow2', '-O', 'qcow2', source, application],
                    check=True, timeout=300)
-    results = {'prepare': observe(stage, application, pool, accel, logs, 'prepare')}
+    results = {'prepare': observe(stage, application, pool, accel, logs, 'prepare', reference=reference)}
+    if reference:
+        reference_run.mark(logs, 'saving', application)
     # Preserve the throwaway recovery identity only across the two private
     # guests. It is never sent to serial output, a file path or an argument.
     with os.fdopen(os.memfd_create('test-transfer'), 'r+b') as transfer_disk:
@@ -90,6 +95,8 @@ def transfer(iso, source, stage, accel, logs, pool):
                     '-append', f'console=ttyS0,115200 quiet l400.rescue=1 rdinit=/probe/init panic=2 l400.test={ticket}']
             if accel == 'kvm':
                 argv += ['-cpu', 'host']
+            if reference:
+                reference_run.configure(argv, stage)
             log = logs / f'{phase}.log'
             with log.open('xb') as stream:
                 subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
@@ -101,13 +108,18 @@ def transfer(iso, source, stage, accel, logs, pool):
             if info['phase'] != phase or info['uuid'] != ticket:
                 raise ValueError('Unexpected recovery guest identity')
             results[phase] = info
+            if reference and saving:
+                # Only this private copy has the ORDAPP and 10 GiB PF. The
+                # original, unchanged install fixture is never a recovery input.
+                application.unlink()
+                reference_run.mark(logs, 'loss', application)
     for key in ['metadata', 'pin']:
         if results['save'][key] != results['restore'][key]:
             raise ValueError('System identity mismatch')
     return destination, results
 
 
-def exercise(iso, work, firmware, template, accel, password, report, observed, maintenance=False):
+def exercise(iso, work, firmware, template, accel, password, report, observed, maintenance=False, *, reference=False):
     from test_application_recovery import observe
     logs = work / 'recovery'
     logs.mkdir(mode=0o700)
@@ -116,7 +128,7 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, m
     with tempfile.TemporaryDirectory(dir=logs) as name:
         stage = Path(name)
         pool = report.get('catalog_pool_guid')
-        target, results = transfer(iso, original, stage, accel, logs, pool)
+        target, results = transfer(iso, original, stage, accel, logs, pool, reference=reference)
         if digest(original) != before:
             raise ValueError('Recovery changed the original disk')
         metadata = results['restore']['metadata']
@@ -129,6 +141,8 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, m
         argv[argv.index('-accel') + 1] = accel
         if accel == 'kvm':
             argv += ['-cpu', 'host']
+        if reference:
+            reference_run.configure(argv, stage)
         results['machine'] = str(uuid.uuid4())
         argv += ['-uuid', results['machine']]
         with Guest(argv, logs / 'recovered-boot.log', password) as restored:
@@ -137,10 +151,16 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, m
             if metadata['pool_guid'] and catalog_guid(restored.serial) != metadata['pool_guid']:
                 raise ValueError('Recovered session opened an unrelated ZFS pool')
         observed('Another VM with fresh UEFI variables booted the restored disk alone and read both records')
-        results['compare'] = observe(stage, target, pool, accel, logs, 'compare')
+        results['compare'] = observe(stage, target, pool, accel, logs, 'compare', reference=reference)
         if results['prepare']['digest'] != results['compare']['digest']:
             raise ValueError('Changed order, balance, journal, spool, data area or authority after recovery')
         observed('Recovered ORDAPP, exact stock and totals, journal, spool, accounts and selective restore match')
+        if reference:
+            reference_run.mark(logs, 'verified', stage / 'orders.qcow2')
+            events = [json.loads(line) for line in (logs / 'timing.log').read_bytes().splitlines()]
+            metrics = results['reference'] = reference_run.assessment(results, events)
+            observed(f"Verified 10 GiB and journal after media loss, RPO {metrics['rpo_us']/1e6:.3f} s, "
+                     f"RTO {metrics['rto_ns']/1e9:.3f} s")
         results['recovered_sha256'] = digest(target)
         if maintenance:
             from test_maintenance_ipl import exercise as patch_test

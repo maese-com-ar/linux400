@@ -156,10 +156,18 @@ def main():
             raise RuntimeError('Unexpected catalog identity')
     elif PROFILE != 'artifact_profile=degraded' or pool != '-':
         raise RuntimeError('Expected a persistent installed profile')
+    reference = 'l400.dr=reference' in Path('/proc/cmdline').read_text().split()
+    if reference and (phase == 'recheck' or os.cpu_count() != 4
+                      or int(Path('/sys/class/block/vda/size').read_text()) * 512 != 48 * 1024**3):
+        raise RuntimeError('Expected the isolated recovery reference machine')
     if phase == 'prepare':
         prepare()
     data = inspect_application()
-    print('L400-APP-OK ' + json.dumps(dict(uuid=ticket, phase=phase, digest=data, checks=CHECKS)))
+    result = dict(uuid=ticket, phase=phase, digest=data, checks=CHECKS)
+    if reference:
+        from installed_disaster_probe import dataset
+        result['dataset'] = dataset(phase == 'prepare')
+    print('L400-APP-OK ' + json.dumps(result))
 
 
 if __name__ == '__main__':

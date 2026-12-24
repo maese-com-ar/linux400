@@ -1,0 +1,82 @@
+"""Synthetic timings and recovery receipts. No host devices are touched."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from recovery_reference import assessment, configure, verify
+
+
+class ReferenceRecovery(unittest.TestCase):
+    def setUp(self):
+        sample = dict(bytes=10*1024**3, records=163840, journal=163840, database_bytes=11*1024**3,
+                      last_us=1_700_000_000_000_000, sha256='3'*64, memory_kib=8*1024**2-50000, cpu=4)
+        self.result = {phase: dict(dataset=sample.copy(), uuid=phase) for phase in ('prepare', 'compare')}
+        for phase in ('save', 'restore'):
+            self.result[phase] = dict(metadata=dict(disk_bytes=48*1024**3))
+        # Test both exact upper bounds and the first unit beyond each.
+        self.events = [dict(event=name, monotonic_ns=t*10**9, source_exists=(name == 'saving'),
+                            wall_us=sample['last_us'] + t*10**6)
+                       for name, t in [('saving', 5), ('loss', 900), ('verified', 4500)]]
+
+    def test_replay_requires_original_log_and_metrics(self):
+        self.result['reference'] = assessment(self.result, self.events)
+        self.assertEqual(900_000_000, self.result['reference']['rpo_us'])
+        self.assertEqual(3600_000_000_000, self.result['reference']['rto_ns'])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'timing.log'
+            path.write_text(''.join(json.dumps(row)+'\n' for row in self.events))
+            self.result['logs'] = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()}
+            verify(Path(tmp), self.result)
+            self.result['reference']['rpo_us'] -= 1
+            with self.assertRaises(ValueError):
+                verify(Path(tmp), self.result)
+            self.result['reference']['rpo_us'] += 1
+            path.write_bytes(b' ' + path.read_bytes())
+            with self.assertRaises(ValueError):
+                verify(Path(tmp), self.result)
+
+    def test_incomplete_machine_dataset_or_journal_is_refused(self):
+        for key, value in [('cpu', 2), ('memory_kib', 1024), ('bytes', 10**10), ('journal', 163839),
+                           ('records', 163841), ('database_bytes', 0), ('sha256', '4'*64), ('last_us', 1)]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                altered = copy.deepcopy(self.result)
+                altered['compare']['dataset'][key] = value
+                assessment(altered, self.events)
+
+    def test_elapsed_time_and_observed_medium_loss_are_mandatory(self):
+        for index, key, delta in [(1, 'wall_us', 1), (2, 'monotonic_ns', 1), (0, 'wall_us', -7_000_000),
+                                  (1, 'monotonic_ns', -3_000_000_000)]:
+            with self.subTest(index=index, key=key), self.assertRaises(ValueError):
+                altered = copy.deepcopy(self.events)
+                altered[index][key] += delta
+                assessment(self.result, altered)
+        self.events[1]['source_exists'] = True
+        with self.assertRaises(ValueError):
+            assessment(self.result, self.events)
+        with self.assertRaises(ValueError):
+            assessment(self.result, self.events[:1])
+
+    def test_reference_hardware_and_probe_flag_require_kvm(self):
+        argv = ['qemu-system-x86_64', '-accel', 'tcg', '-m', '2048', '-smp', '2', '-nic', 'none',
+                '-append', 'console=ttyS0 rdinit=/probe/init']
+        with self.assertRaises(ValueError):
+            configure(argv)
+        argv[2] = 'kvm'
+        configure(argv)
+        self.assertEqual(argv[3:9], ['-m', '8192', '-smp', '4', '-nic', 'none'])
+        self.assertEqual(argv[-1].split(), ['console=ttyS0', 'rdinit=/probe/init', 'l400.dr=reference'])
+
+    def test_lab_ram_rejects_a_shared_directory(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', L400_TEST_FILE_RAM='1'):
+            argv = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm', '-m', '2048', '-smp', '2']
+            valid = argv.copy()
+            configure(valid, Path(tmp))
+            self.assertIn('q35,memory-backend=drmem', valid)
+            self.assertTrue(valid[-1].endswith('mem-path=' + tmp))
+            Path(tmp).chmod(0o750)
+            with self.assertRaises(ValueError):
+                configure(argv, Path(tmp))

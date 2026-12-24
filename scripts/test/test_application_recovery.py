@@ -10,7 +10,7 @@ from test_installed_kernel import layer
 from test_system_recovery import drive
 
 
-def observe(stage, disk, pool, accel, logs, phase):
+def observe(stage, disk, pool, accel, logs, phase, *, reference=False):
     ticket = str(uuid.uuid4())
     initrd = stage / 'application-initrd'
     shutil.copyfile(stage / 'original', initrd)
@@ -24,14 +24,18 @@ def observe(stage, disk, pool, accel, logs, phase):
                        'rdinit=/probe/init lsm=landlock,lockdown,yama,integrity,apparmor,bpf panic=2']
     if accel == 'kvm':
         argv += ['-cpu', 'host']
+    if reference:
+        from recovery_reference import configure
+        configure(argv, stage)
     log = logs / f'application-{phase}.log'
     with log.open('xb') as output:
-        subprocess.run(argv, timeout=1200, stdin=subprocess.DEVNULL,
+        timeout = (7200 if phase == 'prepare' else 3600) if reference else 1200
+        subprocess.run(argv, timeout=timeout, stdin=subprocess.DEVNULL,
                        stdout=output, stderr=subprocess.STDOUT, check=True)
     text = log.read_text(errors='replace')
     if text.count('L400-APP-OK ') != 1 or 'L400-TEST-FAILED' in text:
         raise RuntimeError(f'Unverified application recovery. See {log}')
     info = json.loads(text.split('L400-APP-OK ')[1].splitlines()[0])
-    if info['phase'] != phase or info['uuid'] != ticket:
+    if info['phase'] != phase or info['uuid'] != ticket or ('dataset' in info) != reference:
         raise ValueError('Unexpected application guest')
     return info

@@ -158,6 +158,16 @@ mount_efi_partition() {
     prepare_mtools_efi_access
 }
 
+# PostgreSQL, its journal and the toolchain live on ROOT. Keep the old
+# footprint through 16 GiB, then split additional whole GiB between both
+# partitions. The remainder is available to the ZFS catalog.
+full_root_mib() {
+    local gib
+    gib=$(($1 / 1073741824))
+    [ "$gib" -gt 16 ] || gib=16
+    printf '%s\n' "$((6144 + (gib - 16) / 2 * 1024))"
+}
+
 partition_disk() {
     local disk="$1"
 
@@ -172,7 +182,7 @@ partition_disk() {
     local min_size_bytes=3221225472 layout='type=L, name="LINUX400-ROOT"'
     if [ "$FULL_STORAGE" = 1 ]; then
         min_size_bytes=8589934592
-        layout='size=6144MiB, type=L, name="LINUX400-ROOT"
+        layout="size=$(full_root_mib "${disk_size_bytes}")MiB, "'type=L, name="LINUX400-ROOT"
 type=6A898CC3-1DD2-11B2-99A6-080020736631, name="LINUX400-CATALOG"'
     fi
     if [ "${disk_size_bytes}" -lt "${min_size_bytes}" ]; then

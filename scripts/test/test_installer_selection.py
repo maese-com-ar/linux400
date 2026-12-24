@@ -11,6 +11,16 @@ FUNCTIONS = source[source.index('clear_screen()'):source.rindex('\nmain "$@"')]
 
 
 class InstallerSelectionTests(unittest.TestCase):
+    def test_full_layout_grows_database_and_catalog_on_new_installations(self):
+        script = (SCRIPT.parent / 'install_linux400.sh').read_text()
+        fn = script[script.index('full_root_mib()'):script.index('partition_disk()')]
+        for gib, root in [(8, 6), (16, 6), (17, 6), (18, 7), (48, 22), (1024, 510)]:
+            with self.subTest(gib=gib):
+                result = subprocess.run(['/bin/sh', '-eu', '-c', fn + '\nfull_root_mib "$1"',
+                                         'fixture', str(gib * 1024**3 + 1023**2)],
+                                        check=True, capture_output=True, text=True, timeout=5)
+                self.assertEqual(int(result.stdout), root * 1024)
+
     def select(self, input_text):
         fixture = FUNCTIONS + '''
 is_block_device() { [ "$1" = /dev/TESTONLY ]; }

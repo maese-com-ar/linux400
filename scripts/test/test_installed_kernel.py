@@ -53,7 +53,7 @@ def digest(path):
 def layer(directory, identifier, pool, scenario=None, *, capacity=None):
     probe = directory / "probe"
     probe.mkdir()
-    files = FILES + (["installed_backup_probe.py"] if scenario else [])
+    files = FILES + (["installed_backup_probe.py", "installed_disaster_probe.py"] if scenario else [])
     for name in files:
         shutil.copyfile(TESTS / name, probe / name)
     launch = LAUNCH.replace("installed_kernel_probe.py", "installed_backup_probe.py") if scenario else LAUNCH

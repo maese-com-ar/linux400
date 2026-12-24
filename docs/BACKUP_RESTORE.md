@@ -40,6 +40,47 @@ escritos antes de publicar las tablas GPT. El volumen se abre en sólo lectura
 sin reproducir su journal. La prueba aislada se activa con
 `test_ci_iso_install.py --system-recovery`.
 
+### Ensayo de pérdida del medio con 10 GiB
+
+Para una instalación nueva con ZFS el instalador deja 6 GiB para el sistema
+y PostgreSQL en discos de hasta 16 GiB. A partir de allí asigna 1 GiB más
+a la raíz por cada 2 GiB adicionales. El catálogo recibe el resto después
+de la EFI. Las particiones de equipos ya instalados se conservan.
+
+El siguiente ensayo usa sólo discos privados creados por QEMU con una ISO
+generada a partir del commit indicado. Ejecutar como usuario sin privilegios
+con KVM y al menos 40 GiB libres. Reservar espacio adicional para la memoria
+del invitado si se usa `L400_TEST_FILE_RAM=1` en un equipo de laboratorio.
+Esa opción usa archivos temporales privados para la memoria sintética.
+
+```sh
+python3 -B scripts/test/test_ci_iso_install.py --accel kvm --require-kernel \
+  --recovery-reference --iso "$ISO" --iso-sha256 "$SHA256" \
+  --source-commit "$COMMIT" --work-dir "$EVIDENCIA"
+```
+
+Para el perfil degradado se omite `--require-kernel`. Para reevaluar
+la evidencia se agrega `--verify-only` al mismo comando. La prueba normal
+de mantenimiento usa su propio disco de 16 GiB.
+
+Con 4 vCPU y 8 GiB, instalar en 48 GiB y comprobar dos IPL. En una copia
+de trabajo preparar ORDAPP y 163.840 registros de 65.536 bytes. Medir
+los bytes lógicos y el tamaño físico de la base por separado. Cotejar el
+contenido ordenado, cada imagen del diario y el último marcador confirmado.
+Guardar en un volumen independiente de 32 GiB. Después de apagar la máquina
+de rescate se elimina sólo la copia de trabajo que contenía los datos.
+El disco base sin ese conjunto se conserva y se comprueba su huella.
+
+La restauración recibe un disco en blanco y el volumen de copia en sólo
+lectura. La identidad de recuperación viaja en un dispositivo de memoria
+independiente. El RPO se estima desde la marca UTC escrita dentro de la
+última transacción hasta la pérdida observada del medio. El RTO utiliza
+reloj monotónico desde la pérdida hasta la comprobación de aplicación y
+datos tras el IPL independiente. Se exigen como máximo 900 y 3.600 segundos,
+respectivamente. El registro de tiempos se coteja con los relojes originales
+y los resultados de ambos sistemas. Esta medición acota una copia en frío.
+No demuestra una periodicidad operativa de respaldo bajo carga continua.
+
 Para restauraciones lógicas ver [PostgreSQL](architecture/D04C-postgresql-backup.md),
 [spool](architecture/D05AS-quiescent-spool-backup.md),
 [colas](architecture/D05AY-quiescent-dtaq-backup.md) y

@@ -90,14 +90,19 @@ def application_evidence(root, receipt, phase):
     return item['digest']
 
 
-def verify_recovery(work, report):
+def verify_recovery(work, report, require_reference=False):
     root = work / 'recovery'
     receipt = report['recovery']
     if (application_evidence(root, receipt, 'prepare') != application_evidence(root, receipt, 'compare')
             or not re.fullmatch('[a-f0-9]{64}', receipt['recovered_sha256'])):
         raise ValueError('Changed recovered application')
     operator = Path(__file__).with_name('system_image_probe.py')
-    if hashlib.sha256(operator.read_bytes()).hexdigest() != receipt['operator_sha256']:
+    # Previously recorded 16 GiB tests used the original fixed-geometry probe.
+    reference = require_reference or 'reference' in receipt or 'dataset' in receipt['prepare']
+    operators = {hashlib.sha256(operator.read_bytes()).hexdigest()}
+    if not reference and receipt['save']['metadata']['disk_bytes'] == 16 * 1024**3:
+        operators.add('774c64827b4586d0d0d319e26b6d0be4a75b22959acb4fdd7e8621cc06420145')
+    if receipt['operator_sha256'] not in operators:
         raise ValueError('Recovery operator changed since the test')
     with (work / 'guest.qcow2').open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != receipt['original_sha256']:
@@ -128,6 +133,9 @@ def verify_recovery(work, report):
             or not re.fullmatch('[0-9a-f]{64}', receipt['save']['pin'])
             or receipt['save']['metadata']['pool_guid'] != report.get('catalog_pool_guid')):
         raise ValueError('Restored system does not match the source')
+    if reference or receipt['save']['metadata']['disk_bytes'] != 16 * 1024**3:
+        from recovery_reference import verify
+        verify(root, receipt)
 
 
 def ptf_screen_visible(serial, active, level=None):
@@ -196,7 +204,8 @@ def verify_maintenance(work, report):
 
 
 def verify_receipt(work, iso, digest, commit, require_kernel=False, require_terminals=False,
-                   require_recovery=False, require_maintenance=False, require_console=False):
+                   require_recovery=False, require_maintenance=False, require_console=False,
+                   require_reference=False):
     report = json.loads((work / 'summary.json').read_text())
     if (report.get('status') != 'passed'
             or report.get('iso_path') != str(iso)
@@ -219,8 +228,8 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
     if require_console or 'console' in report:
         from installed_console_probe import verify
         verify(work, report)
-    if require_recovery or 'recovery' in report:
-        verify_recovery(work, report)
+    if require_recovery or require_reference or 'recovery' in report:
+        verify_recovery(work, report, require_reference)
     if require_maintenance or 'maintenance' in report:
         verify_maintenance(work, report)
 
@@ -380,6 +389,8 @@ def main():
                         help='Install and operate ORDAPP via the product console on a private snapshot')
     parser.add_argument('--system-recovery', action='store_true',
                         help='Verify encrypted offline transfer and an independent restored disk boot')
+    parser.add_argument('--recovery-reference', action='store_true',
+                        help='Run the N06 KVM reference on a private 48 GiB disk with 10 GiB of PF data')
     parser.add_argument('--maintenance', action='store_true',
                         help='Require a signed PTF, power interruption, deferred IPL and verified rollback')
     parser.add_argument('--iso', type=Path, required=True)
@@ -391,6 +402,10 @@ def main():
     parser.add_argument('--source-commit', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--firmware-dir', type=Path, default=Path('/usr/share/OVMF'))
     args = parser.parse_args()
+    if args.recovery_reference:
+        args.system_recovery = True
+        if not args.verify_only and (args.accel != 'kvm' or os.geteuid() == 0 or args.maintenance):
+            parser.error('Use unprivileged --accel kvm and run the 16 GiB maintenance test separately')
     if not re.fullmatch(r'[a-f0-9]{40}', args.source_commit or ''):
         parser.error('Exact 40-hex source commit required')
     if not re.fullmatch(r'[a-f0-9]{64}', args.iso_sha256):
@@ -399,7 +414,8 @@ def main():
     verify_digest(iso, args.iso_sha256)
     if args.verify_only:
         verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit, args.require_kernel,
-                       args.terminal_pair, args.system_recovery, args.maintenance, args.order_console)
+                       args.terminal_pair, args.system_recovery, args.maintenance, args.order_console,
+                       args.recovery_reference)
         return
     firmware = args.firmware_dir.resolve() / 'OVMF_CODE_4M.fd'
     template = args.firmware_dir.resolve() / 'OVMF_VARS_4M.fd'
@@ -435,12 +451,21 @@ def main():
 
     resources = ExitStack()
     try:
-        subprocess.run(['qemu-img', 'create', '-f', 'qcow2', str(disk), '16G'],
+        size = '16G'
+        if args.recovery_reference:
+            from recovery_reference import SYSTEM_GIB, configure
+            if shutil.disk_usage(work).free < 40 * 1024**3:
+                raise ValueError('Reference recovery needs at least 40 GiB of free scratch space')
+            size = f'{SYSTEM_GIB}G'
+        subprocess.run(['qemu-img', 'create', '-f', 'qcow2', str(disk), size],
                        check=True, timeout=15, capture_output=True)
         install = install_arguments(iso, firmware, variables, disk)
         disk_only = disk_only_arguments(iso, firmware, variables, disk)
         for command in (install, disk_only):
             command[command.index('-accel') + 1] = args.accel
+            if args.recovery_reference:
+                configure(command, work)
+                evidence['reference_ram'] = 'file' if '-object' in command else 'anonymous'
             if args.accel == 'kvm':
                 command += ['-cpu', 'host']
         pair = None
@@ -454,8 +479,8 @@ def main():
             guest.send(b'\x1b[B\x1b[B\r')
             guest.see('disk selection', lambda text: 'Linux/400 Installation Manager' in text
                       and 'Ingrese el disco destino' in text
-                      and bool(re.search(r'(?m)^/dev/vda\s+16G\b', text)))
-            observed('Installer displayed the new 16G virtio guest disk')
+                      and bool(re.search(rf'(?m)^/dev/vda\s+{size}\b', text)))
+            observed(f'Installer displayed the new {size} virtio guest disk')
             guest.send(b'/dev/vda\r')
             guest.see('explicit destructive-action confirmation',
                       lambda text: 'Destino seleccionado: /dev/vda' in text
@@ -517,8 +542,9 @@ def main():
         if args.system_recovery:
             from test_system_recovery import exercise as restore_system
             evidence['recovery'] = restore_system(iso, work, firmware, template, args.accel, password,
-                                                  evidence, observed, args.maintenance)
-            verify_recovery(work, evidence)
+                                                  evidence, observed, args.maintenance,
+                                                  reference=args.recovery_reference)
+            verify_recovery(work, evidence, args.recovery_reference)
         elif args.maintenance:
             from test_maintenance_ipl import exercise as test_patch
             evidence['maintenance'] = test_patch(iso, work, firmware, template, args.accel, password, evidence, observed)

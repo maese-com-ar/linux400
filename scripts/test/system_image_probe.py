@@ -18,7 +18,9 @@ def check_fixture(ticket, phase):
             and set(os.listdir('/sys/class/net')) == {'lo'}
             and f'l400.test={ticket}' in Path('/proc/cmdline').read_text().split()
             and phase in ('save', 'restore'), 'Wrong recovery test environment')
-    for device, label, size in [(SYSTEM, phase, 16 * 1024**3), (MEDIUM, 'savefile', 6 * 1024**3),
+    reference = 'l400.dr=reference' in Path('/proc/cmdline').read_text().split()
+    disk, medium = (48, 32) if reference else (16, 6)
+    for device, label, size in [(SYSTEM, phase, disk * 1024**3), (MEDIUM, 'savefile', medium * 1024**3),
                                 (MEMORY, 'memory', 1024**2)]:
         require(recovery.geometry(device) == (size, 512)
                 and (Path('/sys/class/block') / device.name / 'serial').read_text().strip() == label + ticket[:10],
