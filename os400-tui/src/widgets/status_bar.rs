@@ -27,11 +27,7 @@ impl StatusBar {
         let state = self.session.snapshot();
 
         let mode = current_mode();
-        let mode_label = match mode {
-            SystemMode::Full => "FULL",
-            SystemMode::Degraded => "DEGRADED",
-            SystemMode::Dev => "DEV",
-        };
+        let mode_label = mode.label();
 
         let mode = format!("{mode_label:>8}");
         let message = state.last_message.as_deref().unwrap_or("");
@@ -56,10 +52,21 @@ pub enum SystemMode {
     Dev,
 }
 
-/// Read the current system mode from loader status or environment.
+impl SystemMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Full => "FULL",
+            Self::Degraded => "DEGRADED",
+            Self::Dev => "DEV",
+        }
+    }
+}
+
+/// An installed system without a trusted loader is operating degraded.
 pub fn current_mode() -> SystemMode {
     match read_loader_status() {
         Ok(status) => mode_from_status(&status),
+        Err(_) if std::path::Path::new("/etc/l400/installed").exists() => SystemMode::Degraded,
         Err(_) => SystemMode::Dev,
     }
 }

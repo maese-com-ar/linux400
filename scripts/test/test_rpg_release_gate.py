@@ -29,6 +29,44 @@ def messages(event):
 
 
 class ReleaseGateContracts(unittest.TestCase):
+    def test_split_cargo_release_uses_one_optimized_instance_and_its_hash(self):
+        digest = "abcdef0123456789"
+        path = f"/build/release/build/pkg/{digest}/out/libprobe-{digest}.rlib"
+        host = json.dumps(cargo_event(path="/build/release/libprobe.rlib", opt="0")) + "\n"
+        result = REL.artifact(host + messages(cargo_event(path=path)), "probe", ".rlib")
+        self.assertEqual(result[0], Path(path))
+        for wrong in [path.replace(digest, "0" * 16, 1), path.replace("out/", "../out/"),
+                      path.replace("release/", "debug/"), path.lstrip("/")]:
+            with self.subTest(path=wrong), self.assertRaises(ValueError):
+                REL.artifact(messages(cargo_event(path=wrong)), "probe", ".rlib")
+        with self.assertRaises(ValueError):
+            REL.artifact(json.dumps(cargo_event(path=path)) + "\n" + messages(cargo_event(path=path)),
+                         "probe", ".rlib")
+
+    def test_runtime_graph_snapshot_rejects_escapes_links_and_basename_collisions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            target = root / "cargo"
+            target.mkdir()
+            first = target / "libone.rlib"
+            first.write_bytes(b"first")
+            second = target / "another" / first.name
+            second.parent.mkdir()
+            second.write_bytes(b"second")
+            outside = root / "outside.so"
+            outside.write_bytes(b"outside")
+            link = target / "linked.rlib"
+            link.symlink_to(first)
+            indirect = target / "indirect"
+            indirect.symlink_to(second.parent)
+            host = cargo_event("l400_rpg_frontend", str(target / "host.rlib"), opt="0")
+            prefix = json.dumps(host) + "\n" + json.dumps(cargo_event(path=str(first))) + "\n"
+            REL.dependencies(prefix + messages(cargo_event(path=str(first))), target, root / "snapshot")
+            self.assertEqual((root / "snapshot" / first.name).read_bytes(), b"first")
+            for i, invalid in enumerate([second, outside, link, target / ".." / outside.name, indirect / first.name]):
+                with self.subTest(path=invalid), self.assertRaises(ValueError):
+                    REL.dependencies(prefix + messages(cargo_event(path=str(invalid))), target, root / str(i))
+
     def test_native_alpine_targets_keep_their_exact_identity(self):
         for arch in ('x86_64', 'aarch64'):
             self.assertEqual(REL.TARGETS[f"{arch}-alpine-linux-musl"], f"/lib/ld-musl-{arch}.so.1")

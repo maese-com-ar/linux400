@@ -22,6 +22,18 @@ pub struct SessionContext {
     require_runtime: bool,
 }
 
+fn present_sql_result(command: &str, response: &mut l400::service::Response) {
+    // The SQL client also exposes a text rendering for non-table consumers.
+    // The terminal displays the actual cells below the status line.
+    if response.succeeded()
+        && matches!(command.to_ascii_uppercase().as_str(), "RUNSQL" | "STRSQL")
+        && !response.tables.is_empty()
+        && response.message.contains('\n')
+    {
+        response.message = "Query completed".into();
+    }
+}
+
 impl SessionContext {
     pub fn new(job_id: u64) -> Self {
         Self::from_environment(job_id, Path::new("/etc/l400/installed"))
@@ -166,11 +178,12 @@ impl SessionContext {
             .runtime
             .as_ref()
             .ok_or("Runtime service is not configured")?;
-        let response = runtime
+        let mut response = runtime
             .lock()
             .map_err(|_| "Runtime connection unavailable")?
             .structured(command, arguments)
             .map_err(|e| e.to_string())?;
+        present_sql_result(command, &mut response);
         {
             let mut state = self
                 .inner
@@ -474,6 +487,27 @@ impl SessionContext {
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn sql_table_is_presented_once_and_diagnostics_survive() {
+        let mut response = l400::service::Response {
+            version: l400::service::PROTOCOL_VERSION,
+            code: "CPF0000".into(),
+            message: "val\nSATURN\n1 row(s)\n".into(),
+            session: None,
+            tables: vec![l400::service::ResultTable {
+                columns: vec!["val".into()],
+                rows: vec![vec![Some("SATURN".into())]],
+            }],
+        };
+        present_sql_result("runsql", &mut response);
+        assert_eq!(response.message, "Query completed");
+        assert_eq!(response.tables[0].display(), "val\nSATURN");
+        response.code = "CPF0001".into();
+        response.message = "SQLSTATE 42501\nPermission denied".into();
+        present_sql_result("STRSQL", &mut response);
+        assert_eq!(response.message, "SQLSTATE 42501\nPermission denied");
+    }
 
     struct EnvGuard {
         key: &'static str,

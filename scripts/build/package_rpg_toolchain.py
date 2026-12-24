@@ -218,7 +218,11 @@ def build(args, report, inspect=None):
             relative(path.name)
             data = read_regular(path)
             h = digest(data)
-            if h in primary_hashes:
+            # Rustc also resolves the runtime's transitive reference to the
+            # frontend in -L dependency. Keep its exact hashed artifact there
+            # even though the explicit --extern path has the same bytes.
+            if h in primary_hashes and not (h == expected["frontend"] and
+                    re.fullmatch(r"libl400_rpg_frontend-[a-f0-9]{16}\.rlib", path.name)):
                 continue
             name = "deps/" + path.name
             if name in dependencies:

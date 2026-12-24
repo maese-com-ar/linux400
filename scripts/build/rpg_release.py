@@ -80,7 +80,8 @@ def artifact(messages, name, suffix):
     events = [json.loads(line) for line in messages.splitlines() if line.strip()]
     if not events or events[-1].get("reason") != "build-finished" or events[-1].get("success") is not True:
         raise ValueError("Missing successful Cargo build-finished event")
-    selected = [e for e in events if e.get("reason") == "compiler-artifact" and e.get("target", {}).get("name") == name]
+    selected = [e for e in events if e.get("reason") == "compiler-artifact" and e.get("target", {}).get("name") == name
+                and e.get("profile", {}).get("opt_level") == "3"]
     if len(selected) != 1:
         raise ValueError(f"Expected one Cargo artifact event: {name}")
     event = selected[0]
@@ -93,9 +94,42 @@ def artifact(messages, name, suffix):
     path = Path(paths[0])
     dependency = (suffix == ".rlib" and path.parent.name == "deps" and path.parent.parent.name == "release"
                   and re.fullmatch(rf"lib{re.escape(name)}-[0-9a-f]{{16}}\.rlib", path.name))
-    if path.parent.name != "release" and not dependency:
+    # Cargo 1.100 partitions the build directory by package and crate hash.
+    split = (suffix == ".rlib" and path.parent.name == "out" and len(path.parents) >= 5
+             and path.parents[3].name == "build" and path.parents[4].name == "release"
+             and re.fullmatch(r"[a-f0-9]{16}", path.parents[1].name)
+             and path.name == f"lib{name}-{path.parents[1].name}.rlib")
+    if (not path.is_absolute() or ".." in path.parts or
+            (path.parent.name != "release" and not dependency and not split)):
         raise ValueError("Expected a release artifact from Cargo")
     return path, profile
+
+
+def dependencies(messages, target, destination):
+    """Snapshot the exact runtime graph, never an ambient Cargo deps directory."""
+    target = target.resolve(strict=True)
+    destination.mkdir()
+    for event in map(json.loads, messages.splitlines()):
+        if event.get("reason") != "compiler-artifact":
+            continue
+        if (event["target"]["name"] == "l400_rpg_frontend"
+                and event["profile"]["opt_level"] != "3"):
+            continue  # build.rs also uses a separate, host-only frontend
+        for name in event["filenames"]:
+            path = Path(name)
+            if path.suffix not in (".so", ".rlib"):
+                continue
+            if not path.is_relative_to(target) or path.resolve(strict=True) != path:
+                raise ValueError("Cargo dependency outside this build")
+            PKG.relative(path.name)
+            data = PKG.read_regular(path)
+            output = destination / path.name
+            if output.exists():
+                if PKG.read_regular(output) != data:
+                    raise ValueError("Conflicting Cargo dependency basename")
+            else:
+                PKG.new_file(output, data, 0o755 if path.suffix == ".so" else 0o644)
+    return destination
 
 
 def source_inputs(source):
@@ -132,7 +166,9 @@ def build(args, report):
     environment.update(RUSTC=str(rustc), CARGO_TARGET_DIR=str(destination / "cargo"), CARGO_INCREMENTAL="0", RUSTFLAGS="-C debuginfo=0")
     common = [str(cargo), "build", "--locked", "--offline", "--release", "--message-format=json-render-diagnostics",
               "--config", 'profile.release.panic="abort"']
-    builds = [("runtime", ["-p", "l400", "--lib"]), ("frontend", ["-p", "l400-rpg-frontend", "--lib"]),
+    # The optimized frontend in this invocation has the runtime's exact type
+    # identity. A separate frontend-only resolution can produce a different ABI.
+    builds = [("runtime", ["-p", "l400", "--lib"]),
               ("producer", ["--manifest-path", "source_tools/Cargo.toml", "--lib", "--bin", "rpg400c"])]
     artifacts, logs = {}, {}
     for role, options in builds:
@@ -146,11 +182,17 @@ def build(args, report):
         if result.returncode:
             raise ValueError(f"Offline native-musl Cargo build failed: {role}; see {error}")
         raw = PKG.read_regular(log, 16 * 1024**2)
-        path, profile = artifact(raw.decode(), name, suffix)
-        if not path.resolve().is_relative_to((destination / "cargo").resolve()):
-            raise ValueError("Cargo artifact escaped the new build target")
-        artifacts[role] = {"path": str(path), "sha256": sha(path), "bytes": path.stat().st_size, "cargo_profile": profile}
-        logs[log_name] = {"sha256": PKG.digest(raw), "bytes": len(raw)}
+        for component in (["runtime", "frontend"] if role == "runtime" else ["producer"]):
+            evidence, name, suffix = PROFILES[component]
+            if component == "frontend":
+                PKG.new_file(destination / evidence, raw)
+            path, profile = artifact(raw.decode(), name, suffix)
+            if not path.is_relative_to((destination / "cargo").resolve()) or path.resolve(strict=True) != path:
+                raise ValueError("Cargo artifact escaped the new build target")
+            artifacts[component] = {"path": str(path), "sha256": sha(path), "bytes": path.stat().st_size, "cargo_profile": profile}
+            logs[evidence] = {"sha256": PKG.digest(raw), "bytes": len(raw)}
+        if role == "runtime":
+            deps = dependencies(raw.decode(), destination / "cargo", destination / "dependencies")
     inspector = lambda p, t: abi(p, t, readelf, report["commands"])
     producer_abi = inspector(Path(artifacts["producer"]["path"]), args.target)
     pins = {role: item["sha256"] for role, item in artifacts.items()}
@@ -158,8 +200,8 @@ def build(args, report):
     PKG.new_file(destination / "pins.json", PKG.canonical(pins))
     options = argparse.Namespace(destination=destination / "package", expected=destination / "pins.json",
         producer=artifacts["producer"]["path"], frontend_rlib=artifacts["frontend"]["path"],
-        runtime_rlib=artifacts["runtime"]["path"], frontend_dependencies=destination / "cargo/release/deps",
-        runtime_dependencies=destination / "cargo/release/deps", rustc=str(rustc), source_commit=commit, target=args.target,
+        runtime_rlib=artifacts["runtime"]["path"], frontend_dependencies=deps,
+        runtime_dependencies=deps, rustc=str(rustc), source_commit=commit, target=args.target,
         free_source=source / "rpg_frontend/examples/compiler_invoice.rpgle",
         column_source=source / "rpg_frontend/native_example/fixtures/column_control.rpgle")
     # The package contract names this primary pin frontend/runtime/producer.

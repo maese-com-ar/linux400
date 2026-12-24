@@ -30,7 +30,9 @@ echo "$image" > "$OUTPUT_DIR/alpine-builder.txt"
 
 # Keep /build temporary in the disposable container. The two trees are exported
 # through stdout. The kernel packages never run initramfs or bootloader triggers.
-docker run --pull=never --rm -i --network none --pids-limit 256 \
+# The chroot intentionally has no /proc. Bound subprocess descriptor scans
+# even on hosts whose default per-process limit is in the billions.
+docker run --pull=never --rm -i --network none --pids-limit 256 --ulimit nofile=4096:4096 \
     -v "$L400_SRC_DIR/scripts:/src/scripts:ro" -v "$L400_SRC_DIR/examples:/src/examples:ro" \
     -v "$L400_APK_CACHE:/cache:ro" \
     -v "$OUTPUT_DIR/$MINIROOT:/build/$MINIROOT:ro" -v "$USERSPACE_DIR:/build/userspace:ro" \
@@ -45,7 +47,7 @@ mkdir kernel
 tar xf alpine-minirootfs-*.tar.gz -C kernel
 cp /etc/apk/repositories kernel/etc/apk/repositories
 apk --root /build/kernel --no-network --no-scripts add linux-virt zfs-virt busybox-static >&2
-tar cf - rootfs-build kernel/boot kernel/lib/modules kernel/bin/busybox.static
+tar --exclude='rootfs-build/dev/*' -cf - rootfs-build kernel/boot kernel/lib/modules kernel/bin/busybox.static
 INSIDE
 
 export KERNEL_MODULE_ROOT="$OUTPUT_DIR/kernel"

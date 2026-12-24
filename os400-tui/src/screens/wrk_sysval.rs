@@ -103,6 +103,11 @@ impl WrkSysVal {
             return;
         };
         self.editing = false;
+        if !selected.editable {
+            self.edit_buffer.clear();
+            self.status = format!("{} is display-only.", selected.name);
+            return;
+        }
         let new_value = self.edit_buffer.trim().to_string();
         self.edit_buffer.clear();
         let mut overrides = read_overrides(&self.store_path);
@@ -242,7 +247,9 @@ fn load_system_values(path: &Path) -> Vec<SysVal> {
     default_values()
         .into_iter()
         .map(|mut value| {
-            if let Some(saved) = overrides.get(&value.name) {
+            if value.editable
+                && let Some(saved) = overrides.get(&value.name)
+            {
                 value.value.clone_from(saved);
             }
             value
@@ -260,8 +267,8 @@ fn default_values() -> Vec<SysVal> {
         },
         SysVal {
             name: "QMODE".to_string(),
-            value: "DEV".to_string(),
-            editable: true,
+            value: crate::widgets::status_bar::current_mode().label().into(),
+            editable: false,
             description: "Runtime profile: DEV, DEGRADED or FULL.".to_string(),
         },
         SysVal {
@@ -313,9 +320,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn changes_editable_system_value() {
+    fn stored_overrides_cannot_claim_a_different_enforcement_mode() {
         let temp = tempfile::tempdir().expect("tempdir");
         let store = temp.path().join("sysvals.env");
+        std::fs::write(&store, "QMODE=FORGED\n").unwrap();
         let mut screen = WrkSysVal::with_store(store.clone());
         let idx = screen
             .values
@@ -326,19 +334,37 @@ mod tests {
             screen.table.select_next();
         }
         screen.begin_change();
+        assert!(!screen.editing);
+        assert_eq!(
+            screen.values[idx].value,
+            crate::widgets::status_bar::current_mode().label()
+        );
         screen.edit_buffer = "FULL".to_string();
         screen.finish_change();
+        assert_eq!(std::fs::read_to_string(store).unwrap(), "QMODE=FORGED\n");
+    }
 
+    #[test]
+    fn changes_editable_system_value() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = temp.path().join("sysvals.env");
+        let mut screen = WrkSysVal::with_store(store.clone());
+        let idx = screen
+            .values
+            .iter()
+            .position(|v| v.name == "QAUTOCFG")
+            .unwrap();
+        for _ in 0..idx {
+            screen.table.select_next();
+        }
+        screen.begin_change();
+        screen.edit_buffer = "0".into();
+        screen.finish_change();
         assert!(
             std::fs::read_to_string(store)
-                .expect("store")
-                .contains("QMODE=FULL")
+                .unwrap()
+                .contains("QAUTOCFG=0")
         );
-        assert!(
-            screen
-                .values
-                .iter()
-                .any(|value| value.name == "QMODE" && value.value == "FULL")
-        );
+        assert_eq!(screen.values[idx].value, "0");
     }
 }

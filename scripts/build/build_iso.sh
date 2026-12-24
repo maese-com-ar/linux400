@@ -150,8 +150,21 @@ stage_tree() {
     cp "${INITRAMFS_IMG}" "${BOOT_DIR}/initramfs.img"
 
     echo ">> Generando squashfs live..."
-    mksquashfs "${ROOTFS_DIR}" "${SQUASHFS_IMG}" -noappend -comp "${SQUASHFS_COMPRESSION:-xz}" \
-        -processors "${SQUASHFS_PROCESSORS:-2}" -all-root >/dev/null
+    local compression="${SQUASHFS_COMPRESSION:-xz}" options=()
+    if [[ $compression == zstd ]]; then options+=(-Xcompression-level 6); fi
+    (
+        local helper="$ROOTFS_DIR/bin/bbsuid"
+        # Alpine ships an execute-only BusyBox helper. Permit reading this
+        # staged file for packing, preserving mode 4111 in both trees.
+        if [[ -e "$helper" && ! -r "$helper" ]]; then
+            [[ ! -L $helper && -f $helper && $(stat -c %a "$helper") == 4111 ]] || exit 1
+            trap 'chmod 4111 "$helper"' EXIT
+            chmod 0500 "$helper"
+            options+=(-p 'bin/bbsuid m 4111 0 0')
+        fi
+        mksquashfs "$ROOTFS_DIR" "$SQUASHFS_IMG" -exit-on-error -noappend -comp "$compression" \
+            -processors "${SQUASHFS_PROCESSORS:-2}" -all-root "${options[@]}" >/dev/null
+    )
 }
 
 write_grub_cfg() {
