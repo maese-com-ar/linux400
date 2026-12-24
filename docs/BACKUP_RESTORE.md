@@ -1,4 +1,55 @@
-# Linux/400 Phase 4: Backup, Restore e Integridad - *SAVF Option
+# Copia y recuperación de Linux/400
+
+## Disco completo desde la consola de rescate
+
+Esta operación trabaja sin red y con los servicios detenidos. La copia contiene
+todo el disco GPT creado por el instalador, incluida la partición EFI, el
+sistema ext4, el clúster PostgreSQL 19, el catálogo y, cuando corresponde, la
+partición ZFS. Incluye claves de equipo y bloques libres. Tratar la copia y la
+identidad privada como material confidencial. Conservarlas por separado.
+
+1. Preparar en un equipo de confianza una identidad de recuperación con
+   `age-keygen` 1.4.0. Conservar la clave privada fuera del servidor. Para
+   guardar sólo se precisa la clave pública `age1pq1…`. Preparar un volumen
+   ext4 independiente con etiqueta `L400SAVE`, espacio suficiente y directorio
+   raíz de UID 0 sin escritura de grupo u otros. Usar un volumen por generación.
+2. Apagar con `PWRDWNSYS`. Iniciar el medio de confianza en modo de rescate y
+   elegir la opción 4. Confirmar disco y volumen por su tamaño y nombre en la
+   lista. `SAVSYS` exige PostgreSQL detenido y, en full, el pool exportado.
+   Conserva `linux400.savsys.age` sin reemplazar una copia anterior. Registrar
+   la huella SHA-256 mostrada en un registro de confianza separado.
+3. Con `VERIFICAR`, introducir la huella y la línea privada
+   `AGE-SECRET-KEY-PQ-1…` cuando la consola oculte la entrada. Esta operación
+   lee la copia completa sin necesitar disco de destino.
+4. Desconectar el disco de origen. En la máquina de recuperación, arrancar el
+   mismo medio de rescate, conectar el volumen y seleccionar `RSTSYS`. Se
+   requiere un disco nuevo, completamente a cero, de igual tamaño y sector.
+   Revisar el inventario antes de confirmar. No se borra el disco de destino.
+   Si se interrumpe la escritura, retirar el disco parcial y usar otro vacío.
+5. Tras una lectura de control satisfactoria, desconectar el volumen e iniciar
+   sólo el disco recuperado. Verificar el IPL, los usuarios, el catálogo, los
+   trabajos pendientes y los datos SQL. La réplica conserva UID, GUID e
+   identidades del original. Nunca usar simultáneamente ambas instalaciones.
+
+El formato v1 cifra mediante age un encabezado canónico, bloques de hasta
+4 MiB comprimidos con zlib o marcados como cero y un SHA-256 del inventario y
+contenido original. Límite de disco de 16 TiB con sectores de 512 o 4096 bytes.
+La restauración comprueba la huella, autentica y recorre todo el contenido antes
+de escribir. Repite la lectura autenticada, sincroniza y coteja los datos
+escritos antes de publicar las tablas GPT. El volumen se abre en sólo lectura
+sin reproducir su journal. La prueba aislada se activa con
+`test_ci_iso_install.py --system-recovery`.
+
+Para restauraciones lógicas ver [PostgreSQL](architecture/D04C-postgresql-backup.md),
+[spool](architecture/D05AS-quiescent-spool-backup.md),
+[colas](architecture/D05AY-quiescent-dtaq-backup.md) y
+[mensajes](architecture/D05BC-quiescent-message-backup.md).
+
+## Referencia histórica de Phase 4 y *SAVF
+
+Los ejemplos que siguen describen el prototipo. No acreditan que cada comando
+esté habilitado en el servicio autenticado. La recuperación de disco anterior
+no requiere cuenta de nube.
 
 ## Overview
 

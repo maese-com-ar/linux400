@@ -86,7 +86,7 @@ if [[ "${RUN_RC_GATE}" == "1" ]]; then
         L400_RC_SOURCE_COMMIT="${source_commit}" \
         RUN_BUILD_USERSPACE=0 RUN_E2E_INSTALL=1 \
         "${L400_SRC_DIR}/scripts/test/test_release_rc.sh"
-    python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" --verify-only --terminal-pair \
+    python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" --verify-only --terminal-pair --system-recovery \
         --iso "${ISO_PATH}" --iso-sha256 "${iso_hash}" --source-commit "${source_commit}" \
         --work-dir "${EVIDENCE_DIR}/install-qemu"
     if [[ "$ARTIFACT_PROFILE" == full ]]; then

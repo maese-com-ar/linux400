@@ -41,6 +41,10 @@ imágenes por digest y los paquetes estables de la distribución.
   herramientas, origen y destino coincidan. Se probó también con 18.7.
   Las imágenes de ensayos están identificadas en
   `scripts/test/fixture_images.py` y `scripts/test/test_private_pg_lifetime.sh`.
+- La recuperación usa [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0)
+  y `age-keygen` del mismo [paquete estable de Alpine](https://pkgs.alpinelinux.org/package/v3.25/community/x86_64/age).
+  Se verificaron el paquete con el índice firmado, la versión del ejecutable y
+  el cifrado y descifrado con una identidad de prueba en el entorno de rescate.
 - [OpenSSH 10.6_p2-r0](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/openssh)
   coincide con el paquete del índice firmado de Alpine v3.25, comprobado el
   24 de diciembre. El [perfil de terminal](architecture/ssh-terminal-entry.md)

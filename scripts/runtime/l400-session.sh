@@ -126,7 +126,7 @@ case "${boot_mode}" in
         echo "  1) Montar /l400"
         echo "  2) Support report"
         echo "  3) Upgrade check"
-        echo "  4) Restore from backup"
+        echo "  4) Guardar, verificar o restaurar el sistema"
         echo "  5) Shell"
         echo ""
         printf "Seleccione una opción [1-5]: "
@@ -172,16 +172,10 @@ case "${boot_mode}" in
                 exec "${fallback_shell}"
                 ;;
             4)
-                echo "Restore from backup..."
-                if [ -x /usr/local/bin/l400-restore ]; then
-                    /usr/local/bin/l400-restore
-                else
-                    echo "l400-restore no disponible."
-                    echo "Puede restaurar manualmente desde /var/backups/l400/"
-                fi
+                /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_recovery.py || true
                 echo "Presione Enter para continuar..."
                 read -r
-                exec "${fallback_shell}"
+                exec /usr/local/bin/l400-session
                 ;;
             5|*)
                 exec "${fallback_shell}"

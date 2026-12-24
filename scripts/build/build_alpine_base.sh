@@ -217,6 +217,7 @@ maybe_install_extra_packages() {
         bash
         openssh
         openssl
+        age
         attr
         tzdata
         util-linux

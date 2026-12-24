@@ -224,7 +224,8 @@ if [[ $3 == status ]]; then
 fi
 echo """ + "a" * 40 + "\n")
         git.chmod(0o755)
-        for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py", "test_installed_kernel.py"):
+        for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py", "test_installed_kernel.py",
+                       "system_image_probe.py"):
             shutil.copyfile(Path(__file__).with_name(script), source / "scripts/test" / script)
         gate = source / "scripts/test/test_release_rc.sh"
         gate.write_text(r'''#!/bin/bash
@@ -244,8 +245,8 @@ if [[ "$L400_RELEASE_GATE" == all ]]; then
  "serial_sha256":{"install.log":"$sum","installed-boot.log":"$sum","installed-reopen.log":"$sum"},
  "completed_stages":["install","create","retrieve"]}
 EOF
-    python3 - "$evidence" <<'CLIENT'
-import hashlib, json, os, sys
+    python3 - "$evidence" "$(dirname "$0")/system_image_probe.py" <<'CLIENT'
+import hashlib, json, os, sys, uuid
 from pathlib import Path
 directory = Path(sys.argv[1])
 receipt = directory / 'summary.json'
@@ -268,12 +269,29 @@ for index, stage in enumerate(['create', 'retrieve']):
                       f'PASS help, return, SESSION, signoff {name}'])
     record(f'ssh-{stage}.log', '\n'.join(lines + ['L400-SSH-OK ' + json.dumps(data), '']))
     sessions[stage] = dict(data, server_key_hash=hashlib.sha256(key.encode()).hexdigest())
+logs = directory / 'recovery'
+logs.mkdir()
+(directory / 'guest.qcow2').write_bytes(b'fixture')
+helper = Path(sys.argv[2])
+restore = report['recovery'] = dict(machine=str(uuid.uuid4()), original_sha256=hashlib.sha256(b'fixture').hexdigest(),
+                                    operator_sha256=hashlib.sha256(helper.read_bytes()).hexdigest())
+checks = dict(save='PASS encrypted SAVSYS after a clean database checkpoint\n',
+              restore='PASS mismatched pin and incorrect identity rejected before any target write\n'
+                      'PASS RSTSYS on a blank disk with both partition tables verified\n')
+for phase in ['save', 'restore']:
+    entry = restore[phase] = dict(uuid=str(uuid.uuid4()), phase=phase, metadata=dict(pool_guid=None), pin='b' * 64)
+    (logs / f'{phase}.log').write_text(checks[phase] + 'L400-IMAGE-OK ' + json.dumps(entry) + '\n')
+(logs / 'recovered-boot.log').write_text('AABBCCDDEEFF 001122334455\n')
+restore['logs'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in logs.glob('*.log')}
 receipt.write_text(json.dumps(report, separators=(',', ':')) + '\n')
 CLIENT
     case "${FAKE_DEFECT:-}" in
         missing-ssh) rm "$evidence/ssh-create.log" ;;
         changed-ssh) echo altered >> "$evidence/ssh-retrieve.log" ;;
         wrong-key) sed -i 's/"server_key_hash":"/"server_key_hash":"0/' "$evidence/summary.json" ;;
+        lost-recovery) rm "$evidence/recovery/restore.log" ;;
+        changed-disk) echo altered >> "$evidence/guest.qcow2" ;;
+        changed-recovery) echo altered >> "$evidence/recovery/recovered-boot.log" ;;
         missing) rm "$evidence/summary.json" ;;
         interrupted) sed -i 's/,"retrieve"//' "$evidence/summary.json" ;;
         altered) echo changed >> "$L400_RC_ISO_PATH" ;;
@@ -368,7 +386,8 @@ exit "${FAKE_GATE_STATUS:-0}"
 
     def test_altered_iso_or_incomplete_install_receipt_never_qualifies(self):
         for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
-                       "duplicate-marker", "wrong-report", "missing-ssh", "changed-ssh", "wrong-key", "reused-job"):
+                       "duplicate-marker", "wrong-report", "missing-ssh", "changed-ssh", "wrong-key", "reused-job",
+                       "lost-recovery", "changed-disk", "changed-recovery"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 result = self.run_wrapper(self.environment(root, FAKE_DEFECT=defect))

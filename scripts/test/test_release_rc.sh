@@ -105,7 +105,7 @@ run_dev_fast() (
         L400_TEST_CARGO="$(rustup which cargo 2>/dev/null || command -v cargo)" \
         python3 -B -m unittest test_command_schema test_dependency_version_audit \
             test_installer_selection test_installer_credentials test_installer_external_opt_in \
-            test_installed_runtime test_installed_storage test_installed_access test_ssh_terminal_entry \
+            test_installed_runtime test_installed_storage test_installed_access test_system_image test_ssh_terminal_entry \
             test_alpine_build_inputs test_live_demo \
             test_ci_iso_boot_protocol test_ci_iso_install_protocol \
             test_rpg_release_gate test_rpg_toolchain_package
@@ -159,7 +159,7 @@ run_install_qemu() {
             requirements+=(--require-kernel)
         fi
         if [[ "$L400_RELEASE_GATE" == all ]]; then
-            requirements+=(--terminal-pair)
+            requirements+=(--terminal-pair --system-recovery)
         fi
         echo "=== Offline UEFI install and runtime persistence in ${L400_RC_EVIDENCE_DIR}/install-qemu ==="
         python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" \

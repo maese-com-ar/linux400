@@ -14,6 +14,7 @@ import select
 import shutil
 import subprocess
 import time
+import uuid
 
 from test_ci_iso_boot import guest_arguments, stage_visible, visible_text
 
@@ -66,7 +67,44 @@ def verify_terminals(work, report):
             seen.add(job)
 
 
-def verify_receipt(work, iso, digest, commit, require_kernel=False, require_terminals=False):
+def verify_recovery(work, report):
+    root = work / 'recovery'
+    receipt = report['recovery']
+    operator = Path(__file__).with_name('system_image_probe.py')
+    if hashlib.sha256(operator.read_bytes()).hexdigest() != receipt['operator_sha256']:
+        raise ValueError('Recovery operator changed since the test')
+    with (work / 'guest.qcow2').open('rb') as source:
+        if hashlib.file_digest(source, 'sha256').hexdigest() != receipt['original_sha256']:
+            raise ValueError('Source disk changed since recovery')
+    if len({uuid.UUID(value) for value in (receipt['save']['uuid'], receipt['restore']['uuid'],
+                                          receipt['machine'])}) != 3:
+        raise ValueError('Use separate rescue and restored machines')
+    labels = {'save': ['PASS encrypted SAVSYS after a clean database checkpoint'],
+              'restore': ['PASS mismatched pin and incorrect identity rejected before any target write',
+                          'PASS RSTSYS on a blank disk with both partition tables verified']}
+    for name in ['save.log', 'restore.log', 'recovered-boot.log']:
+        data = (root / name).read_bytes()
+        text = data.decode(errors='replace').replace('\r', '')
+        if not data or hashlib.sha256(data).hexdigest() != receipt['logs'][name] or 'L400-IMAGE-FAIL' in text:
+            raise ValueError('Missing or changed rescue evidence')
+        if name == 'recovered-boot.log':
+            if (report['dtaara_marker'] not in text or report['sql_marker'] not in text
+                    or (report.get('catalog_pool_guid') and catalog_guid(text) != report['catalog_pool_guid'])):
+                raise ValueError('Missing recovered object, SQL row or catalog')
+            continue
+        phase = name.split('.')[0]
+        if (text.count('L400-IMAGE-OK ') != 1 or receipt[phase]['phase'] != phase
+                or any(item not in text.splitlines() for item in labels[phase])
+                or json.loads(text.split('L400-IMAGE-OK ')[1].splitlines()[0]) != receipt[phase]):
+            raise ValueError('Missing rescue operation')
+    if (receipt['save']['metadata'] != receipt['restore']['metadata']
+            or receipt['save']['pin'] != receipt['restore']['pin']
+            or not re.fullmatch('[0-9a-f]{64}', receipt['save']['pin'])
+            or receipt['save']['metadata']['pool_guid'] != report.get('catalog_pool_guid')):
+        raise ValueError('Restored system does not match the source')
+
+
+def verify_receipt(work, iso, digest, commit, require_kernel=False, require_terminals=False, require_recovery=False):
     report = json.loads((work / 'summary.json').read_text())
     if (report.get('status') != 'passed'
             or report.get('iso_path') != str(iso)
@@ -86,6 +124,8 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
                 raise ValueError("Installed ZFS pool identity changed")
     if require_terminals or 'terminal_sessions' in report:
         verify_terminals(work, report)
+    if require_recovery or 'recovery' in report:
+        verify_recovery(work, report)
 
 
 def install_arguments(iso, firmware, variables, disk):
@@ -234,6 +274,8 @@ def main():
     parser.add_argument('--accel', choices=('tcg', 'kvm'), default='tcg')
     parser.add_argument('--terminal-pair', action='store_true',
                         help='Two simultaneous SSH sessions from another isolated QEMU guest')
+    parser.add_argument('--system-recovery', action='store_true',
+                        help='Verify encrypted offline transfer and an independent restored disk boot')
     parser.add_argument('--iso', type=Path, required=True)
     parser.add_argument('--iso-sha256', required=True)
     parser.add_argument('--verify-only', action='store_true', help='Recheck existing evidence without booting')
@@ -250,7 +292,8 @@ def main():
     iso = args.iso.resolve(strict=True)
     verify_digest(iso, args.iso_sha256)
     if args.verify_only:
-        verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit, args.require_kernel, args.terminal_pair)
+        verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit, args.require_kernel,
+                       args.terminal_pair, args.system_recovery)
         return
     firmware = args.firmware_dir.resolve() / 'OVMF_CODE_4M.fd'
     template = args.firmware_dir.resolve() / 'OVMF_VARS_4M.fd'
@@ -359,6 +402,10 @@ def main():
                         raise ValueError("ZFS pool changed across installed boots")
                     observed('Bound ZFS catalog, xattr=sa, 13 LSM hooks, BTF and cgroup2 controllers')
             evidence['completed_stages'].append(stage)
+        if args.system_recovery:
+            from test_system_recovery import exercise as restore_system
+            evidence['recovery'] = restore_system(iso, work, firmware, template, args.accel, password, evidence, observed)
+            verify_recovery(work, evidence)
         verify_digest(iso, args.iso_sha256)
         evidence['serial_sha256'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                      for p in work.glob('*.log')}
