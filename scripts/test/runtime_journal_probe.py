@@ -1,5 +1,4 @@
 """Actual PostgreSQL journal observations; not receiver/replay acceptance."""
-from test_runtime_database import wait_until
 
 
 def inspect(session, file="QGPL/JRNOBS", *options):
@@ -8,7 +7,7 @@ def inspect(session, file="QGPL/JRNOBS", *options):
     return entries, dict(zip(page["columns"], page["rows"][0]))
 
 
-def exercise(owner, connect, admin, check):
+def exercise(owner, connect, admin, check, disconnect_retaining_role):
     owner.call("CRTPF", "FILE(QGPL/JRNOBS)")
     owner.call("CRTPF", "FILE(QGPL/JRNOTHER)")
     owner.call("CRTLF", "FILE(QGPL/JRNLF)", "SRCFILE(QGPL/JRNOBS)", "KEY(KEY)")
@@ -56,20 +55,22 @@ def exercise(owner, connect, admin, check):
     fast_sequence = int(visible[-1][0])
     check("journal observes later committed allocation while earlier transaction remains open", visible[:-1] == baseline and visible[-1][4] == "FAST" and fast_sequence > slow_sequence > rollback_sequence)
     slow.call("COMMIT")
-    slow.close()
-    fast.close()
+    slow_role = disconnect_retaining_role(slow)
+    fast_role = disconnect_retaining_role(fast)
     all_rows = inspect(owner)[0]["rows"]
     check("journal rescan includes late commit at earlier allocated sequence", [int(r[0]) for r in all_rows[-2:]], [slow_sequence, fast_sequence])
     check("journal forward allocation filter deliberately is not a commit watermark", inspect(owner, "QGPL/JRNOBS", f"FROMSEQ({fast_sequence + 1})")[0]["rows"], [])
-    wait_until(lambda: admin(f"SELECT count(*) FROM pg_roles WHERE rolname LIKE '%{slow.info['job_id']}'") == "0", "journal writer role cleanup")
-    check("journal retains exact stored actor after its temporary SQL role is dropped", slow.info["job_id"] in all_rows[-2][7])
+    check("journal actors match both retained roles after their backends exit",
+          [row[7] for row in all_rows[-2:]], [slow_role, fast_role])
     check("ordinary job SQL journal visibility remains restricted to its actor", owner.call("STRSQL", "SELECT count(*)::text FROM l400_catalog.journal", structured=True)["tables"][0]["rows"][0][0], "4")
 
     sequence, original_actor = all_rows[0][0], all_rows[0][7]
     try:
         admin(f"UPDATE l400_catalog.journal SET actor=repeat('x',1000000) WHERE sequence={sequence}")
         rejected = owner.call("L400DSPJRN", "FILE(QGPL/JRNOBS)", succeeds=False)
-        check("journal corrupt oversized metadata fails instead of leaking or truncating", "Invalid journal metadata: actor" in rejected["message"])
+        check("journal corrupt oversized metadata fails instead of leaking or truncating",
+              rejected["code"] == "CPF0001" and not rejected.get("tables")
+              and rejected["message"] == "I/O operation failed: Invalid journal metadata text")
     finally:
         admin(f"UPDATE l400_catalog.journal SET actor='{original_actor}' WHERE sequence={sequence}")
     check("journal read-only observation preserves all committed rows", inspect(owner)[0]["rows"], all_rows)
@@ -82,7 +83,7 @@ def exercise(owner, connect, admin, check):
 
 
 def verify_reopened(session, rows, check):
-    check("journal metadata survives runtime restart with original dropped actor roles", inspect(session)[0]["rows"], rows)
+    check("journal metadata survives runtime restart with original actor roles", inspect(session)[0]["rows"], rows)
     check("fresh job SQL does not inherit previous journal actor visibility", session.call("STRSQL", "SELECT count(*)::text FROM l400_catalog.journal", structured=True)["tables"][0]["rows"][0][0], "0")
 
 

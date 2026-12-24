@@ -14,6 +14,7 @@ pub(super) enum Access {
     Recovery,
     Catalog,
     Authority,
+    Queue,
 }
 
 pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> Option<Access> {
@@ -27,7 +28,18 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => Authority,
         name if super::catalog::autl::handles(name) => Authority,
         "CRTLIB" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ" | "CRTDTAQ" | "SNDDTAQ"
-        | "RCVDTAQ" | "DSPDTAQ" | "L400DSPJRN" | "L400JRNRCV" => Catalog,
+        | "RCVDTAQ" | "DSPDTAQ" => Catalog,
+        // These observers deliberately use a committed read-only snapshot.
+        // Do not end the original job's transaction to inspect the journal.
+        "L400DSPJRN" => Inspect,
+        "L400JRNRCV" => {
+            let fields = crate::cl::parse_fields(&args.join(" ")).ok()?;
+            match fields.get("OP")?.as_str() {
+                "LIST" | "HISTORY" => Inspect,
+                "CREATE" | "DELETE" => Catalog,
+                _ => return None,
+            }
+        }
         name if super::data_area::handles(name) => Catalog,
         "L400SRC" => {
             let fields = crate::cl::parse_fields(&args.join(" ")).ok()?;
@@ -39,6 +51,10 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         }
         // The PF overload goes through the existing SQL data facade.
         "ADDPFM" if source_addpfm => Publish,
+        // Queue creation and dispatch controls use the catalog and
+        // scheduler stores. They never access the parked connection.
+        "WRKOUTQ" => Inspect,
+        "CRTOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" => Queue,
         "CHGSYSVAL" => SystemValue,
         name if super::data_area::backup::commands::handles(name) => Recovery,
         "L400OPS" if super::operations::inspect(args) => Inspect,
@@ -69,6 +85,8 @@ impl Access {
                 "Operator changes require an idle SQL job. Review COMMIT or ROLLBACK first."
             } else if matches!(self, Self::Authority | Self::Catalog) {
                 "Catalog and authority requests require an idle SQL job. Review COMMIT or ROLLBACK first."
+            } else if self == Self::Queue {
+                "Queue changes require an idle SQL job. Review COMMIT or ROLLBACK first."
             } else if self == Self::Recovery {
                 "Selective backup requires an idle SQL job. Review COMMIT or ROLLBACK first."
             } else if self == Self::SystemValue {
@@ -91,6 +109,10 @@ impl Access {
             Self::Authority | Self::Catalog => Response::status(
                 "CPF9898",
                 "Job validation failed. Check object and authority changes before retrying.",
+            ),
+            Self::Queue => Response::status(
+                "CPF9898",
+                "Job validation failed. Review the queue and dispatch state before retrying.",
             ),
             Self::Recovery => Response::status(
                 "CPF9898",
@@ -125,10 +147,38 @@ mod tests {
         for name in ["GRTOBJAUT", "DSPOBJAUT", "CRTAUTL", "CHGAUTLE", "DSPAUTL"] {
             assert_eq!(classify(name, &[], false), Some(Authority));
         }
-        for name in ["DLTOBJ", "CRTDTAQ", "CHGDTAARA", "L400JRNRCV"] {
+        assert_eq!(classify("L400DSPJRN", &[], false), Some(Inspect));
+        for (arg, expected) in [
+            ("OP(LIST)", Some(Inspect)),
+            ("OP(HISTORY)", Some(Inspect)),
+            ("OP(CREATE)", Some(Catalog)),
+            ("OP(DELETE)", Some(Catalog)),
+            ("OP(LIST) OP(DELETE)", None),
+            ("OP(CREATE) RCV('OP(LIST)')", Some(Catalog)),
+            ("RCV('OP(HISTORY)')", None),
+        ] {
+            assert_eq!(classify("L400JRNRCV", &[arg.into()], false), expected);
+        }
+        for name in ["DLTOBJ", "CRTDTAQ", "CHGDTAARA"] {
             assert_eq!(classify(name, &[], false), Some(Catalog));
         }
-        for name in ["SBMJOB", "CHGJOB", "ENDJOB", "CRTPF", "ADDPFM", "L400SRC"] {
+        assert_eq!(classify("WRKOUTQ", &[], false), Some(Inspect));
+        for name in [
+            "CRTOUTQ", "HLDOUTQ", "RLSOUTQ", "HLDJOBQ", "RLSJOBQ", "CHGJOBQ",
+        ] {
+            assert_eq!(classify(name, &[], false), Some(Queue));
+        }
+        for name in [
+            "SBMJOB",
+            "CHGJOB",
+            "ENDJOB",
+            "CRTPF",
+            "ADDPFM",
+            "L400SRC",
+            "DLTOUTQ",
+            "L400RNMOUTQ",
+            "STRPRTWTR",
+        ] {
             assert_eq!(classify(name, &[], false), None);
         }
         assert_eq!(classify("ADDPFM", &[], true), Some(Publish));

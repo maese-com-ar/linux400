@@ -29,7 +29,22 @@ def role_matrix(admin, worker, peer, target, uid, check):
     job = ['OBJ(QSYS/QBATCH)', 'OBJTYPE(*JOBQ)', 'USER(TEMPONE)']
     out = ['OBJ(QGPL/OPRPRT)', 'OBJTYPE(*OUTQ)', 'USER(TEMPONE)']
     queue = 'OUTQ(QGPL/OPRPRT)'
+    admin.call('STRCMTCTL')
+    for name, item in [('CRTOUTQ', queue), ('HLDJOBQ', 'JOBQ(QBATCH)')]:
+        reject = admin.call(name, item, succeeds=False)
+        if 'idle SQL job' not in reject['message']:
+            raise AssertionError('Expected the original transaction to prevent queue changes')
+    admin.call('ROLLBACK')
     admin.call('CRTOUTQ', queue)
+    admin.call('HLDOUTQ', queue)
+    admin.call('RLSOUTQ', queue)
+    admin.call('HLDJOBQ', 'JOBQ(QBATCH)')
+    admin.call('RLSJOBQ', 'JOBQ(QBATCH)')
+    admin.call('STRCMTCTL')
+    admin.call('HLDOUTQ', queue, succeeds=False)
+    admin.call('COMMIT')
+    check('queue controls preserve the original SQL job and require completed transactions',
+          admin.call('SESSION')['session']['job_id'] == admin.info['job_id'])
     admin.call('GRTOBJAUT', *job, 'AUT(*CHANGE)')
     admin.call('GRTOBJAUT', *out, 'AUT(*CHANGE)')
     save = 'SAVF(PRFAREA)'
@@ -201,10 +216,7 @@ def retry_enrollment(runtime, terminal, check):
         admin.call('ROLLBACK')
         check('profile changes need the right admin, current UID, terminal, state and idle job',
               not profiles.locked('tempone'))
-        # Queue creation uses a fresh administrative job, separate from
-        # the earlier application whose SQL transaction was rolled back.
-        with closing(terminal()) as controls:
-            role_matrix(controls, worker, peer, target, uid, check)
+        role_matrix(admin, worker, peer, target, uid, check)
         admin.call('CHGUSRPRF', *disable)
         worker.call('SESSION')
         worker.call('DSPAUD', 'SCOPE(*CATALOG)', 'USER(*ALL)', succeeds=False)

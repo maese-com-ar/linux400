@@ -156,6 +156,14 @@ DSPOBJAUT OBJ(VENTAS/CAB) OBJTYPE(*FILE)
 Podés hacerlo en el mismo trabajo que usaste para SQL. Si la transacción
 sigue abierta, revisá los cambios y decidí si corresponde `COMMIT` o
 `ROLLBACK` antes de administrar objetos, colas y autorizaciones.
+`CRTOUTQ`, `HLDOUTQ`, `RLSOUTQ`, `HLDJOBQ`, `RLSJOBQ` y `CHGJOBQ`
+se aplican fuera de la transacción SQL. Si falla la verificación posterior
+al cambio, comprobá el estado de la cola antes de repetirlo.
+
+Para consultar el journal durante una transacción usá `L400DSPJRN` o
+`L400JRNRCV` con `OP(LIST)` u `OP(HISTORY)`. Esas consultas sólo ven
+cambios confirmados. La creación y la eliminación de un receptor requieren
+que primero termines la transacción.
 
 Antes de reducir permisos, coordiná con el operador. El servicio cerrará
 las sesiones SQL afectadas y se perderán sus cambios sin confirmar.

@@ -2419,6 +2419,11 @@ fn execute_request_inner(
                     kernel_guard,
                 )
             });
+        if let Some(access) = extra
+            && let Err(error) = resources.check_parked_job(session)
+        {
+            return access.after_failure(error);
+        }
         if parked_spool && let Err(error) = resources.check_parked_job(session) {
             return Response::status(
                 "CPF9898",
@@ -2506,10 +2511,10 @@ fn execute_request_inner(
                 .ok_or_else(|| io::Error::other("Scheduler is not configured"))
                 .and_then(|owner| owner.command(session, &request))
         })();
-        if extra.is_some()
+        if let Some(access) = extra
             && let Err(error) = resources.check_parked_job(session)
         {
-            return Response::status("CPF0001", error);
+            return access.after_failure(error);
         }
         let response = Response {
             session: Some(session.info()),

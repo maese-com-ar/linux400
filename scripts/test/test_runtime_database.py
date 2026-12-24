@@ -208,6 +208,7 @@ def main():
             session.close()
             wait_until(lambda: admin(active) == "0", "disconnected job backend exit")
             check("backend exit preserves the job role", admin(f"SELECT oid FROM pg_roles WHERE rolname={role}"), role_oid)
+            return admin(f"SELECT rolname FROM pg_roles WHERE oid={role_oid}")
 
         crashed_postmaster = None
         def ready():
@@ -680,7 +681,7 @@ def main():
             check("member isolation", "33.33" not in first.sql("SELECT bal FROM qgpl.accounts"))
             if args.journal:
                 from runtime_journal_probe import exercise as exercise_journal
-                journal_rows = exercise_journal(connect(), connect, admin, check)
+                journal_rows = exercise_journal(connect(), connect, admin, check, disconnect_retaining_role)
                 if args.call:
                     from runtime_journal_probe import exercise_programs
                     exercise_programs(connect(), check)
