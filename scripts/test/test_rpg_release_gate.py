@@ -228,7 +228,7 @@ echo """ + "a" * 40 + "\n")
         git.chmod(0o755)
         for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py", "test_installed_kernel.py",
                        "system_image_probe.py", "installed_ptf_probe.py", "installed_console_probe.py",
-                       "installed_services_probe.py"):
+                       "installed_services_probe.py", "test_installed_orders.py"):
             shutil.copyfile(Path(__file__).with_name(script), source / "scripts/test" / script)
         gate = source / "scripts/test/test_release_rc.sh"
         gate.write_text(r'''#!/bin/bash
@@ -348,6 +348,21 @@ for phase, event in [('schedule', 'RECOVER-APYPTF'), ('remove', 'COMMIT-APYPTF')
 application(ptf, 'recheck')
 ptf['logs'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in logs.glob('*.log')}
 receipt.write_text(json.dumps(report, separators=(',', ':')) + '\n')
+
+# Exercise the same reader as the wrapper with a throwaway transcript.
+# This fixture never touches a real medium or a release evidence directory.
+orders = directory.parent / 'installed-orders'
+if os.environ.get('FAKE_DEFECT') != 'missing-orders':
+    orders.mkdir()
+    result = dict(checks=['synthetic order'], result='PASS',
+                  scope='isolated installed userland with real local accounts')
+    log = orders / 'orders.log'
+    log.write_text('PASS synthetic order\n' + json.dumps(result, sort_keys=True) + '\n')
+    result.update(iso_sha256=report['iso_sha256'], image='sha256:' + '8' * 64,
+                  logs_sha256=hashlib.sha256(log.read_bytes()).hexdigest())
+    (orders / 'RESULT.json').write_text(json.dumps(result))
+    if os.environ.get('FAKE_DEFECT') == 'changed-orders':
+        log.write_text('PASS changed\n')
 CLIENT
     case "${FAKE_DEFECT:-}" in
         missing-ssh) rm "$evidence/ssh-create.log" ;;
@@ -455,7 +470,7 @@ exit "${FAKE_GATE_STATUS:-0}"
         for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
                        "duplicate-marker", "wrong-report", "missing-ssh", "changed-ssh", "wrong-key", "reused-job",
                        "changed-console", "lost-recovery", "changed-disk", "changed-recovery", "missing-ptf", "changed-ptf",
-                       "compare", "recheck", "wrong-level"):
+                       "compare", "recheck", "wrong-level", "missing-orders", "changed-orders"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 result = self.run_wrapper(self.environment(root, FAKE_DEFECT=defect))
