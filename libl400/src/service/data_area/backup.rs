@@ -308,7 +308,7 @@ fn set_attrs(f: &File, entry: &CatalogEntry) -> io::Result<()> {
 }
 fn validate(p: &Package) -> io::Result<()> {
     shape(p)?;
-    let temp = tempfile::Builder::new()
+    let temp = crate::component_backup::private_stage()
         .prefix("l400-dtaara-validate-")
         .tempdir()?;
     let root = temp.path();
@@ -509,7 +509,7 @@ fn restore_selected(
     let target = root.join(&p.area);
     absent(&target)?;
     ids(&rootfd, &p)?;
-    let staged = tempfile::Builder::new()
+    let staged = crate::component_backup::private_stage()
         .prefix(".dtaara-restore-")
         .tempdir_in(&libpath)?;
     let staged_dir = private_dir(staged.path())?;
@@ -595,7 +595,7 @@ fn restore_missing_library(
     }
     absent(&root.join(lib))?;
     absent_ids(rootfd, p)?;
-    let staged = tempfile::Builder::new()
+    let staged = crate::component_backup::private_stage()
         .prefix(".dtaara-library-restore-")
         .tempdir_in(root)?;
     let stagefd = private_dir(staged.path())?;

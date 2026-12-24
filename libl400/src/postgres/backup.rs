@@ -3,6 +3,7 @@ use super::*;
 use ::postgres::GenericClient;
 use sha2::{Digest, Sha256};
 use std::io::{Seek, SeekFrom, Write};
+#[cfg(test)]
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::time::Instant;
@@ -532,9 +533,8 @@ pub fn capture(
     if output.symlink_metadata().is_ok() {
         return Err(invalid("Backup output already exists; no replacement"));
     }
-    let stage = tempfile::Builder::new()
+    let stage = crate::component_backup::private_stage()
         .prefix(".l400-pg-backup-")
-        .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir_in(parent)?;
     pgpass(&config, &stage.path().join("password"))?;
     let mut client = connection(&config)?;
@@ -720,9 +720,8 @@ pub fn restore(
         ));
     }
     if client.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()) OR EXISTS(SELECT 1 FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema','public')) OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public') OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') OR EXISTS(SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public') OR EXISTS(SELECT 1 FROM pg_extension WHERE extname<>'plpgsql')",&[])?.get::<_,bool>(0) {return Err(invalid("Restore requires an empty isolated staging database; no cleanup/replacement"));}
-    let temporary = tempfile::Builder::new()
+    let temporary = crate::component_backup::private_stage()
         .prefix("l400-pg-restore-")
-        .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()?;
     pgpass(&config, &temporary.path().join("password"))?;
     tool_version(

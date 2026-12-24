@@ -4,7 +4,17 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
+    os::unix::fs::PermissionsExt,
 };
+
+/// Create the directory private from the first syscall. A caller's normal
+/// umask (002 or 022) must never expose temporary records or credentials.
+pub(crate) fn private_stage() -> tempfile::Builder<'static, 'static> {
+    let mut builder = tempfile::Builder::new();
+    builder.permissions(std::fs::Permissions::from_mode(0o700));
+    builder
+}
+
 fn invalid(s: impl ToString) -> io::Error {
     io::Error::other(s.to_string())
 }

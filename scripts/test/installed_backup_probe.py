@@ -53,7 +53,8 @@ def selective():
         check('sealed journal receiver captures the persisted record', int(receiver['ENTRIES']) >= 1)
 
     def tool(*args, succeeds=True):
-        result = subprocess.run([BIN / 'l400-dtaara-backup', *args], capture_output=True, text=True, timeout=40)
+        result = subprocess.run([BIN / 'l400-dtaara-backup', *args], capture_output=True, text=True,
+                                timeout=40, umask=0o022)
         if (result.returncode == 0) != succeeds:
             raise AssertionError(f'Failed component expectation {args[0]} {result.stderr[-500:]}')
         if succeeds:

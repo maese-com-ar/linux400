@@ -46,7 +46,8 @@ def main():
         if not ok: raise AssertionError(label)
 
     def op(*args, success=True, structured=True):
-        done = subprocess.run([str(b/'l400-dtaara-backup'), *map(str, args)], env=src.env, capture_output=True, text=True, timeout=25)
+        done = subprocess.run([str(b/'l400-dtaara-backup'), *map(str, args)], env=src.env,
+                              capture_output=True, text=True, timeout=25, umask=0o002)
         report['commands'].append({'arguments': list(map(str, args)), 'exit': done.returncode, 'stdout': done.stdout, 'stderr': done.stderr})
         if (done.returncode == 0) != success: raise AssertionError(report['commands'][-1])
         return json.loads(done.stdout) if success and structured else done.stdout + done.stderr

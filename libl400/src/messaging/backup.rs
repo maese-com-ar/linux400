@@ -1024,7 +1024,7 @@ fn restore_inner(
         crate::service::require_component_catalog_ready(root)
     };
     check_catalog()?;
-    let stage = tempfile::Builder::new()
+    let stage = crate::component_backup::private_stage()
         .prefix(".messages-restore-")
         .tempdir_in(root)?;
     let stage_dir = private_dir(stage.path())?;

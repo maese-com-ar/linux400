@@ -548,7 +548,7 @@ fn restore_selected(
         }
     }
     check_restore_catalog(root, &root_dir, &p, &missing)?;
-    let stage = tempfile::Builder::new()
+    let stage = crate::component_backup::private_stage()
         .prefix(".spool-restore-")
         .tempdir_in(root)?;
     let stage_dir = private_dir(stage.path())?;

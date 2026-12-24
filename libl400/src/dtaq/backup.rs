@@ -652,7 +652,7 @@ pub fn capture(root: &Path, queue: &str, output: &Path) -> io::Result<Summary> {
             .parent()
             .ok_or_else(|| invalid("Backup parent required"))?,
     )?;
-    let checked = tempfile::Builder::new()
+    let checked = crate::component_backup::private_stage()
         .prefix(".dtaq-check-")
         .tempdir_in(fd_path(&parent))?;
     copy_source(&source, checked.path(), &files)?;
@@ -850,7 +850,7 @@ fn materialize(loaded: &mut Loaded, stage: &Path) -> io::Result<()> {
 }
 pub fn verify(input: &Path, expected: &str) -> io::Result<Summary> {
     let mut loaded = load(input, expected)?;
-    let stage = tempfile::Builder::new()
+    let stage = crate::component_backup::private_stage()
         .prefix(".dtaq-verify-")
         .tempdir_in(fd_path(&loaded.parent))?;
     materialize(&mut loaded, stage.path())?;
@@ -952,7 +952,7 @@ fn restore_inner(
             crate::service::require_component_catalog_ready(root)?;
             missing_library_eligible(&loaded.manifest.catalog[0])?;
             no_identity_alias(&root_dir, &loaded.manifest)?;
-            let stage = tempfile::Builder::new()
+            let stage = crate::component_backup::private_stage()
                 .prefix(".dtaq-library-restore-")
                 .tempdir_in(fd_path(&root_dir))?;
             let file = private_dir(stage.path())?;
@@ -1002,7 +1002,7 @@ fn restore_inner(
     }
     let target = fs::canonicalize(root)?.join(&loaded.manifest.queue);
     let _health = crate::storage::quiesce_sled_for_backup(&target).map_err(invalid)?;
-    let stage = tempfile::Builder::new()
+    let stage = crate::component_backup::private_stage()
         .prefix(".dtaq-restore-")
         .tempdir_in(fd_path(&lib))?;
     materialize(&mut loaded, stage.path())?;
