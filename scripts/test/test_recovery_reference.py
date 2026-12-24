@@ -22,6 +22,21 @@ class ReferenceRecovery(unittest.TestCase):
                             wall_us=sample['last_us'] + t*10**6)
                        for name, t in [('saving', 5), ('loss', 900), ('verified', 4500)]]
 
+    def test_all_keys_are_exercised_once_in_bounded_statements(self):
+        import installed_disaster_probe as probe
+        self.assertEqual(probe.PAYLOAD * probe.COUNT, 10 * 1024**3)
+        for limit, size in [(probe.WRITE_ROWS, 2), (probe.READ_ROWS, 4)]:
+            self.assertLessEqual(limit * probe.PAYLOAD, size * 1024**2)
+            next_key = 1
+            for first, last in probe.ranges(limit):
+                self.assertEqual(first, next_key)
+                self.assertLessEqual(first, last)
+                self.assertLessEqual(last - first + 1, limit)
+                next_key = last + 1
+            self.assertEqual(next_key, 163841)
+        with patch.object(probe, 'COUNT', 33):
+            self.assertEqual(list(probe.ranges(32)), [(1, 32), (33, 33)])
+
     def test_replay_requires_original_log_and_metrics(self):
         self.result['reference'] = assessment(self.result, self.events)
         self.assertEqual(900_000_000, self.result['reference']['rpo_us'])

@@ -71,7 +71,9 @@ de mantenimiento usa su propio disco de 16 GiB.
 
 Con 4 vCPU y 8 GiB, instalar en 48 GiB y comprobar dos IPL. En una copia
 de trabajo preparar un área decimal, dos operadores, una cola, un receptor
-de diario y 163.840 registros de 65.536 bytes. La compilación y operación
+de diario y 163.840 registros de 65.536 bytes. Cada escritura abarca
+hasta 32 registros y cada lectura hasta 64. Si queda incierto el efecto
+de una escritura, se aborta el ensayo sin reintentarla. La compilación y operación
 de ORDAPP se comprueban aparte con `--system-recovery` sobre el mismo medio.
 Ambos ensayos son necesarios para la calificación completa. Medir
 los bytes lógicos y el tamaño físico de la base por separado. Cotejar el

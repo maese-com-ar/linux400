@@ -13,8 +13,15 @@ from test_runtime_database import Session
 
 PAYLOAD = 65536
 COUNT = 10 * 1024**3 // PAYLOAD
-# 8 MiB per committed request. Each block is specific to its row and offset.
-BATCH = 128
+# Bound one transaction and its journal to 2 MiB of user data. A timeout
+# with unknown effects aborts the attempt, there is no blind replay.
+WRITE_ROWS = 32
+READ_ROWS = 64
+
+
+def ranges(limit):
+    for start in range(1, COUNT + 1, limit):
+        yield start, min(COUNT, start + limit - 1)
 
 
 def statement(start, end):
@@ -52,8 +59,7 @@ def scan(job):
     # Check the ordered digest of every byte on both systems, in bounded
     # requests. The unique PF index and validated endpoints cover every key.
     digest = hashlib.sha256()
-    for start in range(1, COUNT + 1, BATCH * 2):
-        end = min(start + BATCH * 2 - 1, COUNT)
+    for start, end in ranges(READ_ROWS):
         statement = ("SELECT min(k), max(k), count(*), min(octet_length(payload)), max(octet_length(payload)),"
                      " encode(sha256(convert_to(string_agg(encode(sha256(convert_to(payload,'UTF8')), 'hex'), "
                      f"'' ORDER BY k),'UTF8')),'hex') FROM qgpl.drfiles WHERE k BETWEEN {start} AND {end}")
@@ -77,8 +83,7 @@ def materialize(prepare):
                      "KEY(K)", "UNIQUE(*YES)")
             job.call("CRTPF", "FILE(QGPL/DRLAST)", "FIELDS(K:INT,STAMP:CHAR:20,SHA:CHAR:64)",
                      "KEY(K)", "UNIQUE(*YES)")
-            for start in range(1, COUNT + 1, BATCH):
-                end = min(start + BATCH - 1, COUNT)
+            for start, end in ranges(WRITE_ROWS):
                 if shutil.disk_usage("/var/lib/l400").free < 1024**3:
                     raise RuntimeError("Insufficient guest space for the recovery dataset")
                 job.call("STRSQL", statement(start, end))
