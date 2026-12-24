@@ -55,11 +55,27 @@ def inspect_journal():
     return count, database
 
 
-def scan(job):
+def apply_ranges(limit, operation):
+    # Each request is its own transaction. Rotate only at confirmed
+    # boundaries so one bulk load never exhausts a terminal's durable log.
+    batches = iter(ranges(limit))
+    while (first := next(batches, None)) is not None:
+        with closing(Session(SOCKET)) as job:
+            job.socket.settimeout(120)
+            operation(job, *first)
+            for _ in range(127):
+                pair = next(batches, None)
+                if pair is None:
+                    return
+                operation(job, *pair)
+
+
+def scan():
     # Check the ordered digest of every byte on both systems, in bounded
     # requests. The unique PF index and validated endpoints cover every key.
     digest = hashlib.sha256()
-    for start, end in ranges(READ_ROWS):
+
+    def inspect(job, start, end):
         statement = ("SELECT min(k), max(k), count(*), min(octet_length(payload)), max(octet_length(payload)),"
                      " encode(sha256(convert_to(string_agg(encode(sha256(convert_to(payload,'UTF8')), 'hex'), "
                      f"'' ORDER BY k),'UTF8')),'hex') FROM qgpl.drfiles WHERE k BETWEEN {start} AND {end}")
@@ -70,26 +86,31 @@ def scan(job):
         digest.update(bytes.fromhex(row[5]))
         if end % 16384 == 0:
             print("N06 READ", end * PAYLOAD, flush=True)
-    if rows(job, "SELECT count(*) FROM qgpl.drfiles") != [[str(COUNT)]]:
-        raise RuntimeError("Unexpected PF record count")
+
+    apply_ranges(READ_ROWS, inspect)
+    with closing(Session(SOCKET)) as job:
+        if rows(job, "SELECT count(*) FROM qgpl.drfiles") != [[str(COUNT)]]:
+            raise RuntimeError("Unexpected PF record count")
     return digest.hexdigest()
 
 
 def materialize(prepare):
-    with closing(Session(SOCKET)) as job:
-        job.socket.settimeout(120)
-        if prepare:
+    if prepare:
+        with closing(Session(SOCKET)) as job:
             job.call("CRTPF", "FILE(QGPL/DRFILES)", f"FIELDS(K:INT,PAYLOAD:CHAR:{PAYLOAD})",
                      "KEY(K)", "UNIQUE(*YES)")
             job.call("CRTPF", "FILE(QGPL/DRLAST)", "FIELDS(K:INT,STAMP:CHAR:20,SHA:CHAR:64)",
                      "KEY(K)", "UNIQUE(*YES)")
-            for start, end in ranges(WRITE_ROWS):
-                if shutil.disk_usage("/var/lib/l400").free < 1024**3:
-                    raise RuntimeError("Insufficient guest space for the recovery dataset")
-                job.call("STRSQL", statement(start, end))
-                if end % 8192 == 0:
-                    print("N06 WRITE", end * PAYLOAD, flush=True)
-        return scan(job)
+
+        def insert(job, start, end):
+            if shutil.disk_usage("/var/lib/l400").free < 1024**3:
+                raise RuntimeError("Insufficient guest space for the recovery dataset")
+            job.call("STRSQL", statement(start, end))
+            if end % 8192 == 0:
+                print("N06 WRITE", end * PAYLOAD, flush=True)
+
+        apply_ranges(WRITE_ROWS, insert)
+    return scan()
 
 
 def dataset(prepare):

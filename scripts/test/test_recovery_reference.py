@@ -37,6 +37,29 @@ class ReferenceRecovery(unittest.TestCase):
         with patch.object(probe, 'COUNT', 33):
             self.assertEqual(list(probe.ranges(32)), [(1, 32), (33, 33)])
 
+    def test_rotation_closes_each_job_and_stops_without_replay_on_uncertain_result(self):
+        import installed_disaster_probe as probe
+        from unittest.mock import MagicMock
+
+        for failure in [False, True]:
+            jobs = [MagicMock(), MagicMock()]
+            steps = []
+
+            def perform(job, start, end):
+                steps.append((job, start, end))
+                if failure and start == 129:
+                    raise TimeoutError('Unknown result')
+
+            with patch.object(probe, 'COUNT', 130), patch.object(probe, 'Session', side_effect=jobs):
+                if failure:
+                    with self.assertRaises(TimeoutError):
+                        probe.apply_ranges(1, perform)
+                else:
+                    probe.apply_ranges(1, perform)
+            self.assertEqual(steps, [(jobs[i // 128], i + 1, i + 1) for i in range(129 if failure else 130)])
+            for job in jobs:
+                job.close.assert_called_once()
+
     def test_replay_requires_original_log_and_metrics(self):
         self.result['reference'] = assessment(self.result, self.events)
         self.assertEqual(900_000_000, self.result['reference']['rpo_us'])
