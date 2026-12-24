@@ -1372,12 +1372,22 @@ impl Manager {
                 fields.get("JOBQ").map_or("QBATCH", String::as_str),
             )?;
             let queue = queue_name.as_str();
+            let supervised = matches!(command.as_str(), "HLDJOBQ" | "RLSJOBQ")
+                && super::operations::special::permits(
+                    session,
+                    super::operations::special::Role::JobCtl,
+                );
+            if supervised {
+                super::command_catalog::authorize_compiled(session, &command)?;
+            }
             Self::authority(
                 session,
                 queue,
                 "*JOBQ",
                 if command == "WRKJOBQ" {
                     crate::auth::L400Authority::Use
+                } else if supervised {
+                    crate::auth::L400Authority::Change
                 } else {
                     crate::auth::L400Authority::All
                 },

@@ -10,6 +10,99 @@ import threading
 from unittest.mock import patch
 
 
+def role_matrix(admin, worker, peer, target, uid, check):
+    def assignment(roles, revision):
+        return [target, uid, f'SPCAUT({roles})', f'REVISION({revision})', 'CONFIRM(*YES)']
+
+    def current():
+        entry, = admin.call('DSPUSRPRF', target)['tables'][1]['rows']
+        return entry
+
+    def services(action, succeeds=True):
+        response = worker.call('L400OPS', f'OP({action})', succeeds=succeeds)
+        if succeeds:
+            return dict(response['tables'][0]['rows'])
+
+    audit = ['SCOPE(*CATALOG)', 'USER(*ALL)']
+    roles = '*AUDIT *JOBCTL *SPLCTL *SECADM *SERVICE *IOSYSCFG *SAVSYS'
+    change = assignment(roles, 0)
+    job = ['OBJ(QSYS/QBATCH)', 'OBJTYPE(*JOBQ)', 'USER(TEMPONE)']
+    out = ['OBJ(QGPL/OPRPRT)', 'OBJTYPE(*OUTQ)', 'USER(TEMPONE)']
+    queue = 'OUTQ(QGPL/OPRPRT)'
+    admin.call('CRTOUTQ', queue)
+    admin.call('GRTOBJAUT', *job, 'AUT(*CHANGE)')
+    admin.call('GRTOBJAUT', *out, 'AUT(*CHANGE)')
+    save = 'SAVF(PRFAREA)'
+    info, = admin.call('SAVOBJ', 'OBJ(QGPL/TEAMONLY)', 'OBJTYPE(*DTAARA)', save)['tables'][0]['rows']
+    pin = f'SHA256({info[-1]})'
+
+    def denied():
+        worker.call('DSPAUD', *audit, succeeds=False)
+        worker.call('DSPUSRPRF', 'USRPRF(TEMPTWO)', succeeds=False)
+        worker.call('HLDJOBQ', 'JOBQ(QBATCH)', succeeds=False)
+        worker.call('HLDOUTQ', queue, succeeds=False)
+        worker.call('DSPSAVF', save, pin, succeeds=False)
+        services('SUPPORT', False)
+        services('EVENTS', False)
+        if 'NETWORK' in services('STATUS'):
+            raise AssertionError('Unexpected network details')
+
+    denied()
+    if current()[:3] != ['*NONE', '*NO', '0']:
+        raise AssertionError('Unexpected preassigned operator authorities')
+    for requested in ['*ALLOBJ', '*NONE *AUDIT', '*AUDIT *AUDIT', '*PUBLIC']:
+        admin.call('CHGUSRPRF', *assignment(requested, 0), succeeds=False)
+    worker.call('CHGUSRPRF', *change, succeeds=False)
+    admin.call('STRCMTCTL')
+    admin.call('CHGUSRPRF', *change, succeeds=False)
+    admin.call('ROLLBACK')
+    admin.call('CHGUSRPRF', *change)
+    admin.call('CHGUSRPRF', *assignment('*NONE', 0), succeeds=False)
+    assignment_row = current()
+    check('only an idle administrator can replace special authorities at the reviewed revision',
+          assignment_row[:6] == [roles, '*YES', '1', '1', 'QSECOFR', admin.info['job_id']])
+    worker.call('DSPAUD', *audit)
+    worker.call('DSPUSRPRF', 'USRPRF(TEMPTWO)')
+    worker.call('DSPUSRPRF', 'USRPRF(QSECOFR)', succeeds=False)
+    worker.call('WRKUSRPRF', succeeds=False)
+    worker.call('CHGUSRPRF', *assignment('*NONE', 1), succeeds=False)
+    worker.call('DSPSAVF', save, pin)
+    worker.call('DSPSAVF', save, pin, 'IDENTITY(*REVALIDATE)', succeeds=False)
+    worker.call('SAVOBJ', 'OBJ(QGPL/TEAMONLY)', 'OBJTYPE(*DTAARA)', 'SAVF(PRFDENY)', succeeds=False)
+    worker.call('RTVDTAARA', 'DTAARA(QGPL/TEAMONLY)', succeeds=False)
+    worker.call('L400OPS', 'OP(STARTSSH)', 'CONFIRM(*YES)', succeeds=False)
+    worker.call('L400OPS', 'OP(ENDSSH)', 'CONFIRM(*YES)', succeeds=False)
+    peer.call('L400OPS', 'OP(SUPPORT)', succeeds=False)
+    peer.call('DSPAUD', *audit, succeeds=False)
+    status = services('STATUS')
+    check('network, support, audit, save verification and profile visibility stay read-only and individual',
+          'NETWORK' in status and 'PWRDWNSYS' not in status
+          and 'KERNEL' in services('SUPPORT') and services('EVENTS'))
+    worker.call('HLDJOBQ', 'JOBQ(QBATCH)')
+    worker.call('CHGJOBQ', 'JOBQ(QBATCH)', 'MAXACT(3)', succeeds=False)
+    worker.call('RLSJOBQ', 'JOBQ(QBATCH)')
+    worker.call('HLDOUTQ', queue)
+    worker.call('RLSOUTQ', queue)
+    for spec in [job, out]:
+        admin.call('GRTOBJAUT', *spec, 'AUT(*USE)')
+    worker.call('HLDJOBQ', 'JOBQ(QBATCH)', succeeds=False)
+    worker.call('HLDOUTQ', queue, succeeds=False)
+    check('queue operators still need change rights on the specific job or output queue', True)
+    for spec in [job, out]:
+        admin.call('GRTOBJAUT', *spec, 'AUT(*CHANGE)')
+    admin.call('CHGUSRPRF', *assignment('*AUDIT', 1))
+    worker.call('DSPAUD', *audit)
+    worker.call('HLDJOBQ', 'JOBQ(QBATCH)', succeeds=False)
+    services('SUPPORT', False)
+    admin.call('CHGUSRPRF', *assignment('*NONE', 2))
+    denied()
+    for spec in [job, out]:
+        admin.call('RVKOBJAUT', *spec, 'AUT(*ALL)')
+    check('replacement and revocation apply to the already connected job without inheriting other privileges',
+          current()[:4] == ['*NONE', '*NO', '3', '3'])
+    admin.call('CHGUSRPRF', *assignment('*AUDIT', 3))
+
+
 def retry_enrollment(runtime, terminal, check):
     if (os.geteuid() != 0 or set(os.listdir('/sys/class/net')) != {'lo'}
             or not (os.environ.get('L400_DISPOSABLE') == 'installed-orders'
@@ -108,8 +201,15 @@ def retry_enrollment(runtime, terminal, check):
         admin.call('ROLLBACK')
         check('profile changes need the right admin, current UID, terminal, state and idle job',
               not profiles.locked('tempone'))
+        # Queue creation uses a fresh administrative job, separate from
+        # the earlier application whose SQL transaction was rolled back.
+        with closing(terminal()) as controls:
+            role_matrix(controls, worker, peer, target, uid, check)
         admin.call('CHGUSRPRF', *disable)
         worker.call('SESSION')
+        worker.call('DSPAUD', 'SCOPE(*CATALOG)', 'USER(*ALL)', succeeds=False)
+        admin.call('CHGUSRPRF', target, uid, 'SPCAUT(*SERVICE)', 'REVISION(4)', confirm, succeeds=False)
+        admin.call('CHGUSRPRF', target, uid, 'SPCAUT(*NONE)', 'REVISION(4)', confirm)
         check('blocking sign-on denies even a new service socket but preserves established jobs',
               profiles.locked('tempone') and rejected('tempone'))
         admin.call('CHGUSRPRF', target, uid, 'STATUS(*ENABLED)', confirm)
@@ -121,7 +221,10 @@ def retry_enrollment(runtime, terminal, check):
     with runtime(), closing(terminal()) as admin, closing(terminal('temptwo')):
         admin.call('CHGUSRPRF', target, uid, 'STATUS(*ENABLED)', confirm, succeeds=False)
         admin.call('CRTUSRPRF', target, confirm, succeeds=False)
-        entry, = admin.call('DSPUSRPRF', target)['tables'][0]['rows']
+        display, decisions = admin.call('DSPUSRPRF', target)['tables']
+        entry, = display['rows']
+        check('an inactive operator loses all assigned powers and revocation survives restart',
+              decisions['rows'][0][:4] == ['*NONE', '*NO', '5', '5'])
         check('retirement survives restart without UID reuse or a reversible sign-on credential',
               entry == ['TEMPONE', str(intent['uid']), 'RETIRED', 'LOCAL', 'CLERKS']
               and profiles.shadow('tempone') == profiles.RETIRED and rejected('tempone'))

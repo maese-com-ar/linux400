@@ -1,5 +1,12 @@
 ## 2026-12-24 · Auditoría de componentes
 
+Al implementar las autoridades especiales y la pantalla de perfiles se
+repitió la verificación a las 22:37 y 22:41 UTC. Se confirmaron el canal de
+Rust 1.101.0, los 30 crates directos y los 13 locks. El primer intento
+agotó el tiempo en el ejemplo nativo de RPG. Los índices firmados de Alpine
+3.25 main y community coincidieron con las descargas oficiales de las
+22:35 UTC. Se reutilizan serde, libc y Ratatui sin nuevas dependencias.
+
 Las verificaciones de autorización, actualización y recuperación de las
 21:54, 22:03, 22:11 y 22:28 UTC volvieron a confirmar Rust 1.101.0, 30 dependencias
 directas y 13 locks sin cambios compatibles. El medio de rescate usa

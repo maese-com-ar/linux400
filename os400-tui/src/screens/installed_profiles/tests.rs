@@ -212,3 +212,122 @@ fn unknown_operator_fields_duplicate_names_or_uids_block_changes() {
         assert_eq!(requests.join().unwrap().len(), 1);
     }
 }
+
+fn powers(state: &str, roles: &str) -> Response {
+    let mut reply = operators(state);
+    reply.tables[0].rows.remove(0);
+    let mut row = ["*NONE", "*NO", "3", "", "", "", ""].map(String::from);
+    if roles != "*NONE" {
+        row[0] = roles.into();
+        if state == "ENABLED" {
+            row[1] = "*YES".into();
+        }
+        row[3] = "2".into();
+        row[4] = "QSECOFR".into();
+        row[5] = "a".repeat(32);
+        row[6] = "12345".into();
+    }
+    reply.tables.push(ResultTable {
+        columns: [
+            "SPCAUT", "ACTIVE", "REVISION", "CHANGE", "ACTOR", "JOB", "TIME",
+        ]
+        .map(String::from)
+        .into(),
+        rows: vec![row.map(Some).into()],
+    });
+    reply
+}
+
+#[test]
+fn special_authorities_display_current_and_reviewed_selection_in_both_sizes() {
+    let mut ok = status("CPF0000", "Operator authorities updated.");
+    ok.session = listing().session;
+    let (_root, context, requests) = server(vec![
+        operators("ENABLED"),
+        powers("ENABLED", "*AUDIT"),
+        ok,
+        operators("ENABLED"),
+    ]);
+    let mut page = InstalledProfiles::new(context);
+    page.handle_key(KeyCode::F(11).into());
+    assert!(page.authorities.is_none());
+    page.handle_key(KeyCode::Down.into());
+    page.handle_key(KeyCode::F(11).into());
+    for (w, h) in [(80, 24), (132, 27)] {
+        let screen = text(&mut page, w, h);
+        for needle in [
+            "Special Authorities",
+            "SALES1",
+            "Revision 3",
+            "*AUDIT",
+            "*SAVSYS",
+            "F12=Cancel",
+        ] {
+            assert!(screen.contains(needle), "{needle}");
+        }
+    }
+    for key in [
+        KeyCode::Down,
+        KeyCode::Char(' '),
+        KeyCode::F(10),
+        KeyCode::Enter,
+    ] {
+        page.handle_key(key.into());
+    }
+    assert!(text(&mut page, 80, 24).contains("Confirm Operator Authorities"));
+    page.handle_key(KeyCode::F(10).into());
+    assert!(text(&mut page, 132, 27).contains("Operator authorities updated."));
+    let commands = requests.join().unwrap();
+    assert_eq!(commands[1].command, "DSPUSRPRF");
+    assert_eq!(commands[2].command, "CHGUSRPRF");
+    assert_eq!(
+        commands[2].arguments,
+        [
+            "USRPRF(SALES1)",
+            "UID(1111)",
+            "SPCAUT(*AUDIT *JOBCTL)",
+            "REVISION(3)",
+            "CONFIRM(*YES)"
+        ]
+    );
+}
+
+#[test]
+fn unknown_grants_changed_job_or_identity_and_cancel_issue_no_change() {
+    let mut job = powers("ENABLED", "*NONE");
+    job.session.as_mut().unwrap().job_id = "0".repeat(32);
+    let mut id = powers("ENABLED", "*NONE");
+    id.tables[0].rows[0][1] = Some("1112".into());
+    for response in [
+        job,
+        id,
+        powers("ENABLED", "*ALLOBJ"),
+        powers("ENABLED", "*AUDIT *AUDIT"),
+        powers("DISABLED", "*NONE"),
+    ] {
+        let (_root, ctx, requests) = server(vec![operators("ENABLED"), response]);
+        let mut page = InstalledProfiles::new(ctx);
+        page.handle_key(KeyCode::Down.into());
+        page.handle_key(KeyCode::F(11).into());
+        assert!(page.authorities.is_none());
+        assert_eq!(requests.join().unwrap().len(), 2);
+    }
+    let (_root, ctx, requests) =
+        server(vec![operators("DISABLED"), powers("DISABLED", "*SERVICE")]);
+    let mut page = InstalledProfiles::new(ctx);
+    for key in [
+        KeyCode::Down,
+        KeyCode::F(11),
+        KeyCode::Char(' '),
+        KeyCode::Enter,
+    ] {
+        page.handle_key(key.into());
+    }
+    assert!(text(&mut page, 80, 24).contains("No changes to review."));
+    page.handle_key(KeyCode::F(8).into());
+    page.handle_key(KeyCode::Enter.into());
+    assert!(text(&mut page, 80, 24).contains("F10=Apply"));
+    page.handle_key(KeyCode::F(12).into());
+    assert!(page.authorities.is_none());
+    assert_eq!(requests.join().unwrap().len(), 2);
+}

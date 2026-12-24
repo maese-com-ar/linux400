@@ -2566,6 +2566,8 @@ fn execute_request_inner(
         || matches!(
             command.as_str(),
             "CRTLIB"
+                | "CHGUSRPRF"
+                | "DLTUSRPRF"
                 | "CHGSYSVAL"
                 | "CRTPGM"
                 | "CRTCMOD"

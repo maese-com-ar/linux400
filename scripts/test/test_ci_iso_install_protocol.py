@@ -73,6 +73,7 @@ class InstallationProtocolTests(unittest.TestCase):
             saved = second.read_bytes()
             for original, changed in [(b'TRIAL COMPLETED', b'TRIAL CANCELLED'),
                                       (b'REVISION 3', b'REVISION 2'), (b'SSH ACTIVE', b'SSH HALTED'),
+                                      (b'X [ X ] *AUDIT', b'X [ ] *AUDIT'),
                                       (b'NEWOPER', b'UNKNOWN')]:
                 second.write_bytes(saved.replace(original, changed))
                 with self.assertRaises(ValueError):
@@ -183,7 +184,7 @@ class InstallationProtocolTests(unittest.TestCase):
         report = dict(source_commit='1' * 40, iso_sha256='8' * 64, recovery=receipt,
                       dtaara_marker=MARKER, sql_marker=SQL_MARKER)
         before = dict(commands=103, database=7, upgrade=None)
-        after = dict(commands=113, database=8, upgrade='CONFIRMED')
+        after = dict(commands=114, database=8, upgrade='CONFIRMED')
         for phase in ('prepare', 'compare', 'recheck'):
             receipt[phase].update(levels=after if phase == 'recheck' else before.copy(), digest='7' * 64,
                                   checks=['order', 'stock'])

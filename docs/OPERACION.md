@@ -71,6 +71,52 @@ abierta y autoridad *ALL sobre el comando, WRKUSRPRF y L400OPS. Consultá los
 eventos de operación si se corta la conexión. Usá F5 para comprobar el
 resultado antes de reintentar. Nunca ingreses una contraseña en un comando.
 
+### Autoridades especiales
+
+En `WRKUSRPRF`, seleccioná el perfil y pulsá F11. La columna Now muestra
+la asignación actual y New la propuesta. Usá las flechas y la barra
+espaciadora para seleccionar, F8 para quitar todas, Intro para revisar,
+F10 para aplicar o F12 para cancelar. Volvé a abrir F11 si la conexión
+se corta o si otra sesión modificó las asignaciones.
+
+La lista completa sustituye a la anterior. Con `DSPUSRPRF` se obtiene la
+revisión global, el UID, las asignaciones y su vigencia. Para un operador
+con UID 1102 y revisión 4, la secuencia equivalente es
+
+```text
+DSPUSRPRF USRPRF(OPER01)
+CHGUSRPRF USRPRF(OPER01) UID(1102) SPCAUT(*AUDIT *JOBCTL) REVISION(4) CONFIRM(*YES)
+DSPUSRPRF USRPRF(OPER01)
+```
+
+Para revocar todas, indicá `SPCAUT(*NONE)` y la revisión actualizada. Sólo
+QSECOFR con autoridad sobre los comandos puede reemplazar la lista. No se
+admite combinar ese cambio con un cambio de estado o contraseña. Todos los
+operadores empiezan sin asignaciones. Se verifican el perfil, UID, grupo
+primario, pertenencia a l400users y estado de acceso en cada uso. Un bloqueo
+suspende los privilegios de las sesiones en curso. Si se habilita el perfil,
+vuelven a estar vigentes las asignaciones conservadas. Revocalas antes de
+retirar un perfil. Una cuenta inactiva sólo admite quitar todas.
+
+| Autoridad | Alcance interactivo, sujeto a la autoridad del comando |
+| --- | --- |
+| `*AUDIT` | `DSPAUD SCOPE(*CATALOG) USER(*ALL)` e historial `L400OPS OP(EVENTS)`. |
+| `*JOBCTL` | `HLDJOBQ` y `RLSJOBQ` con *CHANGE en esa *JOBQ. Sólo afecta despachos. |
+| `*SPLCTL` | `HLDOUTQ` y `RLSOUTQ` con *CHANGE en esa *OUTQ. El contenido sigue protegido. |
+| `*SECADM` | `DSPUSRPRF` para un operador por nombre, sin acceso al perfil de consola, credenciales ni cambios. |
+| `*SERVICE` | Diagnóstico de `L400OPS OP(SUPPORT)`. |
+| `*IOSYSCFG` | `L400OPS OP(STATUS)` con detalle de red actual y propuesto. |
+| `*SAVSYS` | `DSPSAVF` con el recibo SHA-256 y la identidad original. Salvar, restaurar o reasignar permisos sigue requiriendo al administrador. |
+| `*ALLOBJ` | Reservada. Se rechaza su asignación y el servicio sigue comprobando permisos por recurso. |
+
+Los permisos son individuales. Un grupo, programa o trabajo batch no los
+hereda. La revisión es común a todos los perfiles. Cada decisión contiene
+el perfil, UID y GID, el conjunto anterior y posterior, el administrador,
+el trabajo y la hora. La decisión vigente se publica de forma atómica en
+`/l400/.operator-authorities.json`. Antes de reemplazarla se conserva el recibo
+anterior con su revisión. Ambos son privados y forman parte de la imagen
+del sistema. La restauración selectiva de objetos no reasigna estos permisos.
+
 ### Administrar permisos compartidos
 
 Para dar lectura a OPER01 en un área privada existente, con acceso a su

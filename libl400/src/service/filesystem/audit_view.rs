@@ -393,6 +393,10 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
     let query = Query::parse(request)?;
     crate::service::command_catalog::authorize_compiled(session, "DSPAUD")?;
     if query.all
+        && !crate::service::operations::special::permits(
+            session,
+            crate::service::operations::special::Role::Audit,
+        )
         && !crate::auth::check_authority_for_identity(
             &session.context.root.join("QSYS"),
             &session.context.identity,
@@ -402,7 +406,7 @@ pub(in crate::service) fn command(session: &Session, request: &Request) -> io::R
     {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "USER(*ALL) requires current QSYS *ALL",
+            "USER(*ALL) requires current QSYS *ALL or *AUDIT",
         ));
     }
     let (selected, more) = query.select(rows(&session.context.root)?, session.peer.uid)?;

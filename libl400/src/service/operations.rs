@@ -16,6 +16,7 @@ use std::{
 };
 
 pub(super) mod profiles;
+pub(super) mod special;
 
 #[cfg(test)]
 mod tests;
@@ -170,10 +171,18 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     command_catalog::authorize_compiled(session, "L400OPS")?;
     let values = fields(&request.arguments)?;
     let admin = admin(session);
-    if !admin && values["OP"] != "STATUS" {
+    // The supervisor receives a privileged request only for a fixed
+    // read operation. Never forward operator-supplied fields as admin.
+    let delegated = match values["OP"].as_str() {
+        "STATUS" => special::permits(session, special::Role::IoSysCfg),
+        "SUPPORT" => special::permits(session, special::Role::Service),
+        "EVENTS" => special::permits(session, special::Role::Audit),
+        _ => false,
+    };
+    if !admin && !delegated && values["OP"] != "STATUS" {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "Only interactive QSECOFR with L400OPS *ALL may review events or change installed services.",
+            "Check operator authority. Changes require interactive QSECOFR with L400OPS *ALL.",
         ));
     }
     if session.context.root != Path::new("/l400") {
@@ -182,7 +191,7 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     let support = values["OP"] == "SUPPORT";
     let display_power = admin && values["OP"] == "STATUS";
     let mut reply = connect()
-        .and_then(|s| exchange(s, values, admin))
+        .and_then(|s| exchange(s, values, admin || delegated))
         .map_err(|_| invalid(UNAVAILABLE))?;
     if reply.ok && support {
         support_details(&mut reply, &session.context.root);

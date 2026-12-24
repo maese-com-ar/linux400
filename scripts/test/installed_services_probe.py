@@ -50,7 +50,15 @@ def profile_steps(stage):
     first = ('OPERONE', 'OPERTWO', 'LOCAL+KEY FRONTEND')
     new = ('NEWOPER', 'ENABLED LOCAL BACKROOM')
     if stage == 'retrieve':
-        return [(b'WRKUSRPRF\r', (header, *first, *new)), (F12, MENU)]
+        return [
+            (b'WRKUSRPRF\r', (header, *first, *new)),
+            (b'\x1b[B\x1b[23~', ('Special Authorities', 'NEWOPER', 'Revision 1', 'X [ X ] *AUDIT')),
+            (b'\x1b[19~\r', ('Confirm Operator Authorities', 'X [ ] *AUDIT', 'F10=Apply')),
+            (b'\x1b[21~', (header, 'Operator authorities updated for NEWOPER. Revision 2.')),
+            (b'\x1b[23~', ('Special Authorities', 'NEWOPER', 'Revision 2', '[ ] *AUDIT')),
+            (F12, (header, 'Change cancelled.')),
+            (F12, MENU),
+        ]
     return [
         (b'WRKUSRPRF\r', (header, *first)),
         (b'\x1b[17~', ('Create Local Operator', 'Local password')),
@@ -68,6 +76,12 @@ def profile_steps(stage):
         (F12, (header, 'Change cancelled.', 'DISABLED LOCAL BACKROOM')),
         (b'\x1b[19~', ('Enable sign-on', 'NEWOPER')),
         (b'\x1b[21~', (header, 'Sign-on enabled.', *new)),
+        (b'\x1b[23~', ('Special Authorities', 'NEWOPER', 'Revision 0', '[ ] *AUDIT')),
+        (b' \r', ('Confirm Operator Authorities', '[ X ] *AUDIT', 'F10=Apply')),
+        (F12, (header, 'Change cancelled.')),
+        (b'\x1b[23~', ('Special Authorities', 'Revision 0', '[ ] *AUDIT')),
+        (b' \r', ('Confirm Operator Authorities', '[ X ] *AUDIT', 'F10=Apply')),
+        (b'\x1b[21~', (header, 'Operator authorities updated for NEWOPER. Revision 1.')),
         (F12, MENU),
     ]
 

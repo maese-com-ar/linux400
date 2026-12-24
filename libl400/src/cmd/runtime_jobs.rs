@@ -115,13 +115,13 @@ pub(super) const CHGJOB: CommandMetadata = CommandMetadata {
 pub(super) const HLDJOBQ: CommandMetadata = CommandMetadata {
     name: "HLDJOBQ",
     text: "Hold durable queue dispatch; existing jobs retain their lifecycle",
-    authority: "current JOBQ *ALL",
+    authority: "JOBQ *ALL or *JOBCTL with JOBQ *CHANGE",
     parameters: CONTROL_QUEUE,
 };
 pub(super) const RLSJOBQ: CommandMetadata = CommandMetadata {
     name: "RLSJOBQ",
     text: "Release durable queue dispatch",
-    authority: "current JOBQ *ALL",
+    authority: "JOBQ *ALL or *JOBCTL with JOBQ *CHANGE",
     parameters: CONTROL_QUEUE,
 };
 pub(super) const CHGJOBQ: CommandMetadata = CommandMetadata {

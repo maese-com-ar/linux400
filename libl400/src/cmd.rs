@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 113;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 114;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -3980,7 +3980,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     CommandMetadata {
         name: "L400OPS",
         text: "Installed services, network and operator history",
-        authority: "*USE for status, interactive QSECOFR and *ALL for other actions",
+        authority: "*USE status, scoped special authorities to inspect, QSECOFR *ALL to change",
         parameters: &[
             CommandParameter {
                 name: "OP",
@@ -4116,7 +4116,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     CommandMetadata {
         name: "DSPSAVF",
         text: "Verify a local save against the original SHA256 receipt",
-        authority: "interactive service owner with *ALL",
+        authority: "interactive service owner with *ALL or *SAVSYS for strict checks",
         parameters: &[SAVE_NAME, SAVE_HASH, SAVE_IDENTITY, SAVE_MAPPING],
     },
     CommandMetadata {
@@ -4154,8 +4154,8 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "DSPUSRPRF",
-        text: "Display installed terminal profile",
-        authority: "installed interactive QSECOFR and command *ALL",
+        text: "Display profile, special authorities, revision and last decision",
+        authority: "interactive QSECOFR or *SECADM for a named non-admin profile",
         parameters: &[PROFILE_TARGET],
     },
     CommandMetadata {
@@ -4166,7 +4166,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CHGUSRPRF",
-        text: "Change sign-on status or use WRKUSRPRF F7 for a local password",
+        text: "Change status, replace special authorities or reset password with F7",
         authority: "installed interactive QSECOFR and command *ALL",
         parameters: &[
             PROFILE_TARGET,
@@ -4183,6 +4183,20 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 type_: "CHAR",
                 required: false,
                 values: "*PASSWORD (F7 only, instead of STATUS)",
+                default: "",
+            },
+            CommandParameter {
+                name: "SPCAUT",
+                type_: "CHAR",
+                required: false,
+                values: "*NONE or space-separated *AUDIT *JOBCTL *SPLCTL *SECADM *SERVICE *IOSYSCFG *SAVSYS",
+                default: "",
+            },
+            CommandParameter {
+                name: "REVISION",
+                type_: "DEC",
+                required: false,
+                values: "current DSPUSRPRF revision for SPCAUT only",
                 default: "",
             },
             PROFILE_CONFIRM,
@@ -4407,13 +4421,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     CommandMetadata {
         name: "HLDOUTQ",
         text: "Authenticated spool/queue subset; no writer activation",
-        authority: "*ALL",
+        authority: "OUTQ *ALL or *SPLCTL with OUTQ *CHANGE",
         parameters: SERVICE_OUTQ_PARAMS,
     },
     CommandMetadata {
         name: "RLSOUTQ",
         text: "Authenticated spool/queue subset; no writer activation",
-        authority: "*ALL",
+        authority: "OUTQ *ALL or *SPLCTL with OUTQ *CHANGE",
         parameters: SERVICE_OUTQ_PARAMS,
     },
     CommandMetadata {
@@ -5088,7 +5102,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     CommandMetadata {
         name: "DSPAUD",
         text: "Display completed catalog changes through authenticated runtime",
-        authority: "own actor UID; USER(*ALL) requires current QSYS *ALL",
+        authority: "own actor UID, QSYS *ALL or *AUDIT for USER(*ALL)",
         parameters: AUDIT_PARAMS,
     },
     CommandMetadata {

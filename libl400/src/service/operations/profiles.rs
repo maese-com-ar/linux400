@@ -3,7 +3,7 @@
 //! can supply a credential to the supervisor for this request.
 use super::{
     Fields, Request, Response, ResultTable, Session, UNAVAILABLE, admin, auth, cl, command_catalog,
-    connect, exchange, invalid,
+    connect, exchange, invalid, special,
 };
 use std::{collections::BTreeSet, io, path::Path};
 
@@ -11,7 +11,7 @@ const USAGE: &str =
     "Use WRKUSRPRF for UID and status. F6 creates an operator, F7 changes the local password.";
 const FAILED: &str = "Review WRKUSRPRF on the local console before retrying the operation.";
 
-fn name(s: &str) -> bool {
+pub(super) fn name(s: &str) -> bool {
     (1..=10).contains(&s.len())
         && s.as_bytes()[0].is_ascii_uppercase()
         && s.bytes()
@@ -97,6 +97,11 @@ fn enabled(entry: &[u8]) -> bool {
 
 enum Operation {
     View(String),
+    Assign {
+        user: String,
+        uid: String,
+        change: special::Change,
+    },
     Create {
         user: String,
         group: String,
@@ -141,6 +146,19 @@ fn parse_command(command: &str, arguments: &[String]) -> io::Result<Operation> {
                 || fields.remove("CONFIRM").as_deref() != Some("*YES")
             {
                 return Err(invalid(USAGE));
+            }
+            if command == "CHGUSRPRF"
+                && let Some(roles) = fields.remove("SPCAUT")
+            {
+                let revision = fields.remove("REVISION").ok_or_else(|| invalid(USAGE))?;
+                if !fields.is_empty() {
+                    return Err(invalid(USAGE));
+                }
+                return Ok(Operation::Assign {
+                    user,
+                    uid,
+                    change: special::Change::parse(&roles, &revision)?,
+                });
             }
             let code = match (
                 command,
@@ -242,6 +260,15 @@ fn display(entries: Vec<[String; 2]>, filter: &str, structured: bool) -> io::Res
     })
 }
 
+fn subject(view: &Response) -> io::Result<(u32, bool)> {
+    let row = &view.tables[0].rows[0];
+    let uid = row[1]
+        .as_deref()
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(|| invalid(FAILED))?;
+    Ok((uid, row[2].as_deref() == Some("ENABLED")))
+}
+
 pub(in crate::service) fn command(
     session: &Session,
     command: &str,
@@ -249,17 +276,19 @@ pub(in crate::service) fn command(
 ) -> io::Result<Response> {
     command_catalog::authorize_compiled(session, command)?;
     let action = parse_command(command, &request.arguments)?;
-    if session.context.root != Path::new("/l400")
-        || !admin(session)
-        || !["WRKUSRPRF", command].into_iter().all(|name| {
+    let view = command == "DSPUSRPRF"
+        && matches!(&action, Operation::View(user) if user != "QSECOFR")
+        && special::permits(session, special::Role::SecAdm);
+    let operator = admin(session)
+        && ["WRKUSRPRF", command].into_iter().all(|name| {
             auth::check_authority_for_identity(
                 &session.context.root.join("QSYS").join(name),
                 &session.context.identity,
                 auth::L400Authority::All,
             )
             .unwrap_or(false)
-        })
-    {
+        });
+    if session.context.root != Path::new("/l400") || !(operator || view) {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "Installed interactive QSECOFR with WRKUSRPRF and L400OPS *ALL required.",
@@ -267,7 +296,7 @@ pub(in crate::service) fn command(
     }
     let mut fields = Fields::new();
     match &action {
-        Operation::View(_) => {
+        Operation::View(_) | Operation::Assign { .. } => {
             fields.insert("OP".into(), "PROFILES".into());
         }
         Operation::Create { user, group } => {
@@ -298,7 +327,27 @@ pub(in crate::service) fn command(
         return Err(invalid(FAILED));
     }
     match action {
+        Operation::View(filter) if command == "DSPUSRPRF" => {
+            let mut result = display(reply.rows, &filter, true)?;
+            let (uid, enabled) = subject(&result)?;
+            special::describe(&session.context.root, &filter, uid, enabled, &mut result)?;
+            if !request.structured {
+                result.tables.clear();
+            }
+            Ok(result)
+        }
         Operation::View(filter) => display(reply.rows, &filter, request.structured),
+        Operation::Assign { user, uid, change } => {
+            let (observed, enabled) = subject(&display(reply.rows, &user, true)?)?;
+            if observed.to_string() != uid {
+                return Err(invalid(FAILED));
+            }
+            let revision = special::assign(session, &user, observed, enabled, change)?;
+            Ok(Response::status(
+                "CPF0000",
+                format!("Operator authorities updated for {user}. Revision {revision}."),
+            ))
+        }
         Operation::Create { .. } if reply.rows.len() == 1 && reply.rows[0][0] == "RESULT" => Ok(
             Response::status("CPF0000", "Operator enrolled. Verify local sign-on."),
         ),

@@ -61,7 +61,7 @@ class SpareTests(unittest.TestCase):
         self.template = work / 'template'
         self.template.mkdir()
         provision(self.spare, 103, self.image)
-        provision(self.medium, 113, self.image)
+        provision(self.medium, 114, self.image)
         entries.destination.rename(self.spare / 'l400/QSYS')
         entries.template.rename(self.template / 'QSYS')
         self.metadata = dict(profile='degraded', postgres_id='54321', disk_guid='spare-id')

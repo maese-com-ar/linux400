@@ -391,7 +391,15 @@ impl Manager {
             let r = if matches!(command, "L400SPOOL" | "CHGSPLFA") {
                 L400Authority::Change
             } else if matches!(command, "HLDOUTQ" | "RLSOUTQ") {
-                L400Authority::All
+                if super::operations::special::permits(
+                    session,
+                    super::operations::special::Role::SplCtl,
+                ) {
+                    super::command_catalog::authorize_compiled(session, command)?;
+                    L400Authority::Change
+                } else {
+                    L400Authority::All
+                }
             } else {
                 L400Authority::Use
             };

@@ -145,6 +145,14 @@ fn require_all(session: &Session, path: &Path) -> io::Result<()> {
 fn authorize(session: &Session, command: &str) -> io::Result<()> {
     session.writer_live()?;
     command_catalog::authorize_compiled(session, command)?;
+    if command == "DSPSAVF"
+        && crate::service::operations::special::permits(
+            session,
+            crate::service::operations::special::Role::SavSys,
+        )
+    {
+        return Ok(());
+    }
     if session.control.is_some()
         || session.call_depth != 0
         || session.peer.uid != unsafe { libc::geteuid() }
@@ -301,6 +309,11 @@ pub(in crate::service) fn execute(
 ) -> io::Result<Response> {
     authorize(session, command)?;
     let selected = parse(command, &request.arguments)?;
+    if session.peer.uid != unsafe { libc::geteuid() }
+        && (selected.mapping.is_some() || selected.revalidate || selected.target.is_some())
+    {
+        return Err(bad(DENIED));
+    }
     let info = process(session, command, &selected, exclusive).map_err(|_| bad(CHECK))?;
     let operation = match command {
         "SAVOBJ" | "SAVLIB" => "Saved",

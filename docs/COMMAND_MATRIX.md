@@ -1,6 +1,10 @@
 # Linux/400 command matrix
 
-## Servicio instalado · catálogo 113
+## Servicio instalado · catálogo 114
+
+El catálogo 114 incluye [autoridades especiales](OPERACION.md#autoridades-especiales)
+para la sesión interactiva. F11 en WRKUSRPRF permite revisar y sustituir la
+lista con control de UID y revisión global.
 
 El catálogo 113 incorpora [cambio explícito de UID](BACKUP_RESTORE.md#recuperar-permisos-de-un-perfil-que-cambió-de-uid)
 en `DSPSAVF`, `RSTOBJ` y `RSTLIB` para un permiso privado del mismo perfil.
@@ -12,13 +16,13 @@ Esta tabla distingue las rutas autenticadas de las entradas históricas de
 | --- | --- | --- |
 | `CRTAUTL`, `DSPAUTL`, `DLTAUTL` | L2. [Lista privada en QSYS o PostgreSQL](architecture/D03B-authorization-lists.md), `DOMAIN(*DATABASE)` para PF y LF, revisión confirmada para el borrado sin destinos. | `installed_catalog_probe.py` |
 | `ADDAUTLE`, `CHGAUTLE`, `RMVAUTLE` | L2. Miembros por perfil y UID. `GRTOBJAUT` y `RVKOBJAUT` con AUTL enlazan y separan objetos. | `installed_catalog_probe.py`, `installed_authority_probe.py` |
-| `SAVOBJ`, `DSPSAVF`, `RSTOBJ` | L2. Un área permanente o PF en un archivo privado. Administrador interactivo con autoridad y SQL inactivo. SHA-256 y restauración confirmada sin reemplazo. [Procedimiento](BACKUP_RESTORE.md#área-de-datos-con-el-servicio-activo). | `installed_save_probe.py`, `installed_file_save_probe.py`, `installed_uid_probe.py` |
+| `SAVOBJ`, `DSPSAVF`, `RSTOBJ` | L2. Un área permanente o PF en un archivo privado. Administrador interactivo con autoridad y SQL inactivo. *SAVSYS permite verificar sólo con identidad original. SHA-256 y restauración confirmada sin reemplazo. [Procedimiento](BACKUP_RESTORE.md#área-de-datos-con-el-servicio-activo). | `installed_save_probe.py`, `installed_file_save_probe.py`, `installed_uid_probe.py` |
 | `SAVLIB`, `RSTLIB` | L2. Una [biblioteca PostgreSQL](BACKUP_RESTORE.md#archivos-y-bibliotecas-de-datos) formada por PF y LF con dependencias internas. Requiere el contenedor original vacío al restaurar. | `installed_file_save_probe.py` |
-| `DSPUSRPRF`, `CRTUSRPRF` | L2. Mostrar por USRPRF o crear por WRKUSRPRF F6 y F10. Se exige la consola de QSECOFR y *ALL sobre el comando, WRKUSRPRF y L400OPS. | `installed_services_probe.py`, `installed_profile_probe.py` |
-| `CHGUSRPRF`, `DLTUSRPRF` | L2. USRPRF, UID y CONFIRM(*YES). Cambiar STATUS(*DISABLED/*ENABLED) o contraseña local por F7. La baja lógica permanente exige un perfil previamente deshabilitado. Se conservan jobs, titularidad e historial. | `test_profiles.py`, `installed_profile_probe.py`, `installed_services_probe.py` |
+| `DSPUSRPRF`, `CRTUSRPRF` | L2. Mostrar por USRPRF o crear por WRKUSRPRF F6 y F10. Se exige QSECOFR y *ALL sobre el comando, WRKUSRPRF y L400OPS. *SECADM permite consultar un operador por nombre. | `installed_services_probe.py`, `installed_profile_probe.py` |
+| `CHGUSRPRF`, `DLTUSRPRF` | L2. USRPRF, UID y CONFIRM(*YES). Cambiar STATUS(*DISABLED/*ENABLED), contraseña por F7 o SPCAUT y REVISION por F11. La baja lógica permanente exige un perfil previamente deshabilitado. Se conservan jobs, titularidad e historial. | `test_profiles.py`, `installed_profile_probe.py`, `installed_services_probe.py` |
 | `WRKUSRPRF` | L2. Lista o `USRPRF(nombre)` para el administrador interactivo con *ALL sobre WRKUSRPRF y L400OPS. En la consola de QSECOFR, F6 y F10 crean un operador local con grupo opcional. La contraseña viaja por un canal privado fuera del comando. | `installed_services_probe.py`, `installed_profile_probe.py`, `terminal_client.py` |
 | `WRKSYSVAL`, `CHGSYSVAL` | Consulta L3. Cambio L2 con autoridad, revisión vigente y trabajo SQL inactivo. | `installed_operations_probe.py`, `installed_console_probe.py` |
-| `L400OPS`, `DSPLOG` | L2. Estado para operadores. Historial, diagnóstico, inicio y fin de SSH y prueba de red para la consola autorizada. Un segundo IPL descarta una prueba sin confirmar. | `installed_services_probe.py`, `installed_operations_probe.py` |
+| `L400OPS`, `DSPLOG` | L2. Estado para operadores. Consultas delegables de historial, diagnóstico y red. Cambios de SSH y prueba de red para la consola autorizada. Un segundo IPL descarta una prueba sin confirmar. | `installed_services_probe.py`, `installed_operations_probe.py` |
 | `PWRDWNSYS` | Acción de terminal instalada. Requiere la sesión local de QSECOFR y *ALL sobre el comando. El supervisor revalida la sesión al confirmar. | `test_ci_iso_install.py`, `terminal_client.py` |
 | `CPYSPLF`, `CHGSPLFA` | L2. La exportación exige acceso al spool y al PF de destino. La retención impide la eliminación antes del vencimiento. | `installed_export_probe.py` |
 

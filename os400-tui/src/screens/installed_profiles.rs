@@ -14,13 +14,14 @@ use ratatui::{
 };
 use zeroize::Zeroizing;
 
+mod authorities;
 mod credential;
 #[cfg(test)]
 mod tests;
 
 const ERROR: &str = "CPF9898 Check WRKUSRPRF and the installed supervisor.";
 const INSTRUCTIONS: &str =
-    "Up/Dn  F5=Refresh  F6=Create  F7=Password  F8=Status  F9=Retire  F12=Return";
+    "F5=Refresh F6=Create F7=Password F8=Status F9=Retire F11=Authority F12=Back";
 
 struct Secret {
     // Fixed allocation. Typing, correcting and moving fields never leave
@@ -207,7 +208,7 @@ impl Form {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 struct Profile {
     name: String,
     uid: u32,
@@ -288,6 +289,7 @@ pub struct InstalledProfiles {
     page: usize,
     message: String,
     form: Option<Form>,
+    authorities: Option<authorities::Authorities>,
 }
 
 impl InstalledProfiles {
@@ -302,6 +304,7 @@ impl InstalledProfiles {
             page: 10,
             message: String::new(),
             form: None,
+            authorities: None,
         };
         page.refresh();
         page
@@ -311,6 +314,7 @@ impl InstalledProfiles {
         self.rows.clear();
         self.confirm = None;
         self.form = None;
+        self.authorities = None;
         self.job = None;
         self.message.clear();
         let response = self.session.execute_runtime("WRKUSRPRF", &[]);
@@ -414,14 +418,6 @@ impl InstalledProfiles {
     }
 
     fn change(&mut self, action: Action, row: Profile) {
-        let Some(job) = self.job.as_deref() else {
-            return;
-        };
-        if self.session.snapshot().runtime_job_id.as_deref() != Some(job) {
-            self.refresh();
-            self.message = ERROR.into();
-            return;
-        }
         let mut args = vec![
             format!("USRPRF({})", row.name),
             format!("UID({})", row.uid),
@@ -438,6 +434,18 @@ impl InstalledProfiles {
             }
             Action::Retire => "DLTUSRPRF",
         };
+        self.apply_profile(command, args);
+    }
+
+    fn apply_profile(&mut self, command: &str, args: Vec<String>) {
+        let Some(job) = self.job.as_deref() else {
+            return;
+        };
+        if self.session.snapshot().runtime_job_id.as_deref() != Some(job) {
+            self.refresh();
+            self.message = ERROR.into();
+            return;
+        }
         let result = self.session.execute_runtime(command, &args);
         let message = match result {
             Ok(reply)
@@ -504,6 +512,7 @@ impl Screen for InstalledProfiles {
             "F6 creates a profile. F7 replaces the selected local password.",
             "F8 disables or enables new sign-ons. Check current jobs in WRKUSRJOB.",
             "F9 retires a disabled operator. Its UID remains reserved for ownership.",
+            "F11 reviews special authorities. Select changes, press Enter, then F10.",
             "For PENDING, use F6 with the original name and group to complete the request.",
             "Confirm from the console. Use GRTOBJAUT separately to allow application objects.",
         ]
@@ -520,7 +529,9 @@ impl Screen for InstalledProfiles {
                 Constraint::Length(1),
             ])
             .split(screen_area(frame));
-        let help = if let Some(form) = self.form.as_ref() {
+        let help = if let Some(authorities) = self.authorities.as_ref() {
+            authorities.draw(frame, areas[0])
+        } else if let Some(form) = self.form.as_ref() {
             frame.render_widget(Paragraph::new(form.lines()).style(STYLE_NORMAL), areas[0]);
             if form.review {
                 if form.uid.is_some() {
@@ -569,6 +580,10 @@ impl Screen for InstalledProfiles {
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
         let cancel = matches!(key.code, KeyCode::Esc | KeyCode::F(3) | KeyCode::F(12));
+        if self.authorities.is_some() {
+            self.edit_authorities(key.code, cancel);
+            return ScreenResult::none();
+        }
         if self.confirm.is_some() {
             if cancel {
                 self.confirm = None;
@@ -607,6 +622,7 @@ impl Screen for InstalledProfiles {
                 self.form = Some(Form::default());
                 self.message.clear();
             }
+            KeyCode::F(11) if self.job.is_some() => self.inspect_authorities(),
             KeyCode::F(k @ 7..=9) if self.job.is_some() => self.prepare(k),
             KeyCode::PageDown | KeyCode::Down => {
                 let steps = if key.code == KeyCode::PageDown {

@@ -99,7 +99,7 @@ impl PowerDownSystem {
     fn execute(&mut self) {
         let state = self.session.snapshot();
         if state.user_profile != "QSECOFR" {
-            self.message = "CPF2204: User lacks *ALLOBJ authority.".to_string();
+            self.message = "CPF2204 Use the QSECOFR console and check PWRDWNSYS authority.".to_string();
             self.session.set_last_message(&self.message);
             return;
         }

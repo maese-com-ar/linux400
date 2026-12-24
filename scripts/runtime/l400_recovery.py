@@ -171,7 +171,7 @@ def console():
     print('La copia conserva los perfiles, las claves del equipo y los identificadores de disco.')
     print('Para restaurar, desconecte el original. No conecte ambas instalaciones al mismo tiempo.')
     print(run('lsblk', '-po', 'NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT'))
-    print('UPDSYS restaura la copia en un disco vacío y migra CMD 103 a 113 y catálogo SQL 7 a 8.')
+    print('UPDSYS restaura la copia en un disco vacío y migra CMD 103 a 114 y catálogo SQL 7 a 8.')
     print('Conserve el disco anterior desconectado. Para volver atrás use ese disco o restaure la copia previa.')
     action = input('SAVSYS / VERIFICAR / RSTSYS / UPDSYS (Enter para cancelar): ').strip().upper()
     if not action:
