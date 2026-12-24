@@ -123,7 +123,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
     def packaging(self, root, action, path=None, **extra):
         environment = dict(os.environ, L400_SRC_DIR=str(root/'source'),
                            OUTPUT_DIR=str(root/'output'), ROOTFS_DIR=str(root/'rootfs'))
-        for key in ('ALPINE_RELEASE', 'ALPINE_VERSION', 'L400_APK_CACHE'):
+        for key in ('ALPINE_RELEASE', 'ALPINE_VERSION', 'L400_APK_CACHE', 'L400_RPG_RUST_HOME'):
             environment.pop(key, None)
         if path is not None:
             environment['PATH'] = str(path)
@@ -176,6 +176,17 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
                 urls = (root/'rootfs/etc/apk/repositories').read_text()
                 self.assertNotIn(str(root), urls)
                 self.assertIn('/v3.25/main', urls)
+
+    def test_private_rpg_sdk_does_not_mix_two_rust_distributions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/'output/userspace/rpg').mkdir(parents=True)
+            result = self.apk(root, L400_RPG_RUST_HOME='/opt/l400/rust')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            request = json.loads((root/'requests').read_text().splitlines()[-1])
+            self.assertNotIn('rust', request)
+            for package in ['gcc', 'musl-dev', 'gnucobol', 'postgresql19', 'age']:
+                self.assertIn(package, request)
 
     def test_required_package_request_targets_rootfs_and_includes_cobol_runtime(self):
         with tempfile.TemporaryDirectory() as temporary:
