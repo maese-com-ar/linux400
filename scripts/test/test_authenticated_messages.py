@@ -21,7 +21,7 @@ from runtime_binary_fixture import stage_executables
 # integration client's 40s transport budget, without changing runtime limits.
 RESPONSE_TIMEOUT_SECONDS = 40
 
-IMAGE = "ubuntu@sha256:3595d7fc4286a33fad0fd853a4063e654287a9c3787437d7937c94ca3f7a804e"
+from fixture_images import UBUNTU as IMAGE
 
 
 def main():

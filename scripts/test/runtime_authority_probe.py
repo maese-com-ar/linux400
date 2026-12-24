@@ -5,7 +5,7 @@ import subprocess
 import uuid
 from runtime_binary_fixture import stage_executables
 
-IMAGE = "ubuntu@sha256:3595d7fc4286a33fad0fd853a4063e654287a9c3787437d7937c94ca3f7a804e"
+from fixture_images import UBUNTU as IMAGE
 
 
 class UnavailablePeerIdentity(RuntimeError):

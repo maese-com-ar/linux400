@@ -3,7 +3,7 @@
 import argparse,json,subprocess,uuid
 from pathlib import Path
 from runtime_binary_fixture import stage_executables
-IMAGE="ubuntu@sha256:3595d7fc4286a33fad0fd853a4063e654287a9c3787437d7937c94ca3f7a804e"
+from fixture_images import UBUNTU as IMAGE
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--bin-dir",type=Path,default=Path("target/debug"));p.add_argument("--evidence",type=Path,required=True);a=p.parse_args()
     owner,staged=stage_executables([a.bin_dir/"examples/cgroup_isolation_probe"]);name="linux400-cgroup-"+uuid.uuid4().hex[:12]

@@ -434,7 +434,7 @@ pub(super) fn execute_with_resources(
             return Err(invalid(super::filesystem::RETAINED_CATALOG));
         }
         if retained {
-            resources.check_native_broker(session)?;
+            resources.check_parked_job(session)?;
             super::command_catalog::authorize_compiled(session, "CALL")?;
         }
         super::batch::definitions::verify(session)?;
@@ -468,7 +468,7 @@ pub(super) fn execute_with_resources(
     }
     session.call_depth -= 1;
     if retained {
-        resources.check_native_broker(session)?;
+        resources.check_parked_job(session)?;
     }
     result.map(|output| format!("Program completed: {program}\n{output}"))
 }

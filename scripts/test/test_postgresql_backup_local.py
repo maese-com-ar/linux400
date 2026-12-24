@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise l400-pg-backup against a new private Unix-only PostgreSQL 18 cluster.
+"""Exercise l400-pg-backup against a new private Unix-only PostgreSQL cluster.
 
 One snapshot during an open transaction, three restores across two independent clusters.
 No existing cluster, filesystem checkpoint, UID remapping or replay.
@@ -185,6 +185,21 @@ def main():
                 check("source accepted the later cross-file commit", pair("origin_db") == "1|1")
                 run(backup, "verify", "--input", package)
                 manifest = json.loads((package / "manifest.json").read_text())
+                server_major = int(sql("origin_db", "SHOW server_version_num")) // 10000
+                check("manifest identifies the actual PostgreSQL major",
+                      manifest["server_major"] == server_major and server_major in (18, 19))
+                for version, reason in [(19 if server_major == 18 else 18, "same PostgreSQL major"),
+                                        (20, "Unsupported or oversized")]:
+                    other = root / f"major-{version}"
+                    shutil.copytree(package, other)
+                    content = json.dumps(dict(manifest, server_major=version)).encode()
+                    (other / "manifest.json").write_bytes(content)
+                    (other / "manifest.sha256").write_text(hashlib.sha256(content).hexdigest() + "\n")
+                    restore(targets[0], other, reason)
+                check("rejected PostgreSQL versions leave the destination empty",
+                      sql(targets[0], "SELECT count(*) FROM pg_namespace WHERE nspname='l400_catalog'") == "0")
+                run(backup, "restore", "--input", package, "--config", config(targets[0]),
+                    "--pg-restore", pg / "pg_dump", refused=f"Matching PostgreSQL {server_major} pg_restore")
                 report.update(archive_sha256=manifest["archive_sha256"], tables=len(manifest["tables"]),
                               definitions=len(manifest["structure"]), archive_bytes=manifest["archive_bytes"])
                 check("verified catalog 7 package and exact archive digest", manifest["catalog"] == 7 and

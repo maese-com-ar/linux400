@@ -2127,11 +2127,17 @@ fn execute_request_inner(
             && crate::context::with_context(&session.context, || source::manages(&raw))
     };
     let source_addpfm = command == "ADDPFM" && is_source_addpfm(session, &request);
+    let bound = resources.bound() || session.resource_job.is_some();
+    // These routes inspect the catalog via the existing job's admin handle.
+    // No data SQL, cursor, authority mutation or repair can enter here.
+    let parked_catalog = bound
+        && matches!(
+            command.as_str(),
+            "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "CHKOBJINT"
+        );
     // Parked SQL owns its cursor/generation context. Do not allow other command
     // paths to mutate that physical session outside its single resource facade.
-    if (resources.bound() || session.resource_job.is_some())
-        && (source_addpfm || !own_services::allowed_while_bound(&request))
-    {
+    if bound && !parked_catalog && (source_addpfm || !own_services::allowed_while_bound(&request)) {
         return Response::status(
             "CPF0001",
             "Active resource application accepts integrated CALL, data/context, metadata and admission routes; other publication paths are not integrated",
@@ -2419,7 +2425,14 @@ fn execute_request_inner(
         if source_addpfm && !is_source_addpfm(session, &request) {
             return Response::status("CPF0001", "Source ADDPFM target changed; not sent");
         }
-        session.execute(request)
+        if parked_catalog && let Err(error) = resources.check_parked_job(session) {
+            return Response::status("CPF0001", error);
+        }
+        let response = session.execute(request);
+        if parked_catalog && let Err(error) = resources.check_parked_job(session) {
+            return Response::status("CPF0001", error);
+        }
+        response
     };
     let mut response = if exclusive {
         // Existing one-second authority arbitration also applies to source/object

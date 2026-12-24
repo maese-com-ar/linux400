@@ -5,7 +5,7 @@ Los scripts de `build/` producen los componentes y medios de instalación. `runt
 ## Construcción de usuario
 
 ```sh
-cargo build --workspace --exclude l400-ebpf --lib --bins --examples
+cargo build --locked --workspace --exclude l400-ebpf --lib --bins --examples
 ```
 
 Los scripts funcionales comparten los artefactos de `target/debug`. Para utilizarlos sin nuevas construcciones, establecer `L400_TEST_PREBUILT=1`. La revisión fuente debe corresponder a los binarios utilizados.
@@ -37,7 +37,7 @@ frontend RPG antes de ejecutar los reportes. La validación instalada con
 musl se ejecuta por separado.
 
 Para integrar permisos, trabajos, PTF, restauración y pedidos con un UID local,
-usar PostgreSQL 18 y GnuCOBOL con estructura de paquetes Debian x86_64. Los
+usar PostgreSQL 19 (también se prueba la restauración con 18) y GnuCOBOL con estructura de paquetes Debian x86_64. Los
 binarios y la biblioteca deben provenir de la misma construcción. Cada ejecución
 crea un directorio de evidencia y conserva los hashes de las entradas.
 
@@ -46,13 +46,13 @@ cargo build --locked --release -p l400 -p clc -p c400c -p cob400c -p l400-ptf-cr
   --bin l400-runtime --bin l400-bootstrap --bin l400cmd --bin l400-pg-backup \
   --bin l400-order-entry-demo --bin l400-order-close-demo --bin l400-ptf-create \
   --bin c400c --bin clc --bin cob400c
-scripts/test/test_integration_local.sh target/release "$PG18_BIN" "$COBOL_ROOT" "$NEW_EVIDENCE"
+scripts/test/test_integration_local.sh target/release "$PG_BIN" "$COBOL_ROOT" "$NEW_EVIDENCE"
 ```
 
 Para ejercer además las pruebas de ciclo de vida SQL marcadas como
 `ignored`, construir el binario de pruebas de la biblioteca y pasarlo al
 contenedor descartable. Debe estar disponible localmente la imagen de
-PostgreSQL 18.6 fijada por digest en el script. Se utiliza la cuenta
+PostgreSQL 19.0 fijada por digest en el script. Se utiliza la cuenta
 `postgres` del contenedor con sus grupos, sin red ni montajes del equipo.
 
 ```sh

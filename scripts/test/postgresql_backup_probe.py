@@ -46,7 +46,7 @@ def check_restored_qtemp(owner, recovered, target_sql, original_id, check):
 
 
 def stage_tools(container, directory):
-    """Run real cached musl PostgreSQL18 tools via their own copied ELF loader.
+    """Run real cached musl PostgreSQL 19 tools via their own copied ELF loader.
 
     No host loader/library/security changes or package installation are needed.
     Wrappers exec the real binary in place, preserving process/timeout semantics.

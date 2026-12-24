@@ -403,9 +403,9 @@ impl Job {
     pub(super) fn bound(&self) -> bool {
         self.active.is_some() || self.sql.is_some() || self.failed
     }
-    /// The private child broker may borrow a parked SQL facade only. Never
-    /// hand an active in-process host or an unowned session to native code.
-    pub(super) fn check_native_broker(&self, session: &Session) -> io::Result<()> {
+    /// Permit only the original, parked SQL job. Active in-process hosts and
+    /// resource deliveries cannot lend the job to a broker or a catalog query.
+    pub(super) fn check_parked_job(&self, session: &Session) -> io::Result<()> {
         if !self.shared_sql
             || self.failed
             || self.active.is_some()

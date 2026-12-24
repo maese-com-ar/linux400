@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 if (( EUID == 0 || $# != 4 )); then
-    echo "Usage (unprivileged): $0 BIN_DIR PG18_BIN_DIR COBOL_ROOT NEW_EVIDENCE_DIR" >&2
+    echo "Usage (unprivileged): $0 BIN_DIR PG_BIN_DIR COBOL_ROOT NEW_EVIDENCE_DIR" >&2
     exit 2
 fi
 bins=$(realpath -e -- "$1")

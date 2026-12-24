@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::Instant;
 
 const FORMAT: u32 = 1;
+const SUPPORTED_MAJORS: &[u32] = &[18, 19];
 const MAX_MANIFEST: usize = 4 * 1024 * 1024;
 const MAX_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 
@@ -202,8 +203,8 @@ fn major(client: &mut Client) -> Result<u32> {
         .parse::<u32>()
         .map_err(|_| invalid("Invalid server version"))?
         / 10000;
-    if major != 18 {
-        return Err(invalid("This backup format supports PostgreSQL major18"));
+    if !SUPPORTED_MAJORS.contains(&major) {
+        return Err(invalid("This backup format supports PostgreSQL 18 and 19"));
     }
     Ok(major)
 }
@@ -469,7 +470,27 @@ fn run(cmd: &mut Command, stdout: &File, stderr: &mut File, limits: Limits) -> R
     }
     Ok(())
 }
-fn tool_version(program: &Path, config: &tokio_postgres::Config, dir: &Path) -> Result<()> {
+fn matches_tool_version(text: &str, tool: &str, major: u32) -> bool {
+    let mut parts = text.split_whitespace();
+    if parts.next() != Some(tool) || parts.next() != Some("(PostgreSQL)") {
+        return false;
+    }
+    // Read the product version, never a distribution version in a suffix.
+    parts
+        .next()
+        .and_then(|v| v.split_once('.'))
+        .is_some_and(|(m, patch)| {
+            m == major.to_string() && !patch.is_empty() && patch.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
+fn tool_version(
+    program: &Path,
+    config: &tokio_postgres::Config,
+    dir: &Path,
+    name: &str,
+    major: u32,
+) -> Result<()> {
     let output = tempfile::tempfile_in(dir)?;
     let mut error = tempfile::tempfile_in(dir)?;
     run(
@@ -485,11 +506,10 @@ fn tool_version(program: &Path, config: &tokio_postgres::Config, dir: &Path) -> 
     output.seek(SeekFrom::Start(0))?;
     let mut text = String::new();
     output.read_to_string(&mut text)?;
-    if !text
-        .split_whitespace()
-        .any(|part| part.split('.').next() == Some("18"))
-    {
-        return Err(invalid("Matching PostgreSQL18 client tool required"));
+    if !matches_tool_version(&text, name, major) {
+        return Err(invalid(format!(
+            "Matching PostgreSQL {major} {name} required"
+        )));
     }
     Ok(())
 }
@@ -517,9 +537,9 @@ pub fn capture(
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir_in(parent)?;
     pgpass(&config, &stage.path().join("password"))?;
-    tool_version(pg_dump, &config, stage.path())?;
     let mut client = connection(&config)?;
-    major(&mut client)?;
+    let server_major = major(&mut client)?;
+    tool_version(pg_dump, &config, stage.path(), "pg_dump", server_major)?;
     let mut tx = client
         .build_transaction()
         .isolation_level(::postgres::IsolationLevel::RepeatableRead)
@@ -568,7 +588,7 @@ pub fn capture(
     let manifest = Manifest {
         format: FORMAT,
         catalog,
-        server_major: 18,
+        server_major,
         source_database: config.get_dbname().unwrap().into(),
         snapshot,
         archive_bytes: archive.metadata()?.len(),
@@ -635,7 +655,7 @@ pub fn verify(input: &Path) -> Result<Manifest> {
     let manifest: Manifest = serde_json::from_slice(&json)?;
     if manifest.format != FORMAT
         || manifest.catalog != 7
-        || manifest.server_major != 18
+        || !SUPPORTED_MAJORS.contains(&manifest.server_major)
         || manifest.archive_bytes > MAX_BYTES
         || manifest.archive_bytes < 5
         || manifest.tables.len() > 4096
@@ -683,7 +703,11 @@ pub fn restore(
     }
     let config = config(config_path)?;
     let mut client = connection(&config)?;
-    major(&mut client)?;
+    if major(&mut client)? != manifest.server_major {
+        return Err(invalid(
+            "Snapshot and restore target require the same PostgreSQL major",
+        ));
+    }
     if !client
         .query_one("SELECT pg_try_advisory_lock($1)", &[&OWNER_LOCK])?
         .get::<_, bool>(0)
@@ -701,7 +725,13 @@ pub fn restore(
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()?;
     pgpass(&config, &temporary.path().join("password"))?;
-    tool_version(pg_restore, &config, temporary.path())?;
+    tool_version(
+        pg_restore,
+        &config,
+        temporary.path(),
+        "pg_restore",
+        manifest.server_major,
+    )?;
     let output = tempfile::tempfile_in(temporary.path())?;
     let mut error = tempfile::tempfile_in(temporary.path())?;
     let mut command = tool(pg_restore, &config, &temporary.path().join("password"));
@@ -739,6 +769,22 @@ pub fn restore(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn client_version_must_match_the_tool_and_server_major() {
+        for (version, major, other) in [("18.7", 18, 19), ("19.0", 19, 18)] {
+            for tool in ["pg_dump", "pg_restore"] {
+                let banner = format!("{tool} (PostgreSQL) {version} (Debian 19.0)\n");
+                assert!(matches_tool_version(&banner, tool, major));
+                assert!(!matches_tool_version(&banner, tool, other));
+                assert!(!matches_tool_version(&banner, "psql", major));
+            }
+        }
+        for version in ["19", "19.", "19beta1", "19.1rc2", "+19.0", "19.0.1"] {
+            let banner = format!("pg_dump (PostgreSQL) {version}");
+            assert!(!matches_tool_version(&banner, "pg_dump", 19));
+        }
+    }
+
     #[test]
     fn external_process_timeout_kills_and_reaps_the_child() {
         let output = tempfile::tempfile().unwrap();
