@@ -10,6 +10,7 @@ import subprocess
 import time
 
 from installed_order_probe import CHECKS, SOCKET, SUPERVISOR, check, enroll, exercise, runtime
+from installed_authority_probe import verify_direct_authority
 from installed_toolchain_probe import source
 from order_report_probe import records, rows, wait_job
 from test_runtime_database import Session
@@ -164,6 +165,7 @@ def main():
             check("reloaded service rolled back the uncommitted update",
                   rows(session, "SELECT trim(data) FROM qgpl.rcsql") == before)
         membership()
+        verify_direct_authority()
     exercise()
     check("final shutdown exports ZFS and leaves no worker group", not CATALOG.is_mount() and not list(BASE.glob("job-*")))
     print("L400-TEST-PASS " + json.dumps({"environment": identifier, "pool": pool, "checks": CHECKS}))
