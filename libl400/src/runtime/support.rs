@@ -140,7 +140,7 @@ pub fn report(root: &Path, path: &Path) -> String {
     let a = assess(s, root, trusted);
     let field = |v: &Option<String>| safe(v.as_deref().unwrap_or("unknown"));
     format!(
-        "support_status_format=1\nloader_status_available={}\nloader_status_trusted={}\nloader_status_error={}\nloader_mode={}\nloader_phase={}\nloader_protection_active={}\nloader_reported_protection_active={}\nloader_hooks={}\nloader_policy_version={}\nloader_runtime_version={}\nloader_ebpf_version={}\nloader_effective_mode={}\nloader_known_gaps={}\nloader_error={}\nloader_hooks_ok={}\nloader_policy_ok={}\nloader_catalog_ok={}\nloader_enforcement_ready={}\nphase3_enforcement_ready={}\nloader_full_permitted={}\nexpected_policy_version={}\nexpected_hooks={}\njob_cgroup_enforcement=not_integrated\n",
+        "support_status_format=1\nloader_status_available={}\nloader_status_trusted={}\nloader_status_error={}\nloader_mode={}\nloader_phase={}\nloader_protection_active={}\nloader_reported_protection_active={}\nloader_hooks={}\nloader_policy_version={}\nloader_runtime_version={}\nloader_ebpf_version={}\nloader_effective_mode={}\nloader_known_gaps={}\nloader_error={}\nloader_hooks_ok={}\nloader_policy_ok={}\nloader_catalog_ok={}\nloader_enforcement_ready={}\nphase3_enforcement_ready={}\nloader_full_permitted={}\nexpected_policy_version={}\nexpected_hooks={}\njob_cgroup_enforcement={}\n",
         yes(available),
         yes(trusted),
         if error.is_empty() {
@@ -166,7 +166,16 @@ pub fn report(root: &Path, path: &Path) -> String {
         yes(a.enforcement),
         yes(a.full),
         l400_ebpf_common::L400_POLICY_VERSION,
-        l400_ebpf_common::L400_POLICY_HOOKS
+        l400_ebpf_common::L400_POLICY_HOOKS,
+        if a.enforcement
+            && s.loader_instance
+                .as_ref()
+                .is_some_and(|loader| workers::active(path, loader))
+        {
+            "active"
+        } else {
+            "unverified"
+        }
     )
 }
 

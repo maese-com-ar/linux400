@@ -98,6 +98,29 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         "DECLARED_CLASS_AS_ONLY".into(),
         "Application reservations; this view does not certify RSS/CPU/cgroup enforcement",
     );
+    if let Some(group) = session.worker_group()? {
+        let observed = group.current()?;
+        add(
+            "WORKER_CGROUP",
+            session.job_id.clone(),
+            "Per-job cgroup v2 for native programs and compiler children",
+        );
+        add(
+            "WORKER_CPU_MAX",
+            observed.cpu_max,
+            "Quota and period in microseconds",
+        );
+        add(
+            "WORKER_MEMORY_MAX",
+            observed.memory_max,
+            "Aggregate worker memory limit in bytes",
+        );
+        add(
+            "WORKER_PIDS_MAX",
+            observed.pids_max,
+            "Aggregate worker task limit",
+        );
+    }
     add("QSYS_AUTHORITY_MODEL",if super::authority::active(&session.context.root.join("QSYS")).map_err(io::Error::other)? {"GRANULAR_AND_LEGACY"}else{"LEGACY"}.into(),"Current QSYS authority representation; not a global grant for other objects");
     add(
         "EXPECTED_KERNEL_POLICY",

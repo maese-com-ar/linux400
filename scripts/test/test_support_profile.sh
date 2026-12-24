@@ -134,6 +134,7 @@ loader_effective_mode=full
 loader_known_gaps=none
 loader_full_permitted=yes
 loader_enforcement_ready=yes
+job_cgroup_enforcement=${WORKERS:-unverified}
 REPORT
 exit "${HELPER_EXIT:-0}"
 EOF
@@ -157,7 +158,9 @@ for release in 6.9.9 6.10.22-test unknown 6.11.0-test 7.0.1; do
     output="$(RELEASE="$release" sh "$report")"
     case "$release" in 6.11*|7.*) expected=yes ;; *) expected=no ;; esac
     grep -q "^kernel_minimum_ok=$expected$" <<<"$output"
-    grep -q '^job_cgroup_enforcement=not_integrated$' <<<"$output"
+    grep -q '^job_cgroup_enforcement=unverified$' <<<"$output"
     grep -q '^required_for_full=no$' <<<"$output"
     grep -q '^effective_mode=degraded$' <<<"$output"
 done
+WORKERS=active sh "$report" | grep '^job_cgroup_enforcement=active$' >/dev/null
+TRUSTED=no WORKERS=active sh "$report" | grep '^job_cgroup_enforcement=unverified$' >/dev/null

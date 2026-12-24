@@ -651,6 +651,7 @@ fn run(
     if let Some(target) = run_nice {
         crate::scheduler::priority::preflight(target)?;
     }
+    super::job_cgroup::attach(&mut command, session.worker_group()?)?;
     // Only syscalls after fork. The caller's job capability is the sole inherited
     // non-stdio descriptor; database sockets and catalog files never reach the program.
     unsafe {

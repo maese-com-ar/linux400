@@ -59,6 +59,7 @@ mod filesystem;
 #[cfg(test)]
 pub(crate) use filesystem::recover as recover_catalog_for_test;
 pub(crate) mod integrity;
+pub(crate) mod job_cgroup;
 mod kernel_guard;
 pub(crate) mod lifetime;
 mod message_queue;
@@ -607,6 +608,18 @@ impl Service {
         Ok(service)
     }
 
+    /// Use only the supervisor's delegation. This never enables host controllers.
+    pub fn with_job_cgroups(mut self) -> io::Result<Self> {
+        let guard = self
+            .kernel_guard
+            .as_mut()
+            .ok_or_else(|| invalid("Worker cgroups require a bound kernel policy"))?;
+        guard.check()?;
+        job_cgroup::check_delegation()?;
+        guard.job_cgroups = true;
+        Ok(self)
+    }
+
     /// Finite Linux preview host ceiling, configured before accepting sessions.
     /// Default remains30s; captures admission, does not mutate existing jobs/classes.
     pub fn with_batch_execution_seconds(mut self, seconds: u64) -> io::Result<Self> {
@@ -721,6 +734,12 @@ impl Service {
     pub fn run(&self, stop: &AtomicBool) -> io::Result<()> {
         self.listener.set_nonblocking(true)?;
         let runtime_lifetime = self.lifetime_owner.lease()?;
+        let _worker_status = self
+            .kernel_guard
+            .as_ref()
+            .filter(|guard| guard.job_cgroups)
+            .map(KernelGuard::publish_worker_status)
+            .transpose()?;
         let active = Arc::new(AtomicUsize::new(0));
         let catalog_lock = Arc::new(std::sync::RwLock::new(()));
         let mut workers = Vec::new();
@@ -902,6 +921,7 @@ struct Session {
     toolchain: Option<Arc<compile::Toolchain>>,
     peer: PeerCredentials,
     call_depth: usize,
+    worker_group: Option<Arc<job_cgroup::Group>>,
     images: call::Images,
     batch: Option<Arc<batch::Manager>>,
     messages: Option<Arc<messages::Manager>>,
@@ -962,6 +982,7 @@ impl Session {
             toolchain: None,
             peer: self.peer,
             call_depth: self.call_depth,
+            worker_group: self.worker_group.clone(),
             images: call::Images::default(),
             resource_job: None,
             batch: self.batch.clone(),
@@ -1064,6 +1085,7 @@ impl Session {
             toolchain: None,
             peer,
             call_depth: 0,
+            worker_group: None,
             images: call::Images::default(),
             resource_job: None,
             batch: None,
@@ -1752,6 +1774,10 @@ fn serve_connection(
     session.own_embedding = managers.own_embedding;
     session.candidate_cl_ingress = managers.candidate_cl_ingress;
     session.kernel_guard = kernel_guard.clone();
+    if let Err(error) = session.initialize_group() {
+        let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
+        return Err(error);
+    }
     session.batch = Some(managers.batch);
     session.messages = Some(managers.messages);
     if let Err(error) = managers.interactive_log.start(&session) {

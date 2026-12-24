@@ -2231,6 +2231,7 @@ impl Manager {
                                 session.batch = Some(owner.clone());
                                 session.messages = messages;
                                 session.control = Some(control.clone());
+                                session.initialize_group()?;
                                 owner.bind_worker(&session, &job, &catalog, guard.as_ref())?;
                                 let tokens = crate::cl::tokenize(&job.command).map_err(invalid)?;
                                 let finished = Manager::execute_bound_request(

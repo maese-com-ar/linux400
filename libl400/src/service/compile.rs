@@ -30,6 +30,7 @@ pub(in crate::service) use cobol_records::entry::Selection as CobolContext2;
 pub(super) const MAX_PROGRAM: u64 = crate::compiler::MAX_NATIVE_PROGRAM;
 const MAX_DIAGNOSTICS: u64 = 128 * 1024;
 struct CompileInputs<'a> {
+    group: Option<&'a super::job_cgroup::Group>,
     source: &'a str,
     includes: &'a [super::source::CompilationMember],
     modules: &'a [modules::Snapshot],
@@ -48,6 +49,7 @@ impl<'a> CompileInputs<'a> {
         format: &'a str,
     ) -> Self {
         Self {
+            group: None,
             source,
             includes,
             modules: &[],
@@ -459,6 +461,7 @@ impl Toolchain {
             }
         };
         let mut compile_inputs = CompileInputs::program(&source.content, &includes, &format);
+        compile_inputs.group = session.worker_group()?;
         compile_inputs.sql_prefix = sql_prefix.as_deref();
         compile_inputs.report_config = report_config.as_ref().map(|s| s.bytes.as_slice());
         compile_inputs.record_config = record_config
@@ -619,6 +622,7 @@ impl Toolchain {
     ) -> io::Result<(Vec<u8>, String)> {
         self.lease.check()?;
         let CompileInputs {
+            group,
             source,
             includes,
             modules,
@@ -802,6 +806,7 @@ impl Toolchain {
                 if format == "*FIXED" { "fixed" } else { "free" },
             ]);
         }
+        super::job_cgroup::attach(&mut process, group)?;
         // Only async-signal-safe syscalls in the forked child; never change the
         // credentials, environment, or limits of a service thread.
         unsafe {

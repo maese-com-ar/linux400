@@ -7,6 +7,7 @@ use std::{
 
 #[derive(Clone)]
 pub(super) struct KernelGuard {
+    pub(super) job_cgroups: bool,
     status: PathBuf,
     device: u64,
     inode: u64,
@@ -24,6 +25,7 @@ impl KernelGuard {
         }
         let current = read_trusted_loader_status(status).map_err(io::Error::other)?;
         let guard = Self {
+            job_cgroups: false,
             status: status.into(),
             device: metadata.dev(),
             inode: metadata.ino(),
@@ -68,6 +70,11 @@ impl KernelGuard {
     pub fn check(&self) -> io::Result<()> {
         self.current().map(|_| ())
     }
+
+    pub fn publish_worker_status(&self) -> io::Result<fs::File> {
+        self.check()?;
+        crate::runtime::workers::publish(&self.status, &self.instance)
+    }
 }
 
 #[cfg(test)]
@@ -95,6 +102,7 @@ mod tests {
         session.writer_channel = Some(channel);
         let status = root.path().join("missing-loader-status");
         session.kernel_guard = Some(KernelGuard {
+            job_cgroups: false,
             status: status.clone(),
             device: 123,
             inode: 456,
@@ -113,6 +121,7 @@ mod tests {
     #[test]
     fn previous_policy_cannot_certify_routing_type_and_historical_indexes_stay_fixed() {
         let guard = KernelGuard {
+            job_cgroups: false,
             status: "/unused".into(),
             device: 123,
             inode: 456,
@@ -137,6 +146,7 @@ mod tests {
     #[test]
     fn requires_same_live_loader_catalog_uid_and_policy() {
         let guard = KernelGuard {
+            job_cgroups: false,
             status: "/unused".into(),
             device: 123,
             inode: 456,

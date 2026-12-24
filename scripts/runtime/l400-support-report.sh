@@ -175,7 +175,10 @@ if [ "${loader_full_permitted}" != yes ] || [ "${phase3_enforcement_ready}" != y
     fi
 fi
 
-job_cgroup_enforcement=not_integrated
+job_cgroup_enforcement=unverified
+if [ "$phase3_enforcement_ready" = yes ] && [ "$(status_field job_cgroup_enforcement || true)" = active ]; then
+    job_cgroup_enforcement=active
+fi
 required_for_full="yes"
 [ "${kernel_minimum_ok}" = "yes" ] || required_for_full="no"
 [ "${cgroup_v2}" = "yes" ] || required_for_full="no"

@@ -26,6 +26,7 @@ pub struct RuntimeSessionState {
 }
 
 pub mod support;
+pub(crate) mod workers;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoaderStatus {
@@ -419,6 +420,10 @@ fn optional_number<T: std::str::FromStr>(
 /// Read an operational report from a root-owned, non-writable-by-clients file.
 /// The parent is opened once and the file is resolved relative to that descriptor.
 pub fn read_trusted_loader_status(path: &Path) -> Result<LoaderStatus, RuntimeStatusError> {
+    read_loader_status_file(trusted_status_file(path)?)
+}
+
+fn trusted_status_file(path: &Path) -> Result<std::fs::File, RuntimeStatusError> {
     use std::os::{
         fd::{AsRawFd, FromRawFd},
         unix::{ffi::OsStrExt, fs::OpenOptionsExt},
@@ -464,7 +469,7 @@ pub fn read_trusted_loader_status(path: &Path) -> Result<LoaderStatus, RuntimeSt
             "untrusted loader status".into(),
         ));
     }
-    read_loader_status_file(file)
+    Ok(file)
 }
 
 pub fn read_loader_status() -> Result<LoaderStatus, RuntimeStatusError> {

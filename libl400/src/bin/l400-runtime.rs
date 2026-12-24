@@ -19,6 +19,9 @@ struct Args {
     /// Require the root-owned loader report; stop admission when protection is lost.
     #[arg(long)]
     kernel_status: Option<PathBuf>,
+    /// Require a delegated cgroup v2 subtree for native workers in each job.
+    #[arg(long, requires = "kernel_status")]
+    job_cgroups: bool,
     /// Administrator-owned compiler configuration for source member compilation.
     #[arg(long)]
     toolchain_config: Option<PathBuf>,
@@ -41,6 +44,9 @@ fn main() -> std::io::Result<()> {
         }
         None => l400::service::Service::bind(&args.root, &args.socket)?,
     };
+    if args.job_cgroups {
+        service = service.with_job_cgroups()?;
+    }
     if let Some(config) = &args.database_config {
         service = service.with_database(config)?;
     }
@@ -66,6 +72,18 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(default.batch_execution_seconds, 30);
+        assert!(!default.job_cgroups);
+        assert!(
+            Args::try_parse_from([
+                "runtime",
+                "--root",
+                "/tmp/test-root",
+                "--socket",
+                "/tmp/test.sock",
+                "--job-cgroups"
+            ])
+            .is_err()
+        );
         for value in ["0", "121", "18446744073709551615"] {
             assert!(
                 Args::try_parse_from([
