@@ -79,7 +79,10 @@ def interruptions(terminal, operator, owner, check):
                 job = uuid.UUID(client.info['job_id']).hex
                 future = pool.submit(client.call, 'CALL', 'PGM(ORDAPP/ORDRUN)',
                                      f"PARM({change} 'NUT:2,TAPE:8')", succeeds=False)
-                deadline = time.monotonic() + 12
+                # The interactive CALL ceiling is 30 seconds. A loaded
+                # installed guest may still be checking the caller's SQL
+                # facade at 12 seconds. Keep time for the matched cancel.
+                deadline = time.monotonic() + 27
                 blocked = ("FROM pg_stat_activity WHERE datname=current_database() "
                            f"AND pid={backend} AND right(usename,32)='{job}' AND {holder}=ANY(pg_blocking_pids(pid)) "
                            "AND wait_event_type='Lock'")
@@ -87,7 +90,7 @@ def interruptions(terminal, operator, owner, check):
                     wait = query('SELECT lower(query) ' + blocked)
                     if wait or time.monotonic() > deadline or future.done():
                         break
-                    time.sleep(.03)
+                    time.sleep(.1)
                 if len(wait) != 1 or kind not in wait[0] or 'ordapp.' + name.lower() not in wait[0]:
                     observed = query(f"SELECT pid,wait_event,pg_blocking_pids(pid),left(query,90) "
                                      f"FROM pg_stat_activity WHERE pid={backend} OR {holder}=ANY(pg_blocking_pids(pid))")

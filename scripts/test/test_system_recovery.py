@@ -154,7 +154,8 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, m
         results['compare'] = observe(stage, target, pool, accel, logs, 'compare', reference=reference)
         if results['prepare']['digest'] != results['compare']['digest']:
             raise ValueError('Changed order, balance, journal, spool, data area or authority after recovery')
-        observed('Recovered ORDAPP, exact stock and totals, journal, spool, accounts and selective restore match')
+        if not reference:
+            observed('Recovered ORDAPP, exact stock and totals, journal, spool, accounts and selective restore match')
         if reference:
             reference_run.mark(logs, 'verified', stage / 'orders.qcow2')
             events = [json.loads(line) for line in (logs / 'timing.log').read_bytes().splitlines()]

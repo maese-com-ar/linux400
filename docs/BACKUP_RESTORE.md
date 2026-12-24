@@ -64,7 +64,10 @@ la evidencia se agrega `--verify-only` al mismo comando. La prueba normal
 de mantenimiento usa su propio disco de 16 GiB.
 
 Con 4 vCPU y 8 GiB, instalar en 48 GiB y comprobar dos IPL. En una copia
-de trabajo preparar ORDAPP y 163.840 registros de 65.536 bytes. Medir
+de trabajo preparar un área decimal, dos operadores, una cola, un receptor
+de diario y 163.840 registros de 65.536 bytes. La compilación y operación
+de ORDAPP se comprueban aparte con `--system-recovery` sobre el mismo medio.
+Ambos ensayos son necesarios para la calificación completa. Medir
 los bytes lógicos y el tamaño físico de la base por separado. Cotejar el
 contenido ordenado, cada imagen del diario y el último marcador confirmado.
 Guardar en un volumen independiente de 32 GiB. Después de apagar la máquina

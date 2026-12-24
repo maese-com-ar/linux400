@@ -106,6 +106,26 @@ def prepare():
         export(Terminal, USERS[1], check, receipt)
 
 
+def inspect_reference():
+    # The N06 witness measures an independent, fixed-size dataset. A09
+    # separately runs the complete ORDAPP compiler, terminals and batch.
+    with runtime(), closing(Terminal()) as admin:
+        result = dict(accounts={user: pwd.getpwnam(user).pw_uid for user in USERS},
+                      areas=[inspect_file(path) for path in (AREA, OTHER)],
+                      fifo=records(admin, 'DSPDTAQ', QUEUE)[0]['COUNT'])
+        receiver, = records(admin, 'L400JRNRCV', 'FILE(QGPL/RCSQL)', 'OP(LIST)')
+        result['receiver'] = receiver
+        result['journal'] = records(admin, 'L400DSPJRN', 'FILE(QGPL/RCSQL)', f"RCVID({receiver['RCVID']})")
+        check('reference journal and queue match the committed witnesses',
+              len(result['journal']) == int(receiver['ENTRIES']) > 0 and result['fifo'] == '1')
+        with closing(Terminal(USERS[0])) as permitted, closing(Terminal(USERS[1])) as excluded:
+            value = permitted.call('RTVDTAARA', 'DTAARA(RECFIX/BALANCE)')['message']
+            excluded.call('RTVDTAARA', 'DTAARA(RECFIX/BALANCE)', succeeds=False)
+            check('independent operator grants preserve the selectively restored decimal',
+                  '9007199254740992.03' in value)
+        return digest(json.dumps(result, sort_keys=True, separators=(',', ':')).encode())
+
+
 def inspect_application():
     with runtime(), closing(Terminal()) as admin, closing(Terminal()) as app:
         result = snapshot(app)
@@ -161,8 +181,12 @@ def main():
                       or int(Path('/sys/class/block/vda/size').read_text()) * 512 != 48 * 1024**3):
         raise RuntimeError('Expected the isolated recovery reference machine')
     if phase == 'prepare':
-        prepare()
-    data = inspect_application()
+        if reference:
+            enroll()
+            selective()
+        else:
+            prepare()
+    data = inspect_reference() if reference else inspect_application()
     result = dict(uuid=ticket, phase=phase, digest=data, checks=CHECKS)
     if reference:
         from installed_disaster_probe import dataset
