@@ -204,7 +204,7 @@ fn attach(
                 .context("Artefacto sin contrato de política v2")?,
         )?;
     policy.set(0, &config, 0)?;
-    let mut catalog_map: aya::maps::HashMap<_, [u64; 2], u8> = aya::maps::HashMap::try_from(
+    let mut catalog_map: aya::maps::HashMap<_, [u64; 2], [u64; 2]> = aya::maps::HashMap::try_from(
         bpf.map_mut("L400_CATALOG")
             .context("Artefacto sin registro de catálogo")?,
     )?;
@@ -213,7 +213,7 @@ fn attach(
     let root_metadata = fs::metadata(catalog_root)?;
     let count = catalog::scan(catalog_root, |key| {
         catalog_map
-            .insert(&key, &1, 0)
+            .insert(&key, &[1, 0], 0)
             .context("Registro de catálogo lleno o inaccesible")
     })?;
     info!("Catálogo kernel: {count} inodes registrados");

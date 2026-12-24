@@ -25,8 +25,11 @@ def copy_binary(source, root, destination=None):
     destination = root / (destination or str(source)).lstrip("/")
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, destination)
-    # Keep the initramfs small without changing the original build artifact.
-    subprocess.run(["strip", str(destination)], check=True)
+    # Match the installed mode even for private development builds. The
+    # loader and runtime must remain byte-identical to the recorded ELFs.
+    destination.chmod(0o755)
+    if destination.read_bytes() != source.read_bytes():
+        raise ValueError("Test image differs from the selected binary")
     deps = subprocess.run(["ldd", str(source)], capture_output=True, text=True)
     for name in re.findall(r"(/[^\s()]+)", deps.stdout):
         dep = Path(name)

@@ -5,10 +5,11 @@ pub mod policy;
 // Shared types between kernel and user space
 
 /// Kernel policy contract; attachment does not certify the installed platform.
-pub const L400_POLICY_VERSION: &str = "v2.6";
-pub const L400_POLICY_HOOKS: &str = "file_open,bprm_creds_from_file,inode_setxattr,inode_removexattr,inode_unlink,inode_rmdir,inode_rename,path_link,path_mkdir,inode_create,inode_symlink,inode_mknod,inode_post_removexattr";
+pub const L400_POLICY_VERSION: &str = "v2.7";
+pub const L400_POLICY_HOOKS: &str = "file_open,bprm_creds_from_file,inode_setxattr,inode_removexattr,inode_unlink,inode_rmdir,inode_rename,path_link,path_mkdir,inode_create,inode_symlink,inode_mknod,inode_post_removexattr,file_permission,file_receive,file_truncate,mmap_file,file_free_security,inode_post_setxattr,file_ioctl,file_ioctl_compat,file_lock,inode_setattr,inode_free_security,inode_getxattr";
 pub const POLICY_CONFIG_WORDS: usize = 10;
-pub const POLICY_KNOWN_GAPS: &str = "namespace-registry-lifecycle-unqualified,namespace-unreadable-native-restricted,retained-handles-unprotected,service-integration-unqualified";
+pub const POLICY_KNOWN_GAPS: &str =
+    "namespace-unclassified-restricted,installed-policy-unqualified";
 
 pub const STAT_OPEN_ALLOWED: u32 = 0;
 pub const STAT_DENIED_INVALID_TAG: u32 = 1;

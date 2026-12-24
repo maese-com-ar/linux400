@@ -56,9 +56,9 @@ class InstalledStorage(unittest.TestCase):
                 storage.validate(self.pool, "123", "/dev/vda3")
 
     def test_serial_requires_single_complete_boot(self):
-        good = "Linux/400 ZFS 456 xattr=sa /l400 | BPF LSM 13 | BTF | cgroup2 cpu memory pids\r\n"
+        good = "Linux/400 ZFS 456 xattr=sa /l400 | BPF LSM 25 | BTF | cgroup2 cpu memory pids\r\n"
         self.assertEqual(catalog_guid(good), "456")
-        for bad in ["", good * 2, good.replace("13", "12"), good.replace("sa", "on"),
+        for bad in ["", good * 2, good.replace("25", "12"), good.replace("sa", "on"),
                     good + "Linux/400 IPL failed", good.replace("456", "0")]:
             with self.assertRaises(ValueError):
                 catalog_guid(bad)

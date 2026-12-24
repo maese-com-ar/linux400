@@ -29,7 +29,7 @@ def verify_digest(iso, expected):
 
 
 def catalog_guid(serial):
-    guids = re.findall(r"Linux/400 ZFS ([1-9][0-9]{0,19}) xattr=sa /l400 \| BPF LSM 13 \| BTF \| cgroup2 cpu memory pids", serial)
+    guids = re.findall(r"Linux/400 ZFS ([1-9][0-9]{0,19}) xattr=sa /l400 \| BPF LSM 25 \| BTF \| cgroup2 cpu memory pids", serial)
     if len(guids) != 1 or int(guids[0]) >= 2**64 or "Linux/400 IPL failed" in serial:
         raise ValueError("Expected one verified ZFS, BPF LSM and cgroup v2 startup")
     return guids[0]
@@ -487,7 +487,7 @@ def main():
                     guid = catalog_guid(guest.serial)
                     if evidence.setdefault('catalog_pool_guid', guid) != guid:
                         raise ValueError("ZFS pool changed across installed boots")
-                    observed('Bound ZFS catalog, xattr=sa, 13 LSM hooks, BTF and cgroup2 controllers')
+                    observed('Bound ZFS catalog, xattr=sa, 25 LSM hooks, BTF and cgroup2 controllers')
             evidence['completed_stages'].append(stage)
         if args.system_recovery:
             from test_system_recovery import exercise as restore_system

@@ -9,6 +9,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <arpa/inet.h>
@@ -104,7 +106,6 @@ static void namespace_check(const char *name,uid_t uid,const char *from,const ch
     printf("PASS %s\n",name);fflush(stdout);checks++;
 }
 static void namespace_tests(void) {
-    if(mkdir("/l400/ns",0777)||chmod("/l400/ns",0777))fail("namespace root");
     ns_fixture("/l400/ns/tagged",1,0,0666);
     ns_fixture("/l400/ns/native",0,0,0666);
     ns_fixture("/l400/ns/library",1,1,0777);
@@ -125,7 +126,10 @@ static void namespace_tests(void) {
     if(symlink("/l400/ns/tagged","/l400/ns/symlink"))fail("namespace symlink");
     namespace_check("unlink symlink does not touch tagged target",1001,"/l400/ns/symlink",NULL,0,1);
     ns_fixture("/l400/ns/unreadable",0,0,0200);
-    namespace_check("unclassifiable dentry fails closed",1001,"/l400/ns/unreadable",NULL,0,0);
+    namespace_check("proven native unreadable file follows directory rights",1001,"/l400/ns/unreadable",NULL,0,1);
+    namespace_check("unclassifiable dentry fails closed",1001,"/l400/ns/unknown",NULL,0,0);
+    ns_fixture("/l400/ns/protected",1,0,0200);
+    namespace_check("tagging expires earlier native classification",1001,"/l400/ns/protected",NULL,0,0);
     namespace_check("service hardlinks tagged object",0,"/l400/ns/tagged","/l400/ns/service-alias",2,1);
     namespace_check("service renames tagged object",0,"/l400/ns/service-alias","/l400/ns/service-moved",1,1);
     namespace_check("service unlinks tagged object",0,"/l400/ns/service-moved",NULL,0,1);
@@ -154,7 +158,176 @@ static void namespace_tests(void) {
     namespace_check("native fifo remains available",1001,"/l400/ns/fifo",NULL,8,1);
 
 }
+static const char *record="/l400/handle-test";
+static void require(int ok, const char *what) {
+    if (!ok) { fprintf(stderr, "FAIL %s (%s)\n", what, strerror(errno)); exit(1); }
+    printf("PASS %s\n", what); fflush(stdout);
+}
+static void sync_signal(int socket) {
+    if (write(socket, "x", 1) != 1) fail("sync signal");
+}
+static void sync_wait(int socket) {
+    char c;
+    if (read(socket, &c, 1) != 1 || c != 'x') fail("sync wait");
+}
+static void change_access(const char *rule) {
+    if (setxattr(record, "user.l400.auth", rule, strlen(rule), 0)) fail("record grant");
+}
+static void send_descriptor(int channel, int file) {
+    char byte = 'F';
+    struct iovec iov = {&byte, 1};
+    union { struct cmsghdr alignment; char data[CMSG_SPACE(sizeof(int))]; } control = {0};
+    struct msghdr message = {.msg_iov=&iov, .msg_iovlen=1, .msg_control=control.data,
+                             .msg_controllen=sizeof(control.data)};
+    struct cmsghdr *cmsg = CMSG_FIRSTHDR(&message);
+    cmsg->cmsg_level = SOL_SOCKET;
+    cmsg->cmsg_type = SCM_RIGHTS;
+    cmsg->cmsg_len = CMSG_LEN(sizeof(int));
+    memcpy(CMSG_DATA(cmsg), &file, sizeof(int));
+    if (sendmsg(channel, &message, 0) != 1) fail("send file");
+}
+static void receive_descriptor(int channel, int expected) {
+    char byte;
+    struct iovec iov = {&byte, 1};
+    union { struct cmsghdr alignment; char data[CMSG_SPACE(sizeof(int))]; } control = {0};
+    struct msghdr message = {.msg_iov=&iov, .msg_iovlen=1, .msg_control=control.data,
+                             .msg_controllen=sizeof(control.data)};
+    if (recvmsg(channel, &message, 0) != 1 || byte != 'F') fail("receive file");
+    struct cmsghdr *cmsg = CMSG_FIRSTHDR(&message);
+    if (!expected) {
+        require(!cmsg && (message.msg_flags & MSG_CTRUNC),
+                "service descriptor transfer to an ordinary job is denied");
+        return;
+    }
+    require(cmsg && cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_RIGHTS,
+            "unmanaged descriptor transfer still works");
+    int received;
+    memcpy(&received, CMSG_DATA(cmsg), sizeof(received));
+    close(received);
+}
+static void lifetime_tests(void) {
+    pid_t child = fork();
+    if (child < 0) fail("credentials fork");
+    if (child == 0) {
+        if (setegid(1001) || seteuid(1001)) fail("first identity");
+        int fd = open(record, O_RDONLY);
+        if (fd < 0) fail("receiver open");
+        if (seteuid(0) || setgroups(0, NULL) || seteuid(1001)) fail("second identity");
+        char data;
+        require(read(fd, &data, 1) < 0 && errno == EACCES,
+                "new credentials require a fresh open even for the same effective uid");
+        close(fd);
+        fd = open(record, O_RDONLY);
+        require(fd >= 0 && read(fd, &data, 1) == 1, "fresh authorization permits same UID with new groups");
+        _exit(0);
+    }
+    int status;
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status)) fail("new credentials");
+    // More lifetimes than the positive catalog capacity, only one live at a time.
+    for (unsigned i=0; i<65540; ++i) {
+        const char *name = "/l400/ns/transient";
+        if (mkdir(name, 0700) || setxattr(name, "user.l400.objtype", "*LIB", 4, 0) || rmdir(name))
+            fail("transient library");
+    }
+    require(1, "retired libraries release registry capacity beyond 65536 creations");
+    namespace_check("registry churn preserves seeded protected parents",1001,"/l400/seed/new",NULL,5,0);
+}
+static void handle_tests(void) {
+    const char *grant = "UID:1001:*CHANGE,*PUBLIC:*EXCLUDE";
+    int pair[2], status;
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) fail("sync pair");
+    ns_fixture(record, 0, 0, 0666);
+    int parent = open(record, O_RDWR);
+    if (parent < 0) fail("service open");
+    pid_t child = fork();
+    if (child < 0) fail("handle fork");
+    if (child == 0) {
+        close(pair[0]);
+        if (setgroups(0, NULL) || setgid(1001) || setuid(1001)) fail("drop identity");
+        int before = open(record, O_RDWR);
+        char data;
+        if (before < 0 || write(before, "a", 1) != 1) fail("native open");
+        sync_signal(pair[1]);
+        sync_wait(pair[1]);
+        receive_descriptor(pair[1], 0);
+        receive_descriptor(pair[1], 1);
+        require(pread(before, &data, 1, 0) < 0 && errno == EACCES,
+                "tagging invalidates pre-existing native descriptor");
+        require(pread(parent, &data, 1, 0) < 0 && errno == EACCES,
+                "service descriptor does not confer service privilege");
+        int fd = open(record, O_RDWR);
+        require(fd >= 0 && pwrite(fd, "b", 1, 0) == 1 && pread(fd, &data, 1, 0) == 1 && data == 'b',
+                "authorized descriptor supports repeated IO before revocation");
+        char value[64];
+        require(getxattr(record, "user.l400.data_area", value, sizeof(value)) < 0 && errno == EACCES,
+                "ordinary path cannot expose data stored in private attributes");
+        require(fgetxattr(fd, "user.l400.auth", value, sizeof(value)) < 0 && errno == EACCES,
+                "ordinary descriptor cannot disclose the authority projection");
+        require(fgetxattr(fd, "user.native", value, sizeof(value)) == 2 && !memcmp(value, "OK", 2),
+                "ordinary attributes on the same inode remain readable");
+        require(ftruncate(fd, 12) == 0, "authorized size change through file descriptor");
+        require(fchmod(fd, 0777) < 0 && errno == EACCES, "native owner cannot change protected mode");
+        require(truncate(record, 0) < 0 && errno == EACCES, "raw path truncation is service only");
+        require(mmap(NULL, 4096, PROT_READ, MAP_PRIVATE, fd, 0) == MAP_FAILED && errno == EACCES,
+                "ordinary mapping cannot retain direct access across a revocation");
+        require(mmap(NULL, 4096, PROT_WRITE, MAP_SHARED, fd, 0) == MAP_FAILED && errno == EACCES,
+                "shared mapping cannot keep writing after revocation");
+        sync_signal(pair[1]);
+        sync_wait(pair[1]);
+        require(pread(fd, &data, 1, 0) < 0 && errno == EACCES, "read on revoked descriptor denied");
+        require(pwrite(fd, "x", 1, 0) < 0 && errno == EACCES, "write on revoked descriptor denied");
+        require(ftruncate(fd, 0) < 0 && errno == EACCES, "truncate on revoked descriptor denied");
+        require(flock(fd, LOCK_EX | LOCK_NB) < 0 && errno == EACCES, "lock on revoked descriptor denied");
+        int avail;
+        require(ioctl(fd, FIONREAD, &avail) < 0 && errno == EACCES, "ioctl on revoked descriptor denied");
+        require(open(record, O_RDONLY) < 0 && errno == EACCES, "new open after revocation denied");
+        sync_signal(pair[1]);
+        sync_wait(pair[1]);
+        require(pread(fd, &data, 1, 0) < 0 && errno == EACCES, "regrant does not reactivate stale descriptor");
+        close(fd);
+        fd = open(record, O_RDWR);
+        require(fd >= 0 && pread(fd, &data, 1, 0) == 1 && data == 'b',
+                "reopening after grant reads the original data");
+        sync_signal(pair[1]);
+        sync_wait(pair[1]);
+        require(pread(fd, &data, 1, 0) < 0 && errno == EACCES,
+                "removing authority metadata expires the open description");
+        _exit(0);
+    }
+    close(pair[1]);
+    sync_wait(pair[0]);
+    if (setxattr(record, "user.l400.owner_uid", "2000", 4, 0) ||
+        setxattr(record, "user.native", "OK", 2, 0) ||
+        setxattr(record, "user.l400.data_area", "SYNTHETIC", 9, 0) ||
+        setxattr(record, "user.l400.objtype", "*FILE", 5, 0)) fail("tag record");
+    char observed[16];
+    require(getxattr(record, "user.l400.data_area", observed, sizeof(observed)) == 9 &&
+            !memcmp(observed, "SYNTHETIC", 9), "service reads reserved payload for mediation");
+    change_access(grant);
+    sync_signal(pair[0]);
+    send_descriptor(pair[0], parent);
+    int ordinary = open("/bin/busybox", O_RDONLY);
+    if (ordinary < 0) fail("ordinary descriptor");
+    send_descriptor(pair[0], ordinary);
+    close(ordinary);
+    sync_wait(pair[0]);
+    change_access("UID:1001:*EXCLUDE,*PUBLIC:*ALL");
+    sync_signal(pair[0]);sync_wait(pair[0]);
+    change_access(grant);
+    sync_signal(pair[0]);sync_wait(pair[0]);
+    if (removexattr(record, "user.l400.auth")) fail("remove grant");
+    sync_signal(pair[0]);
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status)) fail("handle test");
+    change_access(grant);
+    struct stat meta;
+    require(fstat(parent, &meta) == 0 && meta.st_size == 12 && (meta.st_mode & 0777) == 0666,
+            "revoked IO leaves data size and permissions intact");
+    close(pair[0]);
+    close(parent);
+}
 static void prepare(void) {
+    if(mkdir("/l400/ns",0777)||chmod("/l400/ns",0777))fail("namespace root");
+    ns_fixture("/l400/ns/unknown",0,0,0200);
     ns_fixture("/l400/seed",1,1,0777);
     int source=open("/bin/busybox",O_RDONLY),dest=open(path,O_CREAT|O_EXCL|O_WRONLY,0755);
     if(source<0||dest<0)fail("prepare");
@@ -264,6 +437,8 @@ int main(int argc,char **argv) {
         return 0;
     }
     namespace_tests();
+    handle_tests();
+    lifetime_tests();
     check("untagged native",1001,42,0,1);
     check("untagged native exec",1001,42,3,1);
     attr("user.l400.objtype","*PGM");attr("user.l400.objattr","ELF");attr("user.l400.owner_uid","2000");
@@ -287,6 +462,17 @@ int main(int argc,char **argv) {
     auth("*PUBLIC:*ALL,");check("malformed even for owner",2000,42,0,0);
     auth("*PUBLIC:*USE");attr("user.l400.owner_uid","4294967296");check("owner overflow rejected",1001,42,0,0);
     attr("user.l400.owner_uid","2000");attr("user.l400.objtype","*PGMX");check("type suffix rejected",1001,42,0,0);
+    const char *objects[] = {"*FILE", "*USRPRF", "*LIB", "*DTAQ", "*CMD", "*SRVPGM", "*OUTQ",
+                             "*JOBQ", "*SPLF", "*AUTL", "*SAVF", "*MSGQ", "*SBSD", "*DTAARA",
+                             "*JOBD", "*CLS", "*RTGE", "*MSGF", "*MODULE"};
+    for (size_t i=0; i<sizeof(objects)/sizeof(objects[0]); ++i) {
+        char label[96];
+        attr("user.l400.objtype", objects[i]);
+        snprintf(label, sizeof(label), "%s permits authorized open", objects[i]);
+        check(label, 1001, 42, 0, 1);
+        snprintf(label, sizeof(label), "%s rejects native execution even for owner", objects[i]);
+        check(label, 2000, 42, 3, 0);
+    }
     attr("user.l400.objtype","*FILE");check("file cannot execute",2000,42,3,0);
     attr("user.l400.objtype","*PGM");attr("user.l400.objattr","CLextra");check("owner cannot bypass format",2000,42,3,0);
     attr("user.l400.objattr","ELF");check("owner valid program",2000,42,3,1);

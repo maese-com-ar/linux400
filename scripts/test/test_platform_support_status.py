@@ -55,7 +55,7 @@ def main():
                 return fields
 
             empty = invoke()
-            check("missing status cannot certify enforcement and exposes current shared policy", empty["support_status_format"] == "1" and empty["loader_status_available"] == "no" and empty["loader_enforcement_ready"] == "no" and empty["expected_policy_version"] == "v2.6")
+            check("missing status cannot certify enforcement and exposes current shared policy", empty["support_status_format"] == "1" and empty["loader_status_available"] == "no" and empty["loader_enforcement_ready"] == "no" and empty["expected_policy_version"] == "v2.7")
             if args.basic:
                 invoke(basic=True, success=False)
                 check("basic missing status preserves failure exit", True)
@@ -94,7 +94,7 @@ def main():
                 check("basic untrusted full claim cannot become effective full", basic["effective_mode"] == "degraded" and basic["protection_active"] == "0")
             write(state)
             shell = invoke(True, ["--write"])
-            check("shell consumes shared helper and refuses full on untrusted status", shell["expected_policy_version"] == "v2.6" and shell["loader_status_trusted"] == "no" and shell["phase3_enforcement_ready"] == "no" and shell["required_for_full"] == "no" and shell["effective_mode"] == "degraded")
+            check("shell consumes shared helper and refuses full on untrusted status", shell["expected_policy_version"] == "v2.7" and shell["loader_status_trusted"] == "no" and shell["phase3_enforcement_ready"] == "no" and shell["required_for_full"] == "no" and shell["effective_mode"] == "degraded")
             check("cgroup presence explicitly differs from runtime job enforcement", shell["cgroup_v2"] in ["yes", "no"] and shell["job_cgroup_enforcement"] == "not_integrated")
             unavailable = directory / "unavailable"
             unavailable.mkdir(mode=0o700)

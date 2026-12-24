@@ -206,9 +206,9 @@ def installed():
                     and status.get("catalog_inode") == str(meta.st_ino)
                     and status.get("service_uid") == "0"
                     and all(status.get(k) == "1" for k in ["btf_available", "cgroups_v2", "xattrs_supported"])
-                    and len(set(status.get("attached_hooks", "").split(","))) == 13,
+                    and len(set(status.get("attached_hooks", "").split(","))) == 25,
                     "Incomplete loader identity or platform")
-            console(f"ZFS {guid} xattr=sa /l400 | BPF LSM 13 | BTF | cgroup2 cpu memory pids")
+            console(f"ZFS {guid} xattr=sa /l400 | BPF LSM 25 | BTF | cgroup2 cpu memory pids")
             yield loader
         finally:
             if loader.poll() is None:

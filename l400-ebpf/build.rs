@@ -12,6 +12,7 @@ fn main() {
         .args([
             "-target",
             "bpfel",
+            "-mcpu=v3",
             "-O2",
             "-g",
             "-Wall",

@@ -173,7 +173,7 @@ if [ "${loader_hooks_ok}" != yes ] || [ -z "${expected_hooks}" ] || [ "${expecte
    [ "${loader_hooks}" != "${expected_hooks}" ]; then
     loader_hooks_ok=no
 fi
-if [ "${loader_policy_ok}" != yes ] || [ "${expected_policy_version}" != v2.6 ] ||
+if [ "${loader_policy_ok}" != yes ] || [ "${expected_policy_version}" != v2.7 ] ||
    [ "${loader_policy_version}" != "${expected_policy_version}" ]; then
     loader_policy_ok=no
 fi

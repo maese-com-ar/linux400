@@ -12,6 +12,8 @@ use aya_ebpf::{
     programs::LsmContext,
 };
 use core::ffi::c_void;
+mod handles;
+mod registry;
 use l400_ebpf_common::{
     policy::{self, Authority, PolicyError},
     *,
@@ -31,10 +33,10 @@ struct Scratch {
 static SCRATCH: HashMap<u64, Scratch> = HashMap::with_max_entries(4096, 0);
 #[map(name = "L400_POLICY_V2")]
 static CONFIG: Array<[u32; POLICY_CONFIG_WORDS]> = Array::with_max_entries(1, 0);
-// Stable filesystem identity, not an evictable cache of inode pointers. Entries
-// survive inode eviction; stale identities conservatively deny until reload.
+// Stable filesystem identity. A second lifetime token is used only to retire
+// an unlinked inode, never to decide whether a live object is protected.
 #[map(name = "L400_CATALOG")]
-static CATALOG: HashMap<[u64; 2], u8> = HashMap::with_max_entries(65536, 0);
+static CATALOG: HashMap<[u64; 2], [u64; 2]> = HashMap::with_max_entries(65536, 0);
 static ZERO: Scratch = Scratch {
     buffer: [0; 4096],
     parser: policy::Parser::new(),
@@ -302,10 +304,18 @@ fn evaluate(
 }
 #[inline(always)]
 fn check(file: *mut c_void, execute: bool, scratch: &mut Scratch) -> Result<(), i32> {
+    let snapshot = handles::Snapshot::read(file)?;
     let buffer = &mut scratch.buffer;
     let len = match xattr(file, b"user.l400.objtype\0", buffer) {
         Ok(len) => len,
         Err(-61 | -95) => {
+            // A reservation with no readable tag may be a concurrent change.
+            if snapshot.registered() && !handles::service() {
+                return Err(EACCES);
+            }
+            if !snapshot.registered() {
+                registry::remember_native(file, &snapshot.key);
+            }
             if execute {
                 inc_stat(STAT_EXEC_ALLOWED_NATIVE);
             }
@@ -360,6 +370,7 @@ fn check(file: *mut c_void, execute: bool, scratch: &mut Scratch) -> Result<(), 
         });
         return Err(EACCES);
     }
+    snapshot.authorize(file, execute, service)?;
     inc_stat(if execute {
         STAT_EXEC_ALLOWED_PGM
     } else {
@@ -403,7 +414,7 @@ pub fn bprm_creds_from_file(ctx: LsmContext) -> i32 {
     enforce(ctx.arg::<*const c_void>(1) as *mut c_void, true, ctx.arg(2))
 }
 /// Protect the identity of existing tagged objects, including replacement targets.
-/// Unreadable native dentries remain a qualification gap.
+/// A proof of absence expires when the inode is released or a tag is reserved.
 #[inline(always)]
 fn namespace_object(dentry: *mut c_void, scratch: &mut Scratch) -> Result<(), i32> {
     let config = CONFIG.get(0).ok_or(EACCES)?;
@@ -414,6 +425,12 @@ fn namespace_object(dentry: *mut c_void, scratch: &mut Scratch) -> Result<(), i3
     if inode == 0 {
         return Ok(());
     }
+    let mut key = [0; 2];
+    if unsafe { l400_dentry_key(dentry, key.as_mut_ptr(), 0) } != 0
+        || CATALOG.get_ptr(&key).is_some()
+    {
+        return Err(EACCES);
+    }
     let mut ptr: bpf_dynptr = unsafe { core::mem::zeroed() };
     if unsafe { bpf_dynptr_from_mem(scratch.buffer.as_mut_ptr().cast(), 4096, 0, &mut ptr) } != 0 {
         return Err(EACCES);
@@ -422,6 +439,7 @@ fn namespace_object(dentry: *mut c_void, scratch: &mut Scratch) -> Result<(), i3
         unsafe { bpf_get_dentry_xattr(dentry, c"user.l400.objtype".as_ptr().cast(), &mut ptr) };
     match len {
         -61 | -95 => Ok(()),
+        -13 | -1 if registry::confirmed_native(inode, &key) => Ok(()),
         // Any present tag is a boundary, even an invalid or empty one.
         _ => Err(EACCES),
     }
@@ -451,6 +469,10 @@ fn namespace_change(first: *mut c_void, second: *mut c_void, previous: i32) -> i
     if config[8] == 1
         && read_pointer(task, config[0]).and_then(|cred| read_u32(cred, config[1])) == Ok(config[7])
     {
+        registry::observe_service(first);
+        if !second.is_null() {
+            registry::observe_service(second);
+        }
         return 0;
     }
     let key = bpf_get_current_pid_tgid();
@@ -540,10 +562,11 @@ pub fn inode_mknod(ctx: LsmContext) -> i32 {
         ctx.arg(4),
     )
 }
-/// All Linux/400 attributes are service-owned, including on untagged files.
-/// This prevents an ordinary inode owner from forging or removing the boundary.
+/// Reserved attributes may contain the actual object data, e.g. *DTAARA.
+/// Only the service may read or modify this projection. The kernel's own
+/// xattr helpers still verify open and execution rights separately.
 #[inline(always)]
-fn metadata_change(name: *const u8, previous: i32) -> i32 {
+fn metadata_access(name: *const u8, previous: i32) -> i32 {
     if previous != 0 {
         return previous;
     }
@@ -566,52 +589,49 @@ fn metadata_change(name: *const u8, previous: i32) -> i32 {
     inc_stat(STAT_METADATA_DENIED);
     EACCES
 }
+#[lsm(hook = "inode_getxattr")]
+pub fn inode_getxattr(ctx: LsmContext) -> i32 {
+    metadata_access(ctx.arg(1), ctx.arg(2))
+}
 #[lsm(hook = "inode_setxattr")]
 pub fn inode_setxattr(ctx: LsmContext) -> i32 {
-    let name = ctx.arg::<*const u8>(2);
-    let result = metadata_change(name, ctx.arg(6));
-    if result != 0 {
-        return result;
-    }
-    // Reserve the identity before setting the tag. If VFS later rejects the
-    // write, the reservation remains conservative; no unprotected interval.
-    if unsafe { bpf_probe_read_kernel(name.cast::<[u8; 18]>()) } != Ok(*b"user.l400.objtype\0") {
-        return 0;
-    }
-    let mut key = [0_u64; 2];
-    if unsafe {
-        l400_dentry_key(
-            ctx.arg::<*const c_void>(1) as *mut c_void,
-            key.as_mut_ptr(),
-            0,
-        )
-    } != 0
-        || CATALOG.insert(&key, &1, 0).is_err()
-    {
-        return EACCES;
-    }
-    0
+    pre_change(ctx, false, 6)
 }
 #[lsm(hook = "inode_removexattr")]
 pub fn inode_removexattr(ctx: LsmContext) -> i32 {
-    metadata_change(ctx.arg(2), ctx.arg(3))
+    pre_change(ctx, true, 3)
+}
+
+#[inline(always)]
+fn pre_change(ctx: LsmContext, remove: bool, slot: usize) -> i32 {
+    let name = ctx.arg::<*const u8>(2);
+    let result = metadata_access(name, ctx.arg(slot));
+    if result != 0 {
+        return result;
+    }
+    handles::rotate(ctx.arg::<*const c_void>(1).cast_mut(), name, remove, false)
+        .err()
+        .unwrap_or(0)
+}
+
+#[lsm(hook = "inode_post_setxattr")]
+pub fn inode_post_setxattr(ctx: LsmContext) -> i32 {
+    let _ = handles::rotate(
+        ctx.arg::<*const c_void>(0).cast_mut(),
+        ctx.arg(1),
+        false,
+        true,
+    );
+    0
 }
 #[lsm(hook = "inode_post_removexattr")]
 pub fn inode_post_removexattr(ctx: LsmContext) -> i32 {
-    let name = ctx.arg::<*const u8>(1);
-    if unsafe { bpf_probe_read_kernel(name.cast::<[u8; 18]>()) } == Ok(*b"user.l400.objtype\0") {
-        let mut key = [0_u64; 2];
-        if unsafe {
-            l400_dentry_key(
-                ctx.arg::<*const c_void>(0) as *mut c_void,
-                key.as_mut_ptr(),
-                0,
-            )
-        } == 0
-        {
-            let _ = CATALOG.remove(&key);
-        }
-    }
+    let _ = handles::rotate(
+        ctx.arg::<*const c_void>(0).cast_mut(),
+        ctx.arg(1),
+        true,
+        true,
+    );
     0
 }
 #[cfg(not(test))]
