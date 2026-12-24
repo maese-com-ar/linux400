@@ -16,7 +16,9 @@ features opcionales y las herramientas nativas. Comprobar por separado las
 imágenes por digest y los paquetes estables de la distribución.
 
 - Rust 1.100.1, 29 de 29 crates directos en su versión estable actual.
-  Los 13 locks resuelven sin actualizaciones compatibles. La dependencia
+  Al volver a revisar la TUI durante el desarrollo, Cargo detectó
+  `line-clipping` 0.3.9. Se actualizó desde 0.3.8 y se repitió la resolución
+  de los 13 locks sin más actualizaciones compatibles. La dependencia
   transitiva `generic-array` 0.14.7 queda fijada por `crypto-common` 0.1.7.
   Cargo rechazó 0.14.9 al probar `--precise` en seco. La ruta de
   `ratatui-termwiz` hacia `termwiz`, `sha2` 0.10 y `digest` 0.10 es opcional y
