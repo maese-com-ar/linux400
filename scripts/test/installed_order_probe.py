@@ -19,6 +19,7 @@ from installed_jobs_probe import exercise_jobs
 from installed_messages_probe import exercise_messages
 from installed_order_display import submit_pair
 from installed_order_faults import interruptions
+from installed_daily_probe import daily
 
 BIN = Path("/opt/l400/bin")
 STAGE = Path("/mnt/l400-test")
@@ -159,13 +160,14 @@ def grant(admin, item, user, level, kind="*FILE"):
 def configure():
     output = subprocess.check_output([BIN / "l400-order-entry-demo", "--source-dir",
                                       "/opt/l400/examples/order_entry", "--with-search",
-                                      "--with-report", "--with-forms", "--install"],
+                                      "--with-report", "--with-forms", "--with-daily", "--install"],
                                      env=dict(os.environ, L400_RUNTIME_SOCKET=str(SOCKET)),
                                      timeout=180)
     setup = json.loads(output)
     check("installed native importer built ORDAPP with DDS, RPG, search and reporting",
           setup["status"] == "INSTALLED" and setup["with_report"] and setup["with_search"]
-          and setup["with_forms"] and setup["display"] == "ORDAPP/ORDDSP")
+          and setup["with_forms"] and setup["display"] == "ORDAPP/ORDDSP"
+          and setup["daily_program"] == "ORDAPP/DAYRUN")
     with closing(Terminal()) as admin:
         for user in USERS:
             with closing(Terminal(user)) as terminal:
@@ -243,6 +245,7 @@ def exercise():
             peer.call("DSPSPLF", "SPLF(" + expected["outputs"][0]["NUMBER"] + ")", succeeds=False)
             peer.call("STRSQL", "SELECT * FROM ordapp.ordprint", succeeds=False)
             check("report content and recovery ledger stay private", True)
+        daily(Terminal, USERS[1], check)
     with runtime(), closing(Terminal()) as app:
         check("third database and service start retains the exact ledger and spool", snapshot(app) == expected)
         with closing(Terminal(USERS[1])) as peer:

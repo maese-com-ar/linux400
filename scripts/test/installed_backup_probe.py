@@ -12,6 +12,7 @@ import tempfile
 from installed_order_probe import (BIN, CHECKS, Terminal, USERS, check, concurrent_orders,
                                    configure, enroll, runtime)
 from order_report_probe import finish_close, plan_close, records, rows, snapshot
+from installed_daily_probe import daily, inspect as inspect_daily
 
 sys.path.insert(0, '/opt/l400/scripts/runtime')
 import l400_installed_storage
@@ -99,6 +100,8 @@ def prepare():
             number = plan_close(admin, app, check, create=False)
     with runtime(), closing(Terminal()) as admin, closing(Terminal()) as app:
         finish_close(admin, app, number, check)
+    with runtime():
+        daily(Terminal, USERS[1], check)
 
 
 def inspect_application():
@@ -106,13 +109,20 @@ def inspect_application():
         result = snapshot(app)
         result['orders'] = rows(app, 'SELECT oid,cid,rev,state,net FROM ordapp.ordhdr ORDER BY oid')
         result['lines'] = rows(app, 'SELECT oid,sku,qty,price,amount FROM ordapp.ordline ORDER BY oid,sku')
+        day, = records(admin, 'WRKSPLF', 'OUTQ(ORDAPP/DAYFILE)')
+        result['daily'] = [day, inspect_daily(admin, day['NUMBER'])]
+        result['closes'] = rows(app, 'SELECT oid,action,rev,net FROM ordapp.ordend ORDER BY oid')
+        check('the same closed orders match both pages and the batch total after transfer',
+              day['STATE'] == 'Ready' and day['NAME'] == 'DAYCLOSE'
+              and not records(admin, 'WRKSPLF', 'OUTQ(ORDAPP/DAYOUT)')
+              and result['closes'] == [['RCP01', 'CLOSE', '2', '0.70'], ['RCP02', 'CLOSE', '2', '0.50']])
         result['accounts'] = {user: pwd.getpwnam(user).pw_uid for user in USERS}
         result['receiver'] = records(admin, 'L400JRNRCV', 'FILE(QGPL/RCSQL)', 'OP(LIST)')
         receiver, = result['receiver']
         result['journal'] = records(admin, 'L400DSPJRN', 'FILE(QGPL/RCSQL)', f"RCVID({receiver['RCVID']})")
         result['areas'] = [inspect_file(path) for path in (AREA, OTHER)]
         result['fifo'] = records(admin, 'DSPDTAQ', QUEUE)[0]['COUNT']
-        check('two original orders, one close and one spool, intact receiver and single queued effect',
+        check('two original orders, one individual report, intact receiver and single queued effect',
               len(result['orders']) == len(result['lines']) == 2 and result['stock'] == [['88']]
               and len(result['ledger']) == len(result['outputs']) == len(result['terminal']) == 1
               and len(result['journal']) == int(receiver['ENTRIES']) > 0 and result['fifo'] == '1')
@@ -121,6 +131,7 @@ def inspect_application():
             excluded.call('RTVDTAARA', 'DTAARA(RECFIX/BALANCE)', succeeds=False)
             excluded.call('STRSQL', 'SELECT * FROM ordapp.stock', succeeds=False)
             excluded.call('DSPPFM', 'FILE(ORDAPP/STOCK)', succeeds=False)
+            excluded.call('DSPSPLF', f"SPLF({day['NUMBER']})", succeeds=False)
             check('selective restore retains exact decimal and two independent authority decisions',
                   '9007199254740992.03' in value and rows(permitted, 'SELECT qty FROM ordapp.stock WHERE sku=\'TAPE\'') == [['88']])
         return digest(json.dumps(result, sort_keys=True, separators=(',', ':')).encode())

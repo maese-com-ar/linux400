@@ -2,19 +2,20 @@
 //! No implicit replacement, fallback to local files or retry of partial installation.
 use crate::service::{Response, RuntimeSession};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::Read,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
+mod daily;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
     pub search: bool,
     pub report: bool,
     pub forms: bool,
+    pub daily: bool,
 }
 
 pub fn provision(
@@ -33,6 +34,8 @@ pub fn provision(
         "search_driver":options.search.then_some("ORDAPP/FINDRUN"),
         "with_report":options.report,
         "with_forms":options.forms,
+        "with_daily": options.daily,
+        "daily_program": options.daily.then_some("ORDAPP/DAYRUN"),
         "display":options.forms.then_some("ORDAPP/ORDDSP"),
         "report_queue":options.report.then_some("ORDAPP/ORDOUT"),
         "sources":assets.iter().map(|a|json!({"member":a.member,"type":a.kind,"sha256":a.sha256})).collect::<Vec<_>>(),
@@ -65,13 +68,20 @@ fn load(directory: &Path, options: Options) -> Result<Vec<Asset>, String> {
             ("amount.rpgle", "ORDAMT", "RPGLE"),
         ]);
     }
+    if options.daily {
+        sources.extend([
+            ("daily.dds", "DAYPRT", "DDS"),
+            ("daily.c", "DAYBRG", "C"),
+            ("daily.cob", "DAYRUN", "CBL"),
+        ]);
+    }
     if options.search {
         sources.extend([
             ("search.c", "SEARCH", "C"),
             ("search.clp", "FINDRUN", "CLP"),
         ]);
     }
-    sources
+    let mut assets = sources
         .into_iter()
         .map(|(name, member, kind)| {
             let file = fs::OpenOptions::new()
@@ -89,10 +99,7 @@ fn load(directory: &Path, options: Options) -> Result<Vec<Asset>, String> {
             if bytes.is_empty() || bytes.len() > 30000 || bytes.contains(&0) {
                 return Err(format!("{name}: expected1..30000 UTF-8 bytes without NUL"));
             }
-            let sha256 = Sha256::digest(&bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
+            let sha256 = crate::spool::digest(&bytes);
             let content = String::from_utf8(bytes).map_err(|e| format!("{name}: {e}"))?;
             Ok(Asset {
                 member,
@@ -101,7 +108,24 @@ fn load(directory: &Path, options: Options) -> Result<Vec<Asset>, String> {
                 sha256,
             })
         })
-        .collect()
+        .collect::<Result<Vec<Asset>, String>>()?;
+    if options.daily {
+        let source = |member| {
+            assets
+                .iter()
+                .find(|a| a.member == member)
+                .map(|a| a.content.as_str())
+                .ok_or_else(|| format!("Missing {member} in the daily kit"))
+        };
+        let module = daily::module(source("DAYPRT")?, source("DAYBRG")?)?;
+        let asset = assets
+            .iter_mut()
+            .find(|a| a.member == "DAYBRG")
+            .ok_or("Missing DAYBRG")?;
+        asset.sha256 = crate::spool::digest(module.as_bytes());
+        asset.content = module;
+    }
+    Ok(assets)
 }
 fn quoted(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
@@ -354,6 +378,24 @@ fn install(assets: &[Asset], options: Options) -> Result<(), String> {
             ];
             args.extend(parameters.iter().map(|s| s.to_string()));
             command(&mut session, compile, &args)?;
+        }
+    }
+    if options.daily {
+        command(&mut session, "CRTOUTQ", &["OUTQ(ORDAPP/DAYOUT)".into()])?;
+        for (name, target, member) in [
+            ("CRTPRTF", "FILE(ORDAPP/DAYPRT)", "DAYPRT"),
+            ("CRTCMOD", "MODULE(ORDAPP/DAYBRG)", "DAYBRG"),
+            ("CRTCBLPGM", "PGM(ORDAPP/DAYRUN)", "DAYRUN"),
+        ] {
+            let mut args = vec![
+                target.into(),
+                "SRCFILE(ORDAPP/ORDSRC)".into(),
+                format!("SRCMBR({member})"),
+            ];
+            if name == "CRTCBLPGM" {
+                args.push("MODULE(ORDAPP/DAYBRG)".into());
+            }
+            command(&mut session, name, &args)?;
         }
     }
     // Advertise the CL entry only after all producers/data have been installed.

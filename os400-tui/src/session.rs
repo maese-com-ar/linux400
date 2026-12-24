@@ -212,6 +212,7 @@ impl SessionContext {
                         search: true,
                         report: true,
                         forms: true,
+                        daily: true,
                     },
                     true,
                 )?;

@@ -22,6 +22,9 @@ struct Args {
     /// Include the DDS order-entry subfile and the RPG line amount program.
     #[arg(long)]
     with_forms: bool,
+    /// Compile the closed order report (GnuCOBOL, C and cataloged PRTF).
+    #[arg(long)]
+    with_daily: bool,
 }
 
 fn main() -> ExitCode {
@@ -30,6 +33,7 @@ fn main() -> ExitCode {
         search: args.with_search,
         report: args.with_report,
         forms: args.with_forms,
+        daily: args.with_daily,
     };
     match provision(&args.source_dir, options, args.install) {
         Ok(report) => {

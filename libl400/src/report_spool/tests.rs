@@ -61,7 +61,7 @@ pub(crate) fn fixture() -> Fixture {
         records,
     }
 }
-fn response(report: &PreparedReport) -> Response {
+pub(super) fn response(report: &PreparedReport) -> Response {
     Response {
         version: crate::service::PROTOCOL_VERSION,
         code: "CPF0000".into(),

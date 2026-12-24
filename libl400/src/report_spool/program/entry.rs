@@ -16,7 +16,7 @@ pub fn run_with_transport(
     let (expected, plan) = config.validate()?;
     if !token(key) {
         return Err(invalid(
-            "Submission key requires1..128 printable ASCII bytes",
+            "Submission key requires 1..128 printable ASCII bytes",
         ));
     }
     let printer = CatalogedPrinter::resolve_with(&expected.file().to_string(), |args| {
@@ -28,9 +28,56 @@ pub fn run_with_transport(
         ));
     }
     let mut report = printer.run_native(&plan, entry)?;
-    report.submit_cataloged_with(&printer, &config.outq, key, &config.name, |args| {
-        command(transport, "L400PRTF", args)
+    let fields = report.catalog_args(&printer, &config.outq, key, &config.name)?;
+    let response = command(transport, "L400PRTF", &fields).map_err(|_| unconfirmed())?;
+    report.receipt(response, &config.outq, &config.name, |receipt, caller| {
+        review_previous(transport, key, receipt, caller, report.text())
     })
+}
+
+// An explicit second batch invocation may encounter a previous job's receipt.
+// Recheck the original queue, key and producer under *current* authority.
+// Never submit a second write, including on a lost or malformed response.
+pub(super) fn review_previous(
+    transport: &mut impl Transport,
+    key: &str,
+    receipt: &SpoolReceipt,
+    caller: &crate::service::SessionInfo,
+    text: &str,
+) -> io::Result<()> {
+    let number = receipt.number.to_string();
+    let state = format!("{:?}", receipt.state);
+    let args = [
+        format!("SPLF({number})"),
+        format!(
+            "OUTQID({})",
+            crate::cl::quote_value(&receipt.queue.object_id)
+        ),
+        format!("KEY({})", crate::cl::quote_value(key)),
+    ];
+    let response = command(transport, "DSPSPLF", &args)?;
+    let [table] = response.tables.as_slice() else {
+        return Err(unconfirmed());
+    };
+    let [row] = table.rows.as_slice() else {
+        return Err(unconfirmed());
+    };
+    let actual = response.session.as_ref().ok_or_else(unconfirmed)?;
+    if !response.succeeded()
+        || actual.uid != caller.uid
+        || actual.profile != caller.profile
+        || actual.job_id != caller.job_id
+        || table.columns != ["NUMBER", "CONTENT", "SHA256", "STATE"]
+        || row.iter().map(Option::as_deref).ne([
+            Some(number.as_str()),
+            Some(text),
+            Some(receipt.digest.as_str()),
+            Some(state.as_str()),
+        ])
+    {
+        return Err(unconfirmed());
+    }
+    Ok(())
 }
 fn command(transport: &mut impl Transport, name: &str, args: &[String]) -> io::Result<Response> {
     let response = transport.command(name, args)?;

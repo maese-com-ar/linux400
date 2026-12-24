@@ -169,3 +169,86 @@ fn legacy_configuration_keeps_exact_v1_wire_shape() {
         c.main_source(false).unwrap()
     );
 }
+
+#[test]
+fn prior_job_requires_keyed_readback_in_same_authenticated_session() {
+    struct Readback(Option<Response>);
+    impl Transport for Readback {
+        fn command(&mut self, name: &str, args: &[String]) -> io::Result<Response> {
+            assert_eq!(name, "DSPSPLF");
+            let fields = crate::cl::parse_fields(&args.join(" ")).unwrap();
+            assert_eq!(fields.len(), 3);
+            assert_eq!(fields["SPLF"], "7");
+            assert_eq!(fields["KEY"], "a'key");
+            assert_eq!(fields["OUTQID"], "synthetic-queue");
+            Ok(self.0.take().expect("exactly one read"))
+        }
+    }
+    let mut report = crate::report_spool::tests::fixture().prepare();
+    let caller = crate::service::SessionInfo {
+        job_id: "2".repeat(32),
+        uid: 1001,
+        profile: "USER".into(),
+        current_library: "QGPL".into(),
+        library_list: vec![],
+    };
+    let previous = |report: &PreparedReport| {
+        let mut receipt = crate::report_spool::tests::response(report);
+        receipt.session = Some(caller.clone());
+        receipt.tables[0].rows[0][4] = Some("42".into());
+        receipt
+    };
+    let raw = previous(&report);
+    assert!(
+        report
+            .submit_with("QGPL/OUT", "a'key", "REPORT", |_| Ok(raw))
+            .is_err()
+    );
+    for case in [
+        "ok", "content", "digest", "state", "number", "version", "absent", "job", "uid", "user",
+        "denied", "extra", "column",
+    ] {
+        let mut read = previous(&report);
+        let table = &mut read.tables[0];
+        table.columns = ["NUMBER", "CONTENT", "SHA256", "STATE"]
+            .map(String::from)
+            .to_vec();
+        table.rows[0] = vec![
+            Some("7".into()),
+            Some(report.text().into()),
+            Some(report.digest.clone()),
+            Some("Held".into()),
+        ];
+        match case {
+            "ok" => (),
+            "content" => table.rows[0][1] = Some("different".into()),
+            "digest" => table.rows[0][2] = None,
+            "state" => table.rows[0][3] = Some("Ready".into()),
+            "number" => table.rows[0][0] = Some("8".into()),
+            "version" => read.version += 1,
+            "absent" => read.session = None,
+            "job" => read.session.as_mut().unwrap().job_id = "3".repeat(32),
+            "uid" => read.session.as_mut().unwrap().uid += 1,
+            "user" => read.session.as_mut().unwrap().profile = "OTHER".into(),
+            "denied" => read.code = "CPF0001".into(),
+            "extra" => table.rows.push(table.rows[0].clone()),
+            "column" => table.columns.reverse(),
+            _ => unreachable!(),
+        }
+        let mut transport = Readback(Some(read));
+        let outcome = report.receipt(
+            previous(&report),
+            "qgpl/out",
+            "REPORT",
+            |receipt, caller| {
+                entry::review_previous(&mut transport, "a'key", receipt, caller, report.text())
+            },
+        );
+        assert!(transport.0.is_none());
+        assert_eq!(outcome.is_ok(), case == "ok", "{case}");
+        if let Ok(original) = outcome {
+            assert_eq!(original.session.as_str(), "1".repeat(32));
+            assert_eq!(original.job, Some(42));
+        }
+    }
+}

@@ -33,7 +33,7 @@ Para una biblioteca nueva con PostgreSQL y el SDK instalado, ejecutar con el
 socket autenticado configurado en `L400_RUNTIME_SOCKET`
 
 ```sh
-l400-order-entry-demo --source-dir /opt/l400/examples/order_entry --with-search --with-report --with-forms --install
+l400-order-entry-demo --source-dir /opt/l400/examples/order_entry --with-search --with-report --with-forms --with-daily --install
 ```
 
 Un operador da de alta el pedido y el responsable del cierre envía el batch.
@@ -62,6 +62,28 @@ y revisar la discrepancia. Un resultado de COMMIT desconocido requiere
 comprobar el estado desde un job nuevo antes de decidir el reintento.
 Un cierre previo mediante `CLOSE` sin solicitud de reporte conserva su
 contrato original.
+
+## Resumen de pedidos cerrados
+
+La instalación completa desde F10 o la opción `--with-daily` incorpora
+el programa COBOL `DAYRUN`, el módulo C `DAYBRG`, el archivo de impresora
+`DAYPRT` y la cola privada `DAYOUT`. El resumen toma todos los pedidos
+cerrados visibles en una consulta, entre 1 y 128. Cada pedido ocupa una
+página. El total de la última página debe coincidir con las sumas SQL y
+COBOL. Si el detalle, el cierre o la revisión difieren, se rechaza el lote.
+
+```text
+SBMJOB CMD(CALL PGM(ORDAPP/DAYRUN) PARM(DAILY01)) JOB(DAYCLOSE) JOBQ(QBATCH)
+WRKSPLF OUTQ(ORDAPP/DAYOUT)
+DSPSPLF SPLF(1)
+```
+
+Reemplazá `1` por el número de archivo mostrado. Usá una clave de 1 a
+10 letras mayúsculas, dígitos o guiones bajos para cada corte. Con la
+misma clave e identidad, un reintento explícito coteja el archivo original
+y conserva su número y trabajo. Si el contenido cambió, se movió el
+archivo o ya salió de los estados Ready o Held, revisá el trabajo y la
+cola antes de solicitar otro corte.
 
 ## Antecedentes del kit
 

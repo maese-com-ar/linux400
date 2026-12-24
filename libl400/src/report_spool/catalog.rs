@@ -104,18 +104,27 @@ impl PreparedReport {
         name: &str,
         send: impl FnOnce(&[String]) -> io::Result<Response>,
     ) -> io::Result<SpoolReceipt> {
+        let fields = self.catalog_args(printer, outq, key, name)?;
+        let response = send(&fields).map_err(|_| unconfirmed())?;
+        self.receipt(response, outq, name, |_, _| Err(unconfirmed()))
+    }
+    pub(super) fn catalog_args(
+        &mut self,
+        printer: &CatalogedPrinter,
+        outq: &str,
+        key: &str,
+        name: &str,
+    ) -> io::Result<Vec<String>> {
         if self.definition_digest != printer.digest {
             return Err(invalid("Prepared report uses a different PRTF definition"));
         }
-        self.submit_with(outq, key, name, |args| {
-            let mut fields = vec![
-                format!("PRTF({})", crate::cl::quote_value(&printer.name)),
-                format!("OBJID({})", crate::cl::quote_value(&printer.id)),
-                format!("DIGEST({})", crate::cl::quote_value(&printer.digest)),
-            ];
-            fields.extend_from_slice(args);
-            send(&fields)
-        })
+        let mut fields = vec![
+            format!("PRTF({})", crate::cl::quote_value(&printer.name)),
+            format!("OBJID({})", crate::cl::quote_value(&printer.id)),
+            format!("DIGEST({})", crate::cl::quote_value(&printer.digest)),
+        ];
+        fields.extend(self.arguments(outq, key, name)?);
+        Ok(fields)
     }
 }
 

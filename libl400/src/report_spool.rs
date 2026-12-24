@@ -162,6 +162,11 @@ impl PreparedReport {
         name: &str,
         send: impl FnOnce(&[String]) -> io::Result<Response>,
     ) -> io::Result<SpoolReceipt> {
+        let args = self.arguments(outq, key, name)?;
+        let response = send(&args).map_err(|_| unconfirmed())?;
+        self.receipt(response, outq, name, |_, _| Err(unconfirmed()))
+    }
+    fn arguments(&mut self, outq: &str, key: &str, name: &str) -> io::Result<Vec<String>> {
         if self.attempted {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -176,7 +181,7 @@ impl PreparedReport {
             crate::object::validate_object_name(value).map_err(invalid)?;
         }
         if !token(key) {
-            return Err(invalid("Spool key requires1..128 printable ASCII bytes"));
+            return Err(invalid("Spool key requires 1..128 printable ASCII bytes"));
         }
         let args = vec![
             format!("OUTQ({})", crate::cl::quote_value(&outq)),
@@ -186,10 +191,16 @@ impl PreparedReport {
         ];
         crate::cl::validate_arguments(&args).map_err(invalid)?;
         self.attempted = true;
-        let response = send(&args).map_err(|_| unconfirmed())?;
-        self.receipt(response, &outq, name)
+        Ok(args)
     }
-    fn receipt(&self, response: Response, outq: &str, name: &str) -> io::Result<SpoolReceipt> {
+    fn receipt(
+        &self,
+        response: Response,
+        outq: &str,
+        name: &str,
+        review: impl FnOnce(&SpoolReceipt, &crate::service::SessionInfo) -> io::Result<()>,
+    ) -> io::Result<SpoolReceipt> {
+        let outq = outq.to_ascii_uppercase();
         const COLUMNS: [&str; 11] = [
             "NUMBER",
             "NAME",
@@ -232,7 +243,7 @@ impl PreparedReport {
         if response
             .session
             .as_ref()
-            .is_some_and(|s| s.uid != uid || s.profile != profile || s.job_id != session.as_str())
+            .is_some_and(|s| s.uid != uid || s.profile != profile)
         {
             return Err(unconfirmed());
         }
@@ -249,7 +260,7 @@ impl PreparedReport {
             _ => return Err(unconfirmed()),
         };
         let (library, queue) = outq.split_once('/').unwrap();
-        Ok(SpoolReceipt {
+        let receipt = SpoolReceipt {
             number,
             uid,
             profile,
@@ -263,7 +274,13 @@ impl PreparedReport {
             state,
             bytes,
             digest: self.digest.clone(),
-        })
+        };
+        if let Some(caller) = response.session.as_ref()
+            && caller.job_id != receipt.session.as_str()
+        {
+            review(&receipt, caller).map_err(|_| unconfirmed())?;
+        }
+        Ok(receipt)
     }
 }
 
