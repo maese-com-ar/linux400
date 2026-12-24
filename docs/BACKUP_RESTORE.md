@@ -122,6 +122,26 @@ escritos antes de publicar las tablas GPT. El volumen se abre en sólo lectura
 sin reproducir su journal. La prueba aislada se activa con
 `test_ci_iso_install.py --system-recovery`.
 
+### Actualización con vuelta atrás
+
+1. Para migrar de comandos 103 y catálogo SQL 7 a comandos 112 y catálogo 8,
+   conservar la copia verificada y el disco original desconectado. Arrancar
+   el medio nuevo de confianza del mismo perfil. La transición admite el
+   nivel inicial 0.2.0 con PostgreSQL 19 y sin PTF cargadas o activas.
+2. En la opción 4 elegir `UPDSYS`, indicar el volumen de copia y un disco
+   vacío del mismo tamaño y sector. Ingresar la huella guardada y la clave
+   privada. Cotejar el inventario y confirmar la operación con el nombre
+   exacto del destino. La actualización incluye el software de Linux/400,
+   sus compiladores y el catálogo. Conserva la base Alpine, EFI y kernel.
+3. Desconectar el volumen. Iniciar únicamente el disco actualizado. Esperar
+   la confirmación automática del primer IPL, comprobar con `DSPCMD` y
+   `WRKSYSSTS` y verificar una lectura y un informe de la aplicación.
+   Repetir el IPL antes de habilitar la operación normal.
+4. Ante un fallo, desconectar el disco parcial. Arrancar el original o
+   usar `RSTSYS` con otro disco nuevo y la copia anterior. El retroceso
+   pierde los cambios posteriores a la copia. Consultar los
+   [controles de la transición](architecture/D13G-upgrade.md).
+
 ### Ensayo de pérdida del medio con 10 GiB
 
 Para una instalación nueva con ZFS el instalador deja 6 GiB para el sistema

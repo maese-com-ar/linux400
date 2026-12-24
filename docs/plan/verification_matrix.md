@@ -26,7 +26,7 @@ exclusivamente en copias de laboratorio.
 | R11 | Salida | D05, D08. `libl400/src/service/spool` | A05, A07. `order_report_probe.py`, `installed_daily_probe.py`, `installed_export_probe.py` | Writer, retención, denegación y recuperación del cierre. |
 | R12 | Operación | D02, D08, D09. `libl400/src/service/operations`, `scripts/runtime` | A01, A11. `installed_services_probe.py`, `installed_operations_probe.py` | Probar reversión en IPL, diagnóstico y apagado con los permisos previstos en la [guía](../OPERACION.md). |
 | R13 | Recuperación | D04, D10. `libl400/src/component_backup.rs`, `service/data_area/backup`, `l400_system_image.py` | A09. `installed_save_probe.py`, `installed_file_save_probe.py`, `installed_backup_probe.py`, `test_recovery_reference.py` | Aplicar [recuperación](../BACKUP_RESTORE.md). Revisar alcance de objetos, bibliotecas, identidades y pérdida del medio. |
-| R14 | Mantenimiento | D09, D10. `l400-ptf-create`, `scripts/runtime/l400_maintenance.py` | A10. `test_ptf_maintenance.py`, `installed_ptf_probe.py` | Firma, rechazo, cortes, migración y reversión del [formato PTF](../PTF_FORMAT.md). |
+| R14 | Mantenimiento | D09, D10. `l400-ptf-create`, `scripts/runtime/l400_maintenance.py` | A10. `test_ptf_maintenance.py`, `installed_ptf_probe.py`, `test_upgrade_system.py`, `test_upgrade_ipl.py` | Firma, rechazo, cortes y reversión del [formato PTF](../PTF_FORMAT.md). [UPDSYS](../architecture/D13G-upgrade.md) sobre un disco independiente y retorno al nivel previo en cada perfil. |
 | R15 | Distribución | D09. `scripts/build`, `scripts/runtime/install_linux400.sh` | A01, A09–A11. `test_release_rc.sh`, `test_ci_iso_install.py` | Procedencia, instalación limpia y actualización de cada versión admitida. |
 
 ## Calidad y revisión independiente

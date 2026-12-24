@@ -130,6 +130,14 @@ Enter. F12 cancela. La terminal vuelve a verificar el trabajo, el perfil
 QSECOFR y la autoridad sobre el comando en el momento de confirmar.
 `PWRDWNSYS OPTION(*RESTART)` solicita el reinicio ordenado.
 
+## Actualizar desde rescate
+
+Con el servicio detenido y una copia `SAVSYS` verificada, seguí el
+[procedimiento de actualización](BACKUP_RESTORE.md#actualización-con-vuelta-atrás).
+Usá `UPDSYS` en la opción 4 del medio nuevo y reservá un disco vacío.
+Conservá el original desconectado durante la prueba. Ante una interrupción,
+retirá la réplica y recuperá el nivel anterior antes de aceptar usuarios.
+
 ## Probar un cálculo desde el editor
 
 1. En `WRKMBRPDM`, usá la opción 2 del miembro. F22 (Mayús + F10) abre la

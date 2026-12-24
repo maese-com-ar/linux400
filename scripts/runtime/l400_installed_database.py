@@ -183,6 +183,7 @@ def supervise(account):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from l400_operations import Operations
     import l400_maintenance
+    import l400_upgrade
     config = Path('/') / ETC
     check_directory(config)
     if ((RUN / 'boot-mode').read_text().strip() != 'installed'
@@ -213,6 +214,7 @@ def supervise(account):
     with storage as loader, server(Path('/'), account) as (postgres, identity):
         if expected != identity + '\n' or query('linux400', 'SELECT current_database()') != 'linux400':
             raise RuntimeError('Wrong cluster or missing Linux/400 database')
+        upgrade = l400_upgrade.start(Path('/'), identity, query)
         child = subprocess.Popen(command, cwd='/', stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  env=dict(ENV, L400_ROOT='/l400', L400_RUN_DIR=str(RUN),
                                           L400_LIB_PATH='/lib/l400', L400_ZFS_CREATE_DATASETS='0'))
@@ -240,6 +242,7 @@ def supervise(account):
                     if child.poll() is not None or postgres.poll() is not None or (loader and loader.poll() is not None):
                         raise RuntimeError('A service stopped during startup')
                     l400_maintenance.installed(confirm=True)
+                    l400_upgrade.finish(Path('/'), upgrade, query)
                     operations = Operations(child, postgres, loader)
                     operations.start()
                     os.chown(endpoint, 0, group, follow_symlinks=False)

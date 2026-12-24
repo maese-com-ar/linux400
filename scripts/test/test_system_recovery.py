@@ -52,12 +52,18 @@ def drive(name, path, label, ticket, readonly=False, raw=False):
             '-device', f'virtio-blk-pci,drive={name},serial={label}{ticket[:10]}']
 
 
-def transfer(iso, source, stage, accel, logs, pool, *, reference=False):
+def transfer(iso, source, stage, accel, logs, pool, *, reference=False, upgrade=False):
     from test_application_recovery import observe
     medium = stage / 'savefile.qcow2'
     destination = stage / 'restored.qcow2'
     disks = (reference_run.MEDIUM_GIB, reference_run.SYSTEM_GIB) if reference else (6, 16)
-    for path, gib in zip((medium, destination), disks):
+    if reference and upgrade:
+        raise ValueError('Use a separate upgrade fixture')
+    upgraded = stage / 'upgraded.qcow2'
+    outputs = [(medium, disks[0]), (destination, disks[1])]
+    if upgrade:
+        outputs.append((upgraded, disks[1]))
+    for path, gib in outputs:
         size = f'{gib}G'
         subprocess.run(['qemu-img', 'create', '-q', '-f', 'qcow2', path, size], check=True, timeout=30)
     with (logs / 'extract.log').open('xb') as log:
@@ -74,7 +80,7 @@ def transfer(iso, source, stage, accel, logs, pool, *, reference=False):
     # guests. It is never sent to serial output, a file path or an argument.
     with os.fdopen(os.memfd_create('test-transfer'), 'r+b') as transfer_disk:
         transfer_disk.truncate(1024**2)
-        for phase in ['save', 'restore']:
+        for phase in (['save', 'upgrade', 'restore'] if upgrade else ['save', 'restore']):
             ticket = str(uuid.uuid4())
             transfer_disk.seek(0)
             transfer_disk.write(ticket.encode() + b'\0')
@@ -84,12 +90,13 @@ def transfer(iso, source, stage, accel, logs, pool, *, reference=False):
             with initrd.open('ab') as stream:
                 stream.write(layer(stage, ticket, phase))
             saving = phase == 'save'
+            system = {'save': application, 'upgrade': upgraded, 'restore': destination}[phase]
             fd = transfer_disk.fileno()
             argv = ['qemu-system-x86_64', '-accel', accel, '-m', '2048', '-smp', '2', '-machine', 'q35',
                     '-monitor', 'none', '-display', 'none', '-nic', 'none', '-no-reboot', '-serial', 'stdio',
                     '-kernel', stage / 'kernel', '-initrd', initrd, '-uuid', ticket,
                     '-drive', f'if=ide,media=cdrom,format=raw,readonly=on,file={iso}',
-                    *drive('system', application if saving else destination, phase, ticket, readonly=saving),
+                    *drive('system', system, phase, ticket, readonly=saving),
                     *drive('backup', medium, 'savefile', ticket, readonly=not saving),
                     *drive('transfer', f'/proc/self/fd/{fd}', 'memory', ticket, raw=True),
                     '-append', f'console=ttyS0,115200 quiet l400.rescue=1 rdinit=/probe/init panic=2 l400.test={ticket}']
@@ -114,12 +121,13 @@ def transfer(iso, source, stage, accel, logs, pool, *, reference=False):
                 application.unlink()
                 reference_run.mark(logs, 'loss', application)
     for key in ['metadata', 'pin']:
-        if results['save'][key] != results['restore'][key]:
+        if any(results['save'][key] != results[p][key] for p in ('restore', 'upgrade') if p in results):
             raise ValueError('System identity mismatch')
     return destination, results
 
 
-def exercise(iso, work, firmware, template, accel, password, report, observed, maintenance=False, *, reference=False):
+def exercise(iso, work, firmware, template, accel, password, report, observed, maintenance=False, *,
+             reference=False, upgrade=None):
     from test_application_recovery import observe
     logs = work / 'recovery'
     logs.mkdir(mode=0o700)
@@ -128,7 +136,8 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, m
     with tempfile.TemporaryDirectory(dir=logs) as name:
         stage = Path(name)
         pool = report.get('catalog_pool_guid')
-        target, results = transfer(iso, original, stage, accel, logs, pool, reference=reference)
+        target, results = transfer(iso, original, stage, accel, logs, pool, reference=reference,
+                                   upgrade=upgrade is not None)
         if digest(original) != before:
             raise ValueError('Recovery changed the original disk')
         metadata = results['restore']['metadata']
@@ -163,6 +172,9 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, m
             observed(f"Verified 10 GiB and journal after media loss, RPO {metrics['rpo_us']/1e6:.3f} s, "
                      f"RTO {metrics['rto_ns']/1e9:.3f} s")
         results['recovered_sha256'] = digest(target)
+        if upgrade:
+            from test_upgrade_ipl import exercise as migrate
+            migrate(iso, stage, logs, firmware, template, accel, password, report, observed, results, *upgrade)
         if maintenance:
             from test_maintenance_ipl import exercise as patch_test
             report['maintenance'] = patch_test(iso, work, firmware, template, accel, password, report,

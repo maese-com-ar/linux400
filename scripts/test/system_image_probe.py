@@ -17,7 +17,7 @@ def check_fixture(ticket, phase):
             and Path('/run/probe/uuid').read_text().strip() == ticket
             and set(os.listdir('/sys/class/net')) == {'lo'}
             and f'l400.test={ticket}' in Path('/proc/cmdline').read_text().split()
-            and phase in ('save', 'restore'), 'Wrong recovery test environment')
+            and phase in ('save', 'restore', 'upgrade'), 'Wrong recovery test environment')
     reference = 'l400.dr=reference' in Path('/proc/cmdline').read_text().split()
     disk, medium = (48, 32) if reference else (16, 6)
     for device, label, size in [(SYSTEM, phase, disk * 1024**3), (MEDIUM, 'savefile', medium * 1024**3),
@@ -66,8 +66,13 @@ def execute(phase):
             else:
                 raise AssertionError('Recovery accepted the wrong identity or digest')
         print('PASS mismatched pin and incorrect identity rejected before any target write')
-        metadata = recovery.recover(SYSTEM, MEDIUM, pin, secret, lambda items, path: path == SYSTEM)
-        print('PASS RSTSYS on a blank disk with both partition tables verified')
+        if phase == 'upgrade':
+            import l400_upgrade
+            metadata = l400_upgrade.migrate(SYSTEM, MEDIUM, pin, secret, lambda items, path: path == SYSTEM)
+            print('PASS UPDSYS on an independent spare with pending IPL and prior SAVSYS intact')
+        else:
+            metadata = recovery.recover(SYSTEM, MEDIUM, pin, secret, lambda items, path: path == SYSTEM)
+            print('PASS RSTSYS on a blank disk with both partition tables verified')
     print('L400-IMAGE-OK ' + json.dumps(dict(phase=phase, uuid=ticket, metadata=metadata, pin=pin)))
 
 

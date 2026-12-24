@@ -126,7 +126,7 @@ case "${boot_mode}" in
         echo "  1) Montar /l400"
         echo "  2) Support report"
         echo "  3) Upgrade check"
-        echo "  4) Guardar, verificar o restaurar el sistema"
+        echo "  4) Guardar, verificar, restaurar o actualizar el sistema"
         echo "  5) Shell"
         echo "  6) Mantenimiento PTF firmado"
         echo ""

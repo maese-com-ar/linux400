@@ -168,6 +168,65 @@ class InstallationProtocolTests(unittest.TestCase):
                 installed_session(guest, MARKER, SQL_MARKER, False, lambda _: None)
             self.assertFalse(guest.off)
 
+    def test_upgrade_requires_distinct_media_machines_levels_and_the_same_application(self):
+        import copy
+        import json
+        import uuid
+        from test_upgrade_ipl import verify
+
+        revision, pin = '2' * 40, '3' * 64
+        receipt = {phase: dict(uuid=str(uuid.uuid4()), phase=phase)
+                   for phase in ('prepare', 'save', 'upgrade', 'restore', 'compare', 'recheck')}
+        receipt.update(machine=str(uuid.uuid4()), recovered_sha256='4' * 64, original_sha256='1' * 64,
+                       transition=dict(machine=str(uuid.uuid4()), iso_sha256=pin, source_commit=revision,
+                                       disk_sha256='6' * 64), logs={})
+        report = dict(source_commit='1' * 40, iso_sha256='8' * 64, recovery=receipt,
+                      dtaara_marker=MARKER, sql_marker=SQL_MARKER)
+        before = dict(commands=103, database=7, upgrade=None)
+        after = dict(commands=112, database=8, upgrade='CONFIRMED')
+        for phase in ('prepare', 'compare', 'recheck'):
+            receipt[phase].update(levels=after if phase == 'recheck' else before.copy(), digest='7' * 64,
+                                  checks=['order', 'stock'])
+        for phase in ('save', 'upgrade'):
+            receipt[phase].update(pin='a' * 64, metadata={'profile': 'degraded'})
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work) / 'recovery'
+            root.mkdir()
+
+            def log(name, content):
+                data = content.encode()
+                (root / name).write_bytes(data)
+                receipt['logs'][name] = hashlib.sha256(data).hexdigest()
+
+            log('upgrade.log', 'PASS UPDSYS on an independent spare with pending IPL and prior SAVSYS intact\n'
+                'L400-IMAGE-OK ' + json.dumps(receipt['upgrade']))
+            log('application-recheck.log', 'PASS order\nPASS stock\nL400-APP-OK ' + json.dumps(receipt['recheck']))
+            log('upgrade-boot.log', MARKER + '\n' + SQL_MARKER)
+            log('upgrade-reopen.log', SQL_MARKER + '\n' + MARKER)
+            verify(work, report, revision, pin)
+            for phase, key, bad in (
+                    ('save', 'pin', '1' * 64), ('restore', 'uuid', receipt['upgrade']['uuid']),
+                    ('transition', 'machine', receipt['machine']), ('transition', 'iso_sha256', report['iso_sha256']),
+                    ('transition', 'source_commit', '7' * 40), ('transition', 'disk_sha256', receipt['original_sha256']),
+                    ('compare', 'digest', '8' * 64), ('compare', 'levels', after),
+                    ('recheck', 'levels', dict(after, upgrade='TRYING')), ('prepare', 'levels', dict(before, database=8))):
+                altered = copy.deepcopy(report)
+                altered['recovery'][phase][key] = bad
+                with self.subTest(phase=phase, key=key), self.assertRaises(ValueError):
+                    verify(work, altered, revision, pin)
+            (root / 'application-recheck.log').write_bytes(b'changed')
+            with self.assertRaises(ValueError):
+                verify(work, report, revision, pin)
+            receipt['recheck']['digest'] = '5' * 64
+            log('application-recheck.log', 'PASS order\nPASS stock\nL400-APP-OK ' + json.dumps(receipt['recheck']))
+            with self.assertRaises(ValueError):
+                verify(work, report, revision, pin)
+            receipt['recheck']['digest'] = '7' * 64
+            log('application-recheck.log', 'PASS order\nPASS stock\nL400-APP-OK ' + json.dumps(receipt['recheck']))
+            log('upgrade-reopen.log', MARKER)
+            with self.assertRaises(ValueError):
+                verify(work, report, revision, pin)
+
     def test_digest_must_match_before_and_after(self):
         with tempfile.TemporaryDirectory() as directory:
             iso = Path(directory) / 'candidate.iso'

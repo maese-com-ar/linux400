@@ -208,7 +208,7 @@ def verify_maintenance(work, report):
 
 def verify_receipt(work, iso, digest, commit, require_kernel=False, require_terminals=False,
                    require_recovery=False, require_maintenance=False, require_console=False,
-                   require_reference=False):
+                   require_reference=False, upgrade=None):
     report = json.loads((work / 'summary.json').read_text())
     if (report.get('status') != 'passed'
             or report.get('iso_path') != str(iso)
@@ -233,6 +233,11 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
         verify(work, report)
     if require_recovery or require_reference or 'recovery' in report:
         verify_recovery(work, report, require_reference)
+    if upgrade is not None or {'transition', 'upgrade'} & report.get('recovery', {}).keys():
+        if upgrade is None:
+            raise ValueError('Pin the upgrade ISO and source commit to verify this transfer')
+        from test_upgrade_ipl import verify
+        verify(work, report, *upgrade)
     if require_maintenance or 'maintenance' in report:
         verify_maintenance(work, report)
 
@@ -397,6 +402,9 @@ def main():
     parser.add_argument('--maintenance', action='store_true',
                         help='Require a signed PTF, power interruption, deferred IPL and verified rollback')
     parser.add_argument('--iso', type=Path, required=True)
+    parser.add_argument('--upgrade-iso', type=Path, help='Use the new rescue medium after installing --iso')
+    parser.add_argument('--upgrade-sha256')
+    parser.add_argument('--upgrade-commit')
     parser.add_argument('--iso-sha256', required=True)
     parser.add_argument('--verify-only', action='store_true', help='Recheck existing evidence without booting')
     parser.add_argument('--require-kernel', action='store_true',
@@ -405,6 +413,17 @@ def main():
     parser.add_argument('--source-commit', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--firmware-dir', type=Path, default=Path('/usr/share/OVMF'))
     args = parser.parse_args()
+    upgrade = None
+    if any(v is not None for v in (args.upgrade_iso, args.upgrade_sha256, args.upgrade_commit)):
+        if (not args.upgrade_iso or not re.fullmatch('[0-9a-f]{64}', args.upgrade_sha256 or '')
+                or not re.fullmatch('[0-9a-f]{40}', args.upgrade_commit or '')
+                or args.iso_sha256 == args.upgrade_sha256 or args.source_commit == args.upgrade_commit
+                or args.maintenance or args.recovery_reference or args.terminal_pair or args.order_console):
+            parser.error('Use two distinct pinned releases and run upgrade separately')
+        args.system_recovery = True
+        args.upgrade_iso = args.upgrade_iso.resolve(strict=True)
+        upgrade = args.upgrade_commit, args.upgrade_sha256
+        verify_digest(args.upgrade_iso, args.upgrade_sha256)
     if args.recovery_reference:
         args.system_recovery = True
         if not args.verify_only and (args.accel != 'kvm' or os.geteuid() == 0 or args.maintenance):
@@ -418,7 +437,7 @@ def main():
     if args.verify_only:
         verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit, args.require_kernel,
                        args.terminal_pair, args.system_recovery, args.maintenance, args.order_console,
-                       args.recovery_reference)
+                       args.recovery_reference, upgrade)
         return
     firmware = args.firmware_dir.resolve() / 'OVMF_CODE_4M.fd'
     template = args.firmware_dir.resolve() / 'OVMF_VARS_4M.fd'
@@ -549,9 +568,13 @@ def main():
             orders(disk_only, work, password, evidence, observed)
         if args.system_recovery:
             from test_system_recovery import exercise as restore_system
-            evidence['recovery'] = restore_system(iso, work, firmware, template, args.accel, password,
-                                                  evidence, observed, args.maintenance,
-                                                  reference=args.recovery_reference)
+            evidence['recovery'] = restore_system(args.upgrade_iso or iso, work, firmware, template,
+                                                  args.accel, password, evidence, observed,
+                                                  args.maintenance, reference=args.recovery_reference, upgrade=upgrade)
+            if upgrade:
+                from test_upgrade_ipl import verify
+                verify(work, evidence, *upgrade)
+                observed('Prior and current releases verified with separate boots and identical ORDAPP state')
             verify_recovery(work, evidence, args.recovery_reference)
         elif args.maintenance:
             from test_maintenance_ipl import exercise as test_patch
@@ -559,6 +582,8 @@ def main():
         if args.maintenance:
             verify_maintenance(work, evidence)
         verify_digest(iso, args.iso_sha256)
+        if upgrade:
+            verify_digest(args.upgrade_iso, args.upgrade_sha256)
         evidence['serial_sha256'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                      for p in work.glob('*.log')}
         if pair:

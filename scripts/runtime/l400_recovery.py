@@ -171,10 +171,12 @@ def console():
     print('La copia conserva los perfiles, las claves del equipo y los identificadores de disco.')
     print('Para restaurar, desconecte el original. No conecte ambas instalaciones al mismo tiempo.')
     print(run('lsblk', '-po', 'NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT'))
-    action = input('SAVSYS / VERIFICAR / RSTSYS (Enter para cancelar): ').strip().upper()
+    print('UPDSYS restaura la copia en un disco vacío y migra CMD 103 a 112 y catálogo SQL 7 a 8.')
+    print('Conserve el disco anterior desconectado. Para volver atrás use ese disco o restaure la copia previa.')
+    action = input('SAVSYS / VERIFICAR / RSTSYS / UPDSYS (Enter para cancelar): ').strip().upper()
     if not action:
         return
-    require(action in ('SAVSYS', 'VERIFICAR', 'RSTSYS'), 'Seleccione una operación de la lista.')
+    require(action in ('SAVSYS', 'VERIFICAR', 'RSTSYS', 'UPDSYS'), 'Seleccione una operación de la lista.')
     medium = Path(input('Volumen de copias: ').strip())
     disk = None if action == 'VERIFICAR' else Path(input('Disco del sistema: ').strip())
     if action == 'SAVSYS':
@@ -191,10 +193,15 @@ def console():
 
         def confirmed(items, target):
             print('Origen verificado', json.dumps(items, sort_keys=True))
-            expected = f'RSTSYS {target}'
+            expected = f'{action} {target}'
             return input(f'Confirme con {expected}: ') == expected
 
-        metadata = recover(disk, medium, pin, identity, confirmed)
+        if action == 'UPDSYS':
+            import l400_upgrade
+            metadata = l400_upgrade.migrate(disk, medium, pin, identity, confirmed)
+            print('Actualización preparada. Confirme la migración en el primer IPL antes de trabajar.')
+        else:
+            metadata = recover(disk, medium, pin, identity, confirmed)
     print(action, 'completado.', json.dumps(metadata, sort_keys=True))
 
 

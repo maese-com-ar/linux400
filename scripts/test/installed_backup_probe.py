@@ -126,8 +126,11 @@ def inspect_reference():
         return digest(json.dumps(result, sort_keys=True, separators=(',', ':')).encode())
 
 
-def inspect_application():
+def inspect_application(levels):
     with runtime(), closing(Terminal()) as admin, closing(Terminal()) as app:
+        import l400_installed_database as db
+        levels['commands'] = int(os.getxattr(ROOT / 'QSYS/CRTLIB', 'user.l400.cmd.schema'))
+        levels['database'] = int(db.query('linux400', 'SELECT version FROM l400_catalog.version WHERE singleton'))
         result = snapshot(app)
         result['orders'] = rows(app, 'SELECT oid,cid,rev,state,net FROM ordapp.ordhdr ORDER BY oid')
         result['lines'] = rows(app, 'SELECT oid,sku,qty,price,amount FROM ordapp.ordline ORDER BY oid,sku')
@@ -186,8 +189,14 @@ def main():
             selective()
         else:
             prepare()
-    data = inspect_reference() if reference else inspect_application()
+    levels = {}
+    if not reference:
+        state = Path('/var/lib/l400/maintenance/upgrade.json')
+        levels['upgrade'] = json.loads(state.read_bytes())['state']['phase'] if state.exists() else None
+    data = inspect_reference() if reference else inspect_application(levels)
     result = dict(uuid=ticket, phase=phase, digest=data, checks=CHECKS)
+    if not reference:
+        result['levels'] = levels
     if reference:
         from installed_disaster_probe import dataset
         result['dataset'] = dataset(phase == 'prepare')
