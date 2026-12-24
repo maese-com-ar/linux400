@@ -8,6 +8,7 @@ from order_report_probe import records
 
 
 F3 = b"\x1bOR"
+F5 = b"\x1b[15~"
 F6 = b"\x1b[17~"
 F9 = b"\x1b[20~"
 F10 = b"\x1b[21~"
@@ -58,6 +59,52 @@ def editing(terminal, credentials, check, library="EDLIB"):
         keys(F14, "Program created: " + library + "/CALC")
         run("CALC")
         check("PDM creates RPG, SEU pauses locally and inspects 3.60, then compiles and calls the installed PGM", True)
+
+        def debug_member(stem, extension, language, source, variable, value, *output):
+            edit(f"{stem}.{extension}")
+            keys(source.replace("\n", "\r").encode() + F22, f"Local {language} debugger | Ready")
+            keys(F9 + F5, "Paused | Source | 0 steps", "> B", "Breakpoint at line")
+            keys(F6, "Paused | Source | 1 step")
+            keys(F5 + b"\t", "Completed | Variables", variable, f"[{value}]")
+            keys(F12, "Edit Source", "Source unchanged", "Modified")
+            keys(F14, "Program created: " + library + "/" + stem)
+            run(stem, *output)
+            check(f"SEU stops, steps and inspects {language} {variable} = {value} before native compile and CALL", True)
+
+        debug_member("SUMC", "C", "C", """int main(void){
+int n = 3;
+int total = 0;
+while (n > 0) {
+total += n;
+n--;
+}
+return total - 6;
+}
+""", "total", "6")
+        debug_member("SUMCL", "CLP", "CL", """PGM
+DCL VAR(&N) TYPE(*INT) LEN(4) VALUE(3)
+DCL VAR(&TOTAL) TYPE(*INT) LEN(4) VALUE(0)
+DOWHILE COND(&N *GT 0)
+CHGVAR VAR(&TOTAL) VALUE(&TOTAL + &N)
+CHGVAR VAR(&N) VALUE(&N - 1)
+ENDDO
+SNDPGMMSG MSG(&TOTAL)
+ENDPGM
+""", "&TOTAL", "6")
+        debug_member("SUMCBL", "CBL", "COBOL", """identification division.
+program-id. step-test.
+data division.
+working-storage section.
+01 n pic 9(2) value 3.
+01 amount pic 9(4)v99 value 0.00.
+procedure division.
+perform until n = 0
+add 1.20 to amount
+subtract 1 from n
+end-perform
+display amount
+stop run.
+""", "AMOUNT", "3.60", "3.60")
 
         edit("BADFIX.C")
         keys(b"int main(void){\rreturn missing;\r}\r" + F14, "source diagnostics", "F15=Next")

@@ -87,6 +87,22 @@ Enter. F12 cancela. La terminal vuelve a verificar el trabajo, el perfil
 QSECOFR y la autoridad sobre el comando en el momento de confirmar.
 `PWRDWNSYS OPTION(*RESTART)` solicita el reinicio ordenado.
 
+## Probar un cálculo desde el editor
+
+1. En `WRKMBRPDM`, usá la opción 2 del miembro. F22 (Mayús + F10) abre la
+   depuración con el texto que ves, incluidos los cambios sin guardar.
+2. En CL, C y COBOL usá las flechas para elegir una instrucción, F9 para
+   poner o quitar un punto de parada y F5 para avanzar hasta esa línea.
+   El signo `>` señala la próxima instrucción. F6 ejecuta una sola. Tab
+   alterna entre fuente y variables. En RPG elegí primero el formato
+   indicado en pantalla. F1 explica las teclas disponibles.
+3. Verificá el resultado y volvé con F12. La vista previa no envía mensajes
+   ni modifica objetos. Si una instrucción necesita el servicio, aislá el
+   cálculo en otro miembro. Consultá los [límites de F22](architecture/D07FJ-scalar-debugger.md).
+4. F14 guarda y compila el miembro. Ante un error usá F15 para llegar al
+   diagnóstico y corregir la fuente. Tras la compilación, F3 y opción 16 en
+   PDM llaman al programa de catálogo con tu perfil.
+
 ## Cambiar valores
 
 En `GO DEFINE`, opción 1, o `WRKSYSVAL`, consultá los valores actuales.

@@ -1,11 +1,6 @@
-pub mod ast;
 pub mod codegen;
 pub mod compiler;
-pub mod conditions;
-pub mod declarations;
-pub mod expressions;
-pub mod logical_values;
-pub mod parser;
+pub use clc::{ast, conditions, declarations, expressions, logical_values, parser};
 
 use clap::Parser;
 use l400::{catalog_object, write_string_attr, write_toolchain_manifest};

@@ -1564,6 +1564,7 @@ name = "os400-tui"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "clc",
  "crossterm",
  "l400",
  "l400-ebpf-common",

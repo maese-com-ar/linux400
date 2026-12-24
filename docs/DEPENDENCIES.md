@@ -22,7 +22,9 @@ imágenes por digest y los paquetes estables de la distribución.
   La auditoría inicial pasó para 29 de 29 crates directos y los 13 locks.
   La pantalla de alta de operadores usa `zeroize` 1.9.2 para limpiar los
   dos campos de contraseña al salir del formulario. Con ese cambio pasaron
-  los 30 crates directos y 13 locks (19:12 UTC).
+  los 30 crates directos y 13 locks (19:12 UTC). Al exponer el analizador
+  de CL como biblioteca interna de la TUI se repitió la auditoría con los
+  mismos resultados (20:54 UTC). Las pruebas de CL incluyeron LLVM 23.
   Al volver a revisar la TUI durante el desarrollo, Cargo detectó
   `line-clipping` 0.3.9. Se actualizó desde 0.3.8 y se repitió la resolución
   de los 13 locks sin más actualizaciones compatibles. La dependencia

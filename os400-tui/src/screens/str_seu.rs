@@ -17,6 +17,7 @@ mod buffer;
 mod line_commands;
 mod record_view;
 mod sql;
+mod step;
 
 pub struct StrSeu {
     read_only: bool,
@@ -45,6 +46,7 @@ pub struct StrSeu {
     references: Option<super::source_references::SourceReferences>,
     symbols: Option<l400_source_tools::RpgReferences>,
     local_debug_request: Option<l400_source_tools::debugger::dialog::Request>,
+    step: Option<step::Debugger>,
     records: Option<record_view::RecordView>,
     overwrite: bool,
     cobol_fixed: bool,
@@ -104,6 +106,7 @@ impl StrSeu {
             references: None,
             symbols: None,
             local_debug_request: None,
+            step: None,
             records: None,
             overwrite: false,
             cobol_fixed: false,
@@ -652,6 +655,19 @@ impl Screen for StrSeu {
         });
     }
     fn contextual_help(&self) -> Vec<String> {
+        if self.step.is_some() {
+            return [
+                "F22 steps through local CL, C and free COBOL scalar statements.",
+                "Up/Down selects a line. F9 toggles a breakpoint before it executes.",
+                "F5 runs to a breakpoint or the end. F6 executes one statement.",
+                "Tab shows current variables. Use Page Up/Down to see more values.",
+                "Output is a local preview. There is no compiler, job or external I/O.",
+                "F12 returns without changing the source. Use F14 to compile separately.",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        }
         if self.sql.is_some() || self.member_type() == "SQL" && !self.read_only {
             return sql::help();
         }
@@ -689,7 +705,7 @@ impl Screen for StrSeu {
             "F19 positions within an ASCII line (including its end); it never pads source.".into(),
             "F7 shows direct recorded program references to the saved source member.".into(),
             "F21 (Shift+F9) browses local RPGLE symbols in the current buffer; no save or execution. Select free/column format explicitly.".into(),
-            "F22 (Shift+F10) opens the local pure RPG debugger. Choose FREE/COLUMN, then F5 starts once; no save, installed CALL or SQL/file I/O.".into(),
+            "F22 (Shift+F10) opens local debugging for RPG, CL, C and COBOL. F5 runs, F9 sets a breakpoint. No external effects.".into(),
             "F20 displays UTC record dates and ordinal sequences for the saved source revision."
                 .into(),
         ];
@@ -719,6 +735,10 @@ impl Screen for StrSeu {
     }
 
     fn render(&mut self, frame: &mut Frame) {
+        if let Some(view) = &mut self.step {
+            view.render(frame, &self.lines);
+            return;
+        }
         if let Some(sql::MemberSql::Results(view)) = &mut self.sql {
             view.render(frame);
             return;
@@ -848,6 +868,13 @@ impl Screen for StrSeu {
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(view) = &mut self.step {
+            if view.key(key, self.lines.len()) {
+                self.step = None;
+                self.status_msg = Some("Local debugger closed. Source unchanged.".into());
+            }
+            return ScreenResult::none();
+        }
         if self.sql.is_some() {
             self.sql_key(key);
             return ScreenResult::none();
@@ -1090,6 +1117,13 @@ impl Screen for StrSeu {
                         .modifiers
                         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
+                if step::Debugger::accepts(&self.member_type()) {
+                    match step::Debugger::new(&self.lines, &self.member_type()) {
+                        Ok(view) => self.step = Some(view),
+                        Err(message) => self.status_msg = Some(format!("CPF0006 {message}")),
+                    }
+                    return ScreenResult::none();
+                }
                 match l400_source_tools::debugger::dialog::Request::new(
                     &self.lines,
                     &self.member_type(),

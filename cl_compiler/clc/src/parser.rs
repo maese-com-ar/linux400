@@ -92,6 +92,12 @@ impl Frame {
 }
 
 pub fn parse_file(source: &str) -> Result<Program, ParseError> {
+    parse_located(source).map(|(program, _)| program)
+}
+
+/// Return the physical source line of each flattened command. An inline
+/// command shares its enclosing line. Structural markers have no opcode.
+pub fn parse_located(source: &str) -> Result<(Program, Vec<usize>), ParseError> {
     if let Some(offset) = source.find('\0') {
         return Err(
             ParseError::new("NUL is not representable in CL text source").with_location(
@@ -291,11 +297,14 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
     crate::declarations::validate(&commands, &parameters).map_err(|(index, message)| {
         ParseError::new(message).with_location(locations.get(index).copied().unwrap_or(1), 1)
     })?;
-    Ok(Program {
-        commands,
-        statements,
-        parameters,
-    })
+    Ok((
+        Program {
+            commands,
+            statements,
+            parameters,
+        },
+        locations,
+    ))
 }
 
 // Flatten every embedded command for the existing type/helper/dependency
@@ -553,7 +562,7 @@ fn command_uses_do(command: &Command, key: &str) -> bool {
         .is_some_and(|value| value.eq_ignore_ascii_case("DO"))
 }
 
-pub(crate) fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
+pub fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
     let value = value_to_plain(value);
     if value.eq_ignore_ascii_case("DO") || value.trim().is_empty() {
         Ok(None)
@@ -565,6 +574,15 @@ pub(crate) fn command_from_value(value: &Value) -> Result<Option<Command>, Parse
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn located_commands_preserve_blank_lines_blocks_and_inline_commands() {
+        let source = "PGM\n\nDCL VAR(&N) TYPE(*INT) LEN(4) VALUE(1)\nIF COND(&N *GT 0) THEN(CHGVAR VAR(&N) VALUE(9))\nDOWHILE COND(&N *GT 0)\nCHGVAR VAR(&N) VALUE(&N - 1)\nENDDO\nENDPGM";
+        let (program, lines) = parse_located(source).unwrap();
+        assert_eq!(program, parse_file(source).unwrap());
+        assert_eq!(program.commands.len(), lines.len());
+        assert_eq!(lines, [1, 3, 4, 4, 5, 6, 8]);
+    }
 
     #[test]
     fn cl_inline_recursively_validates_hidden_commands_conditions_scope_and_depth() {
