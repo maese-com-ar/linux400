@@ -1,5 +1,14 @@
 ## 2026-12-24 · Auditoría de componentes
 
+El control de las 21:32 UTC encontró nuevas publicaciones compatibles de
+`wasm-bindgen`, `wasm-bindgen-macro`, `wasm-bindgen-macro-support` y
+`wasm-bindgen-shared` (0.2.131) y de `js-sys` y `web-sys` (0.3.108).
+Se actualizaron los locks de la raíz y de `cl_compiler`. La nueva arista de
+`js-sys` usa el Tokio ya resuelto. No se añadió un destino WebAssembly al
+producto instalado. La repetición con los registros oficiales a las 21:34 UTC
+confirmó las 30 dependencias directas y los 13 locks. Se descargaron las
+seis versiones nuevas con `cargo fetch --locked`.
+
 Las revisiones del catálogo de autorizaciones y de PostgreSQL a las
 20:54 y 21:13 UTC comprobaron Rust 1.101.0, las 30 dependencias directas
 y los 13 archivos de bloqueo. Los cambios reutilizan las bibliotecas de
