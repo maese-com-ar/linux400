@@ -1,5 +1,6 @@
 """Offline release/repository coherence; no download or rootfs acceptance."""
 import os
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -23,8 +24,8 @@ class AlpineInputsTests(unittest.TestCase):
     def test_verified_release_is_default_not_minor_zero(self):
         result = self.inputs()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ['3.24.2', '3.24',
-            'https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-minirootfs-3.24.2-x86_64.tar.gz'])
+        self.assertEqual(result.stdout.splitlines(), ['3.25.1', '3.25',
+            'https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz'])
 
     def test_explicit_release_drives_its_repository_branch(self):
         result = self.inputs(ALPINE_RELEASE='3.23.0', ARCH='aarch64')
@@ -33,14 +34,14 @@ class AlpineInputsTests(unittest.TestCase):
             'https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/alpine-minirootfs-3.23.0-aarch64.tar.gz'])
 
     def test_invalid_or_mixed_releases_fail_before_network(self):
-        for values in ({'ALPINE_RELEASE': 'latest'}, {'ALPINE_RELEASE': '3.24.2', 'ALPINE_VERSION': '3.23'}):
+        for values in ({'ALPINE_RELEASE': 'latest'}, {'ALPINE_RELEASE': '3.25.1', 'ALPINE_VERSION': '3.23'}):
             with self.subTest(values=values):
                 result = self.inputs(**values)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn('ALPINE_VERSION must match', result.stderr)
                 self.assertEqual(result.stdout, '')
 
-    def download(self, root, mode):
+    def download(self, root, mode, use_fixture_hash=True):
         tools = root / 'tools'
         tools.mkdir(exist_ok=True)
         curl = tools / 'curl'
@@ -61,12 +62,16 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
                    ARCHIVE=str(root/'fixture.tar.gz'), MODE=mode)
         for key in ('ALPINE_RELEASE', 'ALPINE_VERSION'):
             env.pop(key, None)
-        return subprocess.run(['bash', '-c', 'source "$1"; download_minrootfs', 'download', str(SCRIPT)],
+        if use_fixture_hash and (root/'fixture.tar.gz').exists():
+            env['FIXTURE_HASH'] = hashlib.sha256((root/'fixture.tar.gz').read_bytes()).hexdigest()
+        else:
+            env.pop('FIXTURE_HASH', None)
+        return subprocess.run(['bash', '-c', 'source "$1"; MINIROOT_SHA256="${FIXTURE_HASH:-$MINIROOT_SHA256}"; download_minrootfs', 'download', str(SCRIPT)],
                               env=env, capture_output=True, text=True, timeout=10)
 
     def fixture(self, root):
         payload=root/'alpine-release'
-        payload.write_text('3.24.2\n')
+        payload.write_text('3.25.1\n')
         with tarfile.open(root/'fixture.tar.gz','w:gz') as archive:
             archive.add(payload,arcname='etc/alpine-release')
 
@@ -78,7 +83,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             request=(root/'request').read_text()
             self.assertIn('--fail',request)
             self.assertIn('--proto =https',request)
-            self.assertEqual(list((root/'output').iterdir()),[root/'output/alpine-minirootfs-3.24.2-x86_64.tar.gz'])
+            self.assertEqual(list((root/'output').iterdir()),[root/'output/alpine-minirootfs-3.25.1-x86_64.tar.gz'])
             (root/'request').unlink()
             self.assertEqual(self.download(root,'http-error').returncode,0)
             self.assertFalse((root/'request').exists())
@@ -95,7 +100,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
     def test_invalid_existing_cache_is_preserved_and_not_refetched(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);(root/'output').mkdir()
-            cached=root/'output/alpine-minirootfs-3.24.2-x86_64.tar.gz'
+            cached=root/'output/alpine-minirootfs-3.25.1-x86_64.tar.gz'
             cached.write_bytes(b'previous interrupted download')
             result=self.download(root,'valid')
             self.assertNotEqual(result.returncode,0)
@@ -103,10 +108,22 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             self.assertEqual(cached.read_bytes(),b'previous interrupted download')
             self.assertFalse((root/'request').exists())
 
+    def test_valid_archive_with_wrong_digest_is_never_published_or_reused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.fixture(root)
+            self.assertNotEqual(self.download(root, 'valid', False).returncode, 0)
+            self.assertEqual(list((root/'output').iterdir()), [])
+            self.assertEqual(self.download(root, 'valid').returncode, 0)
+            (root/'request').unlink()
+            self.assertNotEqual(self.download(root, 'valid', False).returncode, 0)
+            self.assertFalse((root/'request').exists())
+            self.assertEqual(len(list((root/'output').iterdir())), 1)
+
     def packaging(self, root, action, path=None, **extra):
         environment = dict(os.environ, L400_SRC_DIR=str(root/'source'),
                            OUTPUT_DIR=str(root/'output'), ROOTFS_DIR=str(root/'rootfs'))
-        for key in ('ALPINE_RELEASE', 'ALPINE_VERSION'):
+        for key in ('ALPINE_RELEASE', 'ALPINE_VERSION', 'L400_APK_CACHE'):
             environment.pop(key, None)
         if path is not None:
             environment['PATH'] = str(path)
@@ -125,7 +142,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             self.assertEqual(marker.read_text(),'preserve')
             self.assertFalse((root/'output').exists())
 
-    def apk(self, root, fail_update=False):
+    def apk(self, root, fail_update=False, **options):
         tools=root/'tools';tools.mkdir()
         (root/'rootfs/etc/apk').mkdir(parents=True)
         executable=tools/'apk'
@@ -134,7 +151,31 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             f'sys.exit(23 if {fail_update!r} and "update" in sys.argv else 0)\n')
         executable.chmod(0o700)
         return self.packaging(root,'status=0; maybe_install_extra_packages || status=$?; exit "$status"',
-                              str(tools)+os.pathsep+os.environ['PATH'],APK_REQUESTS=str(root/'requests'))
+                              str(tools)+os.pathsep+os.environ['PATH'],APK_REQUESTS=str(root/'requests'), **options)
+
+    def test_offline_apk_uses_signed_local_indexes_and_preserves_release_urls(self):
+        for complete in [False, True]:
+            with self.subTest(complete=complete), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for repo in ['main', 'community'] if complete else ['main']:
+                    index = root/'cache'/repo/'x86_64'/'APKINDEX.tar.gz'
+                    index.parent.mkdir(parents=True)
+                    index.write_bytes(b'fixture')
+                (root/'output/userspace/rpg').mkdir(parents=True)
+                (root/'output/userspace/profile').write_text('artifact_profile=full\n')
+                result = self.apk(root, L400_APK_CACHE=str(root/'cache'))
+                if not complete:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse((root/'requests').exists())
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                request = json.loads((root/'requests').read_text())
+                for arg in ['--no-network', 'add', 'rust', 'zfs', 'sfdisk', 'postgresql19']:
+                    self.assertIn(arg, request)
+                self.assertNotIn('--allow-untrusted', request)
+                urls = (root/'rootfs/etc/apk/repositories').read_text()
+                self.assertNotIn(str(root), urls)
+                self.assertIn('/v3.25/main', urls)
 
     def test_required_package_request_targets_rootfs_and_includes_cobol_runtime(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -145,10 +186,10 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             for request in requests:
                 self.assertEqual(request[:2],['--root',str(root/'rootfs')])
             self.assertEqual(requests[0][-1],'update')
-            for package in ['gnucobol','gcc','musl-dev','postgresql18-client','python3']:
+            for package in ['gnucobol','gcc','musl-dev','postgresql19-client','python3']:
                 self.assertIn(package,requests[1])
             repositories=(root/'rootfs/etc/apk/repositories').read_text()
-            self.assertIn('/v3.24/community',repositories)
+            self.assertIn('/v3.25/community',repositories)
             self.assertNotIn('/edge/',repositories)
 
     def test_failed_apk_update_does_not_continue_to_add_or_report_ready(self):

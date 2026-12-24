@@ -169,7 +169,7 @@ class DemoTests(unittest.TestCase):
     def test_database_waits_for_accepting_not_merely_socket_path(self):
         pg=Mock();pg.poll.return_value=None
         with patch.object(demo.subprocess,'run',side_effect=[Mock(returncode=1),Mock(returncode=1),Mock(returncode=0)]) as run, patch.object(demo.time,'sleep') as sleep:
-            demo.wait_postgres(pg,Path('/usr/libexec/postgresql18'))
+            demo.wait_postgres(pg,Path('/usr/libexec/postgresql19'))
             self.assertEqual(run.call_count,3)
             self.assertEqual(sleep.call_count,2)
             self.assertIn('/run/l400-live-demo/pgsocket',run.call_args.args[0])

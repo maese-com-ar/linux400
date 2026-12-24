@@ -12,6 +12,8 @@ from test_ci_iso_install import (
 )
 
 MARKER = '1ABBCCDDEEFF'
+SQL_MARKER = 'A123456789BC'
+SELECT = "RUNSQL SQL('SELECT trim(data) AS val FROM qgpl.rcsql')"
 READ = 'RTVDTAARA DTAARA(QGPL/RCBOOT)'
 CREATE = f'CRTDTAARA DTAARA(QGPL/RCBOOT) TYPE(*CHAR) LEN(12) VALUE({MARKER})'
 
@@ -23,11 +25,17 @@ def response(command, message):
 class SerialFixture:
     """Feed terminal snapshots and record all input to a single guest."""
 
-    def __init__(self, session, result):
+    def __init__(self, session, result, create=False, value=SQL_MARKER):
         self.password = 'synthetic-fixture'
         menu = 'Linux/400 Main Menu\r\nSelection or command'
-        self.screens = iter(['Sign On Password Enter=Sign on', menu, session, menu,
-                             result, menu, 'Confirm power down of Linux/400?'])
+        screens = ['Sign On Password Enter=Sign on', menu, session, menu, result, menu]
+        if create:
+            screens.extend([response('CRTPF FILE(QGPL/RCSQL)', 'Physical file created'), menu,
+                            response(f'WRTPFM FILE(QGPL/RCSQL) KEY(BOOT) DATA({SQL_MARKER})',
+                                     'Record written: RRN(1)'), menu])
+        screens.extend([response(SELECT, 'Query completed') + f'val\r\n{value}\r\n', menu,
+                        'Confirm power down of Linux/400?'])
+        self.screens = iter(screens)
         self.sent = []
         self.off = False
 
@@ -65,24 +73,27 @@ class InstallationProtocolTests(unittest.TestCase):
 
     def test_distinct_boot_sessions_return_to_menu_and_shutdown_without_reseeding(self):
         session = response('SESSION', 'Session context')
-        create = SerialFixture(session, response(CREATE, 'Data area created'))
+        create = SerialFixture(session, response(CREATE, 'Data area created'), create=True)
         retrieve = SerialFixture(session, response(READ, MARKER))
         for guest in (create, retrieve):
-            installed_session(guest, MARKER, guest is create, lambda _: None)
+            installed_session(guest, MARKER, SQL_MARKER, guest is create, lambda _: None)
             self.assertTrue(guest.off)
             self.assertIn(b'SESSION\r', guest.sent)
             self.assertEqual(guest.sent[-2:], [b'PWRDWNSYS\r', b'\r'])
         self.assertEqual(create.sent.count((CREATE + '\r').encode()), 1)
         self.assertIn((READ + '\r').encode(), retrieve.sent)
         self.assertNotIn(MARKER.encode(), b''.join(retrieve.sent))
+        self.assertNotIn(SQL_MARKER.encode(), b''.join(retrieve.sent))
+        self.assertIn((SELECT + '\r').encode(), retrieve.sent)
         self.assertNotIn(b'CRTDTAARA', b''.join(retrieve.sent))
 
     def test_no_runtime_or_wrong_marker_blocks_acceptance(self):
         session = response('SESSION', 'Session context')
         for guest in (SerialFixture('Runtime unavailable', response(READ, MARKER)),
-                      SerialFixture(session, response(READ, 'AAAAAAAAAAAA'))):
+                      SerialFixture(session, response(READ, 'AAAAAAAAAAAA')),
+                      SerialFixture(session, response(READ, MARKER), value=MARKER)):
             with self.assertRaises(TimeoutError):
-                installed_session(guest, MARKER, False, lambda _: None)
+                installed_session(guest, MARKER, SQL_MARKER, False, lambda _: None)
             self.assertFalse(guest.off)
 
     def test_digest_must_match_before_and_after(self):

@@ -167,7 +167,7 @@ def serve():
         os.setgid(postgres.pw_gid)
         os.setuid(postgres.pw_uid)
 
-    pg_bin = Path('/usr/libexec/postgresql18')
+    pg_bin = Path('/usr/libexec/postgresql19')
     subprocess.run([str(pg_bin/'initdb'), '-D', str(BASE/'pgdata'), '--username=postgres',
                     '--auth-local=reject', '--auth-host=reject', '--encoding=UTF8', '--locale=C'],
                    check=True, preexec_fn=drop_postgres, timeout=60)

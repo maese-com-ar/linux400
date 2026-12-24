@@ -12,6 +12,16 @@ if [ "$(cat /run/l400/boot-mode)" != installed ] || [ ! -f /etc/l400/installed ]
     exit 1
 fi
 
+case "$(cat /etc/l400/installed)" in
+    installed-pg19)
+        exec /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_installed_database.py serve \
+            </dev/null >>/run/l400/runtime.log 2>&1 ;;
+    installed)
+        # Older media used an explicitly configured, external database.
+        [ ! -e /etc/l400/postgres.id ] && [ ! -e /var/lib/l400/pg19 ] || exit 1 ;;
+    *) echo 'Linux/400: tipo de instalación inválido.' >&2; exit 1 ;;
+esac
+
 # Runtime validates directory ownership, exclusive root lease and stale sockets.
 set -- --root /l400 --socket /run/l400/runtime.sock
 case "$(cat /opt/l400/profile)" in

@@ -198,9 +198,12 @@ if [[ "$L400_RELEASE_GATE" == all ]]; then
     for name in install installed-boot installed-reopen; do
         echo synthetic > "$evidence/$name.log"
     done
+    sum=$(sha256sum "$evidence/install.log" | cut -d' ' -f1)
     cat > "$evidence/summary.json" <<EOF
 {"status":"passed","source_commit":"$L400_RC_SOURCE_COMMIT","iso_path":"$L400_RC_ISO_PATH",
  "iso_sha256":"$L400_RC_ISO_SHA256","dtaara_marker":"AABBCCDDEEFF",
+ "sql_marker":"001122334455",
+ "serial_sha256":{"install.log":"$sum","installed-boot.log":"$sum","installed-reopen.log":"$sum"},
  "completed_stages":["install","create","retrieve"]}
 EOF
     case "${FAKE_DEFECT:-}" in
@@ -208,6 +211,8 @@ EOF
         interrupted) sed -i 's/,"retrieve"//' "$evidence/summary.json" ;;
         altered) echo changed >> "$L400_RC_ISO_PATH" ;;
         missing-log) rm "$evidence/installed-reopen.log" ;;
+        changed-log) echo changed >> "$evidence/installed-boot.log" ;;
+        duplicate-marker) sed -i 's/001122334455/AABBCCDDEEFF/' "$evidence/summary.json" ;;
         wrong-report) sed -i 's/"iso_sha256":"/"iso_sha256":"0/' "$evidence/summary.json" ;;
     esac
 fi
@@ -288,7 +293,8 @@ exit "${FAKE_GATE_STATUS:-0}"
             self.assertIn(digest + "  candidate.iso", (root / "evidence/SHA256SUMS").read_text())
 
     def test_altered_iso_or_incomplete_install_receipt_never_qualifies(self):
-        for defect in ("missing", "interrupted", "altered", "missing-log", "wrong-report"):
+        for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
+                       "duplicate-marker", "wrong-report"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 result = self.run_wrapper(self.environment(root, FAKE_DEFECT=defect))

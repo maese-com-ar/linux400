@@ -7,6 +7,8 @@ L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 OUTPUT_DIR="${OUTPUT_DIR:-${L400_SRC_DIR}/output}"
 INITRAMFS_DIR="${OUTPUT_DIR}/initramfs"
 KERNEL_VERSION="${KERNEL_VERSION:-$(uname -r)}"
+KERNEL_MODULE_ROOT="${KERNEL_MODULE_ROOT:-/}"
+L400_BUSYBOX="${L400_BUSYBOX:-/usr/bin/busybox}"
 INITRAMFS_NAME="${INITRAMFS_NAME:-initramfs-${KERNEL_VERSION}-l400.img}"
 INITRAMFS_OUTPUT="${OUTPUT_DIR}/${INITRAMFS_NAME}"
 L400_INIT="${INITRAMFS_DIR}/init"
@@ -41,6 +43,8 @@ copy_busybox_applets() {
         blkid
         ln
         chown
+        chmod
+        stat
         dmesg
         mountpoint
         tty
@@ -68,32 +72,39 @@ copy_modules() {
     # module tree: a decompressed vendor tree plus embedded rootfs can exhaust
     # the normal 2GiB guest before /init. modprobe -D supplies dependency closure
     # from the exact vendor metadata without ever loading a host module.
-    local modules=(ahci ata_piix virtio_pci virtio_blk virtio_scsi nvme loop squashfs
+    local modules=(ahci ata_piix sd_mod sr_mod virtio_pci virtio_blk virtio_scsi nvme loop squashfs
         overlay isofs udf ext4 fat nls_cp437 nls_cp850 nls_ascii nls_utf8 vfat
         usb_storage uas xhci_pci ehci_pci ohci_pci usbhid hid_generic e1000 e1000e virtio_net)
+    local base module_dir relative
+    base="$(realpath -e -- "${KERNEL_MODULE_ROOT}")" || return 1
+    module_dir="${base%/}/lib/modules/${KERNEL_VERSION}"
+    if grep -qx 'artifact_profile=full' "${USERSPACE_DIR}/profile"; then
+        modules+=(zfs)
+    fi
     printf '%s\n' "${modules[@]}" > "${INITRAMFS_DIR}/etc/l400-modules"
-    if [ -d "/lib/modules/${KERNEL_VERSION}" ]; then
+    if [ -d "${module_dir}" ]; then
         command -v modprobe >/dev/null || return 1
         local staged="${INITRAMFS_DIR}/lib/modules/${KERNEL_VERSION}"
         local metadata module dependencies action path rest
         mkdir -p "${staged}"
         for metadata in modules.builtin modules.builtin.modinfo modules.order; do
-            if [ -f "/lib/modules/${KERNEL_VERSION}/${metadata}" ]; then
-                cp "/lib/modules/${KERNEL_VERSION}/${metadata}" "${staged}/"
+            if [ -f "${module_dir}/${metadata}" ]; then
+                cp "${module_dir}/${metadata}" "${staged}/"
             fi
         done
         : > "${INITRAMFS_DIR}/etc/l400-module-dependencies.txt"
         for module in "${modules[@]}"; do
-            dependencies="$(modprobe -C /dev/null -S "${KERNEL_VERSION}" --show-depends "${module}")" || return 1
+            dependencies="$(modprobe -C /dev/null -d "$base" -S "${KERNEL_VERSION}" --show-depends "${module}")" || return 1
             printf '%s\n' "${dependencies}" >> "${INITRAMFS_DIR}/etc/l400-module-dependencies.txt"
             while read -r action path rest; do
                 case "${action}" in
                     builtin|'') continue ;;
                     insmod)
-                        [[ "${path}" == "/lib/modules/${KERNEL_VERSION}/"* ]] || return 1
-                        [ -f "${path}" ] || return 1
-                        mkdir -p "${INITRAMFS_DIR}$(dirname "${path}")"
-                        cp -L "${path}" "${INITRAMFS_DIR}${path}"
+                        [[ "$path" == "$module_dir/"* && -f "$path" ]] || return 1
+                        relative="${path#"$module_dir/"}"
+                        [[ "$relative" != *..* && "$relative" != /* ]] || return 1
+                        mkdir -p "$staged/$(dirname "$relative")"
+                        cp -L "$path" "$staged/$relative"
                         ;;
                     *) echo "ERROR: unexpected module dependency declaration." >&2; return 1 ;;
                 esac
@@ -108,8 +119,13 @@ copy_modules() {
                 rm -- "${module}"
             done < <(find "${staged}" -type f -name '*.ko.zst' -print0)
         fi
+        find "$staged" -type f -name '*.ko.gz' -exec gzip -d {} + || return 1
+        find "$staged" -type f -name '*.ko.xz' -exec xz -d {} + || return 1
         command -v depmod >/dev/null || return 1
         depmod -b "${INITRAMFS_DIR}" "${KERNEL_VERSION}"
+    elif [[ "$base" != / || -f "${USERSPACE_DIR}/hooks/l400-ebpf" ]]; then
+        echo "ERROR: missing kernel tree $module_dir." >&2
+        return 1
     else
         echo "WARNING: no se encontró /lib/modules/${KERNEL_VERSION}; se dependerá de módulos built-in."
     fi
@@ -117,11 +133,11 @@ copy_modules() {
 
 copy_payloads() {
     echo ">> Copiando busybox y payloads..."
-    cp /usr/bin/busybox "${INITRAMFS_DIR}/bin/busybox"
+    cp "${L400_BUSYBOX}" "${INITRAMFS_DIR}/bin/busybox"
     # Ubuntu's busybox may be dynamically linked. /init runs BEFORE switch_root,
     # so the Alpine rootfs cannot supply its ELF interpreter or shared objects.
     # Stage only dependencies reported for this trusted host executable.
-    copy_elf_runtime /usr/bin/busybox
+    copy_elf_runtime "${L400_BUSYBOX}"
     copy_busybox_applets
 
     cp "${USERSPACE_DIR}/bin/l400-loader" "${INITRAMFS_DIR}/bin/l400-loader"
@@ -217,6 +233,16 @@ mount_early_fs() {
     mkdir -m 0755 /run/l400
     mkdir /run/l400/media
     /bin/mdev -s
+    # mdev's default 0660 prevents services running as postgres from opening
+    # standard devices. Only change the intended character devices.
+    [ -c /dev/null ] && [ "$(stat -c '%t:%T' /dev/null)" = '1:3' ] || panic_shell 'Invalid /dev/null'
+    [ -c /dev/urandom ] && [ "$(stat -c '%t:%T' /dev/urandom)" = '1:9' ] || panic_shell 'Invalid /dev/urandom'
+    chmod 0666 /dev/null
+    chmod 0444 /dev/urandom
+    mkdir -p /dev/shm
+    mount -t tmpfs -o mode=1777,nosuid,nodev,noexec tmpfs /dev/shm
+    mount -t securityfs securityfs /sys/kernel/security || log "securityfs unavailable"
+    mount -t cgroup2 cgroup2 /sys/fs/cgroup || log "cgroup v2 unavailable"
 }
 
 load_kernel_modules() {
@@ -468,7 +494,7 @@ pack_initramfs() {
     echo ">> Empaquetando initramfs..."
     (
         cd "${INITRAMFS_DIR}"
-        find . -print0 | cpio --null -ov --format=newc > "${OUTPUT_DIR}/initramfs.cpio"
+        find . -print0 | cpio --null -ov --owner=0:0 --format=newc > "${OUTPUT_DIR}/initramfs.cpio"
     ) >/dev/null 2>&1
 
     gzip -c "${OUTPUT_DIR}/initramfs.cpio" > "${INITRAMFS_OUTPUT}"

@@ -223,6 +223,8 @@ copy_required "${TARGET_DIR}/l400-spool-backup" "${BIN_DIR}/l400-spool-backup"
 copy_required "${TARGET_DIR}/l400-dtaq-backup" "${BIN_DIR}/l400-dtaq-backup"
 copy_required "${TARGET_DIR}/l400-dtaara-backup" "${BIN_DIR}/l400-dtaara-backup"
 copy_required "${TARGET_DIR}/l400-message-backup" "${BIN_DIR}/l400-message-backup"
+copy_required "${TARGET_DIR}/l400-order-entry-demo" "${BIN_DIR}/l400-order-entry-demo"
+copy_required "${TARGET_DIR}/l400-order-close-demo" "${BIN_DIR}/l400-order-close-demo"
 copy_required "${TARGET_DIR}/l400-ptf-create" "${BIN_DIR}/l400-ptf-create"
 copy_required "${TARGET_DIR}/l400-ptf-server" "${BIN_DIR}/l400-ptf-server"
 copy_required "$(find_artifact libl400.a)" "${LIB_DIR}/libl400.a"
@@ -236,8 +238,8 @@ for command_name in "${COMMAND_BINARIES[@]}"; do
     ln -sf l400cmd "${BIN_DIR}/${command_name}"
 done
 
-# Optional native RPG component: verified immutable staging + candidate only.
-# Do not merge this fragment into the active runtime config or bootstrap QSYS.
+# The installer consumes the verified RPG fragment when provisioning a new
+# system. Staging alone must not change an active runtime or bootstrap QSYS.
 if [ -n "${RPG_TOOLCHAIN_PACKAGE:-}" ]; then
     : "${RPG_RUSTC_PATH:?RPG_RUSTC_PATH must name the intended installed Rustc explicitly}"
     python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" stage \

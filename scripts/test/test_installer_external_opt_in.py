@@ -28,6 +28,7 @@ mount_target() { :; }
 copy_rootfs() { :; }
 bootstrap_l400_root() { :; }
 install_boot_assets() { :; }
+provision_database() { :; }
 configure_installed_system() { :; }
 cleanup_mounts() { :; }
 setup_mega_io() { printf 'EXTERNAL_OPT_IN_CALLED\\n'; }

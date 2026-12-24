@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline x86_64 UEFI install, two disk boots and one runtime DTAARA round trip."""
+"""Offline x86_64 UEFI install, two disk boots and persistent DTAARA and PostgreSQL records."""
 
 import argparse
 import hashlib
@@ -32,10 +32,13 @@ def verify_receipt(work, iso, digest, commit):
             or report.get('iso_sha256') != digest
             or report.get('source_commit') != commit
             or report.get('completed_stages') != ['install', 'create', 'retrieve']
-            or not re.fullmatch(r'[0-9A-F]{12}', report.get('dtaara_marker', ''))):
+            or not re.fullmatch(r'[0-9A-F]{12}', report.get('dtaara_marker', ''))
+            or not re.fullmatch(r'[0-9A-F]{12}', report.get('sql_marker', ''))
+            or report['sql_marker'] == report['dtaara_marker']):
         raise ValueError('Missing or mismatched installed persistence evidence')
     for name in ('install.log', 'installed-boot.log', 'installed-reopen.log'):
-        if not (work / name).is_file() or not (work / name).stat().st_size:
+        if (not (work / name).is_file() or not (work / name).stat().st_size
+                or report.get('serial_sha256', {}).get(name) != hashlib.sha256((work / name).read_bytes()).hexdigest()):
             raise ValueError(f'Missing guest serial evidence: {name}')
 
 
@@ -125,23 +128,26 @@ class Guest:
                 return
 
 
-def command_succeeded(serial, command, message):
+def command_succeeded(serial, command, message, row=None):
     # Match the rendered result, never the typed command or a stale serial frame.
     screen = visible_text(serial)
-    lines = {line.strip() for line in screen.splitlines()}
-    return ('Command Entry' in screen and 'CMD: ' + command in lines
-            and 'CPF0000 ' + message in lines)
+    lines = [line.strip() for line in screen.splitlines() if line.strip()]
+    expected = ['CMD: ' + command, 'CPF0000 ' + message]
+    if row is not None:
+        expected.extend(['val', row])
+    return 'Command Entry' in screen and any(
+        lines[i:i + len(expected)] == expected for i in range(len(lines)))
 
 
-def runtime_command(guest, command, expected):
+def runtime_command(guest, command, expected, row=None):
     guest.send((command + '\r').encode('ascii'))
     guest.see(command.split()[0] + ' acknowledged by runtime',
-              lambda serial: command_succeeded(serial, command, expected), 60)
+              lambda serial: command_succeeded(serial, command, expected, row), 60)
     guest.send(b'\x1b[24~')  # F12
     guest.see('return to main menu', lambda text: stage_visible(text, 'menu'), 30)
 
 
-def installed_session(guest, marker, create, observed):
+def installed_session(guest, marker, sql_marker, create, observed):
     guest.see('installed sign-on', lambda text: stage_visible(text, 'sign-on'))
     guest.send(f'QSECOFR\t{guest.password}\r'.encode('ascii'))
     guest.see('installed main menu', lambda text: stage_visible(text, 'menu'), 60)
@@ -151,10 +157,17 @@ def installed_session(guest, marker, create, observed):
         runtime_command(guest, f'CRTDTAARA DTAARA(QGPL/RCBOOT) TYPE(*CHAR) LEN(12) VALUE({marker})',
                         'Data area created')
         observed('Created QGPL/RCBOOT via installed runtime')
+        runtime_command(guest, 'CRTPF FILE(QGPL/RCSQL)', 'Physical file created')
+        runtime_command(guest, f'WRTPFM FILE(QGPL/RCSQL) KEY(BOOT) DATA({sql_marker})',
+                        'Record written: RRN(1)')
+        observed('Wrote a distinct marker through the record interface')
     else:
         # The new guest has never seen the marker in its serial input.
         runtime_command(guest, 'RTVDTAARA DTAARA(QGPL/RCBOOT)', marker)
         observed('Retrieved original QGPL/RCBOOT value after disk-only restart')
+    runtime_command(guest, "RUNSQL SQL('SELECT trim(data) AS val FROM qgpl.rcsql')",
+                    'Query completed', sql_marker)
+    observed('SQL returned the record marker on ' + ('first boot' if create else 'disk-only restart'))
     guest.send(b'PWRDWNSYS\r')
     guest.see('poweroff confirmation', lambda text: 'Confirm power down of Linux/400?' in visible_text(text), 30)
     guest.send(b'\r')
@@ -197,10 +210,14 @@ def main():
         parser.error('QEMU argument paths cannot contain commas')
     shutil.copyfile(template, variables)
     marker = secrets.token_hex(6).upper()
+    sql_marker = secrets.token_hex(6).upper()
+    while sql_marker == marker:
+        sql_marker = secrets.token_hex(6).upper()
     password = 'Qa1B' + secrets.token_hex(6)  # Disposable account, never included in evidence.
     evidence = {'source_commit': args.source_commit, 'iso_sha256': args.iso_sha256,
                 'iso_path': str(iso), 'dtaara_marker': marker, 'completed_stages': [],
-                'scope': f'Offline OVMF/{args.accel} UI install and one authenticated DTAARA across two disk boots only',
+                'sql_marker': sql_marker,
+                'scope': f'Offline OVMF/{args.accel} UI install, DTAARA and PostgreSQL record/SQL across two disk boots',
                 'checks': [], 'status': 'failed',
                 'qemu_version': subprocess.check_output(
                     ['qemu-system-x86_64', '--version'], text=True).splitlines()[0]}
@@ -244,9 +261,11 @@ def main():
         evidence['completed_stages'].append('install')
         for stage, logfile in [('create', 'installed-boot.log'), ('retrieve', 'installed-reopen.log')]:
             with Guest(disk_only, work / logfile, password) as guest:
-                installed_session(guest, marker, stage == 'create', observed)
+                installed_session(guest, marker, sql_marker, stage == 'create', observed)
             evidence['completed_stages'].append(stage)
         verify_digest(iso, args.iso_sha256)
+        evidence['serial_sha256'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                     for p in work.glob('*.log')}
         evidence['status'] = 'passed'
     except Exception as error:
         evidence['error'] = str(error)

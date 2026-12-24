@@ -3,7 +3,7 @@
 
 set -euo pipefail
 
-ALPINE_RELEASE="${ALPINE_RELEASE:-3.24.2}"
+ALPINE_RELEASE="${ALPINE_RELEASE:-3.25.1}"
 ALPINE_VERSION="${ALPINE_VERSION:-${ALPINE_RELEASE%.*}}"
 if [[ ! "${ALPINE_RELEASE}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || \
     [[ "${ALPINE_VERSION}" != "${ALPINE_RELEASE%.*}" ]]; then
@@ -18,9 +18,16 @@ USERSPACE_DIR="${OUTPUT_DIR}/userspace"
 RUNTIME_DIR="${L400_SRC_DIR}/scripts/runtime"
 MINIROOT="alpine-minirootfs-${ALPINE_RELEASE}-${ARCH}.tar.gz"
 MINIROOT_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/${ARCH}/${MINIROOT}"
+# SHA-256 from the corresponding Alpine v3.25 releases/<arch>/latest-releases.yaml.
+case "${ALPINE_RELEASE}/${ARCH}" in
+    3.25.1/x86_64) MINIROOT_SHA256=b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53 ;;
+    3.25.1/aarch64) MINIROOT_SHA256=ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964 ;;
+    *) MINIROOT_SHA256="${ALPINE_MINIROOT_SHA256:-}" ;;
+esac
 ROOTFS_USERSPACE_BINARIES=(
     os400-tui l400-loader c400c cob400c l400-dds clc l400cmd
     l400-runtime l400-session sbmjob l400-bootstrap l400-pg-backup l400-spool-backup l400-dtaq-backup l400-dtaara-backup l400-message-backup
+    l400-order-entry-demo l400-order-close-demo l400-ptf-create
 )
 COMMAND_BINARIES=(
     WRKSYSSTS
@@ -129,46 +136,22 @@ require_rootfs_builder() {
     done
 }
 
-copy_binary_with_runtime() {
-    local binary="$1"
-    local resolved=""
-    local dep=""
-
-    [ -e "${binary}" ] || return 0
-
-    resolved="$(readlink -f "${binary}" 2>/dev/null || printf '%s' "${binary}")"
-    [ -f "${resolved}" ] || return 0
-
-    mkdir -p "${ROOTFS_DIR}$(dirname "${resolved}")"
-    cp -L "${resolved}" "${ROOTFS_DIR}${resolved}"
-
-    if [ "${binary}" != "${resolved}" ]; then
-        mkdir -p "${ROOTFS_DIR}$(dirname "${binary}")"
-        ln -sf "${resolved}" "${ROOTFS_DIR}${binary}"
-    fi
-
-    while IFS= read -r dep; do
-        [ -n "${dep}" ] || continue
-        [ -f "${dep}" ] || continue
-        mkdir -p "${ROOTFS_DIR}$(dirname "${dep}")"
-        cp -L "${dep}" "${ROOTFS_DIR}${dep}"
-    done <<EOF
-$(ldd "${resolved}" 2>/dev/null | awk '
-    {
-        for (i = 1; i <= NF; ++i) {
-            if ($i ~ /^\//) {
-                print $i
-            }
-        }
-    }')
-EOF
+verify_minrootfs() {
+    local digest
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    digest="$(sha256sum < "$1")" || return 1
+    [[ "${digest%% *}" == "${MINIROOT_SHA256}" ]] && tar -tzf "$1" >/dev/null 2>&1
 }
 
 download_minrootfs() {
+    if [[ ! "${MINIROOT_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "ERROR: set ALPINE_MINIROOT_SHA256 for a custom Alpine release or architecture." >&2
+        return 1
+    fi
     mkdir -p "${OUTPUT_DIR}"
 
-    if [ -f "${OUTPUT_DIR}/${MINIROOT}" ]; then
-        if ! tar -tzf "${OUTPUT_DIR}/${MINIROOT}" >/dev/null 2>&1; then
+    if [ -e "${OUTPUT_DIR}/${MINIROOT}" ] || [ -L "${OUTPUT_DIR}/${MINIROOT}" ]; then
+        if ! verify_minrootfs "${OUTPUT_DIR}/${MINIROOT}"; then
             echo "ERROR: cached Alpine minirootfs is invalid; preserved ${OUTPUT_DIR}/${MINIROOT}." >&2
             return 1
         fi
@@ -193,9 +176,9 @@ download_minrootfs() {
         echo "ERROR: se requiere curl o wget para descargar Alpine." >&2
         return 1
     fi
-    if ! tar -tzf "${temporary}" >/dev/null 2>&1; then
+    if ! verify_minrootfs "${temporary}"; then
         rm -f "${temporary}"
-        echo "ERROR: downloaded Alpine minirootfs is not a valid gzip archive." >&2
+        echo "ERROR: Alpine minirootfs digest or archive verification failed." >&2
         return 1
     fi
     mv "${temporary}" "${OUTPUT_DIR}/${MINIROOT}"
@@ -223,11 +206,6 @@ ensure_userspace() {
 }
 
 maybe_install_extra_packages() {
-    cat > "${ROOTFS_DIR}/etc/apk/repositories" <<EOF
-https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/main
-https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/community
-EOF
-
     if ! command -v apk >/dev/null 2>&1; then
         echo "ERROR: apk is required to install the distribution runtime and toolchain." >&2
         return 1
@@ -238,78 +216,52 @@ EOF
         busybox
         bash
         openssh
+        openssl
+        attr
         tzdata
         util-linux
+        sfdisk
+        mount
+        umount
+        kmod
         e2fsprogs
         dosfstools
         mtools
-        postgresql18
-        postgresql18-client
+        postgresql19
+        postgresql19-client
         python3
         gcc
         musl-dev
         gnucobol
     )
-
-    echo ">> Instalando paquetes extra con apk del host..."
-    apk --root "${ROOTFS_DIR}" --arch "${ARCH}" update || return $?
-    apk --root "${ROOTFS_DIR}" --arch "${ARCH}" add "${packages[@]}"
-}
-
-install_host_disk_tools_fallback() {
-    local path_entry
-    local tools=(
-        /usr/bin/mount
-        /usr/bin/umount
-        /usr/bin/findmnt
-        /usr/sbin/blkid
-        /usr/sbin/findfs
-        /usr/sbin/sfdisk
-        /usr/sbin/mkfs.ext4
-        /usr/sbin/mke2fs
-        /usr/sbin/mkfs.fat
-        /usr/sbin/fsck.fat
-        /usr/sbin/mount.vfat
-    )
-
-    for path_entry in "${tools[@]}"; do
-        copy_binary_with_runtime "${path_entry}"
-    done
-}
-
-install_host_mtools_fallback() {
-    local mtools_root="${OUTPUT_DIR}/host-tools/mtools/extracted"
-    local applet=""
-    local dep=""
-
-    if [ -x /usr/bin/mtools ]; then
-        for applet in /usr/bin/mtools /usr/bin/mcopy /usr/bin/mmd /usr/bin/mdir /usr/bin/mformat /usr/bin/mlabel; do
-            copy_binary_with_runtime "${applet}"
-        done
-    elif [ -x "${mtools_root}/usr/bin/mtools" ]; then
-        mkdir -p "${ROOTFS_DIR}/usr/bin"
-        cp -L "${mtools_root}/usr/bin/mtools" "${ROOTFS_DIR}/usr/bin/mtools"
-
-        for applet in mcopy mmd mdir mformat mlabel; do
-            ln -sf /usr/bin/mtools "${ROOTFS_DIR}/usr/bin/${applet}"
-        done
-
-        while IFS= read -r dep; do
-            [ -n "${dep}" ] || continue
-            [ -f "${dep}" ] || continue
-            mkdir -p "${ROOTFS_DIR}$(dirname "${dep}")"
-            cp -L "${dep}" "${ROOTFS_DIR}${dep}"
-        done <<EOF
-$(ldd "${mtools_root}/usr/bin/mtools" 2>/dev/null | awk '
-    {
-        for (i = 1; i <= NF; ++i) {
-            if ($i ~ /^\//) {
-                print $i
-            }
-        }
-    }')
-EOF
+    if [ -d "${USERSPACE_DIR}/rpg" ]; then
+        packages+=(rust)
     fi
+    if [[ -f "${USERSPACE_DIR}/profile" ]] && grep -qx 'artifact_profile=full' "${USERSPACE_DIR}/profile"; then
+        packages+=(zfs)
+    fi
+
+    local repositories="${ROOTFS_DIR}/etc/apk/repositories"
+    local upstream="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}"
+    local apk_args=(--root "${ROOTFS_DIR}" --arch "${ARCH}")
+    if [[ -n "${L400_APK_CACHE:-}" ]]; then
+        # Signed indexes and packages are still verified by apk, using the
+        # keys from the verified minirootfs. Never fall back to the network.
+        local cache="${L400_APK_CACHE%/}" repo
+        for repo in main community; do
+            if [[ ! "$cache" =~ ^/[a-zA-Z0-9_./-]+$ || ! -s "$cache/$repo/$ARCH/APKINDEX.tar.gz" ]]; then
+                echo "ERROR: missing local Alpine index for $repo/$ARCH." >&2
+                return 1
+            fi
+        done
+        printf '%s/main\n%s/community\n' "$cache" "$cache" > "$repositories"
+        apk_args+=(--no-network)
+    else
+        printf '%s/main\n%s/community\n' "$upstream" "$upstream" > "$repositories"
+        apk "${apk_args[@]}" update || return $?
+    fi
+    apk "${apk_args[@]}" add "${packages[@]}" || return $?
+    printf '%s/main\n%s/community\n' "$upstream" "$upstream" > "$repositories"
 }
 
 ensure_default_user() {
@@ -320,6 +272,8 @@ ensure_default_user() {
     local default_user="qsecofr"
 
     mkdir -p "${ROOTFS_DIR}/home/${default_user}"
+    # Only enrolled terminal accounts receive access to the service socket.
+    chroot "${ROOTFS_DIR}" /bin/busybox addgroup -S l400users
 
     # Asegura que qsecofr sea root (uid=0, gid=0)
     sed -i '/^l400:/d' "${group_file}" 2>/dev/null || true
@@ -347,10 +301,11 @@ ensure_default_user() {
 stage_optional_rpg_toolchain() {
     [ -e "${USERSPACE_DIR}/rpg" ] || return 0
     local expected_target
-    case "${ARCH}" in
-        x86_64) expected_target=x86_64-unknown-linux-musl ;;
-        aarch64) expected_target=aarch64-unknown-linux-musl ;;
-        *) echo "ERROR: unsupported native RPG architecture ${ARCH}." >&2; return 1 ;;
+    expected_target="${RPG_TARGET_TRIPLE:-${TARGET_TRIPLE:-${ARCH}-unknown-linux-musl}}"
+    case "${ARCH}/${expected_target}" in
+        x86_64/x86_64-unknown-linux-musl|x86_64/x86_64-alpine-linux-musl|\
+        aarch64/aarch64-unknown-linux-musl|aarch64/aarch64-alpine-linux-musl) ;;
+        *) echo "ERROR: unsupported native RPG architecture ${ARCH}/${expected_target}." >&2; return 1 ;;
     esac
     : "${RPG_RUSTC_PATH:?RPG_RUSTC_PATH must name the intended installed Rustc explicitly}"
     # Verify the native ABI before copying; a GNU Cloud package is not Alpine.
@@ -414,7 +369,9 @@ install_userspace() {
     cp "${RUNTIME_DIR}/l400-runtime-installed.sh" "${ROOTFS_DIR}/usr/local/sbin/l400-runtime-installed"
     cp "${RUNTIME_DIR}/install_linux400.sh" "${ROOTFS_DIR}/usr/local/sbin/install-linux400"
 
-    cp -r "${L400_SRC_DIR}/scripts/"* "${ROOTFS_DIR}/opt/l400/scripts/" 2>/dev/null || true
+    cp -r "${L400_SRC_DIR}/scripts/"* "${ROOTFS_DIR}/opt/l400/scripts/"
+    mkdir -p "${ROOTFS_DIR}/opt/l400/examples"
+    cp -r "${L400_SRC_DIR}/examples/"{order_entry,order_close} "${ROOTFS_DIR}/opt/l400/examples/"
 
     chmod +x \
         "${ROOTFS_DIR}/usr/local/bin/l400-session" \
@@ -448,6 +405,16 @@ install_userspace() {
 }
 
 validate_distribution_toolchain() {
+    # Distribution binaries only. Copying tools and shared objects from
+    # the build host can silently mix an incompatible ABI into the image.
+    chroot "${ROOTFS_DIR}" /bin/sh -ec '
+        for tool in sfdisk mount umount mountpoint blkid mkfs.ext4 mkfs.fat mmd mcopy; do
+            command -v "$tool" >/dev/null || { echo "Missing installer tool: $tool" >&2; exit 1; }
+        done
+        for tool in initdb postgres pg_isready psql pg_dump pg_restore; do
+            "/usr/libexec/postgresql19/$tool" --version
+        done
+    ' || return $?
     # Check the exact installer applets without passing any account to chpasswd.
     printf 'fixture\n' | chroot "${ROOTFS_DIR}" /bin/busybox mkpasswd -m sha512 -S fixture -P 0 \
         | grep -q '^\$6\$fixture\$' || return $?
@@ -524,8 +491,6 @@ main() {
     tar -xzf "${OUTPUT_DIR}/${MINIROOT}" -C "${ROOTFS_DIR}"
 
     maybe_install_extra_packages || return $?
-    install_host_disk_tools_fallback
-    install_host_mtools_fallback
     ensure_default_user
     install_userspace
     configure_shell_environment

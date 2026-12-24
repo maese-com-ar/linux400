@@ -150,7 +150,8 @@ stage_tree() {
     cp "${INITRAMFS_IMG}" "${BOOT_DIR}/initramfs.img"
 
     echo ">> Generando squashfs live..."
-    mksquashfs "${ROOTFS_DIR}" "${SQUASHFS_IMG}" -noappend -comp xz -all-root >/dev/null
+    mksquashfs "${ROOTFS_DIR}" "${SQUASHFS_IMG}" -noappend -comp "${SQUASHFS_COMPRESSION:-xz}" \
+        -processors "${SQUASHFS_PROCESSORS:-2}" -all-root >/dev/null
 }
 
 write_grub_cfg() {

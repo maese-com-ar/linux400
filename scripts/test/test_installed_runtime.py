@@ -33,6 +33,11 @@ class InstalledRuntimeTests(unittest.TestCase):
         self.program('opt/l400/bin/l400-runtime', 'printf "%s\\n" "$@" > "$RECORD"')
         self.program('opt/l400/bin/l400-bootstrap',
                      'for library in QSYS QGPL QUSRSYS; do mkdir "$L400_ROOT/$library"; done')
+        database = self.root / 'opt/l400/scripts/runtime/l400_installed_database.py'
+        database.parent.mkdir(parents=True)
+        database.write_text('import os, sys\nopen(os.environ["RECORD"], "w").write(sys.argv[1])\n')
+        for name in ['postgres.id', 'database.conf', 'toolchain.json']:
+            (self.root / 'etc/l400' / name).write_text('fixture')
 
     def program(self, name, content):
         path = self.root / name
@@ -52,7 +57,7 @@ class InstalledRuntimeTests(unittest.TestCase):
     def relocated(self, name):
         # No path override exists in the deployed scripts.
         source = (RUNTIME / name).read_text()
-        return re.sub(r'(?<![\w/])/(?:etc/l400|run/l400|opt/l400|usr/local/bin/os400-tui|l400)\b',
+        return re.sub(r'(?<![\w/])/(?:etc/l400|run/l400|opt/l400|var/lib/l400|usr/local/bin/os400-tui|l400)\b',
                       lambda match: str(self.root) + match[0], source)
 
     def launch(self):
@@ -69,8 +74,19 @@ class InstalledRuntimeTests(unittest.TestCase):
         self.assertEqual(self.inittab.read_text().splitlines().count(entry), 1)
         result = self.launch()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.record.read_text().splitlines(), [
-            '--root', str(self.root / 'l400'), '--socket', str(self.root / 'run/l400/runtime.sock')])
+        self.assertEqual(self.record.read_text(), 'serve')
+        self.assertEqual((self.root / 'etc/l400/installed').read_text(), 'installed-pg19\n')
+
+    def test_incomplete_database_is_never_published_or_downgraded(self):
+        (self.root / 'etc/l400/toolchain.json').unlink()
+        self.assertNotEqual(self.installer('configure_installed_system').returncode, 0)
+        marker = self.root / 'etc/l400/installed'
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.installer('bootstrap_l400_root').returncode, 0)
+        for value in ['installed', 'unknown', '']:
+            marker.write_text(value)
+            self.assertNotEqual(self.launch().returncode, 0)
+        self.assertFalse(self.record.exists())
 
     def test_missing_failed_or_incomplete_bootstrap_is_fatal(self):
         program = self.root / 'opt/l400/bin/l400-bootstrap'
@@ -93,6 +109,9 @@ class InstalledRuntimeTests(unittest.TestCase):
 
     def test_configured_database_and_kernel_dependency_are_not_silently_dropped(self):
         self.prepare()
+        (self.root / 'etc/l400/installed').write_text('installed\n')
+        (self.root / 'etc/l400/postgres.id').unlink()
+        (self.root / 'etc/l400/toolchain.json').unlink()
         self.profile.write_text('artifact_profile=full\n')
         database = self.root / 'etc/l400/database.conf'
         database.write_text('fixture only')

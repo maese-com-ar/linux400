@@ -344,6 +344,9 @@ copy_rootfs() {
         exit 1
     fi
 
+    # The live /tmp and mounted filesystems are deliberately not copied.
+    mkdir -p "${TARGET_MNT}/tmp" "${TARGET_MNT}/mnt" "${TARGET_MNT}/media"
+    chmod 1777 "${TARGET_MNT}/tmp"
     info "Rootfs copiado exitosamente."
 }
 
@@ -582,18 +585,27 @@ install_admin_password() {
     unset l400_admin_hash
 }
 
+provision_database() {
+    info "Inicializando la base de datos y los compiladores del sistema..."
+    /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_installed_database.py provision "$TARGET_MNT"
+}
+
 configure_installed_system() {
     mkdir -p "${TARGET_MNT}/etc/l400"
     if [ ! -x "${TARGET_MNT}/usr/local/sbin/l400-runtime-installed" ] ||
        [ ! -x "${TARGET_MNT}/opt/l400/bin/l400-runtime" ] ||
-       [ ! -f "${TARGET_MNT}/etc/inittab" ]; then
+       [ ! -f "${TARGET_MNT}/etc/inittab" ] ||
+       [ ! -s "${TARGET_MNT}/etc/l400/postgres.id" ] ||
+       [ ! -s "${TARGET_MNT}/etc/l400/database.conf" ] ||
+       [ ! -s "${TARGET_MNT}/etc/l400/toolchain.json" ] ||
+       [ ! -s "${TARGET_MNT}/opt/l400/scripts/runtime/l400_installed_database.py" ]; then
         error "Faltan archivos del servicio instalado."
         return 1
     fi
     # Only the installed image gets a runtime supervisor. Consoles never start one.
     sed -i '\#^::respawn:/usr/local/sbin/l400-runtime-installed$#d' "${TARGET_MNT}/etc/inittab"
     printf '%s\n' '::respawn:/usr/local/sbin/l400-runtime-installed' >> "${TARGET_MNT}/etc/inittab"
-    printf '%s\n' installed > "${TARGET_MNT}/etc/l400/installed"
+    printf '%s\n' installed-pg19 > "${TARGET_MNT}/etc/l400/installed"
 
     cat > "${TARGET_MNT}/etc/fstab" <<EOF
 LABEL=${ROOT_LABEL} / ext4 defaults 0 1
@@ -656,6 +668,7 @@ main() {
     copy_rootfs
     install_admin_password
     bootstrap_l400_root
+    provision_database
     install_boot_assets
     configure_installed_system
 
