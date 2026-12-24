@@ -7,6 +7,8 @@ It does not certify optional feature builds or full/kernel gates.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -73,15 +75,110 @@ def check_lock(lock):
     return report
 
 
+ALPINE_BASE = Path("scripts/build/build_alpine_base.sh")
+ALPINE_BUILDERS = (Path("scripts/build/build_alpine_media.sh"), Path("scripts/build/rpg_native.sh"))
+ALPINE_ARCHES = ("x86_64", "aarch64")
+ALPINE_MIRROR = "https://dl-cdn.alpinelinux.org/alpine"
+
+
+def single(pattern, text, label):
+    values = re.findall(pattern, text, flags=re.MULTILINE)
+    if len(values) != 1:
+        raise ValueError(f"Expected one {label}, found {len(values)}")
+    return values[0]
+
+
+def release_info(payload, arch):
+    """Read only the flat, unquoted scalars in Alpine's release list. Fail on format changes."""
+    records = re.split(r"^-[ \t]*$", payload.decode(), flags=re.MULTILINE)
+    entries = [record for record in records if re.search(r"^  flavor: alpine-minirootfs$", record, re.M)]
+    if len(entries) != 1:
+        raise ValueError(f"Expected one Alpine minirootfs release for {arch}")
+    data = {k: single(rf"^  {k}: (\S+)$", entries[0], k)
+            for k in ("arch", "version", "flavor", "file", "branch", "sha256")}
+    version = data["version"]
+    if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+            or data["branch"] != "v" + version.rsplit(".", 1)[0] or data["arch"] != arch
+            or data["file"] != f"alpine-minirootfs-{version}-{arch}.tar.gz"
+            or not re.fullmatch(r"[0-9a-f]{64}", data["sha256"])):
+        raise ValueError(f"Inconsistent Alpine minirootfs metadata for {arch}")
+    return data
+
+
+def sha256_file(path):
+    with path.open("rb") as data:
+        return hashlib.file_digest(data, "sha256").hexdigest()
+
+
+def check_alpine(cache):
+    """Compare the builders and private APK indexes without installing packages or using Docker."""
+    checks = {}
+    base = ALPINE_BASE.read_text()
+    version = single(r'^ALPINE_RELEASE="\$\{ALPINE_RELEASE:-([0-9]+\.[0-9]+\.[0-9]+)\}"$',
+                     base, "Alpine release")
+    branch = "v" + version.rsplit(".", 1)[0]
+    for arch in ALPINE_ARCHES:
+        url = f"{ALPINE_MIRROR}/latest-stable/releases/{arch}/latest-releases.yaml"
+        result = checks[f"minirootfs/{arch}"] = {"source": url, "pin": version, "current": False}
+        try:
+            digest = single(rf"^ +{re.escape(version)}/{arch}\) MINIROOT_SHA256=([0-9a-f]{{64}}) ;;$",
+                            base, f"minirootfs pin for {arch}")
+            latest = release_info(fetch(url), arch)
+            result.update(sha256=digest, latest_stable=latest["version"], latest_sha256=latest["sha256"],
+                          current=version == latest["version"] and digest == latest["sha256"])
+        except Exception as error:
+            result["error"] = str(error)
+
+    url = f"https://hub.docker.com/v2/repositories/library/alpine/tags/{version}"
+    result = checks["builder"] = {"source": url, "pin": version, "current": False, "images": {}}
+    try:
+        for script in ALPINE_BUILDERS:
+            result["images"][str(script)] = single(
+                r"^image=(alpine:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64})$", script.read_text(), str(script))
+        image = json.loads(fetch(url))
+        if image["name"] != version or not re.fullmatch(r"sha256:[0-9a-f]{64}", image["digest"]):
+            raise ValueError("Unexpected Alpine image tag or digest")
+        expected = f"alpine:{version}@{image['digest']}"
+        result.update(expected=expected, current=set(result["images"].values()) == {expected})
+    except Exception as error:
+        result["error"] = str(error)
+
+    for repository in ("main", "community"):
+        index = f"{repository}/x86_64/APKINDEX.tar.gz"
+        url = f"{ALPINE_MIRROR}/{branch}/{index}"
+        result = checks[repository] = {"source": url, "current": False}
+        try:
+            cached = sha256_file(cache / index)
+            upstream = hashlib.sha256(fetch(url)).hexdigest()
+            result.update(sha256=cached, latest_sha256=upstream, current=cached == upstream)
+        except Exception as error:
+            result["error"] = str(error)
+    return checks
+
+
+def inputs(manifests, alpine):
+    paths = set(manifests)
+    paths.update(path.with_name("Cargo.lock") for path in manifests)
+    paths.add(Path("rust-toolchain.toml"))
+    if alpine:
+        paths.update([ALPINE_BASE, *ALPINE_BUILDERS])
+    return {str(path): sha256_file(path) for path in sorted(paths) if path.is_file()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--check-locks", action="store_true",
                         help="Run a read-only Cargo resolution for every lockfile")
+    parser.add_argument("--alpine-cache", type=Path, metavar="DIR",
+                        help="Check latest stable minirootfs pins, builder digests and x86_64 APK indexes in DIR")
     args = parser.parse_args()
+    started = datetime.now(UTC).isoformat()
+    manifests = list(cargo_files())
+    initial = inputs(manifests, args.alpine_cache)
     declarations = {}
     locks = {}
-    for path in cargo_files():
+    for path in manifests:
         for name, declaration in direct_dependencies(path):
             declarations.setdefault(name, []).append(declaration)
         lock = path.with_name("Cargo.lock")
@@ -119,8 +216,20 @@ def main():
     checks = {lock: check_lock(Path(lock)) for lock in locks} if args.check_locks else None
     if checks is not None:
         errors.extend(name for name, result in checks.items() if not result["current"])
-    report = {"rust": rust, "crates": crates, "unresolved": errors, "lock_checks": checks,
-              "limits": "Direct stable releases. Cargo checks compatible resolutions only when requested. Review constrained versions, platform packages and optional feature tests separately."}
+    if not declarations or (args.check_locks and not locks):
+        errors.append("missing Cargo inputs")
+    alpine = None
+    if args.alpine_cache:
+        try:
+            alpine = check_alpine(args.alpine_cache)
+        except (ValueError, OSError) as error:
+            alpine = {"inputs": {"current": False, "error": str(error)}}
+        errors.extend(f"alpine/{name}" for name, result in alpine.items() if not result["current"])
+    if inputs(list(cargo_files()), args.alpine_cache) != initial:
+        errors.append("inputs changed during audit")
+    report = {"started_at": started, "finished_at": datetime.now(UTC).isoformat(), "inputs_sha256": initial,
+              "rust": rust, "crates": crates, "unresolved": errors, "lock_checks": checks, "alpine": alpine,
+              "limits": "Direct stable releases. Cargo checks compatible resolutions only when requested. Alpine metadata does not verify package signatures. Review constrained versions, build and test optional features separately."}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"direct_crates": len(crates), "locks_checked": len(checks or {}),

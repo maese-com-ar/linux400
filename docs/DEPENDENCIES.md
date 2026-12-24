@@ -1,5 +1,28 @@
 ## 2026-12-24 · Auditoría de componentes
 
+A las 23:36 UTC se cotejaron 41 entradas locales, 30 crates directos,
+13 locks y cinco controles adicionales de la distribución. Se leyó la
+versión estable de Alpine en [x86_64](https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/latest-releases.yaml)
+y [aarch64](https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/latest-releases.yaml).
+Las dos huellas de minirootfs y los dos constructores corresponden a
+[Alpine 3.25.1](https://hub.docker.com/v2/repositories/library/alpine/tags/3.25.1).
+Los índices de main y community coinciden con los del constructor x86_64.
+
+Para validar esos insumos junto con Cargo, usar la caché privada que se
+va a montar en la compilación. Debe contener
+`{main,community}/x86_64/APKINDEX.tar.gz`.
+
+```sh
+python3 -B scripts/dev/audit_dependency_versions.py --check-locks \
+  --alpine-cache "$APK_CACHE" --output target/dependencies.json
+```
+
+El informe incluye hora UTC de inicio y fin y un SHA-256 por manifiesto,
+lock y script controlado. Si cambian durante la consulta, repetirla. La
+comparación con los índices oficiales detecta cambios de la distribución.
+Los constructores conservan la validación de firmas de apk y el control
+de paquetes desactualizados con la red deshabilitada.
+
 A las 23:21 UTC, antes de preparar los nuevos medios, se comprobaron el
 canal de Rust, los 30 crates directos, los 13 locks y ambos índices APK.
 Se actualizó la caché privada del constructor nativo con las seis versiones

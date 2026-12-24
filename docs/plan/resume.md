@@ -16,6 +16,9 @@ restricción. Alpine 3.25 conserva las ABI de Python y libcrypto de su
 canal firmado. Se probaron Python 3.15.3 y OpenSSL 4.1.1 por separado
 con 17 pruebas locales. Recalificar ambas bibliotecas al migrar de rama.
 Consultar [versiones, orígenes y excepciones](../DEPENDENCIES.md).
+El auditor admite `--alpine-cache` para actualizar el contraste con la
+rama estable, las imágenes y los índices de la construcción. Si falla el
+contraste, conservar las evidencias anteriores y recalificar los insumos.
 
 ## 2026-12-24 · Actualización y comprobación de dependencias
 

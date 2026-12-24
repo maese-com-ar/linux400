@@ -17,7 +17,7 @@ SPEC.loader.exec_module(AUDIT)
 
 
 class DependencyVersionAuditTests(unittest.TestCase):
-    def audit(self, declaration="1.0.154", llvm="231.0.6"):
+    def audit(self, declaration="1.0.154", llvm="231.0.6", change=False, extra=()):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "libl400").mkdir()
@@ -36,12 +36,15 @@ class DependencyVersionAuditTests(unittest.TestCase):
                     '[[package]]\nname="inkwell"\nversion="0.11.0"\n'
                     '[[package]]\nname="llvm-sys"\nversion="231.0.6"\n')
             (root / "Cargo.lock").write_text(lock)
+            (root / "cl_compiler/Cargo.toml").write_text('[workspace]\nmembers=["clc"]\n')
             (root / "cl_compiler/Cargo.lock").write_text(lock)
             (root / "rust-toolchain.toml").write_text('[toolchain]\nchannel="1.99.1"\n')
             versions = {"serde_json": "1.0.154", "inkwell": "0.11.0", "llvm-sys": "231.0.6"}
 
             def fetch(url):
                 if url == "https://static.rust-lang.org/dist/channel-rust-stable.toml":
+                    if change:
+                        (root / "libl400/Cargo.toml").write_text("# changed while resolving\n")
                     return (b'date="2026-10-15"\n[pkg.rust]\n'
                             b'version="1.99.1 (58cf8f9c3 2026-10-13)"\n')
                 prefix = "https://crates.io/api/v1/crates/"
@@ -52,7 +55,7 @@ class DependencyVersionAuditTests(unittest.TestCase):
             with contextlib.chdir(root), mock.patch.object(AUDIT, "fetch", side_effect=fetch), \
                     mock.patch.object(AUDIT.subprocess, "check_output",
                                       return_value="rustc 1.99.1 (58cf8f9c3 2026-10-13)\n"), \
-                    mock.patch.object(sys, "argv", [str(SCRIPT), "--output", str(output)]), \
+                    mock.patch.object(sys, "argv", [str(SCRIPT), "--output", str(output), *extra]), \
                     contextlib.redirect_stdout(io.StringIO()):
                 code = AUDIT.main()
             report = json.loads(output.read_text())
@@ -67,6 +70,22 @@ class DependencyVersionAuditTests(unittest.TestCase):
                 crate = next(c for c in report["crates"] if c["crate"] == "serde_json")
                 self.assertTrue(crate["declarations_current"])
                 self.assertEqual(crate["declared"][0]["version"], declaration)
+
+    def test_reports_fingerprints_and_fails_when_inputs_drift(self):
+        code, report = self.audit(change=True)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["unresolved"], ["inputs changed during audit"])
+        self.assertTrue(report["started_at"].endswith("+00:00"))
+        self.assertLessEqual(report["started_at"], report["finished_at"])
+        self.assertEqual(set(report["inputs_sha256"]), {
+            "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "cl_compiler/Cargo.toml", "cl_compiler/Cargo.lock",
+            "cl_compiler/clc/Cargo.toml", "libl400/Cargo.toml"})
+
+    def test_requested_alpine_check_is_required_and_included_in_exit_status(self):
+        code, report = self.audit(extra=("--alpine-cache", "empty"))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["unresolved"], ["alpine/inputs"])
+        self.assertIn("error", report["alpine"]["inputs"])
 
     def test_old_exact_pin_stays_unresolved(self):
         code, report = self.audit("=1.0.153")
@@ -119,6 +138,73 @@ class DependencyVersionAuditTests(unittest.TestCase):
                 self.assertIn("nested/Cargo.toml", run.call_args.args[0])
                 self.assertEqual(bool(result["constrained"]), "Unchanged" in diagnostic)
                 self.assertEqual(bool(result["changes"]), "Updating cc" in diagnostic)
+
+
+
+class AlpineVersionTests(unittest.TestCase):
+    version = "3.25.1"
+    image = "sha256:" + "f" * 64
+
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(contextlib.chdir(folder))
+        self.cache = Path("private")
+        self.responses = {}
+        AUDIT.ALPINE_BASE.parent.mkdir(parents=True)
+        base = 'ALPINE_RELEASE="${ALPINE_RELEASE:-' + self.version + '}"\n'
+        for arch, digest in (("x86_64", "a" * 64), ("aarch64", "b" * 64)):
+            base += f"    {self.version}/{arch}) MINIROOT_SHA256={digest} ;;\n"
+            release = (f"---\n-\n  title: Mini root filesystem\n  desc: |\n    Example.\n"
+                       f"  branch: v3.25\n  arch: {arch}\n  version: {self.version}\n"
+                       f"  flavor: alpine-minirootfs\n  file: alpine-minirootfs-{self.version}-{arch}.tar.gz\n"
+                       f"  sha256: {digest}\n-\n  flavor: alpine-standard\n")
+            self.responses[self.url(arch)] = release.encode()
+        AUDIT.ALPINE_BASE.write_text(base)
+        for path in AUDIT.ALPINE_BUILDERS:
+            path.write_text(f"image=alpine:{self.version}@{self.image}\n")
+        self.image_url = f"https://hub.docker.com/v2/repositories/library/alpine/tags/{self.version}"
+        self.responses[self.image_url] = json.dumps({"name": self.version, "digest": self.image}).encode()
+        for repo in ("main", "community"):
+            rel = f"{repo}/x86_64/APKINDEX.tar.gz"
+            path = self.cache / rel
+            path.parent.mkdir(parents=True)
+            path.write_bytes(repo.encode())
+            self.responses[f"{AUDIT.ALPINE_MIRROR}/v3.25/{rel}"] = path.read_bytes()
+
+    @staticmethod
+    def url(arch):
+        return f"{AUDIT.ALPINE_MIRROR}/latest-stable/releases/{arch}/latest-releases.yaml"
+
+    def failures(self):
+        with mock.patch.object(AUDIT, "fetch", side_effect=self.responses.__getitem__):
+            checks = AUDIT.check_alpine(self.cache)
+        self.assertEqual(set(checks), {"builder", "main", "community", "minirootfs/x86_64", "minirootfs/aarch64"})
+        return {k for k, v in checks.items() if not v["current"]}
+
+    def test_matches_both_releases_builders_and_indexes(self):
+        self.assertEqual(self.failures(), set())
+
+    def test_detects_new_release_and_digest_changes_on_the_same_tag(self):
+        self.responses[self.url("aarch64")] = self.responses[self.url("aarch64")].replace(b"3.25.1", b"3.25.2")
+        self.responses[self.url("x86_64")] = self.responses[self.url("x86_64")].replace(b"a" * 64, b"e" * 64)
+        self.responses[self.image_url] = self.responses[self.image_url].replace(b"f" * 64, b"c" * 64)
+        self.assertEqual(self.failures(), {"minirootfs/aarch64", "minirootfs/x86_64", "builder"})
+
+    def test_rejects_inconsistent_builder_or_cache_and_unavailable_source(self):
+        builder = AUDIT.ALPINE_BUILDERS[-1]
+        builder.write_text(builder.read_text().replace(self.version, "3.25.0"))
+        (self.cache / "main/x86_64/APKINDEX.tar.gz").write_bytes(b"older")
+        (self.cache / "community/x86_64/APKINDEX.tar.gz").unlink()
+        self.responses.pop(self.url("aarch64"))
+        self.assertEqual(self.failures(), {"builder", "main", "community", "minirootfs/aarch64"})
+
+    def test_release_format_drift_wrong_architecture_and_duplicate_fields_fail_closed(self):
+        data = self.responses[self.url("x86_64")]
+        for bad in (data + data, data.replace(b"  branch:", b"  other:"),
+                    data.replace(b"  arch:", b"  arch: x86_64\n  arch:"),
+                    data.replace(b"x86_64", b"aarch64"), data.replace(b"v3.25", b"edge")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                AUDIT.release_info(bad, "x86_64")
 
 
 if __name__ == "__main__":
