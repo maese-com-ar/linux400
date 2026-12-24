@@ -21,7 +21,7 @@ import uuid
 from test_ci_iso_install import verify_digest, verify_receipt
 
 TESTS = Path(__file__).resolve().parent
-FILES = ["installed_kernel_probe.py", "installed_order_probe.py", "installed_toolchain_probe.py",
+FILES = ["installed_kernel_probe.py", "installed_order_probe.py", "installed_toolchain_probe.py", "installed_jobs_probe.py",
          "order_report_probe.py", "test_runtime_database.py", "fixture_images.py", "runtime_g06_readiness.py"]
 SHIM = """#!/bin/busybox sh
 set -eu
