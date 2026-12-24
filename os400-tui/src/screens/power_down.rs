@@ -1,10 +1,41 @@
 use crossterm::event::{KeyCode, KeyEvent};
+use l400::service::Response;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout},
     widgets::{Block, Borders, Paragraph},
 };
-use std::process::Command;
+use std::{fs, process::Command};
+
+// A session display can outlive its connection. Recheck the original job,
+// current catalog authority and installed supervisor at confirmation time.
+fn authorized(reply: &Response, job: &str) -> bool {
+    let [table] = reply.tables.as_slice() else {
+        return false;
+    };
+    let same_job = reply.session.as_ref().is_some_and(|info| {
+        info.uid == 0 && info.profile == "QSECOFR" && info.job_id == job && !job.is_empty()
+    });
+    let mut rows = table
+        .rows
+        .iter()
+        .filter(|row| row.first().and_then(Option::as_deref) == Some("PWRDWNSYS"));
+    let allowed =
+        matches!(rows.next().map(Vec::as_slice), Some([_, Some(value)]) if value == "*YES");
+    reply.succeeded()
+        && same_job
+        && table.columns == ["ITEM", "VALUE"]
+        && allowed
+        && rows.next().is_none()
+}
+
+fn power_command(option: &str) -> Option<&'static str> {
+    match option {
+        "*RESTART" => Some("/sbin/reboot"),
+        "POWEROFF" | "*CNTRLD" => Some("/sbin/poweroff"),
+        _ => None,
+    }
+}
 
 use crate::screens::{Screen, ScreenResult};
 use crate::session::SessionContext;
@@ -49,6 +80,22 @@ impl PowerDownSystem {
         }
     }
 
+    fn check_shutdown(&self, previous: Option<&str>) -> bool {
+        let Some(job) = previous else {
+            return false;
+        };
+        if !self.session.uses_runtime()
+            || unsafe { libc::getuid() != 0 || libc::geteuid() != 0 }
+            || !fs::read("/etc/l400/installed").is_ok_and(|v| v == b"installed-pg19\n")
+            || !fs::read("/run/l400/boot-mode").is_ok_and(|v| v == b"installed\n")
+        {
+            return false;
+        }
+        self.session
+            .execute_runtime("L400OPS", &[])
+            .is_ok_and(|response| authorized(&response, job))
+    }
+
     fn execute(&mut self) {
         let state = self.session.snapshot();
         if state.user_profile != "QSECOFR" {
@@ -63,12 +110,19 @@ impl PowerDownSystem {
             return;
         }
 
-        let system_command = match self.option.as_str() {
-            "*RESTART" => "reboot",
-            _ => "poweroff",
+        let Some(system_command) = power_command(&self.option) else {
+            self.message = "CPF0006 Use OPTION(*CNTRLD) or OPTION(*RESTART).".to_string();
+            self.session.set_last_message(&self.message);
+            return;
         };
+        if !self.check_shutdown(state.runtime_job_id.as_deref()) {
+            self.message =
+                "CPF2204 Verify the installed QSECOFR job and PWRDWNSYS authority.".to_string();
+            self.session.set_last_message(&self.message);
+            return;
+        }
 
-        match Command::new(system_command).output() {
+        match Command::new(system_command).env_clear().output() {
             Ok(output) if output.status.success() => {
                 self.message = format!("CPF0000: {} completed.", system_command);
             }
@@ -183,6 +237,51 @@ mod tests {
                 },
             }
         }
+    }
+
+    #[test]
+    fn power_only_uses_two_fixed_installed_commands() {
+        assert_eq!(power_command("*RESTART"), Some("/sbin/reboot"));
+        assert_eq!(power_command("*CNTRLD"), Some("/sbin/poweroff"));
+        assert_eq!(power_command("POWEROFF"), Some("/sbin/poweroff"));
+        for option in ["", "reboot", "*IMMED", "*BAD"] {
+            assert_eq!(power_command(option), None);
+        }
+        assert!(!PowerDownSystem::new(SessionContext::new(923)).check_shutdown(None));
+    }
+
+    #[test]
+    fn stale_display_or_ambiguous_authority_cannot_authorize_power() {
+        use l400::service::{ResultTable, SessionInfo};
+        let mut reply = crate::screens::job_test_support::status("CPF0000", "display");
+        reply.session = Some(SessionInfo {
+            profile: "QSECOFR".into(),
+            uid: 0,
+            job_id: "THISJOB".into(),
+            current_library: "QGPL".into(),
+            library_list: vec![],
+        });
+        let row = vec![Some("PWRDWNSYS".into()), Some("*YES".into())];
+        reply.tables = vec![ResultTable {
+            columns: vec!["ITEM".into(), "VALUE".into()],
+            rows: vec![row.clone()],
+        }];
+        assert!(authorized(&reply, "THISJOB"));
+        assert!(!authorized(&reply, "OTHERJOB"));
+        reply.session.as_mut().unwrap().uid = 1001;
+        assert!(!authorized(&reply, "THISJOB"));
+        reply.session.as_mut().unwrap().uid = 0;
+        reply.session.as_mut().unwrap().profile = "OPERONE".into();
+        assert!(!authorized(&reply, "THISJOB"));
+        reply.session.as_mut().unwrap().profile = "QSECOFR".into();
+        reply.tables[0].rows.push(row);
+        assert!(!authorized(&reply, "THISJOB"));
+        reply.tables[0].rows.pop();
+        reply.tables[0].rows[0][1] = Some("*NO".into());
+        assert!(!authorized(&reply, "THISJOB"));
+        reply.tables[0].rows[0][1] = Some("*YES".into());
+        reply.code = "CPF0001".into();
+        assert!(!authorized(&reply, "THISJOB"));
     }
 
     #[test]

@@ -24,9 +24,15 @@ def exercise_values(runtime, terminal, credentials, check):
         overview = services(operator)
         check('installed supervisor identifies the live child and the database',
               overview['RUNTIME'] == overview['POSTGRESQL'] == 'ACTIVE' and overview['SSH'] == 'STOPPED'
-              and 'REVISION' not in overview and services(admin)['REVISION'].isdigit())
+              and 'REVISION' not in overview and 'PWRDWNSYS' not in overview
+              and services(admin)['REVISION'].isdigit() and services(admin)['PWRDWNSYS'] == '*YES')
+        diagnostics = {r['ITEM']: r['VALUE'] for r in records(admin, 'L400OPS', 'OP(SUPPORT)')}
+        check('support uses the live IPL and omits operator profile and network fields',
+              {'BASE', 'CONFIRMED_PTF', 'KERNEL', 'RUNTIME_BUILD', 'POLICY_BUILD', 'CATALOG_AVAILABLE',
+               'DATABASE_AVAILABLE'} <= set(diagnostics)
+              and not set(diagnostics) & {'ADDRESS', 'INTERFACES', 'DNS', 'GATEWAY', 'PROFILE', 'SYSTEM_NAME'})
         before_actions = records(admin, 'L400OPS', 'OP(EVENTS)')
-        for request in ['OP(EVENTS)', 'OP(ENDSSH) CONFIRM(*YES)']:
+        for request in ['OP(EVENTS)', 'OP(SUPPORT)', 'OP(ENDSSH) CONFIRM(*YES)']:
             reply = operator.call('L400OPS', *request.split(), succeeds=False)
             if 'Only interactive QSECOFR' not in reply['message']:
                 raise AssertionError('Unprivileged service action not explicitly rejected')

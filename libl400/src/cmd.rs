@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 105;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 106;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2289,7 +2289,7 @@ const POWER_PARAMS: &[CommandParameter] = &[
         name: "OPTION",
         type_: "CHAR",
         required: false,
-        values: "*CNTRLD,*IMMED,*RESTART",
+        values: "*CNTRLD,*RESTART",
         default: "*CNTRLD",
     },
     CommandParameter {
@@ -3822,7 +3822,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 name: "OP",
                 type_: "CHAR",
                 required: false,
-                values: "STATUS EVENTS STARTSSH ENDSSH SETNET ACCEPTNET CANCELNET",
+                values: "STATUS EVENTS SUPPORT STARTSSH ENDSSH SETNET ACCEPTNET CANCELNET",
                 default: "STATUS",
             },
             CommandParameter {

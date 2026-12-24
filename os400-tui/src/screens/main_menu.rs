@@ -162,6 +162,7 @@ impl MainMenu {
                 ("3", "Display audit", "DSPAUD"),
                 ("4", "Work with PTFs", "WRKPTF"),
                 ("5", "Display installed services", "L400OPS"),
+                ("6", "Display support report", "L400OPS OP(SUPPORT)"),
             ],
             "MENUS" => vec![
                 ("1", "Main menu", "GO MAIN"),
@@ -225,8 +226,13 @@ impl MainMenu {
             "STRSQL" => ScreenResult::goto(ScreenId::StrSql),
             "PWRDWNSYS" => ScreenResult::goto(ScreenId::PowerDown),
             "WRKSYSVAL" => ScreenResult::goto(ScreenId::WrkSysVal),
-            "WRKSYSSTS" | "DSPCMD" | "WRKCMD" | "L400OPS" | "L400OPS OP(STATUS)"
-            | "L400OPS OP(EVENTS)" => ScreenResult::with_data(ScreenId::SystemPanel, command),
+            "WRKSYSSTS"
+            | "DSPCMD"
+            | "WRKCMD"
+            | "L400OPS"
+            | "L400OPS OP(STATUS)"
+            | "L400OPS OP(EVENTS)"
+            | "L400OPS OP(SUPPORT)" => ScreenResult::with_data(ScreenId::SystemPanel, command),
             "WRKUSRPRF" => ScreenResult::goto(ScreenId::UserProfiles),
             "WRKWTR" | "L400DSPWTR" => ScreenResult::with_data(ScreenId::Writers, command),
             "WRKSPLF" | "WRKOUTQ" => ScreenResult::with_data(ScreenId::SpoolOutq, command),
@@ -424,7 +430,12 @@ mod tests {
         let session =
             SessionContext::with_runtime(700100, root.path().join("never-connected.sock"));
         let menu = MainMenu::command_menu("COMM", session);
-        for cmd in ["L400OPS", "L400OPS OP(STATUS)", "L400OPS OP(EVENTS)"] {
+        for cmd in [
+            "L400OPS",
+            "L400OPS OP(STATUS)",
+            "L400OPS OP(EVENTS)",
+            "L400OPS OP(SUPPORT)",
+        ] {
             assert_eq!(menu.route_command(cmd).next, Some(ScreenId::SystemPanel));
         }
         assert_eq!(

@@ -613,6 +613,10 @@ impl App {
             )),
             ScreenId::InstallSummary => Box::new(InstallSummary::new()),
             ScreenId::PtfMaintenance => Box::new(PtfMaintenanceScreen::new()),
+            ScreenId::SupportReport if self.session.uses_runtime() => Box::new(SystemPanel::new(
+                "L400OPS OP(SUPPORT)",
+                self.session.clone(),
+            )),
             ScreenId::SupportReport => Box::new(SupportReport::new()),
             ScreenId::Exit | ScreenId::Back => {
                 // Exit is handled in switch_screen; Back is handled in handle_key.

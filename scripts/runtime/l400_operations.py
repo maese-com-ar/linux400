@@ -18,13 +18,15 @@ import l400_installed_access as access
 from l400_installed_database import RUN, check_directory, read_config, stop
 import l400_network as network
 from l400_maintenance import atomic
+from l400_ptf_payload import version
 
 EVENTS = Path('/var/lib/l400/operator-events.json')
 PROBLEMS = (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError)
-COMMANDS = {'STATUS', 'EVENTS', 'STARTSSH', 'ENDSSH', 'SETNET', 'ACCEPTNET', 'CANCELNET'}
-MUTATING = COMMANDS - {'STATUS', 'EVENTS'}
+COMMANDS = {'STATUS', 'EVENTS', 'SUPPORT', 'STARTSSH', 'ENDSSH', 'SETNET', 'ACCEPTNET', 'CANCELNET'}
+MUTATING = COMMANDS - {'STATUS', 'EVENTS', 'SUPPORT'}
 REASONS = {
     'STATUS': 'Check supervisor and storage. Retry STATUS.',
+    'SUPPORT': 'Check installed versions, operator history and storage.',
     'EVENTS': 'Check the integrity of the saved operator history.',
     'STARTSSH': 'Check enrolled keys, interface and port availability.',
     'ENDSSH': 'Check listener status. Existing sessions end at signoff.',
@@ -210,7 +212,32 @@ class Operations:
             rows.append(['ACTION', 'Check enrolled interface, address and terminal keys'])
         return rows
 
+    def support(self):
+        # Build from the public process observations. Do not echo arbitrary
+        # errors, Linux paths, addresses, boot IDs, keys or account data.
+        report = self.status(False)
+        release = os.uname().release
+        report.append(['KERNEL', release if re.fullmatch(r'[a-zA-Z0-9_.+-]{1,64}', release) else 'UNKNOWN'])
+        try:
+            first, *_ = read_config(RUN / 'ptf-level', private=False).splitlines()
+            tag, ticket, base, level = first.split()
+            if tag != 'L400PTF1' or ticket != self.boot:
+                raise ValueError('Stale IPL')
+            version(base)
+            version(level)
+            report += [['BASE', base], ['CONFIRMED_PTF', level]]
+        except PROBLEMS:
+            report.append(['ACTION', 'Verify the IPL and the confirmed level in WRKPTF.'])
+        try:
+            issue = next((' '.join(row) for row in reversed(events()) if row[2] in {'FAILED', 'UNAVAILABLE'}), None)
+            report.append(['LAST_ALERT_UTC', issue or 'NONE IN SAVED HISTORY'])
+        except PROBLEMS:
+            report.append(['ACTION', 'Check the saved operator history.'])
+        return report
+
     def execute(self, op, fields, admin):
+        if op == 'SUPPORT' and admin:
+            return self.support()
         if op == 'STATUS':
             return self.status(admin)
         if op == 'EVENTS':

@@ -34,7 +34,7 @@ class Network(unittest.TestCase):
             (net, 'STATE', root / 'state'), (net, 'BOOT', root / 'boot'), (net, 'RESOLVER', root / 'resolver'),
             (ops, 'RUN', root), (ops, 'EVENTS', root / 'events'), (ops.access, 'CONFIG', root),
             (ops, 'check_directory', Mock()), (ops, 'stop', Mock()),
-            (net, 'read_config', lambda p, **kw: p.read_text()), (ops, 'read_config', lambda p: p.read_text()),
+            (net, 'read_config', lambda p, **kw: p.read_text()), (ops, 'read_config', lambda p, **kw: p.read_text()),
             (ops.access, 'interfaces', Mock(return_value={'eth0': MAC})),
             (ops.access, 'run', Mock(side_effect=AssertionError('host process not permitted'))),
             (net, 'installed', Mock(return_value=None)),
@@ -115,6 +115,21 @@ class Network(unittest.TestCase):
         with self.assertRaises(ValueError):
             net.resolver(GOOD['dns'])
         self.assertEqual(net.BOOT.read_text(), A)
+
+    def test_support_uses_the_current_ipl_and_never_includes_network_or_secret_fields(self):
+        self.channel.start()
+        level = ops.RUN / 'ptf-level'
+        level.write_text(f'L400PTF1 {A} 0.2.0 0.2.1\n')
+        ops.record('SSH_EXIT', 'FAILED')
+        rows = dict(self.channel.execute('SUPPORT', {}, True))
+        self.assertEqual(rows['CONFIRMED_PTF'], '0.2.1')
+        self.assertIn('SSH_EXIT FAILED', rows['LAST_ALERT_UTC'])
+        self.assertFalse(set(rows) & {'ADDRESS', 'GATEWAY', 'DNS', 'REVISION', 'INTERFACES'})
+        self.assertNotIn(A, str(rows))
+        level.write_text(f'L400PTF1 {B} 0.2.0 0.2.1\n')
+        self.assertNotIn('CONFIRMED_PTF', dict(self.channel.support()))
+        ops.EVENTS.write_text('private data')
+        self.assertNotIn('private data', str(self.channel.support()))
 
     def test_status_history_and_listener_lifecycle(self):
         self.channel.start()

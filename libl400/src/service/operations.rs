@@ -47,7 +47,7 @@ fn fields(args: &[String]) -> io::Result<Fields> {
         }
     }
     let keys: &[&str] = match values.get("OP").map(String::as_str) {
-        Some("STATUS" | "EVENTS") => &["OP"],
+        Some("STATUS" | "EVENTS" | "SUPPORT") => &["OP"],
         Some("STARTSSH" | "ENDSSH") => &["OP", "CONFIRM"],
         Some("SETNET") => &[
             "OP", "CONFIRM", "REVISION", "IFC", "ADDRESS", "GATEWAY", "DNS",
@@ -68,7 +68,7 @@ fn fields(args: &[String]) -> io::Result<Fields> {
 }
 
 pub(super) fn inspect(args: &[String]) -> bool {
-    fields(args).is_ok_and(|v| matches!(v["OP"].as_str(), "STATUS" | "EVENTS"))
+    fields(args).is_ok_and(|v| matches!(v["OP"].as_str(), "STATUS" | "EVENTS" | "SUPPORT"))
 }
 
 fn admin(session: &Session) -> bool {
@@ -137,6 +137,33 @@ fn exchange(mut stream: UnixStream, fields: Fields, admin: bool) -> io::Result<R
     Ok(reply)
 }
 
+fn support_details(reply: &mut Reply, root: &Path) {
+    reply.rows.extend([
+        ["RUNTIME_BUILD".into(), env!("CARGO_PKG_VERSION").into()],
+        [
+            "COMMAND_SCHEMA".into(),
+            crate::cmd::COMMAND_METADATA_SCHEMA_VERSION.to_string(),
+        ],
+        [
+            "POLICY_BUILD".into(),
+            l400_ebpf_common::L400_POLICY_VERSION.into(),
+        ],
+    ]);
+    let Ok(settings) = super::system_values::status(root) else {
+        reply.rows.push([
+            "STORAGE".into(),
+            "Check WRKSYSVAL and saved system settings.".into(),
+        ]);
+        return;
+    };
+    for (name, value, health) in settings {
+        if matches!(name, "CATALOG_AVAILABLE" | "DATABASE_AVAILABLE") {
+            reply.rows.push([name.into(), value]);
+            reply.rows.push(["STORAGE_STATUS".into(), health.into()]);
+        }
+    }
+}
+
 pub(super) fn command(session: &Session, request: &Request) -> io::Result<Response> {
     command_catalog::authorize_compiled(session, "L400OPS")?;
     let values = fields(&request.arguments)?;
@@ -150,9 +177,27 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     if session.context.root != Path::new("/l400") {
         return Err(invalid(UNAVAILABLE));
     }
-    let reply = connect()
+    let support = values["OP"] == "SUPPORT";
+    let display_power = admin && values["OP"] == "STATUS";
+    let mut reply = connect()
         .and_then(|s| exchange(s, values, admin))
         .map_err(|_| invalid(UNAVAILABLE))?;
+    if reply.ok && support {
+        support_details(&mut reply, &session.context.root);
+    }
+    if reply.ok && display_power {
+        let allowed = command_catalog::authorize_compiled(session, "PWRDWNSYS").is_ok()
+            && auth::check_authority_for_identity(
+                &session.context.root.join("QSYS/PWRDWNSYS"),
+                &session.context.identity,
+                auth::L400Authority::All,
+            )
+            .unwrap_or(false);
+        reply.rows.push([
+            "PWRDWNSYS".into(),
+            if allowed { "*YES" } else { "*NO" }.into(),
+        ]);
+    }
     let message = reply
         .rows
         .iter()

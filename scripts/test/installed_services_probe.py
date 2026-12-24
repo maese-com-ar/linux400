@@ -8,6 +8,7 @@ FILES = {'create': 'installed-boot.log', 'retrieve': 'installed-reopen.log'}
 
 def steps(stage, after):
     before_ssh = [
+        ('L400OPS OP(SUPPORT)', 'RUNTIME ACTIVE', 'POSTGRESQL ACTIVE', 'CONFIRMED_PTF'),
         ('L400OPS', 'RUNTIME ACTIVE', 'POSTGRESQL ACTIVE', 'SSH ACTIVE', 'NETWORK CONFIRMED', 'REVISION 0'),
         ('L400OPS OP(ENDSSH) CONFIRM(*YES)', 'SSH listener stopped'),
         ('L400OPS', 'SSH STOPPED'),
@@ -30,8 +31,8 @@ def steps(stage, after):
 
 
 def labels(request, parts):
-    if request == 'L400OPS':
-        return ('Command: L400OPS', 'CPF0000 L400OPS', *parts)
+    if request in ('L400OPS', 'L400OPS OP(SUPPORT)'):
+        return ('Command: ' + request, 'CPF0000 ' + request, *parts)
     if request == 'DSPLOG':
         return ('Command: L400OPS OP(EVENTS)', 'CPF0000 L400OPS OP(EVENTS)', *parts)
     return ('Command Entry', 'CMD: '+request[:37], 'CPF0000 RESULT', *parts)

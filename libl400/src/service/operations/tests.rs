@@ -15,7 +15,7 @@ fn args(text: &str) -> Vec<String> {
 
 #[test]
 fn status_is_the_only_default_and_only_read_operations_are_inspections() {
-    for text in ["", "op(status)", "OP(EVENTS)"] {
+    for text in ["", "op(status)", "OP(EVENTS)", "OP(SUPPORT)"] {
         let params = args(text);
         assert!(inspect(&params));
         assert_eq!(

@@ -19,6 +19,22 @@
    F12 vuelve a la pantalla anterior. Usá F1 para consultar ayuda y F4 en la
    línea de comandos para completar los parámetros de una operación.
 
+### Revisar soporte y apagar
+
+En la consola de QSECOFR, `GO PROBLEM`, opción 6, o
+`L400OPS OP(SUPPORT)` reúne los procesos, el kernel, el nivel confirmado de
+PTF, las versiones del servicio, del catálogo y de la política y el espacio
+disponible. Usá Av Pág para ver el resto. El resumen excluye nombres de
+usuarios, direcciones de red, claves y texto libre de errores. La última
+alerta proviene de los eventos de la instalación. Consultá `WRKPTF` para
+identificar el software activo.
+
+Antes de apagar, coordiná el fin de los trabajos y revisá los mensajes
+pendientes. Introducí `PWRDWNSYS`, comprobá el destino y confirmá con
+Enter. F12 cancela. La terminal vuelve a verificar el trabajo, el perfil
+QSECOFR y la autoridad sobre el comando en el momento de confirmar.
+`PWRDWNSYS OPTION(*RESTART)` solicita el reinicio ordenado.
+
 ## Cambiar valores
 
 En `GO DEFINE`, opción 1, o `WRKSYSVAL`, consultá los valores actuales.
