@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Instrument a private snapshot after a successful two-IPL UEFI qualification.
+
+The test shim is a separate initramfs layer, never installed on the medium.
+The kernel and original early boot come from the recorded ISO. The disk image
+is opened with snapshot=on, no host device, shared directory or network.
+"""
+import argparse
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+
+from test_ci_iso_install import verify_digest, verify_receipt
+
+TESTS = Path(__file__).resolve().parent
+FILES = ["installed_kernel_probe.py", "installed_order_probe.py", "installed_toolchain_probe.py",
+         "order_report_probe.py", "test_runtime_database.py", "fixture_images.py", "runtime_g06_readiness.py"]
+SHIM = """#!/bin/busybox sh
+set -eu
+/bin/busybox grep -q '^    exec switch_root /mnt/newroot /sbin/init$' /init
+exec /bin/busybox sh -c "$(/bin/busybox sed 's|^    exec switch_root /mnt/newroot /sbin/init$|    /bin/busybox cp -a /probe /mnt/newroot/run/; exec switch_root /mnt/newroot /run/probe/launch|' /init)"
+"""
+LAUNCH = """#!/bin/sh
+export PATH=/usr/local/sbin:/usr/local/bin:/opt/l400/bin:/usr/sbin:/usr/bin:/sbin:/bin
+unset LD_LIBRARY_PATH
+/usr/bin/python3 -B -u /run/probe/installed_kernel_probe.py || {
+    echo L400-TEST-FAILED
+    tail -30 /run/l400/runtime.log
+}
+sync
+poweroff -f
+"""
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def layer(directory, identifier, pool):
+    probe = directory / "probe"
+    probe.mkdir()
+    for name in FILES:
+        shutil.copyfile(TESTS / name, probe / name)
+    for name, script in [("init", SHIM), ("launch", LAUNCH)]:
+        path = probe / name
+        path.write_text(script)
+        path.chmod(0o755)
+    (probe / "environment").write_text(f"{identifier} {pool}\n")
+    names = ["probe", *sorted(str(p.relative_to(directory)) for p in probe.iterdir())]
+    archive = subprocess.check_output(["cpio", "--quiet", "-o", "-H", "newc", "--owner", "0:0"],
+                                      input=("\n".join(names) + "\n").encode(), cwd=directory)
+    return gzip.compress(archive, mtime=0)
+
+
+def policy(stage, output, accel):
+    """Qualify the exact installed ELFs separately on a diskless test root."""
+    files = ["opt/l400/bin/l400-loader", "opt/l400/bin/l400-runtime", "opt/l400/hooks/l400-ebpf"]
+    with (output / "policy.log").open("xb") as log:
+        subprocess.run(["unsquashfs", "-processors", "2", "-no-progress", "-d", stage / "files",
+                        stage / "squashfs", *files], check=True, stdout=log, stderr=subprocess.STDOUT, umask=0o022)
+        loader, runtime, bpf = [stage / "files" / entry for entry in files]
+        for path in [loader, runtime, bpf]:
+            if path.resolve(strict=True) != path or not path.is_file():
+                raise ValueError("Invalid kernel test artifact")
+        subprocess.run([sys.executable, "-B", TESTS / "test_kernel_policy_vm.py", "--accel", accel,
+                        "--kernel", stage / "kernel", "--loader", loader, "--runtime", runtime,
+                        "--bpf", bpf, "--output", output / "policy"], check=True, stdout=log,
+                       stderr=subprocess.STDOUT, umask=0o022)
+    result = json.loads((output / "policy/result.json").read_text())
+    if not result["passed"] or any(digest(path) != result[name + "_sha256"] for name, path in [
+            ("kernel", stage / "kernel"), ("runtime", runtime), ("loader", loader), ("bpf", bpf)]):
+        raise ValueError("Kernel policy artifact mismatch")
+    return result
+
+
+def verify(output, report):
+    result = json.loads((output / "RESULT.json").read_text())
+    log = output / "guest.log"
+    serial = log.read_text(errors="replace").replace("\r", "")
+    separate = json.loads((output / "policy/result.json").read_text())
+    if (result["status"] != "passed" or result["iso_sha256"] != report["iso_sha256"]
+            or result["source_commit"] != report["source_commit"] or result["pool"] != report["catalog_pool_guid"]
+            or result["log_sha256"] != digest(log) or "L400-TEST-FAILED" in serial
+            or serial.count("L400-TEST-PASS ") != 1 or not result["checks"]
+            or result["checks"] != [line[5:] for line in serial.splitlines() if line.startswith("PASS ")]
+            or not separate["passed"] or not separate["checks"] or result["policy"] != separate
+            or result["policy_log_sha256"] != digest(output / "policy/console.log")):
+        raise ValueError("Missing or mismatched kernel qualification evidence")
+
+
+def run(iso, install, output, accel):
+    if os.geteuid() == 0:
+        raise ValueError("Use a non-root account and an isolated QEMU installation")
+    report = json.loads((install / "summary.json").read_text())
+    verify_digest(iso, report["iso_sha256"])
+    verify_receipt(install, iso, report["iso_sha256"], report["source_commit"], require_kernel=True)
+    disk = install / "guest.qcow2"
+    if not disk.is_file() or disk.is_symlink() or "," in str(disk):
+        raise ValueError("Expected the disposable guest disk")
+    meta = json.loads(subprocess.check_output(["qemu-img", "info", "--output=json", "-f", "qcow2", disk]))
+    if (meta["virtual-size"] != 16 * 1024**3 or "backing-filename" in meta
+            or "data-file" in meta["format-specific"]["data"]):
+        raise ValueError("Use the self-contained 16GiB install test disk")
+    output.mkdir(parents=True)
+    identifier = str(uuid.uuid4())
+    pool = report["catalog_pool_guid"]
+    disk_hash = digest(disk)
+    log = output / "guest.log"
+    with tempfile.TemporaryDirectory(dir=output) as td:
+        stage = Path(td)
+        with (output / "extract.log").open("wb") as out:
+            subprocess.run(["xorriso", "-osirrox", "on", "-indev", iso,
+                            "-extract", "/boot/vmlinuz", stage / "kernel",
+                            "-extract", "/boot/initramfs.img", stage / "initrd",
+                            "-extract", "/live/rootfs.squashfs", stage / "squashfs",
+                            "-extract", "/boot/grub/grub.cfg", stage / "grub.cfg"],
+                           check=True, timeout=120, stdout=out, stderr=subprocess.STDOUT)
+        lsm, = set(re.findall(r"\blsm=[a-z0-9_,]+", (stage / "grub.cfg").read_text()))
+        if "bpf" not in lsm[4:].split(","):
+            raise ValueError("Missing BPF LSM configuration")
+        separate = policy(stage, output, accel)
+        payload = layer(stage, identifier, pool)
+        initrd = stage / "initrd"
+        initrd.chmod(0o600)
+        with initrd.open("ab") as stream:
+            stream.write(payload)
+        args = ["qemu-system-x86_64", "-accel", accel, "-m", "3072", "-smp", "2", "-machine", "q35",
+                "-nic", "none", "-monitor", "none", "-display", "none", "-no-reboot", "-serial", "stdio",
+                "-uuid", identifier, "-drive", f"if=virtio,format=qcow2,snapshot=on,file={disk}",
+                "-kernel", str(stage / "kernel"), "-initrd", str(initrd),
+                "-append", "console=ttyS0,115200 quiet l400.installed=1 root=/dev/vda2 rw rdinit=/probe/init " + lsm]
+        with log.open("xb") as out:
+            subprocess.run(args, check=True, stdin=subprocess.DEVNULL, stdout=out,
+                           stderr=subprocess.STDOUT, timeout=1200)
+    serial = log.read_text(errors="replace").replace("\r", "")
+    if "L400-TEST-FAILED" in serial or serial.count("L400-TEST-PASS ") != 1:
+        raise RuntimeError(f"Missing kernel exercise result. Inspect {log}")
+    result = json.loads(serial.split("L400-TEST-PASS ")[1].splitlines()[0])
+    if (result["environment"] != identifier or result["pool"] != pool or not result["checks"]
+            or result["checks"] != [line[5:] for line in serial.splitlines() if line.startswith("PASS ")]
+            or digest(disk) != disk_hash):
+        raise RuntimeError("Inconsistent snapshot evidence")
+    verify_digest(iso, report["iso_sha256"])
+    result.update(status="passed", source_commit=report["source_commit"], iso_sha256=report["iso_sha256"],
+                  policy=separate, policy_log_sha256=digest(output / "policy/console.log"),
+                  disk_sha256=disk_hash, layer_sha256=hashlib.sha256(payload).hexdigest(),
+                  log_sha256=digest(log), argv=args, scope="instrumented offline disk snapshot after two UEFI boots")
+    (output / "RESULT.json").write_text(json.dumps(result, indent=2) + "\n")
+    verify(output, report)
+    print(f"PASS {len(result['checks'])} checks in guest snapshot, {separate['checks']} in diskless guest")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--iso", required=True, type=Path)
+    parser.add_argument("--install", required=True, type=Path)
+    parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--accel", choices=["tcg", "kvm"], default="tcg")
+    parser.add_argument("--verify-only", action="store_true")
+    args = parser.parse_args()
+    if args.verify_only:
+        receipt = json.loads((args.install / "summary.json").read_text())
+        verify_digest(args.iso, receipt["iso_sha256"])
+        verify_receipt(args.install, args.iso.resolve(), receipt["iso_sha256"], receipt["source_commit"], True)
+        verify(args.evidence_dir, receipt)
+    else:
+        run(args.iso.resolve(), args.install.resolve(), args.evidence_dir.resolve(), args.accel)

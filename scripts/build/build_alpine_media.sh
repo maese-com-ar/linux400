@@ -27,6 +27,15 @@ for repo in main community; do test -s "$L400_APK_CACHE/$repo/$ARCH/APKINDEX.tar
     sha256sum {main,community}/x86_64/APKINDEX.tar.gz
 ) > "$OUTPUT_DIR/alpine-indexes.sha256"
 echo "$image" > "$OUTPUT_DIR/alpine-builder.txt"
+sdk=()
+if [[ -n "${L400_RPG_RUST_HOME:-}" ]]; then
+    home=$(realpath -e "$L400_RPG_RUST_HOME")
+    [[ "$home" != *:* && -x "$home/bin/rustc" && -d "$USERSPACE_DIR/rpg" ]]
+    sdk=(-v "$home:/opt/l400/rust:ro" -v "$L400_SRC_DIR/rust-toolchain.toml:/src/rust-toolchain.toml:ro"
+         -e L400_RPG_RUST_HOME=/opt/l400/rust)
+    : "${RPG_RUSTC_PATH:=/opt/l400/rust/bin/rustc}"
+    : "${RPG_TARGET_TRIPLE:=x86_64-unknown-linux-musl}"
+fi
 
 # Keep /build temporary in the disposable container. The two trees are exported
 # through stdout. The kernel packages never run initramfs or bootloader triggers.
@@ -38,7 +47,7 @@ docker run --pull=never --rm -i --network none --pids-limit 256 --ulimit nofile=
     -v "$OUTPUT_DIR/$MINIROOT:/build/$MINIROOT:ro" -v "$USERSPACE_DIR:/build/userspace:ro" \
     -e OUTPUT_DIR=/build -e L400_SRC_DIR=/src -e L400_APK_CACHE=/cache \
     -e RPG_TARGET_TRIPLE="${RPG_TARGET_TRIPLE:-x86_64-alpine-linux-musl}" \
-    -e RPG_RUSTC_PATH=/usr/bin/rustc "$image" sh -eu <<'INSIDE' | tar --no-same-owner -xpf - -C "$OUTPUT_DIR"
+    "${sdk[@]}" -e RPG_RUSTC_PATH="${RPG_RUSTC_PATH:-/usr/bin/rustc}" "$image" sh -eu <<'INSIDE' | tar --no-same-owner -xpf - -C "$OUTPUT_DIR"
 printf '/cache/main\n/cache/community\n' > /etc/apk/repositories
 apk --no-network add bash python3 tar coreutils >&2
 cd /build
@@ -46,7 +55,13 @@ bash /src/scripts/build/build_alpine_base.sh >&2
 mkdir kernel
 tar xf alpine-minirootfs-*.tar.gz -C kernel
 cp /etc/apk/repositories kernel/etc/apk/repositories
-apk --root /build/kernel --no-network --no-scripts add linux-virt zfs-virt busybox-static >&2
+if grep -qx 'artifact_profile=full' /build/userspace/profile; then
+    # virt lacks the dynamic ftrace call sites required by the LSM trampoline.
+    # Only the VM storage/network drivers in the initramfs are qualified here.
+    apk --root /build/kernel --no-network --no-scripts add linux-firmware-none linux-lts zfs-lts busybox-static >&2
+else
+    apk --root /build/kernel --no-network --no-scripts add linux-virt busybox-static >&2
+fi
 tar --exclude='rootfs-build/dev/*' -cf - rootfs-build kernel/boot kernel/lib/modules kernel/bin/busybox.static
 INSIDE
 
@@ -60,11 +75,17 @@ if [[ -L "${modules[0]}/vmlinuz" ]]; then unlink "${modules[0]}/vmlinuz"; fi
 # Some kmod builds do not support gzip. Expand the private tree before depmod.
 find "${modules[0]}" -type f -name '*.ko.gz' -exec gzip -d {} +
 depmod -b "$KERNEL_MODULE_ROOT" "$KERNEL_VERSION"
-cp "$KERNEL_MODULE_ROOT/boot/vmlinuz-virt" "$OUTPUT_DIR/vmlinuz"
+cp "$KERNEL_MODULE_ROOT/boot/vmlinuz-${KERNEL_VERSION##*-}" "$OUTPUT_DIR/vmlinuz"
 printf '%s\n' "$KERNEL_VERSION" > "$OUTPUT_DIR/kernel-version"
 if grep -qx 'artifact_profile=full' "$USERSPACE_DIR/profile"; then
     config="$KERNEL_MODULE_ROOT/boot/config-$KERNEL_VERSION"
-    for feature in BPF_LSM DEBUG_INFO_BTF CGROUPS; do grep -qx "CONFIG_$feature=y" "$config"; done
+    for feature in BPF_LSM DEBUG_INFO_BTF DYNAMIC_FTRACE_WITH_DIRECT_CALLS CGROUPS MEMCG CGROUP_PIDS CFS_BANDWIDTH; do
+        grep -qx "CONFIG_$feature=y" "$config" || { echo "Kernel lacks CONFIG_$feature" >&2; exit 1; }
+    done
+    lsm=$(sed -n 's/^CONFIG_LSM="\([a-z0-9_,]*\)"$/\1/p' "$config")
+    [[ $lsm =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]]
+    [[ ,$lsm, == *,bpf,* ]] || lsm+=,bpf
+    printf 'lsm=%s\n' "$lsm" > "$ROOTFS_DIR/opt/l400/kernel-lsm"
     test -s "$USERSPACE_DIR/hooks/l400-ebpf"
 fi
 export EMBED_LIVE_ROOTFS=0 SQUASHFS_COMPRESSION=zstd

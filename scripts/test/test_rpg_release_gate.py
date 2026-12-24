@@ -224,7 +224,7 @@ if [[ $3 == status ]]; then
 fi
 echo """ + "a" * 40 + "\n")
         git.chmod(0o755)
-        for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py"):
+        for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py", "test_installed_kernel.py"):
             shutil.copyfile(Path(__file__).with_name(script), source / "scripts/test" / script)
         gate = source / "scripts/test/test_release_rc.sh"
         gate.write_text(r'''#!/bin/bash
@@ -258,7 +258,7 @@ exit "${FAKE_GATE_STATUS:-0}"
 ''')
         gate.chmod(0o755)
         env = dict(os.environ, L400_SRC_DIR=str(source), OUTPUT_DIR=str(root / "output"), CALLS=str(root / "calls"),
-                   PATH=str(root) + os.pathsep + os.environ["PATH"], ISO_NAME="candidate.iso",
+                   PATH=str(root) + os.pathsep + os.environ["PATH"], ISO_NAME="candidate.iso", ARTIFACT_PROFILE="degraded",
                    L400_RC_EVIDENCE_DIR=str(root / "evidence"), RUN_RC_GATE="1", RUN_E2E_INSTALL="1", L400_RELEASE_GATE="all",
                    RPG_TOOLCHAIN_PACKAGE="/fixture/package", RPG_RUSTC_PATH="/fixture/rustc", L400_RPG_BUILD_RECEIPT="/fixture/receipt")
         env.update(overrides)
@@ -330,6 +330,13 @@ exit "${FAKE_GATE_STATUS:-0}"
             self.assertIn("iso_sha256=" + digest, (root / "evidence/rc-manifest.env").read_text())
             self.assertIn(digest + "  candidate.iso", (root / "evidence/SHA256SUMS").read_text())
 
+    def test_kernel_profile_requires_independent_snapshot_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.run_wrapper(self.environment(root, ARTIFACT_PROFILE="full"))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((root / "evidence/rc-manifest.env").exists())
+
     def test_altered_iso_or_incomplete_install_receipt_never_qualifies(self):
         for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
                        "duplicate-marker", "wrong-report"):
@@ -359,7 +366,7 @@ exit "${FAKE_GATE_STATUS:-0}"
             (root / "scripts/build").mkdir(parents=True)
             helper = root / "scripts/build/rpg_release.py"
             helper.write_text('import sys\nprint("synthetic component contract only")\n')
-            env = dict(os.environ, L400_SRC_DIR=str(root), L400_RELEASE_GATE="rpg-package", RPG_TOOLCHAIN_PACKAGE="/fixture/package",
+            env = dict(os.environ, L400_SRC_DIR=str(root), L400_RELEASE_GATE="rpg-package", L400_RPG_RUST_HOME="", RPG_TOOLCHAIN_PACKAGE="/fixture/package",
                        RPG_RUSTC_PATH="/fixture/rustc", L400_RPG_BUILD_RECEIPT="/fixture/receipt")
             script = SCRIPT.parents[1] / "test/test_release_rc.sh"
             result = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True)

@@ -9,6 +9,8 @@ OUTPUT_DIR="${OUTPUT_DIR:-${L400_SRC_DIR}/output}"
 OUTPUT_DIR="$(realpath -m -- "${OUTPUT_DIR}")"
 ISO_PATH="${OUTPUT_DIR}/${ISO_NAME}.iso"
 RUN_RC_GATE="${RUN_RC_GATE:-1}"
+ARTIFACT_PROFILE="${ARTIFACT_PROFILE:-degraded}"
+export ARTIFACT_PROFILE
 EVIDENCE_DIR="${L400_RC_EVIDENCE_DIR:-${OUTPUT_DIR}/rc-evidence/${VERSION}}"
 EVIDENCE_DIR="$(realpath -m -- "${EVIDENCE_DIR}")"
 
@@ -32,6 +34,10 @@ if [[ -z "${ISO_NAME}" || "${ISO_NAME}" == */* ]]; then
     exit 2
 fi
 if [[ "${RUN_RC_GATE}" == "1" ]]; then
+    case "$ARTIFACT_PROFILE" in
+        full|degraded) ;;
+        *) echo "ERROR: RC requires an installable profile." >&2; exit 2 ;;
+    esac
     if [[ "${RUN_E2E_INSTALL:-0}" != "1" || "${L400_RELEASE_GATE:-all}" != "all" ]]; then
         echo "ERROR: RC requires RUN_E2E_INSTALL=1 and L400_RELEASE_GATE=all; component gates do not qualify a release." >&2
         exit 2
@@ -83,6 +89,11 @@ if [[ "${RUN_RC_GATE}" == "1" ]]; then
     python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" --verify-only \
         --iso "${ISO_PATH}" --iso-sha256 "${iso_hash}" --source-commit "${source_commit}" \
         --work-dir "${EVIDENCE_DIR}/install-qemu"
+    if [[ "$ARTIFACT_PROFILE" == full ]]; then
+        python3 -B "$L400_SRC_DIR/scripts/test/test_installed_kernel.py" --verify-only \
+            --iso "$ISO_PATH" --install "$EVIDENCE_DIR/install-qemu" \
+            --evidence-dir "$EVIDENCE_DIR/installed-kernel"
+    fi
     verify_rc_source
     [[ "$(git -C "${L400_SRC_DIR}" rev-parse --verify HEAD)" == "${source_commit}" ]] || {
         echo "ERROR: source commit changed during RC build." >&2
@@ -113,6 +124,7 @@ fi
 
 {
     echo "version=${VERSION}"
+    echo "artifact_profile=${ARTIFACT_PROFILE}"
     echo "iso_name=${ISO_NAME}"
     echo "iso_sha256=${iso_hash}"
     echo "source_commit=${source_commit:-unverified}"

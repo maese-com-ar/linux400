@@ -140,13 +140,7 @@ copy_payloads() {
     copy_elf_runtime "${L400_BUSYBOX}"
     copy_busybox_applets
 
-    cp "${USERSPACE_DIR}/bin/l400-loader" "${INITRAMFS_DIR}/bin/l400-loader"
-    copy_elf_runtime "${USERSPACE_DIR}/bin/l400-loader"
-    if [ -f "${USERSPACE_DIR}/hooks/l400-ebpf" ]; then
-        cp "${USERSPACE_DIR}/hooks/l400-ebpf" "${INITRAMFS_DIR}/l400/hooks/l400-ebpf"
-    fi
-
-    chmod +x "${INITRAMFS_DIR}/bin/busybox" "${INITRAMFS_DIR}/bin/l400-loader"
+    chmod +x "${INITRAMFS_DIR}/bin/busybox"
 }
 
 copy_elf_runtime() {
@@ -297,16 +291,6 @@ load_kernel_modules() {
     while IFS= read -r module; do
         modprobe "${module}" 2>/dev/null || true
     done < /etc/l400-modules
-}
-
-load_l400_ebpf() {
-    if [ -x /bin/l400-loader ] && [ -f /l400/hooks/l400-ebpf ]; then
-        log "Cargando BPF LSM..."
-        L400_BPF_PATH=/l400/hooks/l400-ebpf /bin/l400-loader >/run/l400-loader.log 2>&1 &
-        echo "$!" > /run/l400-loader.pid
-    else
-        log "BPF LSM no disponible en initramfs; continuando sin loader."
-    fi
 }
 
 find_live_media() {
@@ -470,7 +454,8 @@ main() {
     log "=== Linux/400 initramfs ==="
     mount_early_fs
     load_kernel_modules
-    load_l400_ebpf
+    # The installed supervisor attaches the policy to the final catalog
+    # after importing its recorded ZFS pool, never to the initramfs tree.
 
     case " $(cat /proc/cmdline) " in
         *" l400.installed=1 "*)

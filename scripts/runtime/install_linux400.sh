@@ -10,6 +10,8 @@ EFI_LABEL="${EFI_LABEL:-L400EFI}"
 INSTALL_MODE="${INSTALL_MODE:-uefi}"
 AUTO_PARTITION="${AUTO_PARTITION:-1}"
 EFI_ACCESS_MODE="mount"
+FULL_STORAGE=0
+POOL_MOUNTED=0
 SETUP_MEGA_IO="${SETUP_MEGA_IO:-0}"  # Optional external account setup requires explicit opt-in.
 
 # Colors for output
@@ -164,12 +166,17 @@ partition_disk() {
         exit 1
     fi
 
-    # Check if disk has enough space (minimum 2GB)
+    # Reserve space for the SDK and database before writing a partition table.
     local disk_size_bytes
     disk_size_bytes=$(blockdev --getsize64 "${disk}" 2>/dev/null || echo "0")
-    local min_size_bytes=2147483648  # 2GB
+    local min_size_bytes=3221225472 layout='type=L, name="LINUX400-ROOT"'
+    if [ "$FULL_STORAGE" = 1 ]; then
+        min_size_bytes=8589934592
+        layout='size=6144MiB, type=L, name="LINUX400-ROOT"
+type=6A898CC3-1DD2-11B2-99A6-080020736631, name="LINUX400-CATALOG"'
+    fi
     if [ "${disk_size_bytes}" -lt "${min_size_bytes}" ]; then
-        error "El disco ${disk} es demasiado pequeño. Mínimo 2GB requerido."
+        error "Disco insuficiente. Se requieren al menos $((min_size_bytes / 1073741824)) GiB."
         exit 1
     fi
 
@@ -178,7 +185,7 @@ partition_disk() {
         if ! cat <<EOF | sfdisk --wipe always "${disk}" 2>/tmp/l400-sfdisk.log; then
 label: gpt
 size=${EFI_SIZE_MIB}MiB, type=U, name="LINUX400-EFI"
-type=L, name="LINUX400-ROOT"
+${layout}
 EOF
             error "sfdisk falló al particionar ${disk}"
             cat /tmp/l400-sfdisk.log >&2
@@ -216,6 +223,9 @@ resolve_parts() {
 
     require_device "${EFI_PART}"
     require_device "${ROOT_PART}"
+    if [ "$FULL_STORAGE" = 1 ]; then
+        require_device "${ROOT_PART%2}3"
+    fi
 }
 
 format_parts() {
@@ -354,8 +364,16 @@ bootstrap_l400_root() {
     local root="${TARGET_MNT}/l400"
     local bootstrap_bin="${TARGET_MNT}/opt/l400/bin/l400-bootstrap"
     # The copy excludes /l400. Never adopt or change access to an existing catalog.
-    if [ ! -x "${bootstrap_bin}" ] || ! mkdir -m 700 "${root}" ||
-       ! L400_ROOT="${root}" "${bootstrap_bin}" --root "${root}" --quiet ||
+    mkdir -m 700 "${root}" || return 1
+    if [ "$FULL_STORAGE" = 1 ]; then
+        info "Preparando catálogo ZFS privado..."
+        python3 -I /opt/l400/scripts/runtime/l400_installed_storage.py create "$TARGET_MNT"
+        POOL_MOUNTED=1
+    fi
+    # One explicitly mounted dataset contains the whole catalog. Per-library
+    # datasets would inherit mountpoint=legacy and require independent imports.
+    if [ ! -x "${bootstrap_bin}" ] ||
+       ! L400_ROOT="${root}" L400_ZFS_CREATE_DATASETS=0 "${bootstrap_bin}" --root "${root}" --quiet ||
        [ ! -d "${root}/QSYS" ] || [ ! -d "${root}/QGPL" ] || [ ! -d "${root}/QUSRSYS" ]; then
         error "No se pudo inicializar el catálogo instalado."
         return 1
@@ -519,6 +537,12 @@ menuentry "Linux/400" {
 }
 EOF
 
+    if [ "$FULL_STORAGE" = 1 ]; then
+        local policy
+        policy=$(cat /opt/l400/kernel-lsm)
+        printf '%s\n' "$policy" | grep -Eq '^lsm=[a-z0-9_]+(,[a-z0-9_]+)*$' || return 1
+        sed -i "/^    linux /s/\$/ $policy/" /tmp/l400-grub.cfg
+    fi
     case "${EFI_ACCESS_MODE}" in
         mount)
             mkdir -p "${TARGET_MNT}/boot/efi/EFI/BOOT" "${TARGET_MNT}/boot/efi/EFI/${efi_vendor_dir}"
@@ -604,6 +628,8 @@ configure_installed_system() {
     fi
     # Only the installed image gets a runtime supervisor. Consoles never start one.
     sed -i '\#^::respawn:/usr/local/sbin/l400-runtime-installed$#d' "${TARGET_MNT}/etc/inittab"
+    sed -i '\#^::shutdown:/usr/local/sbin/l400-runtime-installed stop$#d' "${TARGET_MNT}/etc/inittab"
+    sed -i '1i::shutdown:/usr/local/sbin/l400-runtime-installed stop' "${TARGET_MNT}/etc/inittab"
     printf '%s\n' '::respawn:/usr/local/sbin/l400-runtime-installed' >> "${TARGET_MNT}/etc/inittab"
     printf '%s\n' installed-pg19 > "${TARGET_MNT}/etc/l400/installed"
 
@@ -640,6 +666,10 @@ EOF
 
 cleanup_mounts() {
     sync
+    if [ "$POOL_MOUNTED" = 1 ]; then
+        python3 -I /opt/l400/scripts/runtime/l400_installed_storage.py export "$TARGET_MNT"
+        POOL_MOUNTED=0
+    fi
     umount "${TARGET_MNT}/boot/efi" 2>/dev/null || true
     umount "${TARGET_MNT}" 2>/dev/null || true
 }
@@ -660,6 +690,19 @@ main() {
     local disk="$1"
     require_device "${disk}"
 
+    case "$(cat /opt/l400/profile)" in
+        artifact_profile=full)
+            FULL_STORAGE=1
+            if [ "$AUTO_PARTITION" != 1 ] || [ -n "${ROOT_PART:-}${EFI_PART:-}" ] ||
+               [ "$EFI_SIZE_MIB" != 512 ] || [ "$(lsblk -nd -o TYPE "$disk")" != disk ]; then
+                error 'El perfil full necesita un disco completo y el esquema automático.'
+                exit 1
+            fi
+            python3 -I /opt/l400/scripts/runtime/l400_installed_storage.py preflight
+            ;;
+        artifact_profile=dev|artifact_profile=degraded) ;;
+        *) error 'Perfil del medio desconocido.'; exit 1 ;;
+    esac
     read_admin_password
     resolve_parts "${disk}"
     format_parts
@@ -671,6 +714,10 @@ main() {
     provision_database
     install_boot_assets
     configure_installed_system
+    if [ "$POOL_MOUNTED" = 1 ]; then
+        python3 -I /opt/l400/scripts/runtime/l400_installed_storage.py export "$TARGET_MNT"
+        POOL_MOUNTED=0
+    fi
 
     # Setup mega.io only if enabled (set SETUP_MEGA_IO=0 for unattended installs)
     if [ "${SETUP_MEGA_IO}" = "1" ]; then

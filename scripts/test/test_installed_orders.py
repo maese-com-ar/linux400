@@ -28,7 +28,10 @@ def extract(iso, work, log):
         ["xorriso", "-osirrox", "on", "-indev", iso, "-extract", "/live/rootfs.squashfs", squash],
         ["unsquashfs", "-processors", "2", "-no-progress", "-d", tree, squash],
     ]:
-        subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=240)
+        # unsquashfs applies the caller's umask to unprivileged file creation.
+        # Preserve the ISO executable modes inside the private 0700 directory.
+        subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=240,
+                       umask=0 if command[0] == "unsquashfs" else 0o077)
     # The temporary tree is owned by this unprivileged runner. Never execute
     # the helper on the host. The container probe needs no set-ID commands.
     helper = tree / "bin/bbsuid"

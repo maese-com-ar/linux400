@@ -56,6 +56,10 @@ def provision():
     marker.write_text("installed\n")
     Path("/l400").chmod(0o700)
     subprocess.run([BIN / "l400-bootstrap", "--root", "/l400", "--quiet"], check=True)
+    enroll()
+
+
+def enroll():
     for index, user in enumerate(USERS, start=1001):
         subprocess.run(["adduser", "-D", "-H", "-s", "/usr/local/bin/l400-session",
                         "-u", str(index), user], check=True)
@@ -82,7 +86,7 @@ def runtime():
             time.sleep(.1)
         else:
             raise RuntimeError("Installed supervisor did not publish its socket")
-        yield
+        yield process
         if process.poll() is not None:
             raise RuntimeError("Installed database/runtime exited unexpectedly")
     finally:
@@ -219,8 +223,7 @@ def concurrent_orders():
               rows(owner, query) == [["88"]] and rows(owner, "SELECT count(*) FROM ordapp.ordhdr") == [["2"]])
 
 
-def main():
-    provision()
+def exercise():
     with runtime():
         development(SOCKET, check)
         configure()
@@ -238,9 +241,10 @@ def main():
         with closing(Terminal(USERS[1])) as peer:
             peer.call("STRSQL", "SELECT * FROM ordapp.stock", succeeds=False)
             check("revocation survives database and service restart", True)
-    print(json.dumps({"scope": "isolated installed userland with real local accounts", "checks": CHECKS,
-                      "result": "PASS"}, sort_keys=True))
 
 
 if __name__ == "__main__":
-    main()
+    provision()
+    exercise()
+    print(json.dumps({"scope": "isolated installed userland with real local accounts", "checks": CHECKS,
+                      "result": "PASS"}, sort_keys=True))

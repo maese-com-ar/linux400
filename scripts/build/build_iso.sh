@@ -167,6 +167,15 @@ stage_tree() {
     )
 }
 
+append_kernel_policy() {
+    local file="$1" profile="$ROOTFS_DIR/opt/l400/profile" policy
+    if [[ -f "$profile" ]] && grep -qx 'artifact_profile=full' "$profile"; then
+        policy=$(cat "$ROOTFS_DIR/opt/l400/kernel-lsm")
+        [[ $policy =~ ^lsm=[a-z0-9_]+(,[a-z0-9_]+)*$ && ,${policy#lsm=}, == *,bpf,* ]] || return 1
+        sed -i "/^    linux /s/\$/ $policy/" "$file"
+    fi
+}
+
 write_grub_cfg() {
     cat > "${GRUB_DIR}/grub.cfg" <<'EOF'
 set default=0
@@ -195,6 +204,7 @@ menuentry "Linux/400 Rescue" {
     initrd /boot/initramfs.img
 }
 EOF
+    append_kernel_policy "${GRUB_DIR}/grub.cfg"
 }
 
 build_installer_efi() {
@@ -211,6 +221,7 @@ menuentry "Linux/400" {
 }
 EOF
 
+    append_kernel_policy "$tmp_cfg"
     echo ">> Generando BOOTX64.EFI para instalación UEFI..."
     grub-mkstandalone \
         -O x86_64-efi \

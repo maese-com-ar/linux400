@@ -1,0 +1,64 @@
+"""Protocol checks only. No kernel attachments, block devices or real mounts."""
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from test_ci_iso_install import catalog_guid
+
+module = Path(__file__).resolve().parents[1] / "runtime/l400_installed_storage.py"
+spec = importlib.util.spec_from_file_location("installed_storage", module)
+storage = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(storage)
+
+
+class InstalledStorage(unittest.TestCase):
+    uuid = "e5b7c642-b362-4119-9802-ddbce87de001"
+    pool = "l400_1234567890abcdef"
+
+    def test_exact_pool_and_partition_required(self):
+        record = f"l400-zfs-1 {self.pool} 123 {self.uuid}\n"
+        self.assertEqual(storage.parse_record(record), (self.pool, "123", self.uuid))
+        for bad in ["", record * 2, record.rstrip(), record.replace("123 ", "0 "),
+                    record.replace(self.pool, "-a"), record.replace("123 ", str(2**64) + " "),
+                    record.replace(self.uuid, "/dev/sdb1")]:
+            with self.subTest(record=bad), self.assertRaises(RuntimeError):
+                storage.parse_record(bad)
+
+    def test_missing_or_wrong_disk_never_imports(self):
+        with (patch.object(storage, "platform"), patch.object(storage, "target_disk", return_value=("disk", self.uuid)),
+              patch.object(storage, "read_record", return_value=(self.pool, "123", "other")),
+              patch.object(storage, "enable_controllers") as activate, patch.object(storage, "run") as run):
+            with self.assertRaisesRegex(RuntimeError, "partition identity"):
+                with storage.installed():
+                    self.fail("unexpected startup")
+            activate.assert_not_called()
+            run.assert_not_called()
+
+    def test_existing_mount_contents_are_never_hidden(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "l400").mkdir()
+            (root / "l400/QGPL").mkdir()
+            with patch.object(storage, "run") as run, self.assertRaisesRegex(RuntimeError, "hide"):
+                storage.mount_catalog(root, self.pool, "123", "/dev/vda3")
+            run.assert_not_called()
+
+    def test_pool_requires_healthy_single_device_and_sa(self):
+        good = ["123", "pool ONLINE\n /dev/vda3 ONLINE", "ONLINE", "legacy", "sa", "off", "off"]
+        with patch.object(storage, "run", side_effect=good):
+            storage.validate(self.pool, "123", "/dev/vda3")
+        for index, wrong in enumerate(["456", "/dev/vdb3 ONLINE", "DEGRADED", "auto", "dir", "on", "on"]):
+            answers = list(good)
+            answers[index] = wrong
+            with self.subTest(index=index), patch.object(storage, "run", side_effect=answers), self.assertRaises(RuntimeError):
+                storage.validate(self.pool, "123", "/dev/vda3")
+
+    def test_serial_requires_single_complete_boot(self):
+        good = "Linux/400 ZFS 456 xattr=sa /l400 | BPF LSM 13 | BTF | cgroup2 cpu memory pids\r\n"
+        self.assertEqual(catalog_guid(good), "456")
+        for bad in ["", good * 2, good.replace("13", "12"), good.replace("sa", "on"),
+                    good + "Linux/400 IPL failed", good.replace("456", "0")]:
+            with self.assertRaises(ValueError):
+                catalog_guid(bad)

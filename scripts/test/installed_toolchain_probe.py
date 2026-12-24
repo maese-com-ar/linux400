@@ -6,8 +6,8 @@ from order_report_probe import records
 from test_runtime_database import Session
 
 
-def source(session, member, kind, text, *, replace=False):
-    spec = ("FILE(QGPL/DEVSRC)", f"MBR({member})")
+def source(session, member, kind, text, *, replace=False, file="DEVSRC"):
+    spec = (f"FILE(QGPL/{file})", f"MBR({member})")
     if not replace:
         session.call("ADDPFM", *spec, f"SRCTYPE({kind})")
     revision = session.call("L400SRC", "OP(READ)", *spec, structured=True)["tables"][0]["rows"][0][1]

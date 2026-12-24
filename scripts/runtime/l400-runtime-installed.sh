@@ -6,8 +6,14 @@ export PATH=/usr/local/sbin:/usr/local/bin:/opt/l400/bin:/usr/sbin:/usr/bin:/sbi
 export L400_ROOT=/l400 L400_RUN_DIR=/run/l400
 unset L400_RUNTIME_FD L400_RUNTIME_SOCKET
 
-if [ "$(cat /run/l400/boot-mode)" != installed ] || [ ! -f /etc/l400/installed ] ||
-   [ ! -d /l400/QSYS ] || [ ! -d /l400/QGPL ] || [ ! -d /l400/QUSRSYS ]; then
+if [ "$(cat /run/l400/boot-mode)" != installed ] || [ ! -f /etc/l400/installed ]; then
+    exit 1
+fi
+if [ "${1:-}" = stop ] && [ "$(cat /etc/l400/installed)" = installed-pg19 ]; then
+    exec /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_installed_database.py stop
+fi
+if [ ! -f /etc/l400/catalog.zfs ] &&
+   { [ ! -d /l400/QSYS ] || [ ! -d /l400/QGPL ] || [ ! -d /l400/QUSRSYS ]; }; then
     echo 'Linux/400: falta el catálogo o el montaje instalado.' >&2
     exit 1
 fi

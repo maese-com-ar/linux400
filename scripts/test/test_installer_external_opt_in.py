@@ -10,8 +10,9 @@ DEFINITIONS = SOURCE[:SOURCE.rindex('\nmain "$@"')]
 
 
 class ExternalSetupTests(unittest.TestCase):
-    def run_main(self, option):
+    def run_main(self, option, profile="artifact_profile=degraded"):
         environment = dict(os.environ)
+        environment['TEST_PROFILE'] = profile
         environment.pop('SETUP_MEGA_IO', None)
         if option is not None:
             environment['SETUP_MEGA_IO'] = option
@@ -20,7 +21,8 @@ class ExternalSetupTests(unittest.TestCase):
         fixture = DEFINITIONS + '''
 require_root() { :; }
 require_device() { :; }
-read_admin_password() { :; }
+cat() { [ "$1" = /opt/l400/profile ] && echo "$TEST_PROFILE"; }
+read_admin_password() { echo ASK_PASSWORD; }
 install_admin_password() { :; }
 resolve_parts() { EFI_PART=/dev/TESTONLY1; ROOT_PART=/dev/TESTONLY2; }
 format_parts() { :; }
@@ -47,6 +49,13 @@ main /dev/TESTONLY
         result = self.run_main('1')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.count('EXTERNAL_OPT_IN_CALLED'), 1)
+
+    def test_unknown_profile_stops_before_password_or_partitioning(self):
+        for profile in ("", "full", "artifact_profile=other"):
+            result = self.run_main('1', profile)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('ASK_PASSWORD', result.stdout)
+            self.assertNotIn('EXTERNAL_OPT_IN_CALLED', result.stdout)
 
 
 if __name__ == '__main__':

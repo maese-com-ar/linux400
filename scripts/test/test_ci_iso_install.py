@@ -25,7 +25,14 @@ def verify_digest(iso, expected):
         raise ValueError(f'ISO SHA-256 mismatch: expected {expected}, observed {actual}')
 
 
-def verify_receipt(work, iso, digest, commit):
+def catalog_guid(serial):
+    guids = re.findall(r"Linux/400 ZFS ([1-9][0-9]{0,19}) xattr=sa /l400 \| BPF LSM 13 \| BTF \| cgroup2 cpu memory pids", serial)
+    if len(guids) != 1 or int(guids[0]) >= 2**64 or "Linux/400 IPL failed" in serial:
+        raise ValueError("Expected one verified ZFS, BPF LSM and cgroup v2 startup")
+    return guids[0]
+
+
+def verify_receipt(work, iso, digest, commit, require_kernel=False):
     report = json.loads((work / 'summary.json').read_text())
     if (report.get('status') != 'passed'
             or report.get('iso_path') != str(iso)
@@ -40,6 +47,9 @@ def verify_receipt(work, iso, digest, commit):
         if (not (work / name).is_file() or not (work / name).stat().st_size
                 or report.get('serial_sha256', {}).get(name) != hashlib.sha256((work / name).read_bytes()).hexdigest()):
             raise ValueError(f'Missing guest serial evidence: {name}')
+        if name != 'install.log' and (require_kernel or report.get('catalog_pool_guid')):
+            if catalog_guid((work / name).read_text()) != report.get('catalog_pool_guid'):
+                raise ValueError("Installed ZFS pool identity changed")
 
 
 def install_arguments(iso, firmware, variables, disk):
@@ -98,7 +108,7 @@ class Guest:
         if len(self.serial) > 2 * 1024 * 1024:
             raise RuntimeError('Guest serial exceeded 2MiB')
         if any(marker in self.serial for marker in (
-                'Kernel panic - not syncing:', 'La instalacion fallo. Presione Enter',
+                'Kernel panic - not syncing:', 'La instalacion fallo. Presione Enter', 'Linux/400 IPL failed',
                 'Usuario mega.io:', 'Ingrese sus credenciales de mega.io')):
             raise RuntimeError('Guest failed; see preserved serial log')
         return data
@@ -181,6 +191,8 @@ def main():
     parser.add_argument('--iso', type=Path, required=True)
     parser.add_argument('--iso-sha256', required=True)
     parser.add_argument('--verify-only', action='store_true', help='Recheck existing evidence without booting')
+    parser.add_argument('--require-kernel', action='store_true',
+                        help='Require the same protected ZFS catalog on both disk boots')
     parser.add_argument('--work-dir', type=Path, required=True)
     parser.add_argument('--source-commit', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--firmware-dir', type=Path, default=Path('/usr/share/OVMF'))
@@ -192,7 +204,7 @@ def main():
     iso = args.iso.resolve(strict=True)
     verify_digest(iso, args.iso_sha256)
     if args.verify_only:
-        verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit)
+        verify_receipt(args.work_dir, iso, args.iso_sha256, args.source_commit, args.require_kernel)
         return
     firmware = args.firmware_dir.resolve() / 'OVMF_CODE_4M.fd'
     template = args.firmware_dir.resolve() / 'OVMF_VARS_4M.fd'
@@ -262,6 +274,11 @@ def main():
         for stage, logfile in [('create', 'installed-boot.log'), ('retrieve', 'installed-reopen.log')]:
             with Guest(disk_only, work / logfile, password) as guest:
                 installed_session(guest, marker, sql_marker, stage == 'create', observed)
+                if args.require_kernel:
+                    guid = catalog_guid(guest.serial)
+                    if evidence.setdefault('catalog_pool_guid', guid) != guid:
+                        raise ValueError("ZFS pool changed across installed boots")
+                    observed('Bound ZFS catalog, xattr=sa, 13 LSM hooks, BTF and cgroup2 controllers')
             evidence['completed_stages'].append(stage)
         verify_digest(iso, args.iso_sha256)
         evidence['serial_sha256'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()

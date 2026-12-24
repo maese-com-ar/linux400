@@ -63,6 +63,7 @@ def main():
     parser.add_argument("--loader", type=Path, default=ROOT / "target/debug/l400-loader")
     parser.add_argument("--runtime", type=Path, default=ROOT / "target/debug/l400-runtime")
     parser.add_argument("--bpf", type=Path, default=ROOT / "target/bpfel-unknown-none/release/l400-ebpf")
+    parser.add_argument("--accel", choices=["kvm", "tcg"], default="kvm")
     parser.add_argument("--output", type=Path, default=ROOT / "output/validation/kernel-vm")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -272,7 +273,8 @@ poweroff -f
         init.chmod(0o755)
         initramfs = work / "initramfs.gz"
         archive(root, initramfs)
-        command = ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-m", "4096", "-smp", "2",
+        command = ["qemu-system-x86_64", "-accel", args.accel, "-cpu", "host" if args.accel == "kvm" else "max",
+                   "-m", "4096", "-smp", "2",
                    "-kernel", str(args.kernel.resolve()), "-initrd", str(initramfs),
                    "-append", "console=ttyS0 rdinit=/init lsm=capability,bpf panic=1 loglevel=4",
                    "-nographic", "-no-reboot", "-nic", "none", "-monitor", "none"]
@@ -280,7 +282,7 @@ poweroff -f
         with (args.output / "console.log").open("w") as log:
             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
             try:
-                process.wait(timeout=90)
+                process.wait(timeout=90 if args.accel == "kvm" else 600)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()

@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """Provision once on the installer target and supervise the installed local database."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 import grp
 import json
@@ -180,21 +180,29 @@ def supervise(account):
                '--database-config', config / 'database.conf',
                '--toolchain-config', config / 'toolchain.json']
     profile = read_config(Path('/opt/l400/profile'), private=False).strip()
+    storage = nullcontext()
     if profile == 'artifact_profile=full':
-        command += ['--kernel-status', RUN / 'loader-status']
-    elif profile not in ('artifact_profile=dev', 'artifact_profile=degraded'):
+        # -I excludes the working directory. Resolve the system-owned sibling.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import l400_installed_storage
+        storage = l400_installed_storage.installed()
+        command += ['--kernel-status', RUN / 'loader-status', '--job-cgroups']
+    elif (profile not in ('artifact_profile=dev', 'artifact_profile=degraded')
+          or os.path.lexists(config / "catalog.zfs")):
         raise RuntimeError('Invalid installed profile')
     for sig in [signal.SIGTERM, signal.SIGINT]:
         signal.signal(sig, request_stop)
-    with server(Path('/'), account) as (postgres, identity):
+    with storage as loader, server(Path('/'), account) as (postgres, identity):
         if expected != identity + '\n' or query('linux400', 'SELECT current_database()') != 'linux400':
             raise RuntimeError('Wrong cluster or missing Linux/400 database')
         child = subprocess.Popen(command, cwd='/', stdin=subprocess.DEVNULL,
                                  env=dict(ENV, L400_ROOT='/l400', L400_RUN_DIR=str(RUN),
-                                          L400_LIB_PATH='/lib/l400'))
+                                          L400_LIB_PATH='/lib/l400', L400_ZFS_CREATE_DATASETS='0'))
         try:
             published = False
-            while not stopping and child.poll() is None and postgres.poll() is None:
+            while (not stopping and not (RUN / "stopping").exists()
+                   and child.poll() is None and postgres.poll() is None
+                   and (not loader or loader.poll() is None)):
                 endpoint = RUN / 'runtime.sock'
                 if not published and endpoint.is_socket():
                     info = endpoint.lstat()
@@ -204,8 +212,8 @@ def supervise(account):
                         os.chown(endpoint, 0, group, follow_symlinks=False)
                         published = True
                 time.sleep(.2)
-            if not stopping:
-                raise RuntimeError('Installed runtime or PostgreSQL stopped')
+            if not stopping and not (RUN / "stopping").exists():
+                raise RuntimeError('Installed runtime, kernel policy or PostgreSQL stopped')
         finally:
             stop(child, signal.SIGTERM)
 
@@ -217,11 +225,27 @@ def main():
     check_directory(RUN)
     account = postgres_account()
     with (RUN / 'database.lock').open('a') as lock:
+        if sys.argv[1:] == ["stop"]:
+            (RUN / "stopping").touch(mode=0o600)
+            # BusyBox init calls this before its final broadcast of SIGTERM.
+            # Let the supervisor stop the children, checkpoint and export.
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if len(sys.argv) == 3 and sys.argv[1] == 'provision':
             provision(Path(sys.argv[2]), account)
-        elif sys.argv[1:] == ['serve']:
-            supervise(account)
+        elif sys.argv[1:] == ['serve'] and not (RUN / "stopping").exists():
+            try:
+                supervise(account)
+            except Exception as exc:
+                if Path('/dev/console').is_char_device():
+                    # Only bounded local failure categories reach the login screen.
+                    action = " ".join(map(str, exc.cmd[:2])) if isinstance(exc, subprocess.CalledProcessError) else ""
+                    if isinstance(exc, RuntimeError):
+                        action = str(exc)[:112]
+                    with open('/dev/console', 'w') as stream:
+                        print(f"Linux/400 IPL failed ({type(exc).__name__}) {action}. See /run/l400/runtime.log", file=stream)
+                raise
         else:
             raise SystemExit('Expected provision TARGET or serve')
 

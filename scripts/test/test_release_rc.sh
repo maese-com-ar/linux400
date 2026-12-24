@@ -7,6 +7,14 @@ run_rpg_artifacts() {
     : "${RPG_TOOLCHAIN_PACKAGE:?RPG_TOOLCHAIN_PACKAGE is required for native-musl RPG qualification}"
     : "${RPG_RUSTC_PATH:?RPG_RUSTC_PATH must name the actual native-musl Rustc}"
     : "${L400_RPG_BUILD_RECEIPT:?L400_RPG_BUILD_RECEIPT must name Cargo release evidence}"
+    if [[ -n "${L400_RPG_RUST_HOME:-}" ]]; then
+        [[ "${RPG_RUSTC_PATH}" == /opt/l400/rust/bin/rustc && "${RPG_TARGET_TRIPLE:-x86_64-unknown-linux-musl}" == x86_64-unknown-linux-musl ]]
+        local work="${L400_RC_EVIDENCE_DIR:-${L400_RPG_WORK:-}}"
+        : "${work:?Provide a private evidence directory for native-musl qualification}"
+        mkdir -p "$work"
+        L400_RPG_WORK="$work" "${L400_SRC_DIR}/scripts/build/rpg_native.sh" gate
+        return
+    fi
     local report_args=()
     if [[ -n "${L400_RC_EVIDENCE_DIR:-}" ]]; then
         report_args=(--report "${L400_RC_EVIDENCE_DIR}/rpg-artifact-gate.json")
@@ -97,9 +105,9 @@ run_dev_fast() (
         L400_TEST_CARGO="$(rustup which cargo 2>/dev/null || command -v cargo)" \
         python3 -B -m unittest test_command_schema test_dependency_version_audit \
             test_installer_selection test_installer_credentials test_installer_external_opt_in \
-            test_installed_runtime test_alpine_build_inputs test_live_demo \
+            test_installed_runtime test_installed_storage test_alpine_build_inputs test_live_demo \
             test_ci_iso_boot_protocol test_ci_iso_install_protocol \
-            test_rpg_release_gate
+            test_rpg_release_gate test_rpg_toolchain_package
     )
     echo "=== Cargo test gate ==="
     # Select test targets explicitly: Cargo's default selection also rebuilds
@@ -144,10 +152,25 @@ run_upgrade_restore() {
 
 run_install_qemu() {
     if [[ "${RUN_E2E_INSTALL}" == "1" ]]; then
+        local accel="${L400_QEMU_ACCEL:-tcg}"
+        local -a requirements=()
+        if [[ "${ARTIFACT_PROFILE:-degraded}" == full ]]; then
+            requirements+=(--require-kernel)
+        fi
         echo "=== Offline UEFI install and runtime persistence in ${L400_RC_EVIDENCE_DIR}/install-qemu ==="
         python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" \
+            --accel "$accel" "${requirements[@]}" \
             --iso "${L400_RC_ISO_PATH}" --iso-sha256 "${L400_RC_ISO_SHA256}" \
             --source-commit "${L400_RC_SOURCE_COMMIT}" --work-dir "${L400_RC_EVIDENCE_DIR}/install-qemu"
+        if [[ "${ARTIFACT_PROFILE:-degraded}" == full ]]; then
+            python3 -B "${L400_SRC_DIR}/scripts/test/test_installed_kernel.py" --accel "$accel" \
+                --iso "$L400_RC_ISO_PATH" --install "$L400_RC_EVIDENCE_DIR/install-qemu" \
+                --evidence-dir "$L400_RC_EVIDENCE_DIR/installed-kernel"
+        elif [[ "${ARTIFACT_PROFILE:-degraded}" == degraded && "$L400_RELEASE_GATE" == all ]]; then
+            python3 -B "${L400_SRC_DIR}/scripts/test/test_installed_orders.py" \
+                --iso "$L400_RC_ISO_PATH" --iso-sha256 "$L400_RC_ISO_SHA256" \
+                --evidence-dir "$L400_RC_EVIDENCE_DIR/installed-orders"
+        fi
     else
         echo "Skipping QEMU install smoke test. RC NOT QUALIFIED."
     fi
