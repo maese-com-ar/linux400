@@ -23,12 +23,13 @@ from l400_ptf_payload import version
 
 EVENTS = Path('/var/lib/l400/operator-events.json')
 PROBLEMS = (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError)
-COMMANDS = {'STATUS', 'EVENTS', 'SUPPORT', 'PROFILES', 'NEWPROFILE', 'STARTSSH', 'ENDSSH', 'SETNET', 'ACCEPTNET', 'CANCELNET'}
+COMMANDS = {'STATUS', 'EVENTS', 'SUPPORT', 'PROFILES', 'NEWPROFILE', 'STARTSSH', 'ENDSSH', 'SETNET', 'ACCEPTNET', 'CANCELNET'} | profiles.CHANGES
 MUTATING = COMMANDS - {'STATUS', 'EVENTS', 'SUPPORT', 'PROFILES'}
 REASONS = {
     'STATUS': 'Check supervisor and storage. Retry STATUS.',
     'PROFILES': 'Check the enrolled users and application groups on the console.',
     'NEWPROFILE': 'Check WRKUSRPRF. Resume a pending profile with its original name and group.',
+    **dict.fromkeys(profiles.CHANGES, 'Check WRKUSRPRF for current UID and sign-on status.'),
     'SUPPORT': 'Check installed versions, operator history and storage.',
     'EVENTS': 'Check the integrity of the saved operator history.',
     'STARTSSH': 'Check enrolled keys, interface and port availability.',
@@ -62,6 +63,16 @@ def validate(fields, admin):
                 or not access.valid_name(fields['USER'].lower())
                 or (fields['GROUP'] != '*NONE' and not access.valid_name(fields['GROUP'].lower()))):
             raise ValueError('Invalid profile request')
+    if op in profiles.CHANGES:
+        required.update({'USER', 'UID'})
+        if (not access.valid_name(fields['USER'].lower())
+                or not re.fullmatch(r'[1-9][0-9]{3,4}', fields['UID'])
+                or not profiles.valid_id(int(fields['UID']))):
+            raise ValueError('Invalid profile identity')
+        if op == 'RESETPWD':
+            required.add('PID')
+            if not re.fullmatch(r'[1-9][0-9]{0,8}', fields['PID']):
+                raise ValueError('Invalid terminal')
     if op == 'SETNET':
         required.update({'IFC', 'ADDRESS', 'GATEWAY', 'DNS'})
     if set(fields) != required:
@@ -252,6 +263,12 @@ class Operations:
             result = profiles.create(fields['USER'].lower(),
                                      '' if fields['GROUP'] == '*NONE' else fields['GROUP'].lower(),
                                      int(fields['PID']))
+            note(op, 'COMPLETED')
+            return result
+        if op in profiles.CHANGES and admin:
+            record(op, 'REQUESTED')
+            result = profiles.change(op, fields['USER'].lower(), int(fields['UID']),
+                                     int(fields['PID']) if op == 'RESETPWD' else None)
             note(op, 'COMPLETED')
             return result
         if op == 'SUPPORT' and admin:

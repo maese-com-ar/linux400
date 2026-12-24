@@ -34,7 +34,8 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         name if super::data_area::backup::commands::handles(name) => Recovery,
         "L400OPS" if super::operations::inspect(args) => Inspect,
         "WRKUSRPRF" if super::operations::profiles::inspect(args) => Inspect,
-        "L400OPS" | "WRKUSRPRF" => Operator,
+        "DSPUSRPRF" => Inspect,
+        "L400OPS" | "WRKUSRPRF" | "CRTUSRPRF" | "CHGUSRPRF" | "DLTUSRPRF" => Operator,
         "CRTSRCPF" | "CPYMBR" | "CPYSRCF" | "CHGMBRD" | "CHGPFM" | "DLTMBR" | "RMVM" | "CRTPGM"
         | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD" | "CRTCLPGM" | "CRTCBLPGM" | "CRTRPGPGM" => Publish,
         _ => return None,

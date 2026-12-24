@@ -41,6 +41,36 @@ F5 y buscá el estado `PENDING`. Repetí F6 con el mismo perfil y grupo para
 completar esa alta antes de iniciar otra. Si ya se activó la contraseña, se
 conserva la original. Esta opción no permite restablecerla ni borrar cuentas.
 
+### Administrar un perfil existente
+
+Usá `DSPUSRPRF USRPRF(OPER01)` para consultar el UID y el estado. En
+`WRKUSRPRF` elegí la fila con las flechas. F12 permite volver sin aplicar
+el cambio. Para confirmar, comprobá el nombre y el UID en pantalla y pulsá F10.
+
+- F7 cambia la contraseña local de un perfil habilitado. Ingresá dos veces
+  la nueva clave en los campos enmascarados. La clave de SSH queda intacta.
+  El servicio recibe la operación y el UID. La contraseña pasa directamente
+  de la terminal al supervisor por el canal privado de ese proceso.
+- F8 bloquea nuevos ingresos o vuelve a habilitar un perfil con estado
+  `DISABLED`. El bloqueo se aplica también a las nuevas conexiones al servicio.
+  Las sesiones abiertas continúan. Revisalas con `WRKUSRJOB`. Para el estado
+  `LOCKED`, revisá la cuenta con soporte. El producto solo revierte un
+  bloqueo propio.
+- F9 da de baja permanentemente un perfil `DISABLED`. Antes de confirmar,
+  revisá los trabajos, las autoridades y la propiedad de los objetos. Se
+  descarta la credencial de ingreso. El perfil queda `RETIRED`, sin posibilidad
+  de reactivación. Su nombre y UID siguen reservados para preservar
+  titularidad, pertenencia al grupo y trazabilidad. Cuenta en el cupo de 32.
+
+En la línea de comandos, para un operador de ejemplo cuyo UID actual es 1102
+se puede usar `CHGUSRPRF USRPRF(OPER01) UID(1102) STATUS(*DISABLED) CONFIRM(*YES)`.
+Para habilitarlo usá `STATUS(*ENABLED)`. La baja del perfil deshabilitado
+se realiza con `DLTUSRPRF USRPRF(OPER01) UID(1102) CONFIRM(*YES)`.
+Estas opciones requieren un trabajo interactivo de QSECOFR sin transacción
+abierta y autoridad *ALL sobre el comando, WRKUSRPRF y L400OPS. Consultá los
+eventos de operación si se corta la conexión. Usá F5 para comprobar el
+resultado antes de reintentar. Nunca ingreses una contraseña en un comando.
+
 ### Revisar soporte y apagar
 
 En la consola de QSECOFR, `GO PROBLEM`, opción 6, o

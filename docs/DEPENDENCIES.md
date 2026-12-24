@@ -30,6 +30,13 @@ imágenes por digest y los paquetes estables de la distribución.
   Cargo rechazó 0.14.9 al probar `--precise` en seco. La ruta de
   `ratatui-termwiz` hacia `termwiz`, `sha2` 0.10 y `digest` 0.10 es opcional y
   no se compila en la TUI. Revisar cuando cambien esos requisitos.
+- En la revisión de perfiles a las 20:25 UTC se volvió a verificar el canal
+  estable de Rust y los locks. La admisión de conexiones instaladas usa
+  `zeroize` 1.9.2 para limpiar la memoria temporal de la consulta de estado.
+  Los dos locks afectados incorporan esa versión. Se comprobó BusyBox
+  1.38.0 con el índice del proyecto y la revisión r13 en Alpine 3.25.
+  En el mismo índice se confirmaron musl 1.2.6-r7, OpenSSH 10.6_p2-r0,
+  PostgreSQL 19.0-r1 y Python 3.14.11-r0 con su módulo zstd.
 - CL con Inkwell 0.11, `llvm23-1`, `llvm-sys` 231.0.6 y SDK LLVM 23.1.8
   (`LLVM_SYS_231_PREFIX`). Para obtener el SDK y bpf-linker 0.13.0 se usa
   `scripts/build/fetch_native_tool.sh` con `llvm` o `bpf-linker` y un destino

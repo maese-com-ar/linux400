@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import secrets
 import select
 import shutil
 import signal
@@ -83,6 +84,10 @@ def enroll():
         subprocess.run(["adduser", "-D", "-H", "-s", "/usr/local/bin/l400-session",
                         "-u", str(index), user], check=True)
         subprocess.run(["addgroup", user, "l400users"], check=True)
+        # Direct socket tests also exercise the installed sign-on policy.
+        # The fixture secret is discarded and never accepted over SSH.
+        subprocess.run(["/bin/busybox", "chpasswd", "-c", "sha512"],
+                       input=f"{user}:{secrets.token_hex(24)}\n".encode(), check=True)
 
 
 def credentials(user):

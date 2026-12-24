@@ -59,6 +59,15 @@ def profile_steps(stage):
         (b'\x1b[17~', ('Create Local Operator', 'Repeat password')),
         (None, ('NEWOPER', 'BACKROOM', 'F10=Create')),
         (b'\x1b[21~', (header, 'Operator enrolled.', *new)),
+        (b'\x1b[18~', ('Change Local Password', 'NEWOPER', 'Current UID')),
+        ('password', ('F10=Change password', 'NEWOPER')),
+        (b'\x1b[21~', (header, 'Local password changed.', *new)),
+        (b'\x1b[19~', ('Disable sign-on', 'NEWOPER', 'Active jobs continue.')),
+        (b'\x1b[21~', (header, 'New sign-ons disabled.', 'DISABLED LOCAL BACKROOM')),
+        (b'\x1b[20~', ('Permanently retire profile', 'NEWOPER', 'UID remains reserved.')),
+        (F12, (header, 'Change cancelled.', 'DISABLED LOCAL BACKROOM')),
+        (b'\x1b[19~', ('Enable sign-on', 'NEWOPER')),
+        (b'\x1b[21~', (header, 'Sign-on enabled.', *new)),
         (F12, MENU),
     ]
 
@@ -67,10 +76,11 @@ def exercise(guest, report, stage, after=False):
     positions = report.setdefault('operator_controls', {}).setdefault(stage, [])
     if not after:
         for keys, expected in profile_steps(stage):
-            if keys is None:
+            if keys is None or keys == 'password':
                 password = 'QA1' + secrets.token_hex(10)
                 guest.secrets.append(password)
-                keys = f'NEWOPER\tBACKROOM\t{password}\t{password}\r'.encode('ascii')
+                prefix = 'NEWOPER\tBACKROOM\t' if keys is None else ''
+                keys = f'{prefix}{password}\t{password}\r'.encode('ascii')
             guest.send(keys)
             guest.see('installed operator profiles', lambda s: match(visible_text(s), expected), 75)
             positions.append(len(guest.serial))

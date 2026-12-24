@@ -1629,10 +1629,12 @@ impl Session {
             }
         }
         let response = match command.as_str() {
-            "WRKUSRPRF" => match operations::profiles::command(self, &request) {
-                Ok(response) => response,
-                Err(error) => Response::status("CPF0001", error),
-            },
+            "WRKUSRPRF" | "CRTUSRPRF" | "CHGUSRPRF" | "DLTUSRPRF" | "DSPUSRPRF" => {
+                match operations::profiles::command(self, &command, &request) {
+                    Ok(response) => response,
+                    Err(error) => Response::status("CPF0001", error),
+                }
+            }
             "L400OPS" => match operations::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),
@@ -1789,6 +1791,7 @@ fn serve_connection(
     }
     let admitted = peer_credentials(&stream).and_then(|peer| {
         peer_namespace::verify(peer.uid, peer.gid)?;
+        operations::profiles::admit(root, peer.uid)?;
         Session::create_with_lifetime(root, peer, database, managers.lifetime.clone())
     });
     let mut session = match admitted {

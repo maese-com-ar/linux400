@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import subprocess
 import sys
 import threading
 from unittest.mock import patch
@@ -90,3 +91,44 @@ def retry_enrollment(runtime, terminal, check):
         for job in [worker, peer]:
             job.call('RTVDTAARA', key, succeeds=False)
         check('group grants and revocation affect both established sessions only', True)
+        target = 'USRPRF(TEMPONE)'
+        uid = 'UID(' + roster['TEMPONE'][0] + ')'
+        confirm = 'CONFIRM(*YES)'
+        disable = [target, uid, 'STATUS(*DISABLED)', confirm]
+        admin.call('DSPUSRPRF', target)
+        for job in [worker, peer]:
+            job.call('CHGUSRPRF', *disable, succeeds=False)
+            job.call('DSPUSRPRF', target, succeeds=False)
+        admin.call('CHGUSRPRF', target, uid, 'ACTION(*PASSWORD)', confirm, succeeds=False)
+        admin.call('CHGUSRPRF', target, 'UID(' + roster['TEMPTWO'][0] + ')',
+                   'STATUS(*DISABLED)', confirm, succeeds=False)
+        admin.call('DLTUSRPRF', target, uid, confirm, succeeds=False)
+        admin.call('STRCMTCTL')
+        admin.call('CHGUSRPRF', *disable, succeeds=False)
+        admin.call('ROLLBACK')
+        check('profile changes need the right admin, current UID, terminal, state and idle job',
+              not profiles.locked('tempone'))
+        admin.call('CHGUSRPRF', *disable)
+        worker.call('SESSION')
+        check('blocking sign-on denies even a new service socket but preserves established jobs',
+              profiles.locked('tempone') and rejected('tempone'))
+        admin.call('CHGUSRPRF', target, uid, 'STATUS(*ENABLED)', confirm)
+        with closing(terminal('tempone')) as replacement:
+            check('reactivation preserves operator UID and starts a new job',
+                  replacement.info['uid'] == intent['uid'] and replacement.info['job_id'] != worker.info['job_id'])
+        admin.call('CHGUSRPRF', *disable)
+        admin.call('DLTUSRPRF', target, uid, confirm)
+    with runtime(), closing(terminal()) as admin, closing(terminal('temptwo')):
+        admin.call('CHGUSRPRF', target, uid, 'STATUS(*ENABLED)', confirm, succeeds=False)
+        admin.call('CRTUSRPRF', target, confirm, succeeds=False)
+        entry, = admin.call('DSPUSRPRF', target)['tables'][0]['rows']
+        check('retirement survives restart without UID reuse or a reversible sign-on credential',
+              entry == ['TEMPONE', str(intent['uid']), 'RETIRED', 'LOCAL', 'CLERKS']
+              and profiles.shadow('tempone') == profiles.RETIRED and rejected('tempone'))
+
+
+def rejected(user):
+    from installed_order_probe import BIN, SOCKET, credentials
+    result = subprocess.run([BIN / 'l400-session', '--socket', SOCKET, '--json', '--command', 'SESSION'],
+                            capture_output=True, timeout=15, **credentials(user))
+    return result.returncode != 0 and b'CPF0000' not in result.stdout

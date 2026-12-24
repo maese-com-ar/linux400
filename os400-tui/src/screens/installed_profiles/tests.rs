@@ -116,3 +116,99 @@ fn refresh_denial_removes_names_and_creation_option() {
     assert!(!text(&mut screen, 80, 24).contains("F6=Create"));
     assert_eq!(requests.join().unwrap().len(), 2);
 }
+
+fn operators(state: &str) -> Response {
+    let mut result = listing();
+    result.tables[0].rows.push(
+        ["SALES1", "1111", state, "LOCAL", "SALES"]
+            .map(|s| Some(s.into()))
+            .into(),
+    );
+    result
+}
+
+#[test]
+fn password_form_binds_existing_uid_masks_both_entries_and_never_reaches_history() {
+    for (width, height) in [(80, 24), (132, 27)] {
+        let (_root, context, requests) = server(vec![operators("ENABLED")]);
+        let mut screen = InstalledProfiles::new(context);
+        screen.handle_key(KeyCode::Down.into());
+        screen.handle_key(KeyCode::F(7).into());
+        type_value(&mut screen, "LocalSecret123");
+        screen.handle_key(KeyCode::Tab.into());
+        type_value(&mut screen, "LocalSecret123");
+        screen.handle_key(KeyCode::Tab.into());
+        screen.handle_key(KeyCode::Enter.into());
+        let view = text(&mut screen, width, height);
+        for expected in [
+            "Change Local Password",
+            "F10=Change password",
+            "SALES1",
+            "1111",
+        ] {
+            assert!(view.contains(expected), "{expected}");
+        }
+        assert!(!view.contains("LocalSecret"));
+        screen.handle_key(KeyCode::F(12).into());
+        assert!(screen.form.is_none());
+        assert_eq!(requests.join().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn retire_requires_disabled_profile_and_explicit_confirmation_for_the_listed_uid() {
+    let mut outcome = status("CPF0000", "Retired. UID preserved.");
+    outcome.session = listing().session;
+    let (_root, context, requests) = server(vec![
+        operators("ENABLED"),
+        operators("DISABLED"),
+        outcome,
+        operators("RETIRED"),
+    ]);
+    let mut page = InstalledProfiles::new(context);
+    page.handle_key(KeyCode::F(8).into());
+    assert!(page.confirm.is_none());
+    page.handle_key(KeyCode::Down.into());
+    page.handle_key(KeyCode::F(9).into());
+    assert!(page.confirm.is_none());
+    page.handle_key(KeyCode::F(8).into());
+    assert!(text(&mut page, 80, 24).contains("Disable sign-on"));
+    page.handle_key(KeyCode::F(12).into());
+    page.handle_key(KeyCode::F(5).into());
+    page.handle_key(KeyCode::F(9).into());
+    page.handle_key(KeyCode::Enter.into());
+    assert!(text(&mut page, 80, 24).contains("UID remains reserved."));
+    page.handle_key(KeyCode::F(10).into());
+    assert!(text(&mut page, 80, 24).contains("RETIRED"));
+    page.handle_key(KeyCode::F(8).into());
+    assert!(page.confirm.is_none());
+    let requests = requests.join().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[2].command, "DLTUSRPRF");
+    assert_eq!(
+        requests[2].arguments,
+        ["USRPRF(SALES1)", "UID(1111)", "CONFIRM(*YES)"]
+    );
+}
+
+#[test]
+fn unknown_operator_fields_duplicate_names_or_uids_block_changes() {
+    for (name, uid, state) in [
+        ("SALES1", "1112", "ENABLED"),
+        ("SALES2", "1111", "ENABLED"),
+        ("SALES2", "01112", "ENABLED"),
+        ("NEW", "1112", "ADMIN"),
+    ] {
+        let mut input = operators("ENABLED");
+        input.tables[0].rows.push(
+            [name, uid, state, "LOCAL", "*NONE"]
+                .map(|s| Some(s.into()))
+                .into(),
+        );
+        let (_root, context, requests) = server(vec![input]);
+        let mut page = InstalledProfiles::new(context);
+        page.handle_key(KeyCode::F(6).into());
+        assert!(page.form.is_none() && page.job.is_none() && page.rows.is_empty());
+        assert_eq!(requests.join().unwrap().len(), 1);
+    }
+}

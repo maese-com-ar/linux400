@@ -58,6 +58,7 @@ l400-prtf = { path = "../prtf_compiler" }
 l400-sql-session = { path = "../sql_session" }
 l400-rpg-frontend = { path = "../rpg_frontend" }
 xattr = "1.7.0"
+zeroize = { version = "1.9.2", default-features = false }
 thiserror = "2.0.24"
 l400-ebpf-common = { path = "../l400-ebpf-common" }
 sled = "0.34.7"

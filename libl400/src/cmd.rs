@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 109;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 110;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -49,8 +49,10 @@ impl CommandMetadata {
             | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
             | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ"
             | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG"
-            | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF" | "SAVOBJ" | "DSPSAVF"
-            | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
+            | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF" | "DSPUSRPRF" | "CRTUSRPRF"
+            | "CHGUSRPRF" | "DLTUSRPRF" | "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => {
+                "L2"
+            }
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -2038,6 +2040,27 @@ const SAVE_HASH: CommandParameter = CommandParameter {
     type_: "CHAR",
     required: true,
     values: "64 hex digits from trusted save receipt",
+    default: "",
+};
+const PROFILE_TARGET: CommandParameter = CommandParameter {
+    name: "USRPRF",
+    type_: "NAME",
+    required: true,
+    values: "installed operator",
+    default: "",
+};
+const PROFILE_CONFIRM: CommandParameter = CommandParameter {
+    name: "CONFIRM",
+    type_: "CHAR",
+    required: true,
+    values: "*YES",
+    default: "",
+};
+const PROFILE_UID: CommandParameter = CommandParameter {
+    name: "UID",
+    type_: "DEC",
+    required: true,
+    values: "current UID in WRKUSRPRF",
     default: "",
 };
 const USER_PROFILE_PARAMS: &[CommandParameter] = &[
@@ -4056,6 +4079,48 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         ],
     },
     CommandMetadata {
+        name: "DSPUSRPRF",
+        text: "Display installed terminal profile",
+        authority: "installed interactive QSECOFR and command *ALL",
+        parameters: &[PROFILE_TARGET],
+    },
+    CommandMetadata {
+        name: "CRTUSRPRF",
+        text: "Create local operator using WRKUSRPRF F6",
+        authority: "installed interactive QSECOFR and command *ALL",
+        parameters: &[PROFILE_TARGET, USER_PROFILE_PARAMS[2], PROFILE_CONFIRM],
+    },
+    CommandMetadata {
+        name: "CHGUSRPRF",
+        text: "Change sign-on status or use WRKUSRPRF F7 for a local password",
+        authority: "installed interactive QSECOFR and command *ALL",
+        parameters: &[
+            PROFILE_TARGET,
+            PROFILE_UID,
+            CommandParameter {
+                name: "STATUS",
+                type_: "CHAR",
+                required: false,
+                values: "*DISABLED|*ENABLED",
+                default: "",
+            },
+            CommandParameter {
+                name: "ACTION",
+                type_: "CHAR",
+                required: false,
+                values: "*PASSWORD (F7 only, instead of STATUS)",
+                default: "",
+            },
+            PROFILE_CONFIRM,
+        ],
+    },
+    CommandMetadata {
+        name: "DLTUSRPRF",
+        text: "Retire disabled operator permanently and reserve its UID",
+        authority: "installed interactive QSECOFR and command *ALL",
+        parameters: &[PROFILE_TARGET, PROFILE_UID, PROFILE_CONFIRM],
+    },
+    CommandMetadata {
         name: "WRKUSRPRF",
         text: "Work with installed terminal profiles",
         authority: "installed interactive QSECOFR and command *ALL",
@@ -5274,6 +5339,10 @@ mod tests {
         "WRKCMD",
         "CRTCMD",
         "WRKUSRPRF",
+        "DSPUSRPRF",
+        "CRTUSRPRF",
+        "CHGUSRPRF",
+        "DLTUSRPRF",
         "SAVOBJ",
         "DSPSAVF",
         "RSTOBJ",

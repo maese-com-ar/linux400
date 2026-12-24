@@ -25,6 +25,12 @@ HOME = Path('/home')
 BUSYBOX = '/bin/busybox'
 MIN_ID = 1000
 MAX_ID = 59999
+HASH = re.compile(r'\$6\$[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}')
+# The leading bang blocks login. The tag distinguishes a product lock from
+# an unrelated administrator lock. Retirement permanently discards the hash.
+DISABLED = '!l400!'
+RETIRED = '!l400-retired!'
+CHANGES = {'DISABLEUSER', 'ENABLEUSER', 'RESETPWD', 'RETIREUSER'}
 
 
 def valid_id(number):
@@ -67,15 +73,29 @@ def credentials(pid):
             value = data.read(130)
     require(re.fullmatch(rb'[!-~]{12,128}\n', value), 'Invalid credential')
     result = access.run(BUSYBOX, 'mkpasswd', '-m', 'sha512', '-P', '0', data=value)
-    require(re.fullmatch(r'\$6\$[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}', result), 'Credential unavailable')
+    require(HASH.fullmatch(result), 'Credential unavailable')
     return result
 
 
-def locked(user):
+def shadow(user):
     rows = [line.split(':') for line in read_config(Path('/etc/shadow'), private=False).splitlines()
             if line.startswith(user + ':')]
     require(len(rows) == 1 and len(rows[0]) >= 2 and rows[0][1], 'Check account state')
-    return rows[0][1].startswith(('!', '*'))
+    return rows[0][1]
+
+
+def locked(user):
+    return shadow(user).startswith(('!', '*'))
+
+
+def status(entry):
+    if entry == RETIRED:
+        return 'RETIRED'
+    if entry.startswith(DISABLED) and HASH.fullmatch(entry[len(DISABLED):]):
+        return 'DISABLED'
+    if HASH.fullmatch(entry):
+        return 'ENABLED'
+    return 'LOCKED'
 
 
 def population():
@@ -114,7 +134,7 @@ def view():
     rows = [['QSECOFR', '0|ADMIN|CONSOLE|*NONE']]
     plan = pending()
     for name, account in sorted(enrolled.items()):
-        state = 'LOCKED' if locked(name) else 'ENABLED'
+        state = status(shadow(name))
         channel = 'LOCAL+KEY' if name in allowed else 'LOCAL'
         names = [role.upper() for role in roles if name in grp.getgrnam(role).gr_mem]
         require(len(names) <= 1, 'Unexpected application groups')
@@ -206,3 +226,32 @@ def create(user, role, pid):
         atomic(PENDING, json.dumps(plan, sort_keys=True).encode())
     provision(plan, roles, password)
     return [['RESULT', 'Local operator enrolled. Verify access from a second terminal.']]
+
+
+def change(op, user, uid, pid=None):
+    """One supervisor serializes changes. A single shadow replacement is
+    the commit point. No password, hash or pending unlock file is published.
+    """
+    verify_platform()
+    require(pending() is None and op in CHANGES and valid_id(uid) and access.valid_name(user)
+            and ((op == 'RESETPWD') == (pid is not None)), 'Invalid change')
+    account = population().get(user)
+    require(account is not None and account.pw_uid == uid, 'Review profile identity')
+    current = shadow(user)
+    state = status(current)
+    if op == 'DISABLEUSER' and state == 'ENABLED':
+        replacement = DISABLED + current
+    elif op == 'ENABLEUSER' and state == 'DISABLED':
+        replacement = current[len(DISABLED):]
+    elif op == 'RESETPWD' and state == 'ENABLED':
+        replacement = credentials(pid)
+    elif op == 'RETIREUSER' and state == 'DISABLED':
+        replacement = RETIRED
+    else:
+        raise ValueError('Review profile status')
+    require(population().get(user) == account and pending() is None and shadow(user) == current,
+            'Changed profile')
+    access.run(BUSYBOX, 'chpasswd', '-e', data=f'{user}:{replacement}\n'.encode())
+    sync_directory(Path('/etc'))
+    require(shadow(user) == replacement and population().get(user) == account, 'Check sign-on state')
+    return [['RESULT', status(replacement)]]

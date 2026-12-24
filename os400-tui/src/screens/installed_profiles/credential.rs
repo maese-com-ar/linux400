@@ -74,12 +74,10 @@ impl Handoff {
     }
 }
 
-pub(super) fn enroll(
+pub(super) fn submit(
     session: &SessionContext,
     job: &str,
-    profile: &str,
-    group: &str,
-    secret: &[u8],
+    form: &super::Form,
 ) -> Result<(), &'static str> {
     let info = session.snapshot();
     if info.runtime_job_id.as_deref() != Some(job)
@@ -90,19 +88,21 @@ pub(super) fn enroll(
     {
         return Err(DENIED);
     }
+    let secret = form.passwords[0].value();
     let channel = Handoff::open().map_err(|_| RETRY)?;
     let finished = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let sender = scope.spawn(|| channel.deliver(secret, &finished));
-        let result = session.execute_runtime(
-            "WRKUSRPRF",
-            &[
-                "ACTION(*CREATE)".into(),
-                format!("USRPRF({profile})"),
-                format!("GROUP({group})"),
-                "CONFIRM(*YES)".into(),
-            ],
-        );
+        let mut args = vec![format!("USRPRF({})", form.name), "CONFIRM(*YES)".to_owned()];
+        let command = if let Some(uid) = form.uid {
+            args.push(format!("UID({uid})"));
+            args.push("ACTION(*PASSWORD)".to_owned());
+            "CHGUSRPRF"
+        } else {
+            args.push(format!("GROUP({})", form.group()));
+            "CRTUSRPRF"
+        };
+        let result = session.execute_runtime(command, &args);
         finished.store(true, Ordering::Release);
         if !matches!(sender.join(), Ok(Ok(()))) {
             return Err(RETRY);
