@@ -1,0 +1,103 @@
+# Registro de calificación y aceptación
+
+La [matriz](../verification_matrix.md) identifica pruebas y responsables. La
+primera entrega requiere todos los puntos aplicables de G00 a G13. Un resultado
+técnico favorable permite la revisión de los responsables. La aprobación de
+producto, seguridad, operación y publicación se registra por separado. Conservar
+el primer fallo y el resultado de la repetición con el hash que corresponda.
+
+## Estado del corte del 24 de diciembre de 2026
+
+| Control | Evidencia disponible | Pendiente |
+| --- | --- | --- |
+| G00–G03 | [Requisitos](../requirements.md), [trabajo](../work_packages.md), matriz R01–R15 y N01–N08, arquitectura D01–D10 y registros técnicos del repositorio. | Ratificar requisitos, presupuestos y decisiones con producto, seguridad, operación y QA. |
+| G04–G08 | Pruebas de servicio y de terminal, usuarios locales, CL, C, COBOL, RPG, ORDAPP, cola, spool y revocación. | Revisar por perfil el alcance de los lenguajes, edición y depuración, autorizaciones, errores y recuperación de trabajos. |
+| G09–G10 | El medio full de `0073ca52aa5a` completó instalación UEFI, dos IPL, SSH, recuperación de aplicación y PTF interrumpido con reversión. | Recertificar con los cambios posteriores. Comprobar discos de referencia y compatibilidad de restauración y actualización en ambos perfiles. |
+| G11 | Hay evidencia por componente y medios previos. Existe verificación cruzada de archivos, identificadores y series. | Dos medios de la misma revisión, resultados de carga y desastre, revisión de incidentes críticos y capacidades pendientes. |
+| G12 | Guion y formulario reproducibles. | Jornadas con usuarios experimentados que no implementaron los recorridos, evidencia original y aceptación expresa. |
+| G13 | Paquetes y copias locales de desarrollo. | Aprobaciones, firma de los medios, publicación autorizada y prueba por un operador independiente desde la entrega. |
+
+## Procedimiento de verificación técnica
+
+1. Auditar [dependencias](../../DEPENDENCIES.md) y construir en limpio los
+   perfiles `full` y `degraded` del mismo commit, con `RUN_E2E_INSTALL=1`,
+   `L400_RELEASE_GATE=all` y los insumos nativos y RPG fijados. Conservar
+   cada directorio completo y su `rc-evidence/<versión>`. Para dev archivar
+   la ejecución de `L400_RELEASE_GATE=dev-fast` y los ensayos de componentes.
+2. En cada perfil ejecutar el [ensayo de carga de 24 horas](../../architecture/installed-capacity.md)
+   y el de [pérdida del disco de 10 GiB](../../BACKUP_RESTORE.md#ensayo-de-pérdida-del-medio-con-10-gib).
+   Usar directorios independientes. Conservar la huella fiable de los medios
+   y la identidad de origen fuera de los directorios que se comprueban.
+3. Desde el checkout del candidato, indicar en `FULL` y `DEGRADED` las rutas
+   absolutas de ambos directorios `rc-evidence/<versión>`. Mantener los
+   originales en sus ubicaciones. Usar `CAP_FULL` y `CAP_DEGRADED` para las
+   mediciones de carga y `DR_FULL` y `DR_DEGRADED` para las de desastre.
+   Guardar el formulario fuera del árbol de distribución.
+
+```sh
+umask 077
+set -- --full "$FULL" --degraded "$DEGRADED" \
+  --capacity-full "$CAP_FULL" --capacity-degraded "$CAP_DEGRADED" \
+  --reference-full "$DR_FULL" --reference-degraded "$DR_DEGRADED"
+python3 -B scripts/test/candidate_review.py "$@" --template jornada.json
+```
+
+El primer comando de revisión devuelve 1 con N07 pendiente. También se puede
+generar la plantilla sólo con ambos directorios de RC. El verificador explicita
+qué mediciones faltan. Rechaza mezclar versiones, commits, archivos de arranque,
+registros o medios alterados y evita sobrescribir una plantilla previa. Tras
+recoger las observaciones, conservar su registro y ejecutar de nuevo.
+
+```sh
+python3 -B scripts/test/candidate_review.py "$@" --workday jornada.json
+```
+
+El código 0 sólo indica coherencia de las evidencias verificadas. El código
+1 requiere revisar la lista `pending`. El código 2 indica parámetros o datos
+inválidos. El revisor coteja por separado el origen confiable de los hashes,
+las actas y sus evidencias, los incidentes y el alcance real de las pruebas.
+Una revisión favorable de la evidencia automática no autoriza publicación.
+
+## Jornada A01–A11 y cinco incidentes
+
+El responsable de QA reserva equipos de laboratorio, dos geometrías de terminal
+y datos descartables. Un operador, un responsable de seguridad y un programador
+con experiencia AS/400 o IBM i completan ambos perfiles. Una persona puede
+cubrir varios roles. Se necesitan al menos tres participantes reales por
+perfil. Registrar sus códigos P001, P002, etc. y los roles asignados
+`operacion`, `seguridad` o `programacion`. Verificar su experiencia e
+independencia. No incluir nombres, contraseñas ni llaves en la plantilla.
+
+| Caso | Tarea y evidencia esperada |
+| --- | --- |
+| A01 | Instalar en blanco, configurar zona, fecha, red y acceso, entrar localmente y por SSH. Comprobar segundo IPL y perfil efectivo. |
+| A02 | Crear dos operadores y grupo en WRKUSRPRF. Desde dos sesiones cambiar lista de bibliotecas, usar homónimos por tipo, contrastar QTEMP, otorgar y revocar. |
+| A03 | Crear miembros, abrir STRSEU, editar y compilar CL, C, COBOL, RPG, DDS y SQL. Navegar desde un error, corregir, depurar, llamar entre lenguajes y provocar un enlace inválido. |
+| A04 | Tomar dos pedidos simultáneos por pantalla. Probar cancelación y stock insuficiente. Cotejar precios y saldos por SQL y registros. |
+| A05 | Retener cola, enviar cierre, liberar, cambiar prioridad, terminar un trabajo y revisar pendientes, historial y salidas tras reinicio. |
+| A06 | Capturar y dejar escapar un mensaje. Contestar desde QSYSOPR, probar DTAQ con espera y consultar área de datos desde el trabajo correcto. |
+| A07 | Revisar páginas, importes, cola, retención, liberación, salida y denegación de acceso al informe ajeno. |
+| A08 | Contrastar la misma decisión de autoridad por terminal, programa y SQL. QA aporta la prueba independiente del acceso directo Linux y su auditoría. |
+| A09 | Guardar un objeto bajo carga, retirarlo en el entorno descartable, recuperar la versión, el contenido y las autoridades. Revisar rechazo de copia alterada y recuperación de la máquina. |
+| A10 | Revisar firma, requisitos e inventario. Aplicar el PTF autorizado de laboratorio, comprobar nuevo IPL, retroceder y revisar datos y servicios. |
+| A11 | Consultar estado, mensajes, valores, almacenamiento y soporte. Probar un servicio y el apagado local confirmado. |
+| A05-bloqueo | Identificar y finalizar un trabajo bloqueado. Verificar liberación, resultado y ausencia de ejecución duplicada. |
+| A08-denegacion | Revocar con sesión activa. Verificar el rechazo inmediato y el registro accesible sólo a los autorizados. |
+| A06-error | Corregir un error de aplicación a partir del diagnóstico. Comprobar que el pedido fallido no dejó un débito. |
+| A09-perdida | En otra máquina recuperar datos y diario desde el respaldo preservado. Verificar el último cambio confirmado. |
+| A10-corte | Recuperar el mantenimiento interrumpido y confirmar inventario, arranque y conservación del pedido. |
+
+En cada recorrido registrar el código del participante, segundos, pasos,
+consultas de ayuda integrada, pasos inesperados, errores, finalización,
+asistencia del desarrollador, uso de shell y reconocimiento de conceptos y
+teclas. Documentar las teclas F1, F4, F5 y F12 donde correspondan, la
+geometría y las diferencias observadas en una evidencia depurada. Guardar
+su SHA-256 en `evidence_sha256`. Una tarea puede necesitar varios usuarios.
+El registro identifica al responsable que la completa.
+
+Son 16 observaciones por perfil. Los dos recorridos de incidentes y operación
+normal se evalúan juntos dentro de cada perfil. Se exige completar todas
+las tareas críticas sin shell y al menos 90 % sin asistencia del desarrollador.
+Se permite la ayuda integrada. Revisar con los participantes cualquier concepto
+no reconocido y resolver las brechas funcionales antes de firmar el acta.
+Cuando cambie un medio, el formulario anterior queda como evidencia histórica.

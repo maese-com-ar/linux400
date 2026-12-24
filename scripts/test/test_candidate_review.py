@@ -1,0 +1,139 @@
+"""Offline negative contracts for F11/F12. Fixtures are never release evidence."""
+from copy import deepcopy
+from hashlib import sha256
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import candidate_review as review
+from test_installed_orders import verify as verify_orders
+from workday_review import PROFILES, TASKS, assess, read, template
+
+
+def metadata():
+    return {profile: dict(iso_sha256=str(i)*64, source_commit="a"*40, version="test")
+            for i, profile in enumerate(PROFILES, 1)}
+
+
+def sample(candidate):
+    record = template(candidate)
+    codes = {}
+    for i, row in enumerate(record["participants"]):
+        code = f"P{i:03}"
+        row.update(code=code, experienced=True, independent=True)
+        codes[row["roles"][0]] = code
+    for row in record["observations"]:
+        row.update(code=codes[TASKS[row["task"]]], completed=True, developer_help=False,
+                   shell=False, recognized=True, evidence_sha256="a"*64,
+                   steps=4, seconds=90, built_in_help=1, unexpected_steps=0, errors=0)
+    return record
+
+
+class TestCandidate(unittest.TestCase):
+    def setUp(self):
+        self.candidate = review.identify(metadata())
+
+    def test_profiles_need_distinct_media_from_one_revision(self):
+        for key, value in (("version", "old"), ("source_commit", "b"*40), ("iso_sha256", "1"*64)):
+            changed = metadata()
+            changed["full"][key] = value
+            with self.assertRaises(ValueError):
+                review.identify(changed)
+
+    def test_duplicate_json_field_not_accepted(self):
+        with TemporaryDirectory() as name:
+            path = Path(name, "invalid.json")
+            path.write_text('{"shell":true,"shell":false}')
+            with self.assertRaises(ValueError):
+                read(path)
+
+    def test_omitted_tests_never_imply_acceptance_and_template_is_create_only(self):
+        with TemporaryDirectory() as name, patch.object(review, "receipt", side_effect=lambda root, p: (metadata()[p], None)):
+            path = Path(name, "workday.json")
+            args = SimpleNamespace(full=None, degraded=None, capacity_full=None, capacity_degraded=None,
+                                   reference_full=None, reference_degraded=None, workday=None, template=path)
+            result = review.review(args)
+            self.assertEqual(len(result["pending"]), 5)
+            self.assertEqual(read(path), template(self.candidate))
+            with self.assertRaises(ValueError):
+                assess(read(path), self.candidate)
+            with self.assertRaises(FileExistsError):
+                review.review(args)
+
+    def test_workday_denominators_are_separate_and_integrated_help_is_permitted(self):
+        record = sample(self.candidate)
+        record["observations"][0]["developer_help"] = True
+        report = assess(record, self.candidate)
+        self.assertTrue(report["eligible_for_independent_review"])
+        self.assertEqual(report["metrics"]["degraded"]["autonomous"], 15)
+        self.assertEqual(report["metrics"]["full"]["built_in_help"], 16)
+        record["observations"][1]["developer_help"] = True
+        self.assertEqual(assess(record, self.candidate)["review"], ["degraded/autonomy"])
+        record["observations"][-1].update(shell=True, recognized=False, completed=False)
+        self.assertEqual(len(assess(record, self.candidate)["review"]), 4)
+
+    def test_roles_incident_evidence_and_identity_cannot_be_skipped(self):
+        base = sample(self.candidate)
+        for mutate in (
+            lambda r: r["participants"][1].update(independent=False),
+            lambda r: r["participants"][2].update(experienced=False),
+            lambda r: r["participants"][0].update(code="P001"),
+            lambda r: r["participants"][0].update(roles=["seguridad"]),
+            lambda r: r["observations"].pop(),
+            lambda r: r["observations"].append(r["observations"][0]),
+            lambda r: r["observations"][2].update(evidence_sha256=""),
+            lambda r: r["observations"][3].update(steps=True),
+            lambda r: r["observations"][4].update(shell=0),
+            lambda r: r["candidate"].update(source_commit="b"*40),
+        ):
+            record = deepcopy(base)
+            mutate(record)
+            with self.assertRaises(ValueError):
+                assess(record, self.candidate)
+        base["participants"][0]["roles"].append("seguridad")
+        for row in base["observations"]:
+            if row["code"] == "P002":
+                row["code"] = "P000"
+        with self.assertRaises(ValueError):
+            assess(base, self.candidate)
+
+    def test_archive_boot_inputs_are_bound_to_original_bytes(self):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            files = root / "artifacts"
+            files.mkdir()
+            entries = {n: sha256(n.encode()).hexdigest()
+                       for n in ("vmlinuz", "BOOTX64.EFI", "initramfs-a.img", "full.iso")}
+            for leaf in entries:
+                (files / leaf).write_text(leaf)
+            manifest = root / "SHA256SUMS"
+            manifest.write_text("".join(f"{digest}  {leaf}\n" for leaf, digest in entries.items()))
+            review.archive(root, "full.iso", entries["full.iso"])
+            (files / "vmlinuz").write_text("changed")
+            with self.assertRaises(ValueError):
+                review.archive(root, "full.iso", entries["full.iso"])
+            (files / "vmlinuz").write_text("vmlinuz")
+            manifest.write_text(manifest.read_text()*2)
+            with self.assertRaises(ValueError):
+                review.archive(root, "full.iso", entries["full.iso"])
+
+    def test_orders_replay_is_not_just_a_status_flag(self):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            log, receipt = root / "orders.log", root / "RESULT.json"
+            row = dict(checks=["sample"], result="PASS", scope="isolated installed userland with real local accounts")
+            raw = "PASS sample\n" + json.dumps(row) + "\n"
+            log.write_text(raw)
+            entry = dict(row, logs_sha256=sha256(raw.encode()).hexdigest(), image="sha256:"+"c"*64, iso_sha256="b"*64)
+            receipt.write_text(json.dumps(entry))
+            verify_orders(root, "b"*64)
+            with self.assertRaises(ValueError):
+                verify_orders(root, "a"*64)
+            for text in [raw*2, raw.replace("PASS sample", "PASS renamed"), raw + "Traceback (most recent call last):\n"]:
+                log.write_text(text)
+                receipt.write_text(json.dumps(dict(entry, logs_sha256=sha256(text.encode()).hexdigest())))
+                with self.assertRaises(ValueError):
+                    verify_orders(root, "b"*64)

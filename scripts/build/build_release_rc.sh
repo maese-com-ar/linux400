@@ -93,6 +93,10 @@ if [[ "${RUN_RC_GATE}" == "1" ]]; then
         python3 -B "$L400_SRC_DIR/scripts/test/test_installed_kernel.py" --verify-only \
             --iso "$ISO_PATH" --install "$EVIDENCE_DIR/install-qemu" \
             --evidence-dir "$EVIDENCE_DIR/installed-kernel"
+    else
+        python3 -B "$L400_SRC_DIR/scripts/test/test_installed_orders.py" --verify-only \
+            --iso "$ISO_PATH" --iso-sha256 "$iso_hash" \
+            --evidence-dir "$EVIDENCE_DIR/installed-orders"
     fi
     verify_rc_source
     [[ "$(git -C "${L400_SRC_DIR}" rev-parse --verify HEAD)" == "${source_commit}" ]] || {

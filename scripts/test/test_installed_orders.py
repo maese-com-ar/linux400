@@ -46,6 +46,23 @@ def extract(iso, work, log):
     return tree
 
 
+def verify(evidence, expected):
+    """Re-read the exact guest transcript, including the scenario and ordered checks."""
+    result = json.loads((evidence / "RESULT.json").read_text())
+    log = evidence / "orders.log"
+    lines = log.read_text().splitlines()
+    witness, = [json.loads(line) for line in lines if line.startswith('{"checks":')]
+    if (result["iso_sha256"] != expected or digest(log) != result["logs_sha256"]
+            or not re.fullmatch("sha256:[0-9a-f]{64}", result["image"])
+            or result["scope"] != "isolated installed userland with real local accounts"
+            or result["result"] != "PASS" or not result["checks"]
+            or result["checks"] != [line[5:] for line in lines if line.startswith("PASS ")]
+            or witness != {key: result[key] for key in ("result", "checks", "scope")}
+            or "Traceback (most recent call last):" in lines):
+        raise ValueError("Missing or changed application evidence")
+    return result
+
+
 def run(iso, expected, evidence):
     if os.getuid() == 0:
         raise ValueError("Use an unprivileged account with local Docker")
@@ -104,5 +121,11 @@ if __name__ == "__main__":
     parser.add_argument("--iso", required=True, type=Path)
     parser.add_argument("--iso-sha256", required=True)
     parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
-    run(args.iso.resolve(), args.iso_sha256, args.evidence_dir.resolve())
+    if args.verify_only:
+        if digest(args.iso) != args.iso_sha256:
+            raise ValueError("ISO hash mismatch")
+        verify(args.evidence_dir.resolve(), args.iso_sha256)
+    else:
+        run(args.iso.resolve(), args.iso_sha256, args.evidence_dir.resolve())
