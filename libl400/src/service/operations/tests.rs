@@ -77,7 +77,13 @@ fn a_development_catalog_cannot_use_the_installed_channel() {
         gid: unsafe { libc::getegid() },
     };
     let mut session = Session::create(root.path(), peer, None).unwrap();
-    for text in ["", "OP(EVENTS)", "OP(ENDSSH) CONFIRM(*YES)"] {
+    let admin = admin(&session);
+    for (text, guidance) in [
+        ("", "Installed supervisor"),
+        ("OP(EVENTS)", "*AUDIT"),
+        ("OP(SUPPORT)", "*SERVICE"),
+        ("OP(ENDSSH) CONFIRM(*YES)", "Only interactive QSECOFR"),
+    ] {
         let response = execute_request(
             &mut session,
             Request {
@@ -90,12 +96,13 @@ fn a_development_catalog_cannot_use_the_installed_channel() {
             None,
         );
         assert_eq!(response.code, "CPF0001");
-        assert!(
-            response.message.contains("Installed supervisor")
-                || response.message.contains("interactive QSECOFR"),
-            "{}",
-            response.message
-        );
+        let expected = if admin {
+            "Installed supervisor"
+        } else {
+            guidance
+        };
+        assert!(response.tables.is_empty());
+        assert!(response.message.contains(expected), "{}", response.message);
     }
 }
 

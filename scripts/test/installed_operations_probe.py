@@ -32,10 +32,12 @@ def exercise_values(runtime, terminal, credentials, check):
                'DATABASE_AVAILABLE'} <= set(diagnostics)
               and not set(diagnostics) & {'ADDRESS', 'INTERFACES', 'DNS', 'GATEWAY', 'PROFILE', 'SYSTEM_NAME'})
         before_actions = records(admin, 'L400OPS', 'OP(EVENTS)')
-        for request in ['OP(EVENTS)', 'OP(SUPPORT)', 'OP(ENDSSH) CONFIRM(*YES)']:
+        for request, authority in [('OP(EVENTS)', '*AUDIT'), ('OP(SUPPORT)', '*SERVICE'),
+                                   ('OP(ENDSSH) CONFIRM(*YES)', 'Only interactive QSECOFR')]:
             reply = operator.call('L400OPS', *request.split(), succeeds=False)
-            if 'Only interactive QSECOFR' not in reply['message']:
-                raise AssertionError('Unprivileged service action not explicitly rejected')
+            if (reply['code'] != 'CPF0001' or authority not in reply['message']
+                    or 'L400OPS *ALL' not in reply['message'] or reply.get('tables')):
+                raise AssertionError(f'Invalid authorization response for {request}')
         admin.call('STRCMTCTL')
         services(admin)
         change_denied = admin.call('L400OPS', 'OP(ENDSSH)', 'CONFIRM(*YES)', succeeds=False)

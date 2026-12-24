@@ -180,10 +180,14 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         _ => false,
     };
     if !admin && !delegated && values["OP"] != "STATUS" {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "Check operator authority. Changes require interactive QSECOFR with L400OPS *ALL.",
-        ));
+        let message = match values["OP"].as_str() {
+            "EVENTS" => "Viewing events requires *AUDIT or interactive QSECOFR with L400OPS *ALL.",
+            "SUPPORT" => "Support requires *SERVICE or interactive QSECOFR with L400OPS *ALL.",
+            _ => {
+                "Only interactive QSECOFR with L400OPS *ALL can change services or network settings."
+            }
+        };
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, message));
     }
     if session.context.root != Path::new("/l400") {
         return Err(invalid(UNAVAILABLE));
