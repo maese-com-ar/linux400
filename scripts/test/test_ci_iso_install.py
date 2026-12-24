@@ -67,9 +67,26 @@ def verify_terminals(work, report):
             seen.add(job)
 
 
+def application_evidence(root, receipt, phase):
+    name = f'application-{phase}.log'
+    raw = (root / name).read_bytes()
+    text = raw.decode(errors='replace')
+    item = receipt[phase]
+    checks = [line[5:] for line in text.splitlines() if line.startswith('PASS ')]
+    if (hashlib.sha256(raw).hexdigest() != receipt['logs'][name] or 'L400-TEST-FAILED' in text
+            or text.count('L400-APP-OK ') != 1 or json.loads(text.split('L400-APP-OK ')[1].splitlines()[0]) != item
+            or item['phase'] != phase or not re.fullmatch('[a-f0-9]{64}', item['digest'])
+            or checks != item['checks'] or len(checks) < 2):
+        raise ValueError('Missing or changed ORDAPP recovery evidence')
+    return item['digest']
+
+
 def verify_recovery(work, report):
     root = work / 'recovery'
     receipt = report['recovery']
+    if (application_evidence(root, receipt, 'prepare') != application_evidence(root, receipt, 'compare')
+            or not re.fullmatch('[a-f0-9]{64}', receipt['recovered_sha256'])):
+        raise ValueError('Changed recovered application')
     operator = Path(__file__).with_name('system_image_probe.py')
     if hashlib.sha256(operator.read_bytes()).hexdigest() != receipt['operator_sha256']:
         raise ValueError('Recovery operator changed since the test')
@@ -110,9 +127,14 @@ def verify_maintenance(work, report):
     helper = Path(__file__).with_name('installed_ptf_probe.py')
     if hashlib.sha256(helper.read_bytes()).hexdigest() != receipt['operator_sha256']:
         raise ValueError('Changed maintenance operator')
-    with (work / 'guest.qcow2').open('rb') as stream:
-        if hashlib.file_digest(stream, 'sha256').hexdigest() != receipt['original_sha256']:
-            raise ValueError('Original disk changed after maintenance')
+    if 'recovery' in report:
+        if (report['recovery']['recovered_sha256'] != receipt['original_sha256']
+                or application_evidence(root, receipt, 'recheck') != report['recovery']['compare']['digest']):
+            raise ValueError('Maintenance did not preserve the recovered installation')
+    else:
+        with (work / 'guest.qcow2').open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != receipt['original_sha256']:
+                raise ValueError('Original disk changed after maintenance')
 
     def read(name):
         data = (root / name).read_bytes()
@@ -452,11 +474,13 @@ def main():
             evidence['completed_stages'].append(stage)
         if args.system_recovery:
             from test_system_recovery import exercise as restore_system
-            evidence['recovery'] = restore_system(iso, work, firmware, template, args.accel, password, evidence, observed)
+            evidence['recovery'] = restore_system(iso, work, firmware, template, args.accel, password,
+                                                  evidence, observed, args.maintenance)
             verify_recovery(work, evidence)
-        if args.maintenance:
+        elif args.maintenance:
             from test_maintenance_ipl import exercise as test_patch
             evidence['maintenance'] = test_patch(iso, work, firmware, template, args.accel, password, evidence, observed)
+        if args.maintenance:
             verify_maintenance(work, evidence)
         verify_digest(iso, args.iso_sha256)
         evidence['serial_sha256'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()

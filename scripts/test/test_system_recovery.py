@@ -51,7 +51,8 @@ def drive(name, path, label, ticket, readonly=False, raw=False):
             '-device', f'virtio-blk-pci,drive={name},serial={label}{ticket[:10]}']
 
 
-def transfer(iso, source, stage, accel, logs):
+def transfer(iso, source, stage, accel, logs, pool):
+    from test_application_recovery import observe
     medium = stage / 'savefile.qcow2'
     destination = stage / 'restored.qcow2'
     for path, size in ((medium, '6G'), (destination, '16G')):
@@ -60,7 +61,10 @@ def transfer(iso, source, stage, accel, logs):
         subprocess.run(['xorriso', '-osirrox', 'on', '-indev', iso, '-extract', '/boot/vmlinuz',
                         stage / 'kernel', '-extract', '/boot/initramfs.img', stage / 'original'],
                        check=True, timeout=120, stdout=log, stderr=subprocess.STDOUT)
-    results = {}
+    application = stage / 'orders.qcow2'
+    subprocess.run(['qemu-img', 'convert', '-f', 'qcow2', '-O', 'qcow2', source, application],
+                   check=True, timeout=300)
+    results = {'prepare': observe(stage, application, pool, accel, logs, 'prepare')}
     # Preserve the throwaway recovery identity only across the two private
     # guests. It is never sent to serial output, a file path or an argument.
     with os.fdopen(os.memfd_create('test-transfer'), 'r+b') as transfer_disk:
@@ -80,7 +84,7 @@ def transfer(iso, source, stage, accel, logs):
                     '-monitor', 'none', '-display', 'none', '-nic', 'none', '-no-reboot', '-serial', 'stdio',
                     '-kernel', stage / 'kernel', '-initrd', initrd, '-uuid', ticket,
                     '-drive', f'if=ide,media=cdrom,format=raw,readonly=on,file={iso}',
-                    *drive('system', source if saving else destination, phase, ticket, readonly=saving),
+                    *drive('system', application if saving else destination, phase, ticket, readonly=saving),
                     *drive('backup', medium, 'savefile', ticket, readonly=not saving),
                     *drive('transfer', f'/proc/self/fd/{fd}', 'memory', ticket, raw=True),
                     '-append', f'console=ttyS0,115200 quiet l400.rescue=1 rdinit=/probe/init panic=2 l400.test={ticket}']
@@ -103,14 +107,16 @@ def transfer(iso, source, stage, accel, logs):
     return destination, results
 
 
-def exercise(iso, work, firmware, template, accel, password, report, observed):
+def exercise(iso, work, firmware, template, accel, password, report, observed, maintenance=False):
+    from test_application_recovery import observe
     logs = work / 'recovery'
     logs.mkdir(mode=0o700)
     original = work / 'guest.qcow2'
     before = digest(original)
     with tempfile.TemporaryDirectory(dir=logs) as name:
         stage = Path(name)
-        target, results = transfer(iso, original, stage, accel, logs)
+        pool = report.get('catalog_pool_guid')
+        target, results = transfer(iso, original, stage, accel, logs, pool)
         if digest(original) != before:
             raise ValueError('Recovery changed the original disk')
         metadata = results['restore']['metadata']
@@ -128,6 +134,18 @@ def exercise(iso, work, firmware, template, accel, password, report, observed):
             if metadata['pool_guid'] and catalog_guid(restored.serial) != metadata['pool_guid']:
                 raise ValueError('Recovered session opened an unrelated ZFS pool')
         observed('Another VM with fresh UEFI variables booted the restored disk alone and read both records')
+        results['compare'] = observe(stage, target, pool, accel, logs, 'compare')
+        if results['prepare']['digest'] != results['compare']['digest']:
+            raise ValueError('Changed order, balance, journal, spool, data area or authority after recovery')
+        observed('Recovered ORDAPP, exact stock and totals, journal, spool, accounts and selective restore match')
+        results['recovered_sha256'] = digest(target)
+        if maintenance:
+            from test_maintenance_ipl import exercise as patch_test
+            report['maintenance'] = patch_test(iso, work, firmware, template, accel, password, report,
+                                               observed, recovered=target)
+            if report['maintenance']['recheck']['digest'] != results['prepare']['digest']:
+                raise ValueError('Maintenance changed the recovered application')
+            observed('Signed patch, interrupted apply and rollback preserved the recovered application')
     results.update(original_sha256=before, logs={path.name: digest(path) for path in logs.glob('*.log')},
                    operator_sha256=hashlib.sha256(PROBE.read_bytes()).hexdigest())
     return results

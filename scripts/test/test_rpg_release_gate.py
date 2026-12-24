@@ -282,10 +282,19 @@ for phase in ['save', 'restore']:
     entry = restore[phase] = dict(uuid=str(uuid.uuid4()), phase=phase, metadata=dict(pool_guid=None), pin='b' * 64)
     (logs / f'{phase}.log').write_text(checks[phase] + 'L400-IMAGE-OK ' + json.dumps(entry) + '\n')
 (logs / 'recovered-boot.log').write_text('AABBCCDDEEFF 001122334455\n')
+def application(receipt, phase):
+    checked = ['restored orders', 'authority decisions']
+    actual = 'f' * 64 if phase == os.environ.get('FAKE_DEFECT') else 'e' * 64
+    entry = receipt[phase] = dict(uuid=str(uuid.uuid4()), phase=phase, digest=actual, checks=checked)
+    (logs / f'application-{phase}.log').write_text(''.join('PASS ' + line + '\n' for line in checked)
+                                                 + 'L400-APP-OK ' + json.dumps(entry) + '\n')
+restore['recovered_sha256'] = 'c' * 64
+application(restore, 'prepare')
+application(restore, 'compare')
 restore['logs'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in logs.glob('*.log')}
 logs = directory / 'maintenance'
 logs.mkdir()
-ptf = report['maintenance'] = dict(original_sha256=restore['original_sha256'],
+ptf = report['maintenance'] = dict(original_sha256=restore['recovered_sha256'],
     operator_sha256=hashlib.sha256(helper.with_name('installed_ptf_probe.py').read_bytes()).hexdigest())
 ptf['interrupt'] = dict(uuid=str(uuid.uuid4()), phase='interrupt')
 (logs / 'interrupt.log').write_text('PASS untrusted signer, bad signature and incompatible prerequisite rejected\n'
@@ -296,6 +305,7 @@ for phase, event in [('schedule', 'RECOVER-APYPTF'), ('remove', 'COMMIT-APYPTF')
     entry = ptf[phase] = dict(uuid=str(uuid.uuid4()), phase=phase, last_event=event, base='0.2.0',
         version='0.2.1' if phase == 'remove' else '0.2.0', active=['PTFVERIFY'] if phase == 'remove' else [])
     (logs / (phase + '.log')).write_text('L400-PTF-OK ' + json.dumps(entry) + '\n')
+application(ptf, 'recheck')
 ptf['logs'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in logs.glob('*.log')}
 receipt.write_text(json.dumps(report, separators=(',', ':')) + '\n')
 CLIENT
@@ -403,7 +413,8 @@ exit "${FAKE_GATE_STATUS:-0}"
     def test_altered_iso_or_incomplete_install_receipt_never_qualifies(self):
         for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
                        "duplicate-marker", "wrong-report", "missing-ssh", "changed-ssh", "wrong-key", "reused-job",
-                       "lost-recovery", "changed-disk", "changed-recovery", "missing-ptf", "changed-ptf"):
+                       "lost-recovery", "changed-disk", "changed-recovery", "missing-ptf", "changed-ptf",
+                       "compare", "recheck"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 result = self.run_wrapper(self.environment(root, FAKE_DEFECT=defect))

@@ -45,16 +45,18 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def layer(directory, identifier, pool):
+def layer(directory, identifier, pool, scenario=None):
     probe = directory / "probe"
     probe.mkdir()
-    for name in FILES:
+    files = FILES + (["installed_backup_probe.py"] if scenario else [])
+    for name in files:
         shutil.copyfile(TESTS / name, probe / name)
-    for name, script in [("init", SHIM), ("launch", LAUNCH)]:
+    launch = LAUNCH.replace("installed_kernel_probe.py", "installed_backup_probe.py") if scenario else LAUNCH
+    for name, script in [("init", SHIM), ("launch", launch)]:
         path = probe / name
         path.write_text(script)
         path.chmod(0o755)
-    (probe / "environment").write_text(f"{identifier} {pool}\n")
+    (probe / "environment").write_text(f"{identifier} {pool} {scenario or ''}".rstrip() + "\n")
     names = ["probe", *sorted(str(p.relative_to(directory)) for p in probe.iterdir())]
     archive = subprocess.check_output(["cpio", "--quiet", "-o", "-H", "newc", "--owner", "0:0"],
                                       input=("\n".join(names) + "\n").encode(), cwd=directory)

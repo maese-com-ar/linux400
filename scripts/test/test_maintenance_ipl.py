@@ -69,10 +69,10 @@ def action(iso, stage, disk, accel, logs, phase):
     return receipt
 
 
-def exercise(iso, work, firmware, template, accel, password, report, observed):
+def exercise(iso, work, firmware, template, accel, password, report, observed, recovered=None):
     logs = work / 'maintenance'
     logs.mkdir(mode=0o700)
-    source = work / 'guest.qcow2'
+    source = recovered or work / 'guest.qcow2'
     before = digest(source)
     result = {}
     with tempfile.TemporaryDirectory(dir=logs) as name:
@@ -97,6 +97,9 @@ def exercise(iso, work, firmware, template, accel, password, report, observed):
                 if report.get('catalog_pool_guid') and catalog_guid(guest.serial) != report['catalog_pool_guid']:
                     raise ValueError('Wrong ZFS pool after maintenance')
             observed(f'PTF {phase} verified by a disk-only UEFI boot')
+        if recovered:
+            from test_application_recovery import observe
+            result['recheck'] = observe(stage, disk, report.get('catalog_pool_guid'), accel, logs, 'recheck')
     if digest(source) != before:
         raise ValueError('Maintenance changed the source disk')
     result.update(original_sha256=before, logs={path.name: digest(path) for path in logs.glob('*.log')},
