@@ -34,6 +34,13 @@ def wait_until(predicate, label, seconds=30):
     raise TimeoutError(label)
 
 
+class UnexpectedResponse(AssertionError):
+    """Retain the structured outcome for tests which must reconcile an operation."""
+    def __init__(self, command, arguments, response):
+        super().__init__(f"{command} {arguments}: {response}")
+        self.response = response
+
+
 class Session:
     def __init__(self, path):
         self.socket = socket.socket(socket.AF_UNIX)
@@ -58,7 +65,7 @@ class Session:
         self.socket.sendall(struct.pack("!I", len(data)) + data)
         response = json.loads(self.receive(struct.unpack("!I", self.receive(4))[0]))
         if (response["code"] == "CPF0000") != succeeds:
-            raise AssertionError(f"{command} {arguments}: {response}")
+            raise UnexpectedResponse(command, arguments, response)
         return response
 
     def sql(self, source, succeeds=True):

@@ -73,6 +73,60 @@ class ReferenceRecovery(unittest.TestCase):
             for job in jobs:
                 job.close.assert_called_once()
 
+    def test_reconcile_requires_exact_evidence_in_both_stores(self):
+        import installed_disaster_probe as probe
+        for start, end in [(1, 32), (33, 64)]:
+            with patch.object(probe, 'observe_write') as evidence, patch('builtins.print'):
+                evidence.return_value = (1, end, 1, end, end, 32, 32)
+                self.assertTrue(probe.confirmed_write('a'*32, start, end))
+                evidence.return_value = (1, start-1, int(start > 1), start-1, start-1, 0, 0)
+                self.assertFalse(probe.confirmed_write('a'*32, start, end))
+                for bad in [(0, 0, 0, 0, 0, 0, 0), (1, end, 1, end, end, 31, 32),
+                            (1, end, 1, end, end-1, 32, 32), (1, end, 1, end, end, 32, 31)]:
+                    evidence.return_value = bad
+                    with self.assertRaisesRegex(RuntimeError, 'Unknown N06'):
+                        probe.confirmed_write('a'*32, start, end)
+        with patch.object(probe.subprocess, 'check_output', return_value='f\n') as query, \
+                patch.object(probe.time, 'sleep'), self.assertRaisesRegex(RuntimeError, 'still present'):
+            probe.observe_write('a'*32, 1, 32)
+        self.assertEqual(query.call_count, 12)
+        with self.assertRaises(ValueError):
+            probe.observe_write("'invalid", 1, 32)
+
+    def test_only_a_confirmed_absence_can_split_an_interrupted_write(self):
+        import installed_disaster_probe as probe
+        from unittest.mock import MagicMock
+        for state in [True, False, None]:
+            jobs = [MagicMock(), MagicMock()]
+            calls = []
+            jobs[0].info = {"job_id": 'a'*32}
+
+            def write(job, start, end):
+                calls.append((start, end))
+                if len(calls) == 1:
+                    raise probe.UnexpectedResponse("STRSQL", (), {
+                        "code": "CPF0001",
+                        "message": "SQLSTATE unknown (Transport/Unknown): Database request timed out. Inspect."})
+
+            def observe(*args):
+                jobs[0].close.assert_called_once()
+                self.assertEqual(args, ('a'*32, 1, 32))
+                if state is None:
+                    raise RuntimeError('uncertain')
+                return state
+
+            with patch.object(probe, 'COUNT', 64), patch.object(probe, 'Session', side_effect=jobs), \
+                    patch.object(probe, 'confirmed_write', side_effect=observe):
+                if state is None:
+                    with self.assertRaisesRegex(RuntimeError, 'uncertain'):
+                        probe.apply_ranges(32, write, reconcile_writes=True)
+                    self.assertEqual(calls, [(1, 32)])
+                else:
+                    probe.apply_ranges(32, write, reconcile_writes=True)
+                    self.assertEqual(calls, [(1, 32)] + ([] if state else [(1, 16), (17, 32)]) + [(33, 64)])
+            self.assertFalse(probe.write_timeout(probe.UnexpectedResponse("STRSQL", (),
+                             {"code": "CPF0001", "message": "SQLSTATE 42501"})))
+
     def test_replay_requires_original_log_and_metrics(self):
         self.result['reference'] = assessment(self.result, self.events)
         self.assertEqual(900_000_000, self.result['reference']['rpo_us'])

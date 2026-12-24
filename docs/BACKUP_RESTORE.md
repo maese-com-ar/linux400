@@ -164,8 +164,18 @@ un área decimal, dos operadores, una cola, un receptor
 de diario y 163.840 registros de 65.536 bytes. Cada escritura abarca
 hasta 32 registros y cada lectura hasta 64. Se cambia de trabajo tras
 128 operaciones confirmadas para acotar el historial de cada uno. La
-verificación conserva el orden global de las claves. Si queda incierto el efecto
-de una escritura, se aborta el ensayo sin reintentarla. La compilación y operación
+verificación conserva el orden global de las claves. Si PostgreSQL agota el
+tiempo de una escritura, se cierra el trabajo y se comprueba desde otra
+conexión de sólo lectura que no quedan backend ni transacción preparada.
+El ensayo compara la secuencia completa de claves, el tamaño del diario
+y las imágenes del lote. Un lote confirmado se conserva. Sólo si se prueba
+su ausencia en ambos almacenes se divide en dos rangos menores y se abre
+un trabajo nuevo. Ante cualquier ambigüedad, error de transporte sin
+respuesta o más de tres incidentes, el ensayo se interrumpe. Esta regla
+se aplica al generador de datos sintéticos de un único escritor. Los
+comandos del operador mantienen la prohibición de repetición automática.
+
+La compilación y operación
 de ORDAPP se comprueban aparte con `--system-recovery` sobre el mismo medio.
 Ambos ensayos son necesarios para la calificación completa. Medir
 los bytes lógicos y el tamaño físico de la base por separado. Cotejar el

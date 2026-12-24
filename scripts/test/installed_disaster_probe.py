@@ -1,15 +1,17 @@
 """Materialize and re-read N06 PF data through the isolated installed runtime."""
 from contextlib import closing
+from itertools import chain
 import hashlib
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 
 from installed_order_probe import runtime, SOCKET
 from order_report_probe import rows
-from test_runtime_database import Session
+from test_runtime_database import Session, UnexpectedResponse
 
 PAYLOAD = 65536
 COUNT = 10 * 1024**3 // PAYLOAD
@@ -55,19 +57,108 @@ def inspect_journal():
     return count, database
 
 
-def apply_ranges(limit, operation):
+def observe_write(job_id, start, end):
+    """Read back the isolated fixture only after its original SQL role is gone."""
+    if (not re.fullmatch('[0-9a-f]{32}', job_id)
+            or not 1 <= start <= end <= COUNT or end - start >= WRITE_ROWS):
+        raise ValueError("Invalid N06 observation boundary")
+    psql = ['/usr/libexec/postgresql19/psql', '-XqAt', '-h', '/run/l400/pg',
+            '-U', 'postgres', '-d', 'linux400', '-v', 'ON_ERROR_STOP=1', '-c']
+
+    def query(sql):
+        return subprocess.check_output([*psql, sql], timeout=120, text=True).strip()
+
+    # The job may leave a retained role. Wait for its actual backend and
+    # any prepared transaction to disappear. This newly created fixture has
+    # one writer. The authenticated job has been closed by the caller.
+    released = f"""SELECT NOT EXISTS (
+        SELECT FROM pg_prepared_xacts p JOIN pg_database d ON d.datname=p.database
+        WHERE p.database=current_database() AND p.owner='l400_'||d.oid::text||'_j_{job_id}') AND NOT EXISTS (
+        SELECT FROM pg_stat_activity a WHERE a.datname=current_database()
+          AND a.usename='l400_'||a.datid::text||'_j_{job_id}')"""
+    for attempt in range(12):
+        if query(released) == 't':
+            break
+        if attempt < 11:
+            time.sleep(1)
+    else:
+        raise RuntimeError("Original SQL job still present after timeout")
+
+    expected = statement(start, end).removeprefix("INSERT INTO qgpl.drfiles (k,payload) ")
+    result = query(f"""BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+        SET LOCAL statement_timeout='90s';
+        WITH obj AS (SELECT id FROM l400_catalog.objects
+                       WHERE scope='' AND library='QGPL' AND name='DRFILES'),
+             expected(k, payload) AS ({expected}),
+             recent AS MATERIALIZED (
+               SELECT operation,before_image,after_image FROM l400_catalog.journal
+               WHERE object_id=(SELECT id FROM obj) ORDER BY sequence DESC LIMIT {end-start+1}),
+             observed AS (SELECT image.k,image.payload FROM recent
+               CROSS JOIN LATERAL jsonb_to_record(after_image) AS image(k int,payload text)
+               WHERE operation='INSERT' AND before_image IS NULL)
+        SELECT (SELECT count(*) FROM obj),count(*),COALESCE(min(k),0),COALESCE(max(k),0),
+            (SELECT count(*) FROM l400_catalog.journal WHERE object_id=(SELECT id FROM obj)),
+            (SELECT count(*) FROM expected e JOIN qgpl.drfiles f USING (k) WHERE e.payload=f.payload),
+            (SELECT count(DISTINCT e.k) FROM expected e JOIN observed j USING (k) WHERE e.payload=j.payload)
+        FROM qgpl.drfiles;
+        COMMIT;""")
+    return tuple(map(int, result.split('|')))
+
+
+def confirmed_write(job_id, start, end):
+    evidence = observe_write(job_id, start, end)
+    size = end - start + 1
+    if evidence == (1, end, 1, end, end, size, size):
+        print("N06 CONFIRMED", start, end, "PF AND JOURNAL", flush=True)
+        return True
+    if evidence == (1, start-1, int(start > 1), start-1, start-1, 0, 0):
+        print("N06 ABSENT", start, end, "PF AND JOURNAL", flush=True)
+        return False
+    raise RuntimeError(f"Unknown N06 write outcome for {start}..{end} {evidence}")
+
+
+def write_timeout(error):
+    reply = error.response
+    message = reply.get("message", "")
+    return (reply.get("code") == "CPF0001"
+            and (message.startswith("SQLSTATE unknown (Transport/Unknown): Database request timed out.")
+                 or (message.startswith("SQLSTATE 57014") and "statement timeout" in message)))
+
+
+def apply_ranges(limit, operation, *, reconcile_writes=False):
     # Each request is its own transaction. Rotate only at confirmed
     # boundaries so one bulk load never exhausts a terminal's durable log.
     batches = iter(ranges(limit))
-    while (first := next(batches, None)) is not None:
+    current = next(batches, None)
+    incidents = 0
+    while current is not None:
         with closing(Session(SOCKET)) as job:
             job.socket.settimeout(120)
-            operation(job, *first)
-            for _ in range(127):
-                pair = next(batches, None)
-                if pair is None:
+            for _ in range(128):
+                try:
+                    operation(job, *current)
+                except UnexpectedResponse as error:
+                    if not reconcile_writes or not write_timeout(error) or incidents >= 3:
+                        raise
+                    interrupted = job.info["job_id"]
+                    incidents += 1
+                    break
+                current = next(batches, None)
+                if current is None:
                     return
-                operation(job, *pair)
+            else:
+                continue
+        # Never reissue an uncertain statement. If both stores independently
+        # prove absence, finish smaller ranges from a new authenticated job.
+        start, end = current
+        if confirmed_write(interrupted, start, end):
+            current = next(batches, None)
+        else:
+            if start == end:
+                raise RuntimeError("N06 single-row timeout")
+            middle = (start + end) // 2
+            batches = chain([(middle + 1, end)], batches)
+            current = (start, middle)
 
 
 def scan():
@@ -117,7 +208,7 @@ def materialize(prepare):
             if end % 8192 == 0:
                 print("N06 WRITE", end * PAYLOAD, "AVAILABLE", shutil.disk_usage("/var/lib/l400").free, flush=True)
 
-        apply_ranges(WRITE_ROWS, insert)
+        apply_ranges(WRITE_ROWS, insert, reconcile_writes=True)
     return scan()
 
 
