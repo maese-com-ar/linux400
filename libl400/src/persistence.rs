@@ -12,9 +12,9 @@ static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 // ZFS uses an anonymous st_dev on Linux. The same dataset can be mounted on
 // another number after an export. Keep its 56-bit filesystem ID in a separate
 // namespace for durable directory bindings. Live leases still use st_dev.
-const ZFS_MAGIC: u64 = 0x2fc1_2fc1;
+const ZFS_MAGIC: i128 = 0x2fc1_2fc1;
 
-fn persistent_device(device: u64, kind: u64, fsid: u64) -> io::Result<u64> {
+fn persistent_device(device: u64, kind: i128, fsid: u64) -> io::Result<u64> {
     if kind != ZFS_MAGIC {
         return Ok(device);
     }
@@ -38,17 +38,38 @@ pub(crate) fn directory_device(path: &Path, expected: &fs::Metadata) -> io::Resu
     bound_device(&directory)
 }
 
-pub(crate) fn bound_device(directory: &fs::File) -> io::Result<u64> {
+fn filesystem_stats(file: &fs::File) -> io::Result<libc::statfs> {
     let mut stat = std::mem::MaybeUninit::<libc::statfs>::zeroed();
-    // SAFETY: fstatfs fills the supplied buffer on success. Linux fsid_t is
-    // two adjacent 32-bit words. Include both, unlike musl's statvfs f_fsid.
-    if unsafe { libc::fstatfs(directory.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
+    // SAFETY: the borrowed descriptor stays open and the buffer is valid
+    // for a full statfs. Read it only after fstatfs reports success.
+    if unsafe { libc::fstatfs(file.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    let stat = unsafe { stat.assume_init() };
+    Ok(unsafe { stat.assume_init() })
+}
+
+// Linux exposes f_type as a signed word on glibc and an unsigned word
+// on musl. Compare both without narrowing or reinterpreting the sign.
+pub(crate) fn filesystem_matches(file: &fs::File, magic: impl Into<i128>) -> io::Result<bool> {
+    Ok(i128::from(filesystem_stats(file)?.f_type) == magic.into())
+}
+
+pub(crate) fn bound_device(directory: &fs::File) -> io::Result<u64> {
+    let stat = filesystem_stats(directory)?;
+    // Linux fsid_t is two adjacent 32-bit words. Include both, unlike
+    // musl's statvfs f_fsid.
     let words = unsafe { std::mem::transmute::<libc::fsid_t, [u32; 2]>(stat.f_fsid) };
     let fsid = u64::from(words[0]) | u64::from(words[1]) << 32;
-    persistent_device(directory.metadata()?.dev(), stat.f_type as u64, fsid)
+    persistent_device(directory.metadata()?.dev(), i128::from(stat.f_type), fsid)
+}
+
+#[test]
+fn filesystem_checks_follow_the_open_descriptor() {
+    let proc_file = fs::File::open("/proc/self/stat").unwrap();
+    assert!(filesystem_matches(&proc_file, libc::PROC_SUPER_MAGIC).unwrap());
+    assert!(!filesystem_matches(&proc_file, 0x6367_7270).unwrap());
+    let ordinary = tempfile::tempfile().unwrap();
+    assert!(!filesystem_matches(&ordinary, libc::PROC_SUPER_MAGIC).unwrap());
 }
 
 #[test]

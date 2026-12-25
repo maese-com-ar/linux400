@@ -3,7 +3,6 @@
 //! unmapped ID can equal the configured overflow ID, including a mapped nobody.
 use std::fs::OpenOptions;
 use std::io::{self, Read};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 
 const MAP_BYTES: usize = 64 * 1024;
@@ -83,11 +82,7 @@ fn kernel_text(path: &str, limit: usize) -> io::Result<String> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
         .open(path)?;
-    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    if unsafe { libc::fstatfs(file.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if unsafe { stat.assume_init() }.f_type as u64 != libc::PROC_SUPER_MAGIC as u64
+    if !crate::persistence::filesystem_matches(&file, libc::PROC_SUPER_MAGIC)?
         || !file.metadata()?.is_file()
     {
         return Err(denied());

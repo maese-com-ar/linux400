@@ -1,3 +1,25 @@
+## 2026-12-25 UTC · Portabilidad de procfs, cgroup2 y ZFS
+
+En la revisión del binario musl se detectaron cuatro errores de
+`clippy::unnecessary_cast` en los controles de procfs, cgroup2 y ZFS.
+Ahora los controles leen `fstatfs` del descriptor abierto con la misma
+función y conservan el ancho y el signo de la identificación. Se agregó
+una prueba que distingue un descriptor de procfs de un archivo temporal.
+
+Pasaron formato, Clippy estricto de todos los objetivos de `l400` para
+GNU y musl x86_64 y 63 pruebas GNU de identidad, almacenamiento,
+límites y control de cancelación. Se comprobaron las mismas fuentes
+en la copia aislada y en la rama local. Índices de los registros
+
+- GNU `455119276820c50127c7bc0f804bf71f29b348936be97bae60d1743771324b4b`
+- musl `78d673bc5e7457bdc0b7fcfdaec57dba6ba0835ffc6d772aeed1820a360a6a94`
+
+La [auditoría de las 17:54 UTC](../DEPENDENCIES.md) confirma la misma
+resolución de dependencias, incluida `libc 0.2.192`. Las 29 versiones
+transitivas requieren actualizar los consumidores que todavía impiden los
+saltos de versión antes de revalidar los 13 locks. Se mantiene el requisito
+de calificar desarrollo y ambos perfiles instalados en un mismo commit.
+
 ## 2026-12-25 UTC · Cierre controlado bajo carga de CL
 
 En dos ensayos independientes de `fe925f2ab5bf` pasaron tres y cuatro de

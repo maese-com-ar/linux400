@@ -92,11 +92,7 @@ pub fn inspect(path: &Path) -> io::Result<Observation> {
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path)?;
-    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    if unsafe { libc::fstatfs(dir.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if unsafe { stat.assume_init() }.f_type as u64 != 0x63677270 {
+    if !crate::persistence::filesystem_matches(&dir, 0x6367_7270)? {
         return Err(invalid("Actual cgroup2 filesystem required"));
     }
     Ok(Observation {

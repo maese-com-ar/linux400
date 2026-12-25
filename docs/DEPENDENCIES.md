@@ -1,3 +1,26 @@
+## 2026-12-25 UTC · Identidad de los sistemas de archivos
+
+La consulta de las 17:54 UTC produjo
+`6559f6a8ddb813bf6ecfba4b6ae0bdf2379f28c28df9150878086107ebbbce44`.
+El único cambio desde las 17:33 UTC son las dos marcas de tiempo. Se
+comprobaron los 61 insumos, 23 manifiestos, 13 locks, los índices de
+Alpine, los paquetes nativos, las herramientas de imagen y Berkeley DB.
+Siguen vigentes las 31 dependencias directas y la excepción de las
+29 transitivas que Cargo rechazó en 81 resoluciones.
+
+Con `libc 0.2.192`, el tipo de `statfs.f_type` difiere entre los
+destinos GNU y musl de x86_64. El análisis de musl detectó cuatro
+conversiones redundantes. La lectura común mantiene el descriptor
+abierto y compara los dos tipos mediante una conversión sin pérdida.
+Para comprobar ambos destinos con la misma resolución de Cargo,
+configurar el enlazador de musl y ejecutar
+
+```sh
+cargo clippy -p l400 --locked --all-targets -- -D warnings
+cargo clippy -p l400 --locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings
+cargo test -p l400 --locked --lib persistence:: boot_id:: service::peer_namespace:: cgroup::
+```
+
 ## 2026-12-25 UTC · Control de trabajos CL
 
 La auditoría de las 17:33 UTC produjo

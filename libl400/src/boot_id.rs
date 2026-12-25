@@ -39,11 +39,7 @@ fn value(text: &str) -> io::Result<String> {
     Ok(s.into())
 }
 fn proc_file(file: &File) -> io::Result<()> {
-    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    if unsafe { libc::fstatfs(file.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if unsafe { fs.assume_init() }.f_type as u64 != libc::PROC_SUPER_MAGIC as u64 {
+    if !crate::persistence::filesystem_matches(file, libc::PROC_SUPER_MAGIC)? {
         return Err(denied("Boot identity evidence is not procfs"));
     }
     Ok(())
