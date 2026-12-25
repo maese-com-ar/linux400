@@ -8,11 +8,14 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
 
 ## Estado del corte del 25 de diciembre de 2026
 
+La [calificación de RC18](../calificacion-rc18.md) distingue los
+resultados de `0be8d35fa85e` de los ensayos de cortes anteriores.
+
 | Control | Evidencia disponible | Pendiente |
 | --- | --- | --- |
 | G00–G03 | [Requisitos](../requirements.md), [trabajo](../work_packages.md), matriz R01–R15 y N01–N08, arquitectura D01–D10 y registros técnicos del repositorio. | Ratificar requisitos, presupuestos y decisiones con producto, seguridad, operación y QA. |
 | G04–G08 | Pruebas de servicio y de terminal, usuarios locales, CL, C, COBOL, RPG, ORDAPP, cola, spool y revocación. | Revisar por perfil el alcance de los lenguajes, edición y depuración, autorizaciones, errores y recuperación de trabajos. |
-| G09–G10 | [Ambos medios de `0885105e38a4`](../calificacion-0885105e.md) superaron UEFI, los dos IPL, SSH, restauración funcional, PTF interrumpida, actualización desde `0073ca52aa5a` y retorno. Se verificaron el perfil del menú y el historial de WRKJOB. | N06 pasó en full. Repetir en degraded tras el fallo de lectura de la pantalla y revisar las evidencias con los responsables. |
+| G09–G10 | RC18 superó UEFI, dos IPL, SSH, restauración funcional y PTF en ambos perfiles. N06 pasó en Degraded. | Verificar N06 Full y la actualización desde `0073ca52aa5a` con retorno en ambos perfiles. Conservar aparte la [serie anterior](../calificacion-0885105e.md). |
 | G11 | Se conserva la [variabilidad de latencia de las series anteriores](../integracion-20261225.md), incluido el fallo de N04 en 17 horas de `0073ca52aa5a`. | Completar N03–N06 en un mismo par de medios actualizado y revisar los incidentes. |
 | G12 | Planilla identificada por commit y dos huellas de ISO, con 32 observaciones vacías. | Jornadas con usuarios independientes y experimentados, registros originales y aceptación expresa. |
 | G13 | Dos inventarios coincidentes en los 248 paquetes de Cargo y verificador offline. | Resolver las 16 declaraciones de licencia comunes y revisar las 29 restricciones transitivas. Obtener aprobaciones, firma y autorización de publicación. Verificar la entrega con un operador independiente. |
@@ -203,6 +206,9 @@ del contenedor y las pruebas UEFI originales. Los arranques de aplicación
 no aportan duración ni muestras a N03–N05.
 
 ## Jornada A01–A11 y cinco incidentes
+
+Para organizar las dos jornadas de cada perfil y reunir los 32 registros,
+consultá la [guía operativa de RC18](jornadas-rc18.md).
 
 El responsable de QA reserva equipos de laboratorio, dos geometrías de terminal
 y datos descartables. Un operador, un responsable de seguridad y un programador

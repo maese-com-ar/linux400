@@ -1,3 +1,19 @@
+## 2026-12-25 UTC · Revisión para la aceptación de RC18
+
+La consulta de las 20:56 UTC, con los 13 locks, Berkeley DB, el caché
+actualizado de Alpine y las herramientas de medios, tiene SHA-256
+`b9cc110b5267b26b1e083dfda5376e666ab022d0b74104a2898ed753880bc656`.
+Sólo cambiaron los horarios frente al informe de las 19:55. Se cotejaron
+las 61 entradas, las 31 dependencias directas y las 231 versiones del
+registro. Cargo mantuvo los 13 locks. Coinciden los 81 límites de versión
+de los consumidores de las [29 transitivas pendientes](#restricciones-transitivas).
+N08 sigue abierto hasta poder actualizar los consumidores y volver a probar.
+
+Para reproducir RC18 se usa el [informe de las 17:54](#insumos-0be8d35f)
+del índice de Alpine con el que se generaron ambas ISO. El inventario de
+Cargo coincide en los 248 paquetes. Se cotejaron las huellas de las 16
+declaraciones locales pendientes con sus manifiestos de origen.
+
 ## 2026-12-25 UTC · Diagnóstico de carga
 
 El [informe por ronda](architecture/installed-capacity.md#diagnóstico-por-ronda)

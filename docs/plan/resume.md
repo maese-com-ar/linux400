@@ -1,3 +1,20 @@
+## 2026-12-25 UTC · Recuperación y aceptación de RC18
+
+La [revisión de RC18](calificacion-rc18.md) usa los medios de
+`0be8d35fa85e` y las herramientas de `d0ca2c74b665`. Se verificó N06
+Degraded. Full requiere un ensayo completo tras la interrupción de la
+comparación. Conservar los originales, usar las mismas huellas de QEMU
+y OVMF y ejecutar una VM de referencia a la vez. Volver a verificar
+cada ensayo con `--verify-only` antes de reunir los resultados de
+recuperación, actualización y carga en el revisor conjunto.
+
+El registro de 91 pruebas de protocolos tiene SHA-256
+`4679cf28ca0b852adb39bf032ab1ca1b149028e76001098af1f750a9a6c51845`.
+Se cotejaron las [restricciones de dependencias](../DEPENDENCIES.md)
+y se preparó la [guía para usuarios independientes](gates/jornadas-rc18.md).
+Las observaciones de usuarios y la aprobación de los responsables siguen
+pendientes. Continuar con discos privados de laboratorio.
+
 ## 2026-12-25 UTC · Diagnóstico de N04 por ronda
 
 El [lector de carga](../architecture/installed-capacity.md#diagnóstico-por-ronda)
