@@ -1,3 +1,25 @@
+## 2026-12-25 UTC · Interrupción antes de entregar un resultado de CALL
+
+En la prueba batch de `9c23fb2ae737`, el UPDATE confirmado mantuvo 41
+al vencer el plazo de un segundo durante la siguiente operación SQL.
+El job terminó en `Interrupted` con el PID original. Faltaba el motivo
+en CPF0001. SHA-256 del registro de esa ejecución
+`ce0105e3a68f8c6913f99c95347f34673653311764d69dc2ae80a90bb46e0e9b`.
+En otra ejecución se aisló la terminación de una espera nativa sin
+llamada pendiente, que sí terminó en `Failed` con `Signal(9)`.
+SHA-256 `80e2190287f8ff6f58b94172f17e60e0e958d5d6f3e4bb302bbc8ce2073428e9`.
+
+El servicio conserva la causa al comprobar la cancelación en el canal
+privado de CALL. Si aún no devolvió la respuesta, mantiene el trabajo
+pendiente de revisión. No entrega datos tardíos ni repite la operación.
+La prueba con el extremo del proceso hijo abierto falló antes del cambio
+y pasó después. Se verificaron los cinco grupos del canal, la cancelación,
+la actividad y el ciclo de ejecución batch y CALL. SHA-256 del primer
+fallo y del índice de registros de la repetición
+`83de55880b8569caec934576172ff8ac6e061b403f7ec0dc6153de3b2ffcf4b6`
+y `ea26c64efc2ef1f611991169500a5b8be5bb6a9a4bf7015f39d1623f11677585`.
+Queda repetir ambos cortes con PostgreSQL y la compilación nueva.
+
 ## 2026-12-25 UTC · Formularios de programa y pedidos
 
 En la construcción full de `9c23fb2ae737` se reprodujo el fallo

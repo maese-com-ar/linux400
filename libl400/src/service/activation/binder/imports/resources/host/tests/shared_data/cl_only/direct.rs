@@ -228,6 +228,44 @@ int main(int argc,char **argv) {
 }
 
 #[test]
+fn private_broker_keeps_the_deadline_reason_and_never_delivers_after_expiry() {
+    use std::io::{ErrorKind, Read};
+    let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
+    let (mut broker, mut child) = std::os::unix::net::UnixStream::pair().unwrap();
+    broker.set_nonblocking(true).unwrap();
+    child.set_nonblocking(true).unwrap();
+    let request = wire_request("PGM(APP/CLJOB) PARM((3 (*INT 4)) (4 (*INT 4)))");
+    let error = crate::cancellation::deadline(std::time::Duration::ZERO, || {
+        service::call::broker_request(
+            f.session_mut(0),
+            &mut broker,
+            request,
+            &lock,
+            None,
+            &mut job,
+            &mut None,
+        )
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Interrupted);
+    assert!(
+        error
+            .to_string()
+            .contains("elapsed execution deadline exceeded"),
+        "{error}"
+    );
+    assert_eq!(
+        child.read(&mut [0u8; 1]).unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+    assert!(crate::cancellation::reason().is_none());
+    if let Some(done) = job.finish() {
+        assert!(done.teardown.succeeded());
+    }
+    assert!(job.finish().is_none());
+}
+
+#[test]
 fn private_broker_closed_child_never_accepts_or_replays_a_request() {
     let (mut f, mut job, lock) = prepared_direct("CL_REQUEST");
     let (mut broker, child) = std::os::unix::net::UnixStream::pair().unwrap();

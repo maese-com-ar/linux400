@@ -474,6 +474,15 @@ pub(super) fn execute_with_resources(
     result.map(|output| format!("Program completed: {program}\n{output}"))
 }
 
+fn cancellation_cause(reason: crate::cancellation::Reason) -> &'static str {
+    use crate::cancellation::Reason;
+    match reason {
+        Reason::ExplicitCancellation => "explicit cancellation requested",
+        Reason::ElapsedDeadline => "elapsed execution deadline exceeded",
+        Reason::PeerDisconnected => "calling session disconnected",
+    }
+}
+
 /// One private RPC on the native caller's actual retained Resource Job.
 /// Only this private endpoint supplies peer cancellation for the RPC.
 pub(super) fn broker_request(
@@ -528,10 +537,15 @@ pub(super) fn broker_request(
         }
         let deadline = resources.take_cl_delivery_deadline();
         resources.verify_cl_delivery(session, lock, guard, &mut response);
-        if crate::cancellation::requested() {
+        if let Some(reason) = crate::cancellation::reason() {
+            // Observe the cause while the peer and deadline are still bound.
+            // No response was sent, so the service loan remains uncertain.
+            let cause = cancellation_cause(reason);
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
-                "Private CALL cancelled before result delivery; no replay",
+                format!(
+                    "Private CALL cancelled before result delivery ({cause}). Check committed effects. No replay."
+                ),
             ));
         }
         // A reservation serializes candidate intent against the whole bounded
@@ -761,15 +775,7 @@ fn run(
             continue;
         }
         if let Some(reason) = crate::cancellation::reason() {
-            let cause = match reason {
-                crate::cancellation::Reason::ExplicitCancellation => {
-                    "explicit cancellation requested"
-                }
-                crate::cancellation::Reason::ElapsedDeadline => {
-                    "elapsed execution deadline exceeded"
-                }
-                crate::cancellation::Reason::PeerDisconnected => "calling session disconnected",
-            };
+            let cause = cancellation_cause(reason);
             return Err(invalid(format!(
                 "CALL stopped: {cause}; check committed effects"
             )));

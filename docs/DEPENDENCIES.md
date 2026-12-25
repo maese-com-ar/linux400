@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · CALL privado y plazos de batch
+
+Auditoría de las 11:19 UTC. SHA-256
+`778c9a6c73d30550003c7e1efb5d20216e578530280431831e979e24d0aec552`.
+Se verificaron 61 entradas, 23 manifiestos y 13 locks, incluidos
+los SDK nativos y el entorno de los medios. Las 30 dependencias
+directas están al día. Se conservan las 29 versiones transitivas
+restringidas por los consumidores con 81 rechazos de Cargo.
+La causa del corte se obtiene del contexto existente del servicio.
+
 ## 2026-12-25 UTC · Adaptador DSPF de la consola
 
 Los informes de las 11:13 y 11:17 UTC registran el modelo en las pruebas
