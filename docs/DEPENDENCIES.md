@@ -1,3 +1,35 @@
+## 2026-12-25 UTC · Acciones de integración
+
+Se actualizó [Docker Login](https://github.com/docker/login-action/releases/tag/v4.8.0)
+de 4.6.0 a 4.8.0 en las comprobaciones de PR y el empaquetado.
+Ambas referencias usan el commit publicado
+`8aa5831fb8d48d8f76594c7ddde61ae58019f550`. El SHA-256 de
+`action.yml` en las dos versiones coincide y es
+`e65e6bdc57fc10adcee036a393229aae6b9a9f451b69528f4ff50d4b0e93f156`.
+Se conservaron las cinco entradas, el directorio temporal de Docker y
+el entorno de ejecución Node 24.
+
+Se contrastaron las referencias con las publicaciones estables de
+[checkout 7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1),
+[cache 6.1.0](https://github.com/actions/cache/releases/tag/v6.1.0)
+y [upload-artifact 7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2).
+Se comprobaron también los manifiestos separados de restore y save.
+Las referencias móviles de Rust y OpenCode se conservan por separado.
+
+El control local usó [actionlint 1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12)
+y [PyYAML 6.0.5](https://pypi.org/project/PyYAML/6.0.5/) en un
+directorio privado. Las dos definiciones modificadas pasaron con los
+valores predeterminados. Para las cinco juntas se declararon al validador
+las etiquetas existentes `oracle-linux400`, `infra-prepared` y
+`maese-standard-arm64-v1`. Esas tres etiquetas generaban los seis avisos
+previos de la definición de configuración. La comparación con
+`b4f62788df15` confirmó únicamente las dos referencias. Se verificó
+el inventario de las publicaciones con SHA-256
+`c815d83b50aac9e55c52be5cbb33c6aeeae6e6bc82bc003bc1af93d809dd8f46`
+y la auditoría local completa de 61 entradas con SHA-256
+`32d133344e652b2a50507a91ccd784afa38c6bb193a01aa404d8f2e028ea74a8`.
+No se inició sesión ni se ejecutó ningún flujo remoto.
+
 ## 2026-12-25 UTC · Revisión de registros de arranque
 
 Se usó la biblioteca estándar de Python 3.14.8 y 3.15.3. La auditoría

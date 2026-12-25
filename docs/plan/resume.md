@@ -1,3 +1,12 @@
+## 2026-12-25 UTC · Preparación de los flujos de construcción
+
+Las dos referencias de Docker Login se actualizaron a 4.8.0 con el SHA
+de la publicación oficial. Se revisaron las otras tres acciones con
+versiones explícitas. Los cinco documentos YAML pasaron las
+[comprobaciones locales](../DEPENDENCIES.md) con las etiquetas vigentes
+de los ejecutores. Se mantiene pendiente la ejecución en los equipos
+reales cuando se autorice. El PR 17 continúa como borrador.
+
 ## 2026-12-25 UTC · Revisión de arranques live
 
 El revisor de los candidatos compara los arranques live con la instalación
