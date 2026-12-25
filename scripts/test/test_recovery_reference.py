@@ -50,6 +50,26 @@ class ReferenceRecovery(unittest.TestCase):
         with patch.object(probe, 'COUNT', 33):
             self.assertEqual(list(probe.ranges(32)), [(1, 32), (33, 33)])
 
+    def test_journal_scan_is_bounded_read_only_and_requires_every_record(self):
+        import installed_disaster_probe as probe
+        expected = [probe.COUNT, probe.COUNT * probe.PAYLOAD, probe.COUNT, 0, 12 * 1024**3]
+        with patch.object(probe.subprocess, 'check_output', return_value="|".join(map(str, expected))) as psql:
+            self.assertEqual(probe.inspect_journal(), (probe.COUNT, expected[-1]))
+            sql = psql.call_args.args[0][-1]
+            self.assertTrue(sql.startswith("BEGIN READ ONLY;"))
+            self.assertIn("SET LOCAL temp_file_limit = '64MB'", sql)
+            for index, delta in [(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (3, 1)]:
+                bad = expected.copy()
+                bad[index] += delta
+                psql.return_value = "|".join(map(str, bad))
+                with self.assertRaisesRegex(RuntimeError, "Unexpected journal inventory"):
+                    probe.inspect_journal()
+            psql.reset_mock()
+            psql.side_effect = probe.subprocess.CalledProcessError(1, 'psql')
+            with self.assertRaises(probe.subprocess.CalledProcessError):
+                probe.inspect_journal()
+            psql.assert_called_once()
+
     def test_rotation_closes_each_job_and_stops_without_replay_on_uncertain_result(self):
         import installed_disaster_probe as probe
         from unittest.mock import MagicMock

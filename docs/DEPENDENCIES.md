@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Verificación de imágenes de diario en N06
+
+La comprobación de las 15:11 UTC con PostgreSQL 19.0, Berkeley DB,
+el caché Alpine de los dos medios y las herramientas de construcción
+produjo `ab0bd82ac7e630e6ebbe116481cedb138cb26af0d42ddb81c96c4b3e31c1dcad`.
+Los 61 archivos coinciden con el commit de las ISO. Sólo cambiaron las
+marcas de inicio y fin respecto de la auditoría de construcción. Continúan
+las 29 restricciones transitivas. El verificador sigue usando psql de
+PostgreSQL 19 y la biblioteca estándar de Python.
+
 ## 2026-12-25 UTC · Calificación de los dos perfiles y del compilador CL
 
 El inventario `754490d1e79a6ccf199a307abbf846e104b5ecdf7708bf444781c21638483080`

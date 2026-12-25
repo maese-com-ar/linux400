@@ -33,28 +33,43 @@ def statement(start, end):
             f"FROM generate_series({start},{end}) AS i")
 
 
-def inspect_journal():
-    # Use a read-only independent observation to verify every journal after
-    # image and the underlying physical footprint, not just the view count.
-    sql = """BEGIN READ ONLY;
-        SELECT count(*), sum(octet_length(image.payload)), count(DISTINCT image.k),
-               count(*) FILTER (WHERE j.operation <> 'INSERT' OR j.before_image IS NOT NULL
-                            OR f.k IS NULL OR image.payload IS DISTINCT FROM f.payload),
-               pg_database_size(current_database())
+# Materialize just the key, length and verdict before DISTINCT. Sorting the
+# expanded JSON images would require another copy of the 10 GiB dataset.
+JOURNAL_SQL = f"""BEGIN READ ONLY;
+    SET LOCAL temp_file_limit = '64MB';
+    WITH inspected AS MATERIALIZED (
+        SELECT image.k, octet_length(image.payload) AS bytes,
+               (j.operation IS DISTINCT FROM 'INSERT' OR j.before_image IS NOT NULL
+                OR j.member IS DISTINCT FROM 'PF_MEMBER'
+                OR image._member IS DISTINCT FROM j.member OR image._rrn IS DISTINCT FROM j.rrn
+                OR octet_length(image.payload) IS DISTINCT FROM {PAYLOAD}
+                OR (SELECT f.rrn = j.rrn AND f.payload COLLATE "C" = image.payload
+                    FROM qgpl.drfiles f WHERE f.k = image.k) IS NOT TRUE) AS invalid
         FROM l400_catalog.journal j
-        JOIN l400_catalog.objects o ON o.id=j.object_id
-        LEFT JOIN LATERAL jsonb_to_record(j.after_image) AS image(k int, payload text) ON true
-        LEFT JOIN qgpl.drfiles f ON f.k=image.k
-        WHERE o.library='QGPL' AND o.name='DRFILES' AND o.scope='';
-        COMMIT;"""
-    result = subprocess.check_output([
-        '/usr/libexec/postgresql19/psql', '-XqAt', '-h', '/run/l400/pg',
-        '-U', 'postgres', '-d', 'linux400', '-v', 'ON_ERROR_STOP=1', '-c', sql
-    ], timeout=1800, text=True).strip()
+        LEFT JOIN LATERAL jsonb_to_record(j.after_image)
+            AS image(_member text, _rrn bigint, k int, payload text) ON true
+        WHERE j.object_id = (SELECT id FROM l400_catalog.objects
+                              WHERE library='QGPL' AND name='DRFILES' AND scope='')
+    )
+    SELECT count(*), coalesce(sum(bytes), 0), count(DISTINCT k),
+           count(*) FILTER (WHERE invalid), pg_database_size(current_database())
+    FROM inspected;
+    COMMIT;"""
+
+
+def check_journal(result, records):
     count, size, keys, errors, database = map(int, result.split("|"))
-    if (count, size, keys, errors) != (COUNT, COUNT * PAYLOAD, COUNT, 0):
+    if (count, size, keys, errors) != (records, records * PAYLOAD, records, 0):
         raise RuntimeError(f"Unexpected journal inventory {result}")
     return count, database
+
+
+def inspect_journal():
+    result = subprocess.check_output([
+        '/usr/libexec/postgresql19/psql', '-XqAt', '-h', '/run/l400/pg',
+        '-U', 'postgres', '-d', 'linux400', '-v', 'ON_ERROR_STOP=1', '-c', JOURNAL_SQL
+    ], timeout=1800, text=True).strip()
+    return check_journal(result, COUNT)
 
 
 def observe_write(job_id, start, end):

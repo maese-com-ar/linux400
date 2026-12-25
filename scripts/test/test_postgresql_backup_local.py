@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import time
 
+from installed_disaster_probe import JOURNAL_SQL, PAYLOAD, check_journal
 from postgresql_backup_probe import check_restored_qtemp, create_backup_data, retained_private_file
 from test_runtime_database import Session
 
@@ -167,6 +168,42 @@ def main():
                 check_restored_qtemp(source, recovered, lambda query: sql(name, query), original_id,
                                      lambda label, ok: check(name + " " + label, ok))
 
+        def exercise_journal():
+            # Use a separate catalog. Even easily compressed values expand to
+            # 96 MiB in the JSON scan, more than the 64 MiB temporary budget.
+            name = "wide_images"
+            records = 1536
+            sql("postgres", "CREATE DATABASE wide_images")
+            sql("postgres", "ALTER DATABASE wide_images SET work_mem = '256kB'")
+            sql("postgres", "ALTER DATABASE wide_images SET temp_file_limit = '64MB'")
+            config(name).write_text(f"host={sockets} user=l400fixture dbname={name}")
+            config(name).chmod(0o600)
+            with runtime(name) as job:
+                job.call("CRTPF", "FILE(QGPL/DRFILES)", f"FIELDS(K:INT,PAYLOAD:CHAR:{PAYLOAD})",
+                         "KEY(K)", "UNIQUE(*YES)")
+                job.call("STRSQL", f"INSERT INTO qgpl.drfiles (k,payload) SELECT i, "
+                         f"repeat(md5(i::text),{PAYLOAD // 32}) FROM generate_series(1,{records}) AS i")
+            sql(name, "ANALYZE")
+            count, size = check_journal(sql(name, JOURNAL_SQL), records)
+            check("wide journal fits the temporary budget", count == records and size > 0)
+            for label, keys, errors, change in [
+                ("different content of identical length", records, 1,
+                 f"after_image=jsonb_set(after_image,'{{payload}}',to_jsonb(repeat('x',{PAYLOAD})))"),
+                ("missing PF key", records, 1, "after_image=jsonb_set(after_image,'{k}','0')"),
+                ("absent image", records - 1, 1, "after_image=NULL"),
+                ("duplicate valid image", records - 1, 0,
+                 "(rrn,after_image)=(SELECT rrn,after_image FROM l400_catalog.journal WHERE rrn=2)"),
+            ]:
+                sql(name, f"UPDATE l400_catalog.journal SET {change} WHERE rrn=1")
+                inventory = sql(name, JOURNAL_SQL)
+                try:
+                    check_journal(inventory, records)
+                except RuntimeError:
+                    check("wide journal rejects " + label,
+                          inventory.split("|")[2:4] == [str(keys), str(errors)])
+                else:
+                    raise AssertionError("Accepted " + label)
+
         with fresh_cluster("original") as origin:
             targets = ("restore_one", "restore_two")
             for name in ("origin_db", *targets):
@@ -286,6 +323,7 @@ def main():
             verify_target(name, 4)
             check("new cluster accepts independent work after restore",
                   sql(name, "SELECT id FROM qgpl.bka ORDER BY id") == "1\n4")
+            exercise_journal()
 
     args.evidence.parent.mkdir(parents=True, exist_ok=True)
     with args.evidence.open("x") as stream:

@@ -1,3 +1,20 @@
+## 2026-12-25 UTC · N06 y el espacio temporal de PostgreSQL
+
+Tras la primera lectura de 10 GiB se agotaron los temporales del
+invitado full antes de comenzar el respaldo. El cambio en la sonda
+de laboratorio separa el control de cada imagen del recuento de claves.
+Se mantiene el volumen, los cuatro vCPU, los 8 GiB, los plazos y
+las dos imágenes de `0885105e38a4`. Registrar por separado la revisión
+de la sonda y la de las ISO en la [calificación](calificacion-0885105e.md).
+
+Pasaron los 58 controles del respaldo local con el runtime de la imagen,
+el ensayo de 96 MiB y las 777 pruebas rápidas en cada intérprete de
+Python 3.14 y 3.15. El primer intento local con un binario antiguo de
+`target/debug` rechazó CRTAUTL. Se comprobó el recorrido completo con
+los binarios del candidato. La [auditoría](../DEPENDENCIES.md) de las
+15:11 UTC mantuvo las 29 restricciones y los mismos 81 rechazos de Cargo.
+Repetir la resolución y calificar el consumidor al cambiar su intervalo.
+
 ## 2026-12-25 UTC · Calificación en disco de `0885105e38a4`
 
 Las dos imágenes del [corte de integración](calificacion-0885105e.md)

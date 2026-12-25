@@ -114,6 +114,26 @@ dentro de cada serie. La verificación offline se repitió sin otro arranque.
 | full | 37 | `67cc1082ac48cb892fbb3968702228546905e65a3da0ee2c457deb7f640d7373` |
 | degraded | 35 | `892ba73b174e61e8d4ae8b8204e9eb38d631a0bba94f88e89f5e252c8884b1c8` |
 
+### N06 · Comprobación del diario
+
+En el primer intento full (`dr-full-rc16-1798210143`) se escribieron y
+releyeron 10 GiB. Falló el ordenamiento de las imágenes al contar claves
+distintas. Se agotó el espacio de temporales antes de simular la pérdida.
+El SHA-256 de `recovery/application-prepare.log` es
+`bfea6d4db1350e68fb9c7342379c54c383eb583a4ac04404ace3b5ec8e636dd5`.
+Este intento carece de medición de RPO y RTO.
+
+Se reprodujo el error en PostgreSQL 19.0 con 1.536 filas de 65.536 bytes,
+`work_mem=256kB` y un límite de temporales de 64 MiB. Al separar la
+comparación del recuento, el plan registró 1.536 búsquedas por índice
+y un ordenamiento en memoria de 97 KiB. Pasaron los 58 controles locales
+con los binarios de la ISO full, incluidos el rechazo de datos distintos
+del mismo largo, clave ausente, imagen nula y duplicación de una imagen
+válida. El informe `journal184-1798211803.json` tiene SHA-256
+`60fee00f72f8d950c016539372ebc30cf01b4002434358032ed6481b7b2a40ea`.
+El [ensayo de 96 MiB](../BACKUP_RESTORE.md#ensayo-de-pérdida-del-medio-con-10-gib)
+permite repetir esta comprobación en una máquina de desarrollo.
+
 ## H10 y H11 · Evidencia y decisiones
 
 Se conservaron las dos ISO, los discos originales y los registros

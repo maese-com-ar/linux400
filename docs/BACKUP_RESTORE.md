@@ -327,6 +327,21 @@ segundos. La renovación completa debe terminar en menos de diez segundos.
 Una muestra incompleta o tardía sigue invalidando la verificación. Para
 comparar el journal con el PF se extraen juntos la clave y el contenido
 de cada imagen. Se cotejan todos los registros en ambos equipos.
+La consulta de sólo lectura compara miembro, RRN y contenido por la
+clave única del PF. Antes de contar claves distintas se conservan sólo
+la clave, la longitud y el resultado de la comparación. El límite local
+de temporales de 64 MiB rige durante esa consulta. Agotar el espacio
+invalida el intento antes de avanzar al siguiente paso.
+
+Para comprobar el verificador de manera independiente, usar los binarios
+de la imagen y PostgreSQL 19 en un directorio privado. La prueba crea
+dos clústeres temporales por socket Unix. En un catálogo aparte ensaya
+96 MiB de imágenes y altera el diario sintético al final.
+
+```sh
+python3 -B scripts/test/test_postgresql_backup_local.py --bin-dir "$BIN" \
+  --postgres-bin-dir "$PG_BIN" --evidence "$EVIDENCIA/backup-local.json"
+```
 
 ```sh
 python3 -B scripts/test/test_ci_iso_install.py --accel kvm --require-kernel \
