@@ -1,3 +1,77 @@
+## 2026-12-25 UTC · Cierre de la respuesta CL y pruebas de integración
+
+Durante el control general de `ec216c4e4eb4` fallaron dos pruebas del
+runtime. En una se agotó el plazo de dos segundos mientras se comprobaba
+la activación. Con el mismo binario y el mismo presupuesto pasó tres veces
+seguidas por separado. No se cambió ese plazo. En la otra, un programa C
+que invocaba dos veces al servicio recibió ambas respuestas y terminó con
+código cero. El proceso que las escribió observó el cierre del socket y
+registró por error `CL delivery cancelled`.
+
+Se reprodujo con el programa nativo. En esta ejecución las respuestas
+fueron de 217 bytes. Se retrasó el retorno al escritor en la segunda
+llamada a `sendto` que entregó una respuesta, después de que el kernel
+aceptara los bytes. Con 30 ms de demora la prueba falló antes del
+cambio y pasó al repetirla tras corregirlo. El resultado del transporte
+no acredita una confirmación de datos. Ver el
+[contrato de entrega](cl-direct-ingress-20261030.md#final-unix-socket-write-2026-12-25-utc).
+
+Se añadieron pruebas deterministas con sockets Unix. Antes del cambio
+pasaron cinco casos y falló el cierre después de la lectura completa.
+El control posterior pasó los seis. Incluye los cierres con datos
+pendientes o descartados y la cancelación independiente del servicio
+y del trabajo. El primer conjunto de 48 pruebas de cancelación, CL y
+escritura pasó en la copia aislada. Cinco pruebas de operación en Alpine
+requieren procesos propios y se contabilizan aparte.
+
+| Evidencia local | SHA-256 |
+| --- | --- |
+| Plazo original, tres repeticiones antes del cambio | `1f3ce8cf4d5cab385d074ebd438a5e82ea34acbda96b023b67984ef07dc567fc` |
+| Registro del escritor antes del cambio | `92dbd07d386fde96fc6f51be363efef1e42d9eb1dce3a96407a0f0b5f5b246fe` |
+| Cancelación y escritura después del cambio | `ed655691a566299ee77745caa16a154f613c2edff083c944597c34e5bdf4d680` |
+| Traza nativa con demora, antes | `adf2c457706bc8424d0987ccc86f35251eeaec61c4e6acce0ce4f618430ae9f2` |
+| Traza nativa con demora, después | `f922b338eaf966aa41136e2dfdb8d5aca4efb8820e58a190f28e80c671bdd035` |
+| Formato, Clippy estricto y las mismas 48 pruebas en el checkout | `4e73454a08878368bc866877182b50f48b43cf9843ec07ea66fc6e88c015bd5a` |
+
+La [auditoría de versiones](../DEPENDENCIES.md) pasó en las dos
+consultas. Permanecen 29 excepciones transitivas bloqueadas por los
+rangos de otros paquetes. Se comprobaron los 81 rechazos de Cargo.
+
+### Pruebas del SDK de ec216c4e4eb4
+
+En la revisión de partida, el SDK coincidió en sus 15 archivos con
+el comprobado en los dos límites batch. La integración local superó
+384 controles y otras 19 pruebas de PTF y transferencia de SAVSYS.
+La búsqueda y el ciclo de pedidos conservaron los datos tras cierre
+ordenado, caída del servicio y caída de la base. El control de ingreso
+de pedidos pasó 77 comprobaciones y se verificaron 40 trabajos con 11
+carreras y 18 interrupciones alrededor de COMMIT. Hubo cuatro procesos
+de servicio distintos. Se comprobó el historial en cada reapertura
+desde el clon recuperado del commit. Ningún efecto se reintentó.
+
+Las bases PostgreSQL 19 privadas superaron 115 controles del dominio
+de autoridad, 385 de catálogo, diario, DDS, registros y llamadas
+y 101 de cierre concurrente. Pasaron otros 28 controles de recuperación
+de trabajos con la identidad local. El mismo
+ejecutable de pruebas que usó el control general superó aparte las
+48 pruebas de ciclo de vida SQL. Con libpq 19 pasaron la carga del
+cliente y dos pruebas con servidor. Los recuentos incluyen recorridos
+que se solapan. Cada grupo conserva su propia evidencia.
+
+| Informe | SHA-256 |
+| --- | --- |
+| Inventario de integración local | `526fee96787f174eb321f3cab84a27a2f3f2142664c46baba242131f015edcc3` |
+| Pedidos | `0af4fe908723e1692d204b236da24ec0bbd67bf4c1c8d6cb7d59e8e319b52e2f` |
+| Autoridad | `bfc3d05d45fc41d457b19ef54986d6e15d7000716b52dc60fa71b9dfe2fdca97` |
+| Catálogo, diario y llamadas | `804a130820d8c92c5f416c48330fee631f50a38dc1b56ec9ab732db2c0db713d` |
+| Cierre | `8d42162ccdbffc787a35c4f036475a9f79c9f65f6f2ca194627a930ba041c3b6` |
+| RCVJOB | `b98fca0c269a7ba2a7ac6c22706dcc3d6665de9482be23e11ec0177c34d95ab8` |
+| Ciclo de vida PostgreSQL | `b4c9798315b4189db8376a3d6b656a148e34bafcfee882603044efb6676b0196` |
+| libpq | `0ccdf1d746168194c4899a3d7cb2d5674e8ed3b028e7e351536e8929f8d2712f` |
+
+Se verificó el paquete de RPG nativo de esta revisión. Se reserva
+la construcción del par de medios para la revisión corregida.
+
 ## 2026-12-25 UTC · A05 y A11 en la consola de trabajos
 
 Se reprodujo el corte de siete filas del registro a 80 columnas.

@@ -120,6 +120,34 @@ The original CLOSED receipt remains immutable. Follow-up execution retained the
 same original disk baseline, sampled minimum and cumulative300-second ceiling;
 its budget did not restart at zero. This fix has no normal-runtime activation.
 
+## Final Unix socket write, 2026-12-25 UTC
+
+A native caller read both 217-byte replies and exited successfully. The
+broker then observed a hangup and returned an interruption for the second
+reply. Delaying the return to the sender after the last successful send
+by 30 ms reproduced the failure with the actual C launcher. The same
+ordering passed after the change.
+
+The CL writer checks for cancellation before writing, after partial progress
+and after the complete frame has been queued. Until the last byte, a
+disconnect always interrupts the operation. At local completion a peer
+can already have read the response and exited. For this last check alone,
+a hangup is accepted only when the Linux Unix socket has no queued output
+and a second check still shows a hangup without an error. A reset,
+unread data at shutdown, an invalid descriptor or a failed observation
+interrupts delivery. The service and job stop flags, the absolute CALL
+deadline and the old socket timeout still apply.
+
+The regression tests use socket pairs and read the final frame, discard
+the body after reading the prefix or shut down with queued data. They
+also exercise job and service cancellation after the read. The transport
+result describes the local write. It cannot confirm a database commit,
+authorize cleanup or prove the recipient acted on the data.
+
+The checks use [poll](https://man7.org/linux/man-pages/man2/poll.2.html)
+and [TIOCOUTQ](https://man7.org/linux/man-pages/man2/FIONREAD.2const.html)
+on [Linux Unix sockets](https://github.com/torvalds/linux/blob/master/net/unix/af_unix.c).
+
 ## Remaining acceptance
 
 The normal runtime binary/configuration has not been replaced or enabled. A

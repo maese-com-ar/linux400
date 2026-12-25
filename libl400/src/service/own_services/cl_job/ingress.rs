@@ -144,5 +144,10 @@ pub(in crate::service) fn write_candidate_response(
     response: &Response,
     deadline: Option<std::time::Instant>,
 ) -> io::Result<()> {
-    super::delivery_write::write(stream, response, deadline, &crate::cancellation::requested)
+    super::delivery_write::write(
+        stream,
+        response,
+        deadline,
+        crate::cancellation::delivery_cancelled,
+    )
 }

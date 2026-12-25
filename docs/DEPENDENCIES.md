@@ -1,3 +1,16 @@
+## 2026-12-25 UTC · Entrega de respuestas CL por socket Unix
+
+A las 12:35 UTC se cotejaron las 61 entradas de `ec216c4e4eb4`,
+incluidos los 13 locks, los insumos nativos y los medios. Se confirmó
+Rust estable 1.101.0 y la vigencia de las 31 dependencias directas.
+Se usó la interfaz de `libc` ya resuelta. Se mantienen 29 versiones
+transitivas pendientes y los 81 rechazos de Cargo por rangos de terceros.
+SHA-256 del informe
+`11bb027979a95b9ed69ad1cfaf13af4a40531bbb8dd010438d77171a4776f58c`.
+Se repitió el control a las 12:46 UTC antes de iniciar la nueva
+construcción. Se verificaron los mismos insumos y limitaciones.
+SHA-256 `d6d1513df9278ce7d490b408f738e1f12c1602af0ec8a5e27568e2c04ea8b6e9`.
+
 ## 2026-12-25 UTC · Compilación nativa y filas de la consola
 
 El informe de las 11:40 UTC aún registraba `cc` 1.15.0. La auditoría

@@ -33,10 +33,41 @@ fn job_requested() -> bool {
     })
 }
 
+fn peer_lost(fd: std::os::fd::RawFd, frame_written: bool) -> bool {
+    let events = || {
+        let mut poll = libc::pollfd {
+            fd,
+            events: 0,
+            revents: 0,
+        };
+        // The peer scope owns this descriptor throughout the observation.
+        if unsafe { libc::poll(&mut poll, 1, 0) } < 0 {
+            return libc::POLLERR;
+        }
+        poll.revents
+    };
+    let state = events();
+    if !frame_written || state != libc::POLLHUP {
+        return state & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0;
+    }
+    // A Unix client can read the last byte and exit before send() returns
+    // to the broker. Only tolerate a clean hangup after local completion.
+    // Shutdown may still leave queued bytes. A reset can also discard them
+    // during the queue check, so look for a new socket error afterwards.
+    let mut pending: libc::c_int = -1;
+    (unsafe { libc::ioctl(fd, libc::TIOCOUTQ, &mut pending) }) != 0
+        || pending != 0
+        || events() != libc::POLLHUP
+}
+
 // A failure attributed to the caller, outer service or deadline is sticky
 // within this RPC. It vetoes an owned acknowledgement even if a simultaneous
 // job cancellation takes priority in the reason returned to the caller.
 fn ambient_reason() -> Option<Reason> {
+    ambient_reason_for_frame(false)
+}
+
+fn ambient_reason_for_frame(frame_written: bool) -> Option<Reason> {
     let observed = if CURRENT.with(|flag| {
         flag.borrow()
             .as_ref()
@@ -45,19 +76,7 @@ fn ambient_reason() -> Option<Reason> {
         Reason::ExplicitCancellation
     } else if bound_deadline().is_some_and(|time| std::time::Instant::now() >= time) {
         Reason::ElapsedDeadline
-    } else if PEER.with(|peer| {
-        peer.get().is_some_and(|fd| {
-            let mut descriptor = libc::pollfd {
-                fd,
-                events: 0,
-                revents: 0,
-            };
-            unsafe {
-                libc::poll(&mut descriptor, 1, 0);
-            }
-            descriptor.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
-        })
-    }) {
+    } else if PEER.with(|peer| peer.get().is_some_and(|fd| peer_lost(fd, frame_written))) {
         Reason::PeerDisconnected
     } else {
         return None;
@@ -71,7 +90,10 @@ pub(crate) fn ambient_requested() -> bool {
 }
 
 pub(crate) fn reason() -> Option<Reason> {
-    let ambient = ambient_reason();
+    observed_reason(ambient_reason())
+}
+
+fn observed_reason(ambient: Option<Reason>) -> Option<Reason> {
     let observed = if job_requested() {
         Reason::ExplicitCancellation
     } else {
@@ -82,12 +104,18 @@ pub(crate) fn reason() -> Option<Reason> {
     Some(observed)
 }
 
+/// Only the writer can report a complete frame. Until that point a
+/// disconnect vetoes delivery, just as it does at every execution checkpoint.
+pub(crate) fn delivery_cancelled(frame_written: bool) -> bool {
+    observed_reason(ambient_reason_for_frame(frame_written)).is_some()
+}
+
 pub(crate) fn requested() -> bool {
     reason().is_some()
 }
 
 /// The owned descriptor remains valid until its thread-local binding is restored.
-/// A write half-close permits a final response; full disconnect cancels the job.
+/// A write half-close permits a final response. Full disconnect stops unfinished work.
 pub(crate) fn peer<T>(monitor: std::os::unix::net::UnixStream, operation: impl FnOnce() -> T) -> T {
     use std::os::fd::AsRawFd;
     struct Restore(Option<std::os::fd::RawFd>);

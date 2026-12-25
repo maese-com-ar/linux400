@@ -7,7 +7,7 @@ pub(super) fn write(
     stream: &mut std::os::unix::net::UnixStream,
     response: &Response,
     deadline: Option<Instant>,
-    cancelled: &dyn Fn() -> bool,
+    mut cancelled: impl FnMut(bool) -> bool,
 ) -> io::Result<()> {
     let Some(deadline) = deadline else {
         return service::write_frame(stream, response);
@@ -27,7 +27,7 @@ pub(super) fn write(
         frame.extend_from_slice(&payload);
         let mut position = 0;
         loop {
-            if cancelled() {
+            if cancelled(position == frame.len()) {
                 return Err(io::Error::new(
                     io::ErrorKind::Interrupted,
                     "CL delivery cancelled; no replay",
@@ -56,7 +56,7 @@ pub(super) fn write(
                 Ok(count) => position += count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => {
-                    if cancelled() {
+                    if cancelled(false) {
                         return Err(io::Error::new(
                             io::ErrorKind::Interrupted,
                             "CL delivery cancelled; no replay",
@@ -96,6 +96,90 @@ mod tests {
             tables: vec![],
         }
     }
+    #[derive(Clone, Copy, Debug)]
+    enum ReaderExit {
+        Consumed,
+        Discarded,
+        ShutdownWithPendingData,
+    }
+
+    // The whole tiny frame fits in a fresh socket. Make the reader exit
+    // after send() but before its sender resumes, without scheduling sleeps.
+    fn exit_at_final_check(how: ReaderExit, stop: Option<Arc<AtomicBool>>) -> io::Result<()> {
+        use std::os::unix::net::UnixStream;
+
+        let (mut writer, reader) = UnixStream::pair()?;
+        let mut peer = Some(reader);
+        let old = Some(Duration::from_secs(1));
+        writer.set_write_timeout(old)?;
+        let mut checked = false;
+        let result = crate::cancellation::peer(writer.try_clone()?, || {
+            write(
+                &mut writer,
+                &response("complete".into()),
+                Some(Instant::now() + Duration::from_secs(2)),
+                |complete| {
+                    if complete {
+                        assert!(!checked);
+                        checked = true;
+                        let reader = peer.as_mut().unwrap();
+                        reader.set_nonblocking(true).unwrap();
+                        match how {
+                            ReaderExit::Consumed => {
+                                let reply: Response = service::read_frame(reader).unwrap();
+                                assert_eq!(reply.message, "complete");
+                                drop(peer.take());
+                            }
+                            ReaderExit::Discarded => {
+                                let mut header = [0; 4];
+                                reader.read_exact(&mut header).unwrap();
+                                assert!(u32::from_be_bytes(header) > 0);
+                                drop(peer.take());
+                            }
+                            ReaderExit::ShutdownWithPendingData => {
+                                reader.shutdown(std::net::Shutdown::Both).unwrap();
+                            }
+                        }
+                        if let Some(flag) = &stop {
+                            flag.store(true, Ordering::Release);
+                        }
+                    }
+                    crate::cancellation::delivery_cancelled(complete)
+                },
+            )
+        });
+        assert!(checked);
+        assert_eq!(writer.write_timeout()?, old);
+        result
+    }
+
+    #[test]
+    fn reader_can_close_after_consuming_the_complete_reply() {
+        exit_at_final_check(ReaderExit::Consumed, None).unwrap();
+    }
+
+    #[test]
+    fn discarded_payload_or_pending_output_still_interrupts_the_writer() {
+        for how in [ReaderExit::Discarded, ReaderExit::ShutdownWithPendingData] {
+            let err = exit_at_final_check(how, None).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::Interrupted, "{how:?}");
+        }
+    }
+
+    #[test]
+    fn final_peer_close_cannot_hide_a_job_or_service_stop() {
+        for job in [true, false] {
+            let flag = Arc::new(AtomicBool::new(false));
+            let send = || exit_at_final_check(ReaderExit::Consumed, Some(flag.clone()));
+            let result = if job {
+                crate::cancellation::job_scope(flag.clone(), send)
+            } else {
+                crate::cancellation::scope(flag.clone(), send)
+            };
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        }
+    }
+
     #[test]
     fn slow_partial_reader_cannot_reset_the_original_frame_deadline() {
         let (mut writer, mut reader) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -123,7 +207,7 @@ mod tests {
             &mut writer,
             &response("x".repeat(512 * 1024)),
             Some(Instant::now() + Duration::from_millis(80)),
-            &|| false,
+            |_| false,
         );
         stop.store(true, Ordering::Release);
         child.join().unwrap();
@@ -138,7 +222,7 @@ mod tests {
     fn normal_framing_without_candidate_deadline_is_unchanged() {
         let (mut writer, mut reader) = std::os::unix::net::UnixStream::pair().unwrap();
         let value = response("exact frame".into());
-        write(&mut writer, &value, None, &|| false).unwrap();
+        write(&mut writer, &value, None, |_| false).unwrap();
         let actual: Response = service::read_frame(&mut reader).unwrap();
         assert_eq!(actual.message, value.message);
         assert_eq!(actual.code, value.code);
@@ -156,7 +240,7 @@ mod tests {
             &mut writer,
             &response("x".repeat(512 * 1024)),
             Some(Instant::now() + Duration::from_millis(80)),
-            &|| cancelled.load(Ordering::Acquire),
+            |_| cancelled.load(Ordering::Acquire),
         );
         child.join().unwrap();
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
