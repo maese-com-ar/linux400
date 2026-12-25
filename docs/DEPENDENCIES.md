@@ -1,3 +1,22 @@
+## 2026-12-25 UTC · Dependencias de la terminal
+
+La declaración de [Ratatui 0.30.2](https://crates.io/crates/ratatui/0.30.2)
+activa explícitamente Crossterm, widgets, macros y la caché de geometría.
+Se comparó `cargo tree -p os400-tui --locked -f '{p} {f}'` con la revisión
+anterior en el host, `--target all`, `x86_64-unknown-linux-musl` y
+`aarch64-unknown-linux-musl`. Las únicas diferencias de funciones activas
+están en la declaración principal. El núcleo y el adaptador Crossterm
+conservan `underline-color`. La prueba de campo activo comprueba el color
+y el subrayado en la salida de ese adaptador.
+
+El lock pierde 66 paquetes opcionales, incluidas las ramas de Termwiz
+y Termina. Deja de resolver `crypto-common` 0.1.7 y su dependencia exacta
+de `generic-array` 0.14.7. Se mantiene `crypto-common` 0.2.2 en la rama
+activa. La auditoría de las 00:01 UTC encontró 30 versiones directas
+estables y 13 locks sin cambios compatibles ni versiones restringidas
+informadas por Cargo. El análisis del grafo para aarch64 es independiente
+de las pruebas de ejecución en x86_64.
+
 ## 2026-12-25 UTC · Recuperación y herramientas de laboratorio
 
 Para el ensayo de recuperación se repitió la auditoría de Rust, Cargo y
@@ -116,7 +135,7 @@ imágenes por digest y los paquetes estables de la distribución.
   transitiva `generic-array` 0.14.7 queda fijada por `crypto-common` 0.1.7.
   Cargo rechazó 0.14.9 al probar `--precise` en seco. La ruta de
   `ratatui-termwiz` hacia `termwiz`, `sha2` 0.10 y `digest` 0.10 es opcional y
-  no se compila en la TUI. Revisar cuando cambien esos requisitos.
+  no se compilaba en la TUI. La revisión del 25 de diciembre retira esa ruta.
 - En la revisión de perfiles a las 20:25 UTC se volvió a verificar el canal
   estable de Rust y los locks. La admisión de conexiones instaladas usa
   `zeroize` 1.9.2 para limpiar la memoria temporal de la consulta de estado.

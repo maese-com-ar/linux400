@@ -19,10 +19,11 @@ medio anterior y del nuevo en cada perfil. El [registro de aceptación](gates/RE
 separa los dos medios, el ensayo de carga, el de desastre y la jornada.
 
 Rust 1.101.0 y los 30 crates directos pasaron el control de los 13 locks.
-LLVM 23.1.8 y el frontend CL se verificaron en conjunto. Cargo rechazó
-`generic-array` 0.14.9 en la ruta opcional de Termwiz por la fijación a
-0.14.7 de `crypto-common` 0.1.7. Repetir la resolución al cambiar la
-restricción. Alpine 3.25 conserva las ABI de Python y libcrypto de su
+LLVM 23.1.8 y el frontend CL se verificaron en conjunto. En la revisión
+siguiente la TUI seleccionó explícitamente las funciones de Ratatui para
+Crossterm. Se retiró del lock la ruta opcional de Termwiz que fijaba
+`generic-array` a 0.14.7. Las 13 resoluciones en seco no informan ninguna
+versión restringida. Alpine 3.25 conserva las ABI de Python y libcrypto de su
 canal firmado. Se probaron Python 3.15.3 y OpenSSL 4.1.1 por separado
 con 17 pruebas locales. Recalificar ambas bibliotecas al migrar de rama.
 Consultar [versiones, orígenes y excepciones](../DEPENDENCIES.md).

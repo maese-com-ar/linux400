@@ -5,6 +5,30 @@ use os400_tui::screens::{
 use os400_tui::{App, SessionContext};
 use ratatui::{Terminal, backend::TestBackend, style::Color};
 
+#[test]
+fn active_field_keeps_underline_color_in_the_terminal_backend() {
+    use crossterm::style::{Attribute, Color as AnsiColor, SetAttribute, SetUnderlineColor};
+    use os400_tui::style::STYLE_INPUT_ACTIVE;
+    use ratatui::backend::{Backend, CrosstermBackend};
+    use ratatui::buffer::Cell;
+
+    let mut input = Cell::default();
+    input
+        .set_symbol("X")
+        .set_style(STYLE_INPUT_ACTIVE.underline_color(Color::Indexed(41)));
+    let mut output = Vec::new();
+    CrosstermBackend::new(&mut output)
+        .draw([(0, 0, &input)].into_iter())
+        .unwrap();
+    let mut underline = Vec::new();
+    let mut color = Vec::new();
+    crossterm::queue!(underline, SetAttribute(Attribute::Underlined)).unwrap();
+    crossterm::queue!(color, SetUnderlineColor(AnsiColor::AnsiValue(41))).unwrap();
+    for command in [underline, color] {
+        assert!(output.windows(command.len()).any(|bytes| bytes == command));
+    }
+}
+
 fn snapshot(screen: &mut dyn Screen) -> ratatui::buffer::Buffer {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     terminal

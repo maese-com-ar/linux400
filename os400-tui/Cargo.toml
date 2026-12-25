@@ -7,7 +7,9 @@ description = "OS/400-style Green Screen TUI for Linux/400"
 [dependencies]
 clc = { path = "../cl_compiler/clc" }
 l400-source-tools = { path = "../source_tools" }
-ratatui = "0.30.2"
+# Use the Crossterm backend's native underline support. The umbrella
+# underline-color flag also resolves backends this application never uses.
+ratatui = { version = "0.30.2", default-features = false, features = ["all-widgets", "crossterm", "layout-cache", "macros"] }
 crossterm = "0.29.0"
 l400 = { path = "../libl400" }
 l400-ebpf-common = { path = "../l400-ebpf-common" }
