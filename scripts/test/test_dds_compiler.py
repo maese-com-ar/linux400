@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Check the DDS compiler's published grammar and rejection boundaries offline."""
 import argparse
-import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 
 from runtime_dds_probe import line
+from runtime_evidence import new_report, write_report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--compiler', type=Path, default=Path('target/debug/l400-dds'))
-    parser.add_argument('--evidence', type=Path)
+    parser.add_argument('--evidence', type=new_report)
     args = parser.parse_args()
     compiler = args.compiler.resolve()
     record = line('R', 'REC')
@@ -107,15 +107,17 @@ def main():
                     failures.append((label, result.stdout, result.stderr))
                     continue
                 if not accepted:
-                    assert 'l400-dds:' in result.stderr, (label, result.stderr)
-                    if label != 'wrong output kind':
-                        assert 'DDS line ' in result.stderr and 'column ' in result.stderr, (label, result.stderr)
+                    if 'l400-dds:' not in result.stderr:
+                        raise AssertionError((label, result.stderr))
+                    if label != 'wrong output kind' and (
+                            'DDS line ' not in result.stderr or 'column ' not in result.stderr):
+                        raise AssertionError((label, result.stderr))
                 checks.append(label)
-    assert not failures, failures
+    if failures:
+        raise AssertionError(failures)
     evidence = {'scope': 'DDS offline syntax checks; no runtime or binding qualification', 'result': 'passed', 'checks': checks}
     if args.evidence:
-        args.evidence.parent.mkdir(parents=True, exist_ok=True)
-        args.evidence.write_text(json.dumps(evidence, indent=2) + '\n')
+        write_report(args.evidence, evidence)
     print(f'PASS {len(checks)} DDS compiler checks')
 
 

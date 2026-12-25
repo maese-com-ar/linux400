@@ -1,3 +1,36 @@
+## 2026-12-25 UTC · Cierre de sesión, aislamiento e integración nativa
+
+La [prueba entre UID](../architecture/D02-runtime-service.md#evidencia)
+exige cierre limpio y conservación de los directorios privados. Cada
+observador debe encontrar su propia biblioteca vacía, crear el mismo PF y
+leer un dato distinto. El ensayo anterior que esperaba el borrado de
+QTEMP se conserva con SHA-256
+`76106db2e499adc061ba2e9c4fbcc65cb44f3b3d3d5fe3aa65a6ae0fb25506a3`.
+
+La suite del servicio pasó dos veces los mismos 591 controles. Hubo 86 de
+compilación, 53 de identidad del compilador, 14 de aislamiento, 67 de DDS
+y 371 de PostgreSQL 19. Se cotejaron los informes y los registros.
+En ambos casos el resumen tiene SHA-256
+`67d0354fb045fead44cb85779035f3f8c623db197fccac30b5dab1f80d15658c`.
+Se verificó la identidad de los 14 archivos de D11P y se agregó al SDK
+la sonda de compilación. El manifiesto de 15 entradas tiene SHA-256
+`7cd75d9ca81bf5fa6fcbbcfb90ba6fc8532fdaa686b0a890055e98c9ae2bce8e`.
+
+Los siete ejecutores rechazaron un destino ocupado y conservaron los
+informes. La prueba de cierres también detectó una colisión en la última
+reapertura antes de iniciar servicios. Las pruebas inválidas de DDS
+comprueban el diagnóstico aun cuando se ejecuta Python con optimización.
+
+Con el árbol de `4eec1074` y estas verificaciones pasaron 2.615 pruebas
+Rust y se omitieron 62 optativas. El registro tiene SHA-256
+`7b44a7c3ea14da4957a8fa114af0a482657f541ec4a39479b95608efcfb7a24c`.
+En una segunda invocación del mismo binario pasaron las 48 de PostgreSQL
+optativas en el contenedor exclusivo 19.0 sobre Debian. Registro SHA-256
+`b1b2a6261e87c3257c2734992103a31ea2abcb8dc2cf33eb512846958a37fb7f`.
+En Python 3.14.8 y 3.15.3 pasaron las 732 pruebas rápidas en cada uno.
+El [control de dependencias](../DEPENDENCIES.md) mantiene abiertas las
+29 adaptaciones transitivas. Los resultados son locales.
+
 ## 2026-12-25 UTC · Pedidos y cierres con PostgreSQL 19
 
 El [ensayo D11P](../architecture/D11P-postgresql19.md) probó dos

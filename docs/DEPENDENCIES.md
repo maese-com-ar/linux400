@@ -4,6 +4,9 @@ El [control de versiones](../scripts/README.md#auditoría-de-dependencias)
 inspeccionó 56 entradas, las 30 declaraciones directas y 13 archivos de
 bloqueo. El informe de las 07:33 UTC tiene SHA-256
 `3c4fd292bd9d5bba746afe515a4b6d46066ca5c1cefd1c5cb7001bb67fc4dc1b`.
+La repetición de las 07:55 UTC con las mismas 56 entradas dio el mismo
+resultado para la integración nativa y los medios. SHA-256 del informe
+`e6ae58e592555fa70d656be0cadc82ee93e3cb47b41f3a75ae0a8ff404bd39d6`.
 No hay cambios compatibles según Cargo. Esa respuesta por sí sola no
 detectó las diferencias de la tabla.
 

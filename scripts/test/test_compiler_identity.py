@@ -14,12 +14,13 @@ import time
 import uuid
 
 from fixture_images import UBUNTU as IMAGE
+from runtime_evidence import new_report, write_report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
-    parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--evidence", type=new_report)
     args = parser.parse_args()
     binaries = args.bin_dir.resolve()
     name = "linux400-compiler-identity-" + uuid.uuid4().hex
@@ -261,8 +262,8 @@ printf 'worker-uid=%s worker-gid=%s\n' "$(id -u)" "$(id -g)"
                 process.terminate()
             process.wait(timeout=10)
     if args.evidence:
-        args.evidence.parent.mkdir(parents=True, exist_ok=True)
-        args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
+        evidence["result"] = "passed"
+        write_report(args.evidence, evidence)
 
 
 if __name__ == "__main__":

@@ -98,9 +98,11 @@ def prepare_workers(runtime_socket, caller, subsystem, queue):
 
 
 def main():
+    from runtime_evidence import check_order_outputs, new_report, write_report
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
-    parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--evidence", type=new_report)
     parser.add_argument("--clients", action="store_true", help="Exercise compiled C/CL and real TUI screen clients")
     parser.add_argument("--cobol", action="store_true", help="Exercise real GnuCOBOL/C programs; requires cobc and cob400c")
     parser.add_argument("--records", action="store_true", help="Exercise job-local record cursors and locking")
@@ -118,8 +120,8 @@ def main():
     parser.add_argument("--order-close", action="store_true", help="Compile D11C and run D11D against this isolated PostgreSQL fixture, including runtime/database crash reopen")
     parser.add_argument("--order-close-concurrency", action="store_true", help="Also require the independent D11D two-worker overlap case; requires --order-close")
     parser.add_argument("--order-entry", action="store_true", help="Compile consolidated D11G/H/I ORDAPP and exercise lifecycle plus three real reopen phases in this isolated fixture")
-    parser.add_argument("--order-entry-faults", action="store_true", help="Opt-in prepared D11J native races and worker cuts before/after COMMIT; requires --order-entry and exact candidate")
-    parser.add_argument("--order-entry-candidate", help="Exact40-hex business source commit, required with --order-entry-faults")
+    parser.add_argument("--order-entry-faults", action="store_true", help="D11P native races and worker cuts before/after COMMIT; requires --order-entry and exact candidate")
+    parser.add_argument("--order-entry-candidate", help="Exact 40-hex business source commit, required with --order-entry-faults")
     parser.add_argument("--retention-only", action="store_true",
                         help="Check job isolation, disconnect rollback and retained QTEMP after runtime crash only")
     args = parser.parse_args()
@@ -134,8 +136,6 @@ def main():
         source_manifest(Path(__file__).resolve().parents[2], args.order_entry_candidate)
     if args.order_entry and (not args.call or args.evidence is None):
         parser.error("--order-entry requires --call and a NEW --evidence path")
-    if args.order_entry and args.evidence.exists():
-        parser.error("--order-entry evidence must not exist; preserve previous reports")
     if args.order_close_concurrency and not args.order_close:
         parser.error("--order-close-concurrency requires --order-close")
     if args.order_close and (not args.call or not args.cobol or args.evidence is None):
@@ -145,7 +145,12 @@ def main():
     if args.long_batch and not args.batch:
         parser.error("--long-batch requires --batch")
     if args.evidence:
-        args.evidence.unlink(missing_ok=True)
+        try:
+            check_order_outputs(args.evidence, entry=args.order_entry,
+                                faults=args.order_entry_faults, close=args.order_close)
+        except argparse.ArgumentTypeError as error:
+            parser.error(str(error))
+        args.evidence.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     binaries = args.bin_dir.resolve()
     toolchain = (args.toolchain_bin_dir or args.bin_dir).resolve()
     for binary in ("l400-runtime", "l400cmd", "l400-bootstrap"):
@@ -956,8 +961,7 @@ def main():
             if runtime_log.exists() and evidence.get("result") != "passed":
                 print(runtime_log.read_text())
             if args.evidence:
-                args.evidence.parent.mkdir(parents=True, exist_ok=True)
-                args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
+                write_report(args.evidence, evidence)
     print(json.dumps(evidence, indent=2))
     if evidence.get("result") == "partial":
         raise SystemExit(2)  # Never report a full gate PASS with an unavailable UID.

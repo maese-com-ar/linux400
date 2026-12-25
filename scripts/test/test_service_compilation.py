@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 
+from runtime_evidence import new_report, write_report
 from test_runtime_database import Session
 
 
@@ -23,7 +24,7 @@ def main():
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
     parser.add_argument("--toolchain-bin-dir", type=Path)
     parser.add_argument("--cobol-toolchain-root", type=Path)
-    parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--evidence", type=new_report)
     args = parser.parse_args()
     binaries = args.bin_dir.resolve()
     toolchain = (args.toolchain_bin_dir or args.bin_dir).resolve()
@@ -372,8 +373,8 @@ def main():
         finally:
             stop()
     if args.evidence:
-        args.evidence.parent.mkdir(parents=True, exist_ok=True)
-        args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
+        evidence["result"] = "passed"
+        write_report(args.evidence, evidence)
 
 
 if __name__ == "__main__":

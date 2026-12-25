@@ -14,13 +14,14 @@ import uuid
 
 from runtime_authority_probe import IMAGE as RUNTIME_IMAGE, UnavailablePeerIdentity, exercise_authorities
 from runtime_binary_fixture import stage_executables
+from runtime_evidence import new_report, write_report
 from test_runtime_database import IMAGE, wait_until
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
-    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--evidence", type=new_report, required=True)
     parser.add_argument("--journal", action="store_true", help="Exercise cross-UID committed journal observation and persisted authority")
     parser.add_argument("--journal-receivers", action="store_true", help="Sealed receiver capture/retention authority; requires --journal")
     parser.add_argument("--postgres-backup", action="store_true", help="Actual same-domain PostgreSQL component snapshot/restore; requires --journal-receivers")
@@ -356,8 +357,7 @@ def main():
         if temporary is not None:
             temporary.cleanup()
         evidence["daemon_exits"] = exits
-        args.evidence.parent.mkdir(parents=True, exist_ok=True)
-        args.evidence.write_text(json.dumps(evidence, indent=2) + "\n")
+        write_report(args.evidence, evidence)
     print(json.dumps({"result": evidence["result"], "checks": len(evidence["checks"])}))
 
 

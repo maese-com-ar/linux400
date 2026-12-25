@@ -5,6 +5,30 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+
+from runtime_evidence import new_report, write_report
+
+
+def check_count(report):
+    if report.is_symlink() or not report.is_file():
+        raise ValueError(f"Expected a regular integration report: {report}")
+    data = json.loads(report.read_text(encoding="utf-8"))
+    checks = data.get("checks")
+    if (data.get("result") != "passed" or data.get("blocked_checks", []) != []
+            or not isinstance(checks, list) or not checks
+            or not all(isinstance(item, str) and item.strip() for item in checks)):
+        raise ValueError(f"Expected passed integration checks without blockers: {report}")
+    return len(checks)
+
+
+def prepare_outputs(directory, cases):
+    summary = new_report(directory / "runtime-toolchain.json")
+    for label, _, _ in cases:
+        for suffix in ("json", "log"):
+            new_report(directory / f"{label}.{suffix}")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return summary
 
 
 def main():
@@ -18,8 +42,7 @@ def main():
     root = Path(__file__).resolve().parents[2]
     binaries = args.bin_dir.resolve()
     toolchain = (args.toolchain_bin_dir or args.bin_dir).resolve()
-    evidence = args.evidence_dir.resolve()
-    evidence.mkdir(parents=True, exist_ok=True)
+    evidence = args.evidence_dir.absolute()
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     if args.profile_dir:
         profiles = args.profile_dir.resolve()
@@ -52,24 +75,26 @@ def main():
          common + ["--clients", "--authorities", "--catalog", "--cobol", "--records", "--dds", "--call"]),
     ]
     results = {}
-    summary = evidence / "runtime-toolchain.json"
-    summary.unlink(missing_ok=True)
+    try:
+        summary = prepare_outputs(evidence, cases)
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
     for label, script, arguments in cases:
         report = evidence / f"{label}.json"
-        report.unlink(missing_ok=True)
-        command = ["python3", str(root / "scripts/test" / script), *arguments,
+        command = [sys.executable, "-B", str(root / "scripts/test" / script), *arguments,
                    "--evidence", str(report)]
         print(f"RUN {label}", flush=True)
-        with (evidence / f"{label}.log").open("w") as log:
+        with (evidence / f"{label}.log").open("x") as log:
             result = subprocess.run(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT)
         if result.returncode:
             raise SystemExit(f"FAILED {label}: see {evidence / (label + '.log')}")
-        data = json.loads(report.read_text())
-        results[label] = len(data.get("checks", []))
+        results[label] = check_count(report)
         print(f"PASS {label}: {results[label]} checks", flush=True)
-    summary.write_text(json.dumps({"scope": "Native service integration; excludes ISO and operational acceptance",
-                                   "result": "passed", "checks": results,
-                                   "bin_dir": str(binaries), "toolchain_bin_dir": str(toolchain)}, indent=2) + "\n")
+    write_report(summary, {
+        "scope": "Native service integration; excludes ISO and operational acceptance",
+        "result": "passed", "checks": results,
+        "bin_dir": str(binaries), "toolchain_bin_dir": str(toolchain),
+    })
 
 
 if __name__ == "__main__":

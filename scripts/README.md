@@ -72,7 +72,7 @@ No se admite que otro programa modifique el archivo en paralelo.
 cargo fmt --all --check
 cargo clippy --workspace --exclude l400-ebpf --all-targets -- -D warnings
 L400_RELEASE_GATE=dev-fast bash scripts/test/test_release_rc.sh
-python3 scripts/test/test_runtime_toolchain.py
+python3 -B scripts/test/test_runtime_toolchain.py --evidence-dir "$NEW_EVIDENCE"
 L400_TEST_PREBUILT=1 RUN_BUILD_USERSPACE=0 ./scripts/test/test_release_rc.sh
 ```
 
@@ -197,7 +197,17 @@ en el script y los crates del lock. Comprueba el cliente y los ejecutables
 por SHA-256. El servidor privado usa sólo un socket interno. La ejecución
 no instala libpq en el host ni lee un DSN de trabajo.
 
-La integración requiere Docker, toolchain C, GnuCOBOL y artefactos preconstruidos. Las pruebas entre UID usan copias ejecutables descartables: no cambian los permisos del output de Cargo aunque el umask sea 077. La integración de autoridades PostgreSQL necesita que el proceso del servicio pueda distinguir por SO_PEERCRED los UID de los clientes Docker. Un sandbox que sólo mapea un UID no permite acreditar ese escenario; ejecutar esa prueba en el laboratorio cloud autorizado fuera de ese namespace, sin modificar sus mapas ni relajar autoridades. `--toolchain-bin-dir` permite utilizar una biblioteca nativa distinta de los binarios instrumentados; `--cobol-toolchain-root` selecciona una instalación local de GnuCOBOL. Los informes y logs se guardan en `output/validation/`.
+La integración requiere Docker, toolchain C, GnuCOBOL y artefactos preconstruidos. Las pruebas entre UID usan copias ejecutables descartables: no cambian los permisos del output de Cargo aunque el umask sea 077. La integración de autoridades PostgreSQL necesita que el proceso del servicio pueda distinguir por SO_PEERCRED los UID de los clientes Docker. Un sandbox que sólo mapea un UID no permite acreditar ese escenario; ejecutar esa prueba en el laboratorio cloud autorizado fuera de ese namespace, sin modificar sus mapas ni relajar autoridades. `--toolchain-bin-dir` permite utilizar una biblioteca nativa distinta de los binarios instrumentados; `--cobol-toolchain-root` selecciona una instalación local de GnuCOBOL. Los informes y registros se guardan en el directorio indicado con `--evidence-dir` (por defecto `output/validation/`).
+
+Elegir un directorio de evidencia nuevo por ejecución. La suite de
+compiladores comprueba todos los nombres de salida antes de iniciar la
+primera etapa. Los cinco ejecutores y la prueba de autoridades en un solo
+dominio escriben cada informe en modo exclusivo. Se rechazan enlaces,
+colisiones con resultados anteriores y resúmenes con comprobaciones
+bloqueadas. La [prueba entre UID](../docs/architecture/D02-runtime-service.md#evidencia)
+exige el cierre del trabajo y aislamiento de los datos retenidos.
+El escenario de [pedidos D11P](../docs/architecture/D11P-postgresql19.md)
+comprueba también las rutas de sus reaperturas antes de ejecutar cambios.
 
 Para medir cobertura, ejecutar las pruebas Rust mediante `cargo llvm-cov --no-report` con los mismos paquetes y compilar los ejemplos TUI bajo el entorno de `cargo llvm-cov show-env`. Después:
 
@@ -205,6 +215,7 @@ Para medir cobertura, ejecutar las pruebas Rust mediante `cargo llvm-cov --no-re
 python3 scripts/test/test_runtime_toolchain.py \
   --bin-dir target/llvm-cov-target/debug \
   --toolchain-bin-dir target/debug \
+  --evidence-dir "$NEW_EVIDENCE" \
   --profile-dir target/llvm-cov-target
 cargo llvm-cov report --json --summary-only \
   --output-path output/validation/coverage.json

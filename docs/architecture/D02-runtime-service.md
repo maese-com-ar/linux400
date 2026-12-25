@@ -86,11 +86,25 @@ El resto de las pantallas y APIs directas requiere migración. La opción de ser
 La prueba siguiente utiliza un contenedor desechable sin red, con tres binarios montados en sólo lectura:
 
 ```sh
-python3 scripts/test/test_runtime_identity.py \
-  --evidence output/validation/runtime-identity.json
+python3 -B scripts/test/test_runtime_identity.py --bin-dir "$sdk" \
+  --evidence "$new/runtime-identity.json"
 ```
 
-Aprobó nueve verificaciones con el servicio bajo UID 0 y un cliente bajo UID 65534. Las variables de identidad falsas no cambiaron el perfil del cliente. Dos sesiones con UID diferentes mantuvieron identidades independientes. El cliente operó por el servicio y no pudo acceder directamente a los archivos. El objeto creado quedó catalogado a nombre del cliente.
+Usar un directorio de evidencia nuevo. El 25 de diciembre de 2026 se
+verificaron 14 controles con el servicio bajo UID 0 y un cliente bajo
+UID 65534. Las variables de identidad falsas no cambiaron el perfil del
+cliente. El servicio conservó la identidad de cada sesión y catalogó el
+objeto a nombre del cliente. El cliente pudo operar por el servicio y
+recibió una denegación al intentar leer directamente el almacenamiento.
+
+Al desconectar, la prueba exige el cierre limpio del job en su historial.
+Compara dispositivo, inodo, modo y propietario del directorio del trabajo,
+QTEMP y el PF. Dos sesiones nuevas con UID 65534 y 0 deben recibir
+`CPF9801` al buscar el archivo anterior. Cada una crea después un PF
+homónimo y lee su propio registro. Los directorios privados del trabajo
+anterior se conservan con su identidad original y siguen fuera del acceso
+directo del cliente. El control anterior agotaba cinco segundos esperando
+una eliminación que el servicio dejó de hacer.
 
 ## Pendientes para cerrar D02/D03
 
