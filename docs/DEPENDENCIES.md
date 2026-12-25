@@ -1,3 +1,11 @@
+## 2026-12-25 UTC · Identidad de la máquina de ensayo
+
+El cotejo de las 04:46 UTC verificó Rust 1.101.0, 30 crates, 13 locks,
+cinco entradas Alpine y once herramientas de medios. Los 61 controles
+de protocolo de capacidad, instalación, referencia, formulario y candidato
+pasaron con Python 3.14.8 y con el SDK privado 3.15.3. Se conservó el
+mismo QEMU de la instalación y la capa externa sólo usa módulos estándar.
+
 ## 2026-12-25 UTC · Planilla de aceptación
 
 El cotejo de las 04:26 UTC verificó Rust 1.101.0, 30 crates directos,

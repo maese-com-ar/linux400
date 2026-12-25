@@ -13,6 +13,7 @@ from pathlib import Path
 import pwd
 import secrets
 import subprocess
+import uuid
 
 from order_report_probe import records, rows
 
@@ -23,13 +24,29 @@ PAIR = ("IDENTITY(*MAPUID)", f"MAPUSER({USER.upper()}:{OLD}:{NEW})")
 CONFIRM = "CONFIRM(*YES)"
 
 
+def degraded_guest(token):
+    # A missing ZFS file alone must never admit a UID change. Require the
+    # private orders overlay and the exact throwaway disk named by its ticket.
+    return (str(uuid.UUID(token)) == token
+            and Path("/sys/class/dmi/id/product_uuid").read_text().strip().lower() == token
+            and Path("/sys/class/block/vda/serial").read_text().strip() == "d03" + token[:10]
+            and Path("/opt/l400/profile").read_text().strip() == "artifact_profile=degraded"
+            and Path("/run/probe/console-review").is_file()
+            and Path("/run/probe/installed_degraded_probe.py").is_file()
+            and not os.path.lexists("/etc/l400/catalog.zfs")
+            and not os.path.lexists("/run/l400/loader-status"))
+
+
 def disposable():
     isolated = (Path("/.dockerenv").is_file() and os.environ.get("L400_DISPOSABLE") == "installed-orders"
                 and Path("/mnt/l400-test").is_mount())
     if not isolated and os.getppid() == 1 and "rdinit=/probe/init" in Path("/proc/cmdline").read_text().split():
         token, pool = Path("/run/probe/environment").read_text().split()
-        isolated = (Path("/sys/class/dmi/id/product_uuid").read_text().strip().lower() == token
-                    and Path("/etc/l400/catalog.zfs").read_text().split()[2] == pool)
+        if pool == "-":
+            isolated = degraded_guest(token)
+        else:
+            isolated = (Path("/sys/class/dmi/id/product_uuid").read_text().strip().lower() == token
+                        and Path("/etc/l400/catalog.zfs").read_text().split()[2] == pool)
     if (os.geteuid() != 0 or not isolated or Path("/run/l400/runtime.sock").exists()
             or set(os.listdir("/sys/class/net")) != {"lo"}
             or Path("/run/l400/boot-mode").read_text() != "installed\n"):

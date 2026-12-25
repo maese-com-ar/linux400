@@ -39,6 +39,68 @@ def full_witness():
 
 
 class TestCapacityProtocol(unittest.TestCase):
+    def test_installation_accepts_degraded_receipt_without_zfs_but_never_downgrades_a_bad_guid(self):
+        import test_installed_capacity as capacity
+        from unittest.mock import patch
+        info = {"virtual-size": 16 * 1024**3, "format-specific": {"data": {}}}
+        with TemporaryDirectory() as tmp, patch.object(capacity, "verify_digest"), \
+                patch.object(capacity, "verify_receipt") as verify, \
+                patch.object(capacity.subprocess, "check_output", return_value=json.dumps(info)):
+            base = Path(tmp)
+            receipt = base / "summary.json"
+            (base / "guest.qcow2").touch()
+            record = dict(iso_sha256="a" * 64, source_commit="b" * 40)
+            for fields, expected in (({}, "-"), ({"catalog_pool_guid": "123"}, "123")):
+                for plan in ({"seconds": 0}, None):
+                    current = dict(record, operator_controls=True, console=True, **fields)
+                    receipt.write_text(json.dumps(current))
+                    if plan is None and fields:
+                        with self.assertRaises(ValueError):
+                            capacity.snapshot_source("iso", base, plan)
+                    else:
+                        disk, report, pool = capacity.snapshot_source("iso", base, plan)
+                        self.assertEqual((disk, report, pool), (base / "guest.qcow2", current, expected))
+                    verify.assert_called_with(base, "iso", "a" * 64, "b" * 40, require_kernel=bool(fields))
+            for wrong in (None, "", "-", True, 3, "0", "001", str(2**64)):
+                receipt.write_text(json.dumps(dict(record, catalog_pool_guid=wrong)))
+                with self.assertRaisesRegex(ValueError, "Invalid installed catalog GUID"):
+                    capacity.installation("iso", base)
+
+    def test_uid_probe_demands_the_designated_degraded_guest_before_enrollment(self):
+        import installed_uid_probe as uid
+        from unittest.mock import patch
+        ticket = "1a2bc345-62aa-4aca-8293-13fedcb79245"
+        files = {"/run/probe/environment": ticket + " -\n", "/proc/cmdline": "rdinit=/probe/init",
+                 "/sys/class/dmi/id/product_uuid": ticket, "/sys/class/block/vda/serial": "d03" + ticket[:10],
+                 "/opt/l400/profile": "artifact_profile=degraded", "/run/l400/boot-mode": "installed\n",
+                 "/run/probe/console-review": "", "/run/probe/installed_degraded_probe.py": "script"}
+        state = files.copy()
+        with patch.object(Path, "read_text", lambda p: state[str(p)]), \
+                patch.object(Path, "is_file", lambda p: str(p) in state), \
+                patch.object(Path, "exists", lambda p: str(p) in state), \
+                patch.object(uid.os, "geteuid", return_value=0), patch.object(uid.os, "getppid", return_value=1), \
+                patch.object(uid.os.path, "lexists", side_effect=state.__contains__), \
+                patch.object(uid.os, "listdir", return_value=["lo"]) as net:
+            uid.disposable()
+            for key, value in files.items():
+                with self.subTest(key=key), self.assertRaises(RuntimeError):
+                    if key.startswith("/run/probe/") and key != "/run/probe/environment":
+                        del state[key]
+                    elif key == "/run/probe/environment":
+                        state[key] = "abc00000-0000-4000-8000-000000000000 -"
+                    else:
+                        state[key] = "wrong-" + value
+                    uid.disposable()
+                state[key] = value
+            for other in ("/run/l400/loader-status", "/etc/l400/catalog.zfs", "/run/l400/runtime.sock"):
+                state[other] = "unexpected"
+                with self.assertRaises(RuntimeError):
+                    uid.disposable()
+                del state[other]
+            net.return_value = ["lo", "eth0"]
+            with self.assertRaises(RuntimeError):
+                uid.disposable()
+
     def test_degraded_application_has_an_independent_serial_and_rebuilt_probe(self):
         import test_installed_capacity as capacity
         from unittest.mock import patch

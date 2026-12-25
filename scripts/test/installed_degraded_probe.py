@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from installed_kernel_probe import support
+from installed_uid_probe import degraded_guest
 from installed_order_probe import CHECKS, SOCKET, check, enroll, exercise, runtime
 from order_report_probe import records, rows
 from test_runtime_database import Session
@@ -14,11 +15,8 @@ def main():
     identifier, pool = Path("/run/probe/environment").read_text().split()
     if (pool != "-" or os.geteuid() != 0 or os.getppid() != 1
             or set(os.listdir("/sys/class/net")) != {"lo"}
-            or Path("/sys/class/dmi/id/product_uuid").read_text().strip().lower() != identifier
-            or Path("/sys/class/block/vda/serial").read_text().strip() != "d03" + identifier[:10]
             or "rdinit=/probe/init" not in Path("/proc/cmdline").read_text().split()
-            or Path("/opt/l400/profile").read_text().strip() != "artifact_profile=degraded"
-            or os.path.lexists("/etc/l400/catalog.zfs") or os.path.lexists("/run/l400/loader-status")):
+            or not degraded_guest(identifier)):
         raise RuntimeError("Expected a disposable degraded installation")
     enroll()
     with runtime(), closing(Session(SOCKET)) as session:

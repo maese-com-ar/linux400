@@ -1,3 +1,24 @@
+## 2026-12-25 UTC · Aplicación sobre la instalación degraded
+
+La instalación limpia de `eed3e8e666fa` terminó con 162 controles en el
+entorno de usuario y cinco huellas de distribución correctas. El primer
+intento sobre su disco se detuvo antes de arrancar al exigir una clave
+ZFS ausente en ext4. El siguiente se detuvo al validar el entorno de
+reasignación de UID. Se conservaron ambos resultados y el disco original.
+
+Con la [prueba de snapshot](gates/README.md) corregida pasaron en KVM
+167 comprobaciones, repetidas por el revisor a partir del registro y el
+disco originales. Antes de cada cambio de cuenta de ensayo se comprueban
+el UUID de la VM, la serie de disco, la capa de aplicación, la consola,
+el perfil, el arranque, el aislamiento y la ausencia de configuración
+ZFS y loader. Las sesiones comprobaron el UID reemplazado, el rechazo de
+transferencia implícita, los permisos de sólo lectura y la preservación de
+datos, diario y spool. Esta ejecución es independiente de N03–N06.
+
+Se probó también la transición 103/7 a 116/8 y la recuperación del nivel
+anterior en discos distintos de los dos perfiles. Se verificaron ORDAPP
+y nuevos IPL en cada nivel. El cambio sólo afecta al instrumental externo.
+
 ## 2026-12-25 UTC · Preparación de la jornada F12
 
 `candidate_review.py --worksheet` genera una [planilla local](gates/README.md)

@@ -163,7 +163,12 @@ def replay(log, ticket, pool, plan):
 def installation(iso, install):
     report = read(install / "summary.json")
     verify_digest(iso, report["iso_sha256"])
-    pool = report["catalog_pool_guid"] or "-"
+    # The installer records a GUID only on ZFS. "-" is the probe protocol
+    # marker for a missing pool, never a legal value in a full IPL receipt.
+    pool = report.get("catalog_pool_guid", "-")
+    if "catalog_pool_guid" in report and (not isinstance(pool, str)
+            or not re.fullmatch("[1-9][0-9]{0,19}", pool) or int(pool) >= 2**64):
+        raise ValueError("Invalid installed catalog GUID")
     verify_receipt(install, iso, report["iso_sha256"], report["source_commit"], require_kernel=pool != "-")
     disk = install / "guest.qcow2"
     if not disk.is_file() or disk.is_symlink() or "," in str(disk):
