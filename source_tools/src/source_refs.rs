@@ -60,6 +60,12 @@ pub struct CallSite {
     pub target: String,
     pub location: Location,
 }
+/// A compiler-generated edge without a navigable source position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltinCall {
+    pub caller: String,
+    pub target: String,
+}
 #[derive(Debug, Clone)]
 pub struct Unit {
     label: String,
@@ -67,6 +73,7 @@ pub struct Unit {
     declarations: Vec<Declaration>,
     nodes: BTreeMap<String, Node>,
     calls: Vec<CallSite>,
+    builtin_calls: Vec<BuiltinCall>,
     bytes: usize,
 }
 impl Unit {
@@ -84,6 +91,12 @@ impl Unit {
     }
     pub fn calls(&self) -> &[CallSite] {
         &self.calls
+    }
+    pub fn builtin_calls(&self) -> &[BuiltinCall] {
+        &self.builtin_calls
+    }
+    pub(crate) fn observation_count(&self) -> usize {
+        self.declarations.len() + self.nodes.len() + self.calls.len() + self.builtin_calls.len()
     }
     /// `gcc -O0 -fcallgraph-info -aux-info unit.aux -c unit.c -o unit.o`.
     /// Observations are explicit, editable inputs; no original-source/provenance claim.
@@ -198,6 +211,7 @@ impl Unit {
         }
         let mut nodes = BTreeMap::new();
         let mut calls = vec![];
+        let mut builtin_calls = vec![];
         let mut ended = false;
         for line in lines {
             if ended {
@@ -239,7 +253,12 @@ impl Unit {
                     if !identifier(name) {
                         return Err(bad("Unsupported compiler function name"));
                     }
-                    (Some(name.into()), Some(Location::parse(at)?))
+                    let location = if external && name == id && at == "<built-in>" {
+                        None
+                    } else {
+                        Some(Location::parse(at)?)
+                    };
+                    (Some(name.into()), location)
                 };
                 if nodes
                     .insert(
@@ -261,29 +280,44 @@ impl Unit {
                 let caller = c.string()?;
                 c.token("targetname:")?;
                 let target = c.string()?;
-                c.token("label:")?;
-                let loc = c.string()?;
+                if c.0.trim_start().starts_with('}') {
+                    // GCC can omit a label on a stack protector edge.
+                    // Validate the target after collecting all nodes.
+                    builtin_calls.push(BuiltinCall { caller, target });
+                } else {
+                    c.token("label:")?;
+                    calls.push(CallSite {
+                        caller,
+                        target,
+                        location: Location::parse(&c.string()?)?,
+                    });
+                }
                 c.token("}")?;
                 c.end()?;
-                calls.push(CallSite {
-                    caller,
-                    target,
-                    location: Location::parse(&loc)?,
-                });
             }
-            if nodes.len() + calls.len() > MAX_SYMBOLS {
+            if nodes.len() + calls.len() + builtin_calls.len() > MAX_SYMBOLS {
                 return Err(bad("Compiler graph exceeds65536records"));
             }
         }
         if !ended {
             return Err(bad("Truncated GCC graph"));
         }
-        for call in &calls {
-            if !nodes.contains_key(&call.target) || !nodes.contains_key(&call.caller) {
+        let validate_edge = |caller: &str, target: &str| {
+            let (Some(from), Some(to)) = (nodes.get(caller), nodes.get(target)) else {
                 return Err(bad("Dangling compiler graph edge"));
-            }
-            if nodes[&call.caller].external {
+            };
+            if from.external {
                 return Err(bad("External node cannot own an observed body"));
+            }
+            Ok(to)
+        };
+        for call in &calls {
+            validate_edge(&call.caller, &call.target)?;
+        }
+        for call in &builtin_calls {
+            let target = validate_edge(&call.caller, &call.target)?;
+            if !target.external || target.name.is_none() || target.location.is_some() {
+                return Err(bad("Missing location on a non-builtin compiler edge"));
             }
         }
         Ok(Self {
@@ -292,6 +326,7 @@ impl Unit {
             declarations,
             nodes,
             calls,
+            builtin_calls,
             bytes: aux.len() + graph.len(),
         })
     }
@@ -308,11 +343,7 @@ pub fn append_listing(
     bounded(out)?;
     if units.len() > MAX_UNITS
         || units.iter().map(|u| u.bytes).sum::<usize>() > 8 * 1024 * 1024
-        || units
-            .iter()
-            .map(|u| u.declarations.len() + u.nodes.len() + u.calls.len())
-            .sum::<usize>()
-            > MAX_SYMBOLS
+        || units.iter().map(Unit::observation_count).sum::<usize>() > MAX_SYMBOLS
     {
         return Err(bad("Aggregate source observation budget exceeded"));
     }
@@ -348,7 +379,7 @@ pub fn append_listing(
             unit.origin,
             unit.declarations.len(),
             unit.nodes.len(),
-            unit.calls.len()
+            unit.calls.len() + unit.builtin_calls.len()
         )
         .unwrap();
         bounded(out)?;
@@ -369,6 +400,23 @@ pub fn append_listing(
                 .unwrap();
                 bounded(out)?;
             }
+        }
+        for call in &unit.builtin_calls {
+            if filter.is_some_and(|name| name != call.target) {
+                continue;
+            }
+            writeln!(
+                out,
+                "BUILTIN_CALL\t{}\t{}\t{}\tNO_SOURCE_POSITION",
+                unit.label,
+                unit.nodes[&call.caller]
+                    .name
+                    .as_deref()
+                    .unwrap_or("*INDIRECT"),
+                call.target
+            )
+            .unwrap();
+            bounded(out)?;
         }
         for call in &unit.calls {
             let target = &unit.nodes[&call.target];

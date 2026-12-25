@@ -1,3 +1,17 @@
+## 2026-12-25 UTC · Compilación de referencias nativas
+
+La auditoría iniciada a las 10:36 UTC cotejó las mismas 61 entradas.
+SHA-256 del informe
+`8b60c24e11cd7102191d36438184fa00a222934df83df6a519ec41d2add475af`.
+Rust 1.101.0 resolvió los 13 locks sin cambios compatibles. Las
+29 versiones transitivas siguen pendientes por los límites de los
+consumidores. Se comprobó el flujo ELF de RPG, C y COBOL con
+[GCC 16.2.0](https://gcc.gnu.org/releases.html),
+[GnuCOBOL 3.2](https://gnucobol.sourceforge.io/) y
+[GNU Binutils 2.47](https://sourceware.org/binutils/) en el entorno
+privado. Los scripts consumen los mensajes JSON de Cargo y usan
+la biblioteca estándar de Python.
+
 ## 2026-12-25 UTC · Cobertura de la TUI
 
 La auditoría de las 10:30 UTC cotejó los 23 manifiestos, los 13 locks

@@ -39,6 +39,52 @@ fn unit() -> s::Unit {
     .unwrap()
 }
 #[test]
+fn gcc_stack_guard_remains_visible_without_making_up_a_source_position() {
+    let graph = graph()
+        .replace("foreign", "__stack_chk_fail")
+        .replace("api.h:2:12", "<built-in>")
+        .replace(" label: \"caller.c:6:12\"", "");
+    let aux = aux("NC", "extern int foreign (void);");
+    let unit = s::Unit::from_gcc("C", &aux, &graph).unwrap();
+    assert!(unit.nodes()["__stack_chk_fail"].location.is_none());
+    assert!(unit.calls().is_empty());
+    for filter in [None, Some("__stack_chk_fail"), Some("foreign")] {
+        let mut out = String::new();
+        s::append_listing(&native(), std::slice::from_ref(&unit), filter, &mut out).unwrap();
+        assert_eq!(
+            out.contains("BUILTIN_CALL\tC\tcaller\t__stack_chk_fail\tNO_SOURCE_POSITION"),
+            filter != Some("foreign")
+        );
+        assert!(!out.contains("CALLSITE\t") && !out.contains("TARGET\t"));
+    }
+}
+
+#[test]
+fn missing_locations_require_an_explicit_external_builtin_not_an_ordinary_edge() {
+    let aux = aux("NC", "extern int foreign (void);");
+    let unlabeled = graph().replace(" label: \"caller.c:6:12\"", "");
+    let builtin = unlabeled.replace("api.h:2:12", "<built-in>");
+    for bad in [
+        unlabeled.clone(),
+        unlabeled.replace("api.h:2:12", "<unknown>"),
+        unlabeled
+            .replace("foreign\\napi.h:2:12", "Indirect Call Placeholder")
+            .replace("foreign", "__indirect_call"),
+        builtin.replace("shape : ellipse", ""),
+        builtin.replace("foreign\\n", "different\\n"),
+        builtin.replace("sourcename: \"caller\"", "sourcename: \"missing\""),
+        builtin.replace("sourcename: \"caller\"", "sourcename: \"foreign\""),
+        builtin.replace("targetname: \"foreign\"", "targetname: \"missing\""),
+        builtin.replace(
+            "targetname: \"foreign\"",
+            "targetname: \"foreign\" label: \"a:1:0\"",
+        ),
+    ] {
+        assert!(s::Unit::from_gcc("C", &aux, &bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn source_site_and_header_prototype_join_existing_native_candidates() {
     let u = unit();
     assert_eq!(u.calls()[0].location.line, 6);

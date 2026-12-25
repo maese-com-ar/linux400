@@ -10,7 +10,7 @@ fixture_dir="$CARGO_TARGET_DIR/source-prototypes-fixture"
 cargo run --locked --offline --manifest-path rpg_frontend/native_example/Cargo.toml --example cobol_records -- prepare "$fixture_dir"
 cargo build --locked --offline --manifest-path source_tools/Cargo.toml --bin native-xref
 (cd -- "$fixture_dir"; "${L400_COBOL_COMPILER:-cobc}" -free -C -g -I "$fixture_dir" "$project_root/rpg_frontend/native_example/tests/cobol/caller.cob" -o "$fixture_dir/caller.c")
-python3 - "$CARGO_TARGET_DIR" "$fixture_dir" "${L400_COBOL_INCLUDE:-/usr/include}" <<'PY'
+python3 -B - "$CARGO_TARGET_DIR" "$fixture_dir" "${L400_COBOL_INCLUDE:-/usr/include}" <<'PY'
 import hashlib,json,os,pathlib,subprocess,sys
 root=pathlib.Path.cwd();target=pathlib.Path(sys.argv[1]);fixture=pathlib.Path(sys.argv[2]);include=sys.argv[3]
 commands=[]
@@ -18,20 +18,24 @@ def run(command,**kw):
  commands.append(command);return subprocess.run(command,check=True,**kw)
 for unit,source in [('COBOL',str(fixture/'caller.c')),('BRIDGE','rpg_frontend/native_example/tests/record_bridge.c')]:
  run(['cc','-std=gnu11','-O0','-g','-c','-fcallgraph-info','-aux-info',str(fixture/(unit+'.aux')),'-I',str(fixture),'-I',include,'-I','rpg_frontend/include','-I','format_bindings/include',source,'-o',str(fixture/(unit+'.o'))])
-modules=list((target/'debug/build').glob('l400-rpg-native-example-*/out/records.rs'));assert modules and all(p.read_bytes()==modules[0].read_bytes() for p in modules)
-meta=run(['cargo','build','--locked','--offline','--manifest-path','rpg_frontend/Cargo.toml','--lib','--message-format=json'],capture_output=True,text=True)
-messages=[json.loads(line) for line in meta.stdout.splitlines()]
-libs=[pathlib.Path(f) for m in messages if m.get('reason')=='compiler-artifact' and m['target']['name']=='l400_rpg_frontend' for f in m['filenames'] if f.endswith('.rlib')];assert len(libs)==1
-run(['rustc','--edition=2024','--crate-type=lib','--crate-name=observed_rpg','--emit=obj',str(modules[0]),'--extern','l400_rpg_frontend='+str(libs[0]),'-L','dependency='+str(target/'debug/deps'),'-o',str(fixture/'RPG.o')])
+from scripts.test.rpg_object_inputs import object_command
+module,rust_command=object_command(target,fixture/'RPG.o',commands)
+module_sha=hashlib.sha256(module.read_bytes()).hexdigest()
+run(rust_command)
+assert module_sha==hashlib.sha256(module.read_bytes()).hexdigest()
 common=[str(target/'debug/native-xref')]
 for unit,language in [('COBOL','cobol'),('BRIDGE','c'),('RPG','rpg')]:
  with (fixture/(unit+'.readelf')).open('w') as out:
   run(['readelf','-h','-s','-W','--sym-base=16','--no-demangle',str(fixture/(unit+'.o'))],stdout=out,env={**os.environ,'LC_ALL':'C'})
  common+=['--unit',unit,language,str(fixture/(unit+'.readelf'))]
 for unit in ['COBOL','BRIDGE']:common+=['--source',unit,str(fixture/(unit+'.aux')),str(fixture/(unit+'.ci'))]
-result=run(common,capture_output=True,text=True)
+result=run(common,stdout=subprocess.PIPE,text=True)
 (fixture/'source-references.tsv').write_text(result.stdout)
 lines=result.stdout.splitlines()
+for unit in ['BRIDGE','COBOL']:
+ graph=(fixture/(unit+'.ci')).read_text()
+ if '__stack_chk_fail\\n<built-in>' in graph:
+  assert any(line.startswith('BUILTIN_CALL\t'+unit+'\t') and line.endswith('\t__stack_chk_fail\tNO_SOURCE_POSITION') for line in lines)
 def call(unit,symbol):return [line for line in lines if line.startswith('CALLSITE\t'+unit+'\t') and '\t'+symbol+'\t' in line]
 def prototype(unit,symbol):return [line for line in lines if line.startswith('PROTOTYPE\t'+unit+'\t'+symbol+'\t')]
 assert any('UniqueCandidate("BRIDGE")' in line for line in call('COBOL','rpg_record_transform'))
@@ -63,7 +67,7 @@ assert negative.returncode!=0 and 'ordline_invoke' in negative.stderr and 'int-c
 assert not (fixture/'bad-prototype.o').exists()
 filtered=run(common+['--symbol','ordline_invoke'],capture_output=True,text=True);assert 'PROTOTYPE\tBRIDGE\tordline_invoke\t' in filtered.stdout
 (fixture/'ordline-reference.tsv').write_text(filtered.stdout)
-summary={'scope':'real compiler source/prototype observations joined to actual native candidates, not ABI or installed acceptance','edges':{'COBOL/rpg_record_transform':'UniqueCandidate BRIDGE; OC unprototyped; generated C source coordinates','BRIDGE/ordline_invoke':'UniqueCandidate RPG; NC prototype from actual generated record header'},'call_sites':sum(line.startswith('CALLSITE\t') for line in lines),'prototypes':sum(line.startswith('PROTOTYPE\t') for line in lines),'compiler_rejected_bad_RPG_caller':True,'actual_runtime_execution':False,'original_COBOL_CALL_position':'not inferred; GCC location retained exactly','object_sha256':{name:hashlib.sha256((fixture/name).read_bytes()).hexdigest() for name in ['COBOL.o','BRIDGE.o','RPG.o']},'commands':commands}
+summary={'scope':'real compiler source/prototype observations joined to actual native candidates, not ABI or installed acceptance','edges':{'COBOL/rpg_record_transform':'UniqueCandidate BRIDGE; OC unprototyped; generated C source coordinates','BRIDGE/ordline_invoke':'UniqueCandidate RPG; NC prototype from actual generated record header'},'call_sites':sum(line.startswith('CALLSITE\t') for line in lines),'prototypes':sum(line.startswith('PROTOTYPE\t') for line in lines),'compiler_rejected_bad_RPG_caller':True,'actual_runtime_execution':False,'original_COBOL_CALL_position':'not inferred; GCC location retained exactly','generated_rpg_source':str(module),'generated_rpg_source_sha256':module_sha,'object_sha256':{name:hashlib.sha256((fixture/name).read_bytes()).hexdigest() for name in ['COBOL.o','BRIDGE.o','RPG.o']},'commands':commands}
 (fixture/'source-reference-summary.json').write_text(json.dumps(summary,indent=2)+'\n')
 print('PASS real GCC/GnuCOBOL/RPG source-prototype join; external calls and header prototypes; unprototyped COBOL preserved; invalid C caller rejected; source positions checked; no runtime execution')
 PY

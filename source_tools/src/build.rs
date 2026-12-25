@@ -386,7 +386,7 @@ impl Verified<'_> {
                 std::str::from_utf8(aux).map_err(|_| err("Aux observation is not UTF8"))?,
                 std::str::from_utf8(graph).map_err(|_| err("Graph observation is not UTF8"))?,
             )?;
-            records += unit.declarations().len() + unit.nodes().len() + unit.calls().len();
+            records += unit.observation_count();
             if records > crate::native_refs::MAX_SYMBOLS {
                 return Err(err("Source observations exceed65536records"));
             }

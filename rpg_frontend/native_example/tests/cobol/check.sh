@@ -8,20 +8,20 @@ fixture_dir=${L400_COBOL_FIXTURE_DIR:-"$CARGO_TARGET_DIR/cobol-rpg-record-fixtur
 cobol_compiler=${L400_COBOL_COMPILER:-cobc}
 cobol_include=${L400_COBOL_INCLUDE:-/usr/include}
 cobol_libdir=${L400_COBOL_LIBDIR:-/usr/lib/x86_64-linux-gnu}
-cargo run --manifest-path rpg_frontend/native_example/Cargo.toml --offline --example cobol_records -- prepare "$fixture_dir"
-cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-record-build -- capture \
+cargo run --locked --manifest-path rpg_frontend/native_example/Cargo.toml --offline --example cobol_records -- prepare "$fixture_dir"
+cargo run --locked --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-record-build -- capture \
     --program ORDAPP/ORDLINE --source rpg_frontend/examples/line_amount.rpgle \
     --input Item=ORDAPP/ORDDSP/ITEM --output Detail=ORDAPP/ORDPRT/DETAIL \
     --file "$fixture_dir/orddsp.format-file" --file "$fixture_dir/ordprt.format-file" > "$fixture_dir/cli.rpg-record-build"
 cmp "$fixture_dir/cli.rpg-record-build" "$fixture_dir/ordline.rpg-record-build"
-cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-record-build -- check \
+cargo run --locked --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-record-build -- check \
     --manifest "$fixture_dir/cli.rpg-record-build" \
     --file "$fixture_dir/orddsp.format-file" --file "$fixture_dir/ordprt.format-file"
-cargo run --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-record-build -- emit \
+cargo run --locked --manifest-path rpg_frontend/Cargo.toml --offline --bin rpg-record-build -- emit \
     --manifest "$fixture_dir/cli.rpg-record-build" --prefix ordline --part header \
     --file "$fixture_dir/orddsp.format-file" --file "$fixture_dir/ordprt.format-file" > "$fixture_dir/cli-records.h"
 cmp "$fixture_dir/cli-records.h" "$fixture_dir/ordline_records.h"
-cargo rustc --manifest-path rpg_frontend/native_example/Cargo.toml --offline --lib -- --print=native-static-libs > "$fixture_dir/native-libs.log" 2>&1
+cargo rustc --locked --manifest-path rpg_frontend/native_example/Cargo.toml --offline --lib -- --print=native-static-libs > "$fixture_dir/native-libs.log" 2>&1
 native_libraries=$(sed -n 's/^note: native-static-libs: //p' "$fixture_dir/native-libs.log")
 [[ -n "$native_libraries" ]] || { cat "$fixture_dir/native-libs.log"; exit 2; }
 read -r -a native_flags <<< "$native_libraries"
@@ -30,4 +30,4 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic -I "$fixture_dir" -I rpg_frontend/in
     rpg_frontend/native_example/tests/cobol/driver.c "$fixture_dir/caller.o" \
     "$CARGO_TARGET_DIR/debug/libl400_rpg_native_example.a" -L"$cobol_libdir" -lcob "${native_flags[@]}" -o "$fixture_dir/native-check"
 "$fixture_dir/native-check" "$fixture_dir"
-cargo run --manifest-path rpg_frontend/native_example/Cargo.toml --offline --example cobol_records -- check "$fixture_dir"
+cargo run --locked --manifest-path rpg_frontend/native_example/Cargo.toml --offline --example cobol_records -- check "$fixture_dir"

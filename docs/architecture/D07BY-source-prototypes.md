@@ -53,6 +53,24 @@ pero no está en los imports ELF proporcionados, queda NOT_OBSERVED_AS_NATIVE_IM
 no se inventa una dependencia ni un proveedor. Los imports ELF sin llamada de
 compilador siguen en el informe original, por ejemplo referencias a datos.
 
+En GCC 16.2.0 la protección de pila puede añadir una llamada sin
+posición a `__stack_chk_fail`. El listado emite `BUILTIN_CALL` con la
+unidad, la función llamadora, el destino y `NO_SOURCE_POSITION`.
+El nodo de destino debe ser externo, con nombre idéntico al ID y
+posición literal `<built-in>`. Se valida también la existencia de
+la función llamadora y de su cuerpo. Una llamada indirecta o a una
+función ordinaria sigue necesitando posición. Estas operaciones cuentan
+para el límite total de referencias y carecen de enlace de navegación.
+Se mantiene habilitada la protección del compilador.
+
+Las pruebas del objeto RPG seleccionan el módulo generado por el
+`build-script-executed` del ejemplo y el `rlib` del frontend emitidos
+en los mensajes JSON de Cargo. Los archivos deben existir en el destino
+privado. El recorrido de D07BZ vuelve a verificar las huellas del
+módulo y de los tres objetos antes de usar la evidencia de origen.
+Una salida de otra versión, otra combinación de opciones o un módulo
+adicional en el directorio de compilación no determina la elección.
+
 Las observaciones son editables; ninguna etiqueta, posición, nombre o tipo prueba
 procedencia, revisión, igualdad de builds, autoridad, ABI o éxito de enlace.
 Los prototipos se muestran íntegros, incluso si son distintos o no prototipados:

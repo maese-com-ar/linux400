@@ -7,15 +7,20 @@ cd -- "$project_root"
 # Existing independent producer; compile/source observations only, no runtime.
 bash source_tools/tests/source_objects/check.sh
 cargo build --locked --offline --manifest-path source_tools/Cargo.toml --bin build-references
-python3 - "$CARGO_TARGET_DIR" <<'PY'
+python3 -B - "$CARGO_TARGET_DIR" <<'PY'
 import hashlib,json,pathlib,subprocess,sys
 root=pathlib.Path.cwd();target=pathlib.Path(sys.argv[1]);fixture=target/'source-prototypes-fixture'
-modules=list((target/'debug/build').glob('l400-rpg-native-example-*/out/records.rs'));assert modules and all(p.read_bytes()==modules[0].read_bytes() for p in modules)
-subprocess.run(['cargo','run','--locked','--offline','--manifest-path','source_tools/Cargo.toml','--example','build_navigation_preview','--',str(fixture),str(modules[0])],check=True)
+from scripts.test.rpg_object_inputs import artifact
+observed=json.loads((fixture/'source-reference-summary.json').read_text())
+module=artifact(target,observed['generated_rpg_source'])
+assert module.name=='records.rs' and hashlib.sha256(module.read_bytes()).hexdigest()==observed['generated_rpg_source_sha256']
+for name in ['RPG.o','COBOL.o','BRIDGE.o']:
+ assert hashlib.sha256((fixture/name).read_bytes()).hexdigest()==observed['object_sha256'][name]
+subprocess.run(['cargo','run','--locked','--offline','--manifest-path','source_tools/Cargo.toml','--example','build_navigation_preview','--',str(fixture),str(module)],check=True)
 # Trusted, task-created recipe from the example's explicit producer inputs, not a
 # product manifest reader. Validate the full exact set before passing CLI args.
 recipe=[line.split('\t') for line in (fixture/'explicit-current-files.args').read_text().splitlines()]
-expected={'RPG':root/'rpg_frontend/examples/line_amount.rpgle','COBOL':root/'rpg_frontend/native_example/tests/cobol/caller.cob','BRIDGE':root/'rpg_frontend/native_example/tests/record_bridge.c','DSP':fixture/'orddsp.format-file','PRT':fixture/'ordprt.format-file','CONTRACT':fixture/'ordline.rpg-record-build','RPG_API':root/'rpg_frontend/include/l400_rpg_v1.h','FORMAT_API':root/'format_bindings/include/l400_format_v1.h','HEADER':fixture/'ordline_records.h','CGEN':fixture/'caller.c','CHDR':fixture/'caller.c.h','CLHDR':fixture/'caller.c.l.h','ITEM':fixture/'item_storage.cpy','DETAIL':fixture/'detail_storage.cpy','MODULE':modules[0]}
+expected={'RPG':root/'rpg_frontend/examples/line_amount.rpgle','COBOL':root/'rpg_frontend/native_example/tests/cobol/caller.cob','BRIDGE':root/'rpg_frontend/native_example/tests/record_bridge.c','DSP':fixture/'orddsp.format-file','PRT':fixture/'ordprt.format-file','CONTRACT':fixture/'ordline.rpg-record-build','RPG_API':root/'rpg_frontend/include/l400_rpg_v1.h','FORMAT_API':root/'format_bindings/include/l400_format_v1.h','HEADER':fixture/'ordline_records.h','CGEN':fixture/'caller.c','CHDR':fixture/'caller.c.h','CLHDR':fixture/'caller.c.l.h','ITEM':fixture/'item_storage.cpy','DETAIL':fixture/'detail_storage.cpy','MODULE':module}
 for name,stem,ext in [('OBJ_COBOL','COBOL','o'),('OBJ_C','BRIDGE','o'),('OBJ_RPG','RPG','o'),('AUX_COBOL','COBOL','aux'),('CI_COBOL','COBOL','ci'),('AUX_C','BRIDGE','aux'),('CI_C','BRIDGE','ci')]:expected[name]=fixture/(stem+'.'+ext)
 assert len(recipe)==len(expected) and {name:pathlib.Path(path) for name,path in recipe}==expected
 exe=str(target/'debug/build-references');receipt=str(fixture/'ordline.build-references')

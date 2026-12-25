@@ -1,3 +1,27 @@
+## 2026-12-25 UTC · Navegación desde COBOL y C al proveedor RPG
+
+Se reprodujeron dos fallos del recorrido independiente de [referencias
+nativas](../architecture/D07BY-source-prototypes.md). Cargo 1.101.0
+generó `records.rs` en una ruta que ya no coincidía con el patrón del
+script. Corregida la selección mediante mensajes JSON, GCC 16.2.0 añadió
+llamadas a `__stack_chk_fail` sin coordenadas. Se preservan explícitamente
+las observaciones del compilador. Una arista ordinaria sin posición o un
+destino inexistente siguen invalidando el grafo.
+
+Las tres pruebas de objetos identificaron el símbolo `ordline_invoke`,
+unieron los prototipos con sus llamadas y rechazaron un llamador C
+incompatible. De 852 referencias, 217 tienen un destino de navegación y
+635 permanecen sin ubicación comprobable. Se ejecutó aparte la llamada
+real GnuCOBOL → adaptador C → RPG, se cotejaron los bytes de los registros
+y dos páginas de salida. SHA-256 del inventario de esta repetición
+`ca4af4db6284e796a32f2cb98ce2af070b07064fbf74d5e9d29eca380dbd5f3b`.
+
+Se verificaron formato, Clippy estricto, 130 pruebas de herramientas de
+fuentes y 18 del adaptador DSPF. La validación integrada incluye cuatro
+pruebas de resolución de entradas de Cargo. El recorrido de objetos
+se ejecutó en Linux con el SDK privado. G07 requiere su propia evidencia
+de uso de los lenguajes en ambos sistemas instalados.
+
 ## 2026-12-25 UTC · Cobertura reproducible de consola
 
 Cargo 1.101.0 ya no escribió las cinco pruebas de la TUI en `deps/`.
