@@ -1,3 +1,37 @@
+## 2026-12-25 UTC · A05 y A06 sobre dos bases PostgreSQL 19
+
+Se reprodujo el vencimiento durante una respuesta de CALL con el
+servicio optimizado de `a4c18a8dcae2`. Los controles originales y
+los dos cortes de [D11F](../architecture/D11F-concurrency-batch-rc.md)
+se ejecutaron en dos instalaciones temporales. Se comprobó el límite
+efectivo, la causa de CPF0001, el UID, el PID, la presencia de la
+consulta en PostgreSQL, el resultado y la ausencia de procesos
+restantes. El vencimiento de un segundo se produjo con una respuesta
+sin entregar en ambas ejecuciones. La espera nativa de cuatro segundos
+terminó por señal 9 y la espera de SQL de cuatro segundos requirió
+revisión. La escritura confirmada permaneció en 41. Se comprobaron
+la reserva de 64 MiB y la revisión una sola vez. Tras reiniciar el
+servicio se compararon estados y registros de los cinco escenarios.
+
+Pasaron 119 controles con el límite normal y 165 con el límite extendido,
+sin bloqueos. En la segunda instalación, desde la primera confirmación,
+un trabajo completó en 32,991 s y el otro se interrumpió en 31,233 s.
+La cancelación durante SQL tardó 216 ms. El registro conserva la causa
+explícita de ENDJOB. El trabajo que estaba ejecutándose al detener el
+servicio se recuperó como `Interrupted`. Estos ensayos son locales,
+independientes del arranque de las imágenes.
+
+| Evidencia | SHA-256 |
+| --- | --- |
+| Índice de fuentes de la prueba | `3fe14b56416077d2dcd16a45d9cdfbc10a076f4df77cfaba3eac75969df64ca8` |
+| Límite normal | `81cef813ea5fb44c970cd852de49c13128ac9b8a0ebdb59825f7cf42b3883b1f` |
+| Límite extendido | `115e21d1dd1c425741419334f9a17335568392899d6f2d3cbfbaf6125f0bd76e` |
+
+El verificador también identificó siete historiales previos de corte
+nativo con señal 9 y rechazó el resultado de `9c23fb2ae737` sin motivo
+de interrupción. Tres pruebas negativas y positivas se incorporaron
+al control local.
+
 ## 2026-12-25 UTC · Interrupción antes de entregar un resultado de CALL
 
 En la prueba batch de `9c23fb2ae737`, el UPDATE confirmado mantuvo 41

@@ -40,6 +40,12 @@ int main(int argc, char **argv) {
  if (!getenv("L400_RUNTIME_FD") || getenv("L400_RUNTIME_SOCKET") || getuid()==0) return 10;
  printf("BATCHDB-NATIVE uid=%lu pid=%lu\n",(unsigned long)getuid(),(unsigned long)getpid());
  fflush(stdout);
+ if(argc==2 && !strcmp(argv[1],"NATIVE")) {
+   puts("BATCHDB-NATIVE-WAIT");
+   fflush(stdout);
+   sleep(5);
+   return 14;
+ }
  if(command("RUNSQL SQL('UPDATE qgpl.batchdb SET value=41 WHERE id=1')")) return 11;
  if(command("RUNSQL SQL('SELECT pg_sleep(5)')")) return 12;
  if(argc==2 && !strcmp(argv[1],"HOLD")) sleep(5);
@@ -125,6 +131,72 @@ int main(int argc, char **argv) {
             'host_seconds': host_seconds, 'scope': 'native service integration on a disposable host database'}
 
 
+def deadline_settlement(mode, job, log):
+    """Check a persisted outcome against its observed boundary. Never settle a job here."""
+    seconds = {'nativecut': '4', 'deadline': '1', 'sqlcut': '4'}[mode]
+    if job['EFFECTIVE_EXECUTION_SECONDS'] != seconds or job['DATABASE_CONTEXT'] != 'POSTGRESQL':
+        raise ValueError('Missing classified PostgreSQL deadline')
+    status = log.partition('\n')[0]
+    header, _, history = log.rpartition('\nCommand history:\n')
+    identity = f"BATCHDB-NATIVE uid={job['UID']} pid={job['PID']}"
+    if (not job['PID'] or 'BATCHDB-POSTGRES-OK' in log
+            or not history.startswith('1 req=1 depth=0 CALL INTENT\n')
+            or not history.rstrip().endswith(' depth=0 CALL CPF0001')):
+        raise ValueError('Missing original CALL or terminal failure')
+    if mode == 'nativecut' and (header.splitlines().count(identity) != 1
+                               or 'BATCHDB-NATIVE-WAIT' not in header.splitlines()
+                               or 'RUNSQL' in history):
+        raise ValueError('Missing the native-only wait before the deadline')
+    if job['STATE'] == 'Failed':
+        if (mode == 'sqlcut' or job['RESULT'] != 'Signal(9)'
+                or status != 'CPF0001 CALL stopped: elapsed execution deadline exceeded; check committed effects'):
+            raise ValueError('Missing elapsed native kill or unexpected loss of the active RPC')
+        return 'Failed'
+    # A deadline can be observed between RPCs or before the in-flight
+    # response is sent. Only the latter must keep the original reservation.
+    if (mode == 'nativecut' or job['STATE'] != 'Interrupted' or job['RESULT'] != 'Interrupted'
+            or status != ('CPF0001 Private CALL cancelled before result delivery '
+                          '(elapsed execution deadline exceeded). Check committed effects. No replay.')):
+        raise ValueError('Missing deadline at the unacknowledged service boundary')
+    if (header.splitlines().count(identity) != 1 or 'BATCHDB-NATIVE-WAIT' in header
+            or ' depth=1 RUNSQL INTENT' not in history):
+        raise ValueError('Missing private SQL command or original worker')
+    if mode == 'sqlcut' and (history.count(' depth=1 RUNSQL INTENT') != 2
+                             or history.count(' depth=1 RUNSQL CPF0000') != 1
+                             or history.count(' depth=1 RUNSQL CPF0001') != 1):
+        raise ValueError('Expected one successful write and one cancelled SQL wait')
+    return 'Interrupted'
+
+
+def queue_budget(session):
+    table = session.call('WRKOBJ', 'OBJ(QSYS/QBATCH)', 'OBJTYPE(*JOBQ)', structured=True)['tables'][0]
+    queue_id = table['rows'][0][table['columns'].index('ID')]
+    return ['SCOPE(*JOBQ)', 'OBJ(QSYS/QBATCH)', f'OBJID({queue_id})']
+
+
+def verify_sql_cut(monitor, admin, number, row):
+    # Require the real worker's query and committed write before its deadline.
+    limit = time.monotonic() + 10
+    while time.monotonic() < limit:
+        active = row(number)
+        if active['STATE'] == 'Running' and active['PID'] and admin(sql_observation(active)) == '1':
+            result = monitor.call('STRSQL', 'SELECT value FROM qgpl.batchdb WHERE id=1', structured=True)
+            if result['tables'][0]['rows'] == [['41']]:
+                return active
+        if active['STATE'] in ('Completed', 'Failed', 'Interrupted', 'Cancelled'):
+            break
+        time.sleep(.1)
+    raise AssertionError('Missing the live SQL wait or its preceding worker commit')
+
+
+def verify_worker_gone(active, admin):
+    limit = time.monotonic() + 2
+    while admin(worker_count(active)) != '0' or Path('/proc', active['PID']).exists():
+        if time.monotonic() > limit:
+            raise TimeoutError('Cancelled SQL backend or native process remains active')
+        time.sleep(.1)
+
+
 def exercise_lifecycle(session, check, connect, admin, outcomes=None):
     """Existing native DB program under captured bounds and detached submission."""
     def row(number):
@@ -153,25 +225,36 @@ def exercise_lifecycle(session, check, connect, admin, outcomes=None):
     session.call('ROLLBACK')
     check('batch definitions retain their SQL owner and separate inspection from publication',
           current_caller(session), original)
+    session.call('L400CRTCLS', 'CLS(QGPL/SQLCUT)', 'CPUSEC(1)', 'MEMMB(64)', 'TIMEOUT(4)')
+    session.call('L400CRTJOBD', 'JOBD(QGPL/SQLCUTJOB)', 'CLS(QGPL/SQLCUT)', 'CURLIB(QGPL)', 'INLLIBL(QGPL QSYS)')
+    budget_args = queue_budget(session)
     if outcomes is None:
         outcomes = []
-    for mode, expected in [('deadline','Failed'),('disconnect','Completed'),('end','Ended')]:
+    # In addition to the original one-second race, independently require both
+    # outcomes with a native-only worker and an observed, active SQL RPC.
+    for mode in ['nativecut', 'deadline', 'sqlcut', 'disconnect', 'end']:
         # A dedicated observer stays within the unchanged interactive history bound.
         monitor=connect()
         # A one-second budget includes association and native CALL preparation.
         # It promises cancellation, not completion of the first SQL command.
         # Preserve a known committed baseline here; ENDJOB below separately
         # requires observing the worker's own first commit before termination.
-        baseline = '41' if mode == 'deadline' else '0'
+        baseline = '41' if mode in ('nativecut', 'deadline') else '0'
         monitor.call('RUNSQL',f"SQL('UPDATE qgpl.batchdb SET value={baseline} WHERE id=1')")
         submitter=connect()
         args=['CMD(CALL PGM(QGPL/BATCHPG))',f'JOB({mode.upper()})']
-        if mode=='deadline': args.append('JOBD(QGPL/SHORTJOB)')
+        if mode == 'deadline':
+            args.append('JOBD(QGPL/SHORTJOB)')
+        if mode == 'nativecut':
+            args[0] = "CMD(CALL PGM(QGPL/BATCHPG) PARM('NATIVE'))"
+        if mode in ('nativecut', 'sqlcut'):
+            args.append('JOBD(QGPL/SQLCUTJOB)')
         if mode=='end': args[0]="CMD(CALL PGM(QGPL/BATCHPG) PARM('HOLD'))"
         started=time.monotonic()
         number=int(submitter.call('SBMJOB',*args)['message'].split()[1])
         # Every case closes the original submitting session. The job remains durable.
         submitter.close()
+        live = verify_sql_cut(monitor, admin, number, row) if mode == 'sqlcut' else None
         if mode=='end':
             limit = time.monotonic() + 10
             while time.monotonic() < limit:
@@ -229,16 +312,30 @@ def exercise_lifecycle(session, check, connect, admin, outcomes=None):
                  'log':monitor.call('DSPJOBLOG',f'JOB({number})')['message']}
         outcomes.append(outcome)
         print('BATCH_LIFECYCLE_OBSERVATION', repr(outcome), flush=True)
+        if live:
+            outcome['active_sql'] = live
+            check('deadline took effect on the observed SQL worker',
+                  (final['SESSION_ID'], final['PID']), (live['SESSION_ID'], live['PID']))
+        expected = {'disconnect': 'Completed', 'end': 'Ended'}.get(mode)
+        if expected is None:
+            expected = deadline_settlement(mode, final, outcome['log'])
+            outcome['settlement'] = expected
+            verify_worker_gone(final, admin)
         check(f'actual DB batch {mode} terminal state',final['STATE'],expected)
         active=monitor.call('WRKACTJOB',structured=True)['tables'][0]
         check(f'actual DB batch {mode} absent from active jobs',all(r[0]!=str(number) for r in active['rows']))
         check(f'actual DB batch {mode} clears live metrics',final['PROCESS_OBSERVATION']=='NOT_APPLICABLE' and final['CPU_MS'] is None)
-        if mode == 'deadline':
-            check('one-second captured budget ends the native attempt with explicit elapsed deadline',
-                  final['EFFECTIVE_EXECUTION_SECONDS']=='1' and final['RESULT']=='Signal(9)' and
-                  'elapsed execution deadline exceeded' in outcome['log'])
-            check('one-second cancellation preserves the preexisting committed SQL baseline',result_rows,[[baseline]])
-            outcome['worker_first_commit_proved'] = False
+        if mode in ('nativecut', 'deadline', 'sqlcut'):
+            check(f'{mode} preserves the exact committed SQL value', result_rows, [['41']])
+            outcome['worker_first_commit_proved'] = live is not None
+            if expected == 'Interrupted':
+                outcome.update(before_review=final, log_before_review=outcome['log'])
+                outcome['job'] = reconcile_interrupted(monitor, connect, check, final, budget_args, 'BATCHDB-NATIVE')
+                outcome['log'] = monitor.call('DSPJOBLOG', f'JOB({number})')['message']
+                check(f'{mode} retains the interrupted PID exactly once after operator review',
+                      outcome['log'].count(f"pid={final['PID']}") == 1 and 'InterruptedAcknowledged' in outcome['log'])
+                query = monitor.call('STRSQL', 'SELECT value FROM qgpl.batchdb WHERE id=1', structured=True)
+                check(f'{mode} review never repeats a database effect', query['tables'][0]['rows'], result_rows)
         else:
             check(f'actual DB batch {mode} committed effects remain visible',result_rows,[[str(42 if mode=='disconnect' else 41)]])
             outcome['worker_first_commit_proved'] = True
@@ -256,7 +353,7 @@ def verify_lifecycle_recovery(session, check, outcomes):
               session.call('DSPJOBLOG',f'JOB({number})')['message'],outcome['log'])
 
 
-def reconcile_interrupted(observer, connect, check, interrupted, budget_args):
+def reconcile_interrupted(observer, connect, check, interrupted, budget_args, marker='LONGJOB'):
     """The disposable operator must explicitly review the interrupted attempt."""
     number = interrupted['NUMBER']
     target = f'JOB({number})'
@@ -273,7 +370,7 @@ def reconcile_interrupted(observer, connect, check, interrupted, budget_args):
               interrupted['STATE'] == interrupted['RESULT'] == 'Interrupted' and reserved() == '64')
         log = operator.call('DSPJOBLOG', target)['message']
         check('operator sees the original PID before reconciling the cancelled worker',
-              'LONGJOB uid=' in log and f"pid={interrupted['PID']}" in log)
+              f'{marker} uid=' in log and f"pid={interrupted['PID']}" in log)
         operator.call('RCVJOB', target, succeeds=False)
         observer.call('RCVJOB', target, 'CONFIRM(*YES)', succeeds=False)
         check('missing confirmation and SQL-bound recovery leave the interruption pending',
@@ -340,9 +437,7 @@ int main(int argc,char **argv) {
     # Classified long jobs now participate in the existing declared-AS admission budget.
     session.call('L400CRTCLS','CLS(QGPL/LONGCLS)','CPUSEC(1)','MEMMB(64)','TIMEOUT(45)')
     session.call('L400CRTJOBD','JOBD(QGPL/LONGDESC)','CLS(QGPL/LONGCLS)','CURLIB(QGPL)','INLLIBL(QGPL QSYS)')
-    objects=session.call('WRKOBJ','OBJ(QSYS/QBATCH)','OBJTYPE(*JOBQ)',structured=True)['tables'][0]
-    queue_id=objects['rows'][0][objects['columns'].index('ID')]
-    budget_args=['SCOPE(*JOBQ)','OBJ(QSYS/QBATCH)',f'OBJID({queue_id})']
+    budget_args = queue_budget(session)
     from installed_jobs_probe import current_caller
     original = current_caller(session)
     session.call('STRCMTCTL')
@@ -398,11 +493,7 @@ int main(int argc,char **argv) {
             final=wait(observer,number,['Interrupted'])
             cancelled=time.monotonic()-started
             check('ENDJOB interrupts native batch and its actual SQL wait promptly',cancelled<2.5)
-            limit=time.monotonic()+2
-            while admin(worker_count(active)) != '0' or Path('/proc', active['PID']).exists():
-                if time.monotonic() > limit:
-                    raise TimeoutError('Cancelled SQL backend or native process remains active')
-                time.sleep(.1)
+            verify_worker_gone(active, admin)
             check('actual long batch SQL backend and worker have exited',
                   final['SESSION_ID'] == active['SESSION_ID'] and final['PID'] == active['PID'])
         else:
@@ -425,6 +516,10 @@ int main(int argc,char **argv) {
         outcomes.append(record)
         if mode == 'CANCELSQL':
             record.update(before_review=final, log_before_review=record['log'])
+            check('operator cancellation is distinct from an elapsed SQL deadline',
+                  record['log'].partition('\n')[0],
+                  'CPF0001 Private CALL cancelled before result delivery '
+                  '(explicit cancellation requested). Check committed effects. No replay.')
             record['job'] = reconcile_interrupted(observer, connect, check, final, budget_args)
             record['log'] = observer.call('DSPJOBLOG', f'JOB({number})')['message']
             check('operator review retains the original native output exactly once',

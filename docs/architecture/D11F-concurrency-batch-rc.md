@@ -113,3 +113,28 @@ Franja pesada liberada al terminar los recorridos nativos; el cierre conserva
 bundle verificable, candidato SDK/manifiestos y evidencia anterior. Publicación
 únicamente ordinaria en WIP/PR17 draft/develop después de revisar tips/PR/worktrees/
 workflows actuales; no merge, force, ramas permanentes, tags, despliegue o CI nuevo.
+
+## Revisión del 25 de diciembre de 2026 · Plazo durante una llamada privada
+
+El mismo plazo corto puede vencer antes de que el programa emita
+otra solicitud, o mientras el servicio prepara una respuesta. La
+prueba de `scripts/test/runtime_batch_database_probe.py` comprueba
+el motivo de CPF0001, el identificador del trabajo, la salida y el
+historial de comandos. Se conservan tres escenarios separados.
+
+| Escenario | Plazo | Prueba que debe quedar |
+| --- | ---: | --- |
+| `deadline` | 1 s | Se conserva el valor inicial 41. Se identifica la terminación por señal 9 o la interrupción de una solicitud SQL sin entregar. Esta observación por sí sola no demuestra una escritura del programa. |
+| `nativecut` | 4 s | Se observa la espera nativa en la salida del UID y PID originales. No hay solicitudes SQL del programa. El resultado debe ser `Failed` y `Signal(9)`. |
+| `sqlcut` | 4 s | Desde cero, otro trabajo ve el cambio a 41 y PostgreSQL confirma la espera del rol específico del trabajo. Se reconoce un UPDATE confirmado y una segunda sentencia cancelada. El estado y resultado deben ser `Interrupted`. |
+
+En todos se verifica que ya no están el proceso nativo ni la conexión
+del trabajo. Si quedó una respuesta sin entregar, el operador comprueba
+primero el estado, los efectos y la reserva de 64 MiB. La prueba exige
+rechazo sin confirmación y desde una sesión con conexión SQL. Después
+de `RCVJOB CONFIRM(*YES)`, el estado se mantiene y sólo cambia el resultado
+a `InterruptedAcknowledged`. La reserva se libera. El mismo intento no se
+puede confirmar de nuevo. Se cotejan otra vez los datos y, al reiniciar el
+servicio, el historial y el log completos. El operador de la prueba actúa
+sobre una base desechable. La recuperación de un caso real requiere una
+decisión sobre sus efectos antes de confirmar.

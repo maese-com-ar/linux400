@@ -1,3 +1,16 @@
+## 2026-12-25 UTC · Clasificación batch con PostgreSQL 19
+
+Se cotejaron con Git los informes de las 11:27 y 11:33 UTC. SHA-256
+`38879283ac14ca1a98660b48ae5d812ba150ae899d97feb917e62b1ddfa7bdd8`
+y `ce63be39362b21c9b1421cdf3b8612933a313b21f879ff1110e8b2c8d9856d06`.
+Las 61 entradas incluyen los 13 locks y los insumos del SDK y de los
+medios. Sin actualizaciones compatibles. Continúan las mismas 29
+versiones transitivas limitadas en 81 resoluciones. Se comprobó la
+imagen privada de PostgreSQL 19.0 sobre Alpine para las pruebas
+locales del servicio. Rust estable 1.101.0. SHA-256 del índice del
+SDK de `a4c18a8dcae2`
+`49a8fd473af5bed34895e2edaea9d8b91d04d091e66cd9672d758ffbcfa3ae2d`.
+
 ## 2026-12-25 UTC · CALL privado y plazos de batch
 
 Auditoría de las 11:19 UTC. SHA-256
