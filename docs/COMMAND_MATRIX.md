@@ -1,5 +1,32 @@
 # Linux/400 command matrix
 
+## Cómo leer el catálogo
+
+En el sistema instalado, usá la [guía por rol](cheetsheet.md) y consultá la
+definición activa con `DSPCMD CMD(WRKUSRJOB)`. Para buscar por prefijo usá
+`WRKCMD CMD(WRK*)`. La ayuda y F4 comparten con el servicio los
+[parámetros de los trabajos](architecture/D08C-runtime-job-metadata.md).
+
+El número **116** identifica la versión del esquema. El arreglo compilado
+[`COMMAND_METADATA`](../libl400/src/cmd.rs) contiene 190 nombres distintos.
+Estos son los niveles declarados por `linux400_level()` en `0be8d35fa85e`.
+
+| Nivel | Definiciones | Cómo interpretarlo |
+| --- | ---: | --- |
+| L1 | 5 | GO, SIGNOFF, STRPDM, STRSEU y PWRDWNSYS tienen funciones de terminal. Las rutas directas pueden rechazarlas. |
+| L2 | 157 | Implementación parcial. Comprobar los parámetros y el ámbito del servicio. |
+| L3 | 28 | Ruta operativa en su alcance documentado. Comprobar autoridad y contexto. |
+
+Para el trabajo autenticado, el servicio ajusta nueve definiciones.
+Son L400DSPSESSIONLOG, WRKSYSSTS, WRKACTJOB, WRKJOB, WRKJOBQ,
+HLDJOB, RLSJOB, ENDJOB y SBMJOB. Los
+[metadatos de ejecución](../libl400/src/cmd/runtime_jobs.rs) y los del
+catálogo base conservan el mismo nombre. Los permisos pueden limitar las
+filas de una sesión. Las opciones de menú y de rescate, como la consulta
+de mantenimiento o la recuperación del disco, tienen recorridos propios.
+La [matriz de verificación](plan/verification_matrix.md) identifica las
+pruebas necesarias para la aceptación de cada función.
+
 ## Servicio instalado · catálogo 116
 
 El catálogo 116 admite bibliotecas de datos con archivos, áreas y colas.
@@ -84,6 +111,13 @@ D05AB/metadata48: RCVDTAQ admite EQ/NE/LT/LE/GT/GE con menor clave binaria calif
 Metadata49/D05AC: DSPDTAQ estructurado acepta seis operadores y filas con clave real para relacionales; TUI F8/Tab conserva umbral, confirma primera actual y valida recibo. Matriz cloud parcial, G05 completo abierto.
 
 Metadata50/D05AD: vistas de jobs incluyen observación de proceso verificada por PID/boot/start, CPU acumulada y RSS estimado; TUI conserva comando activo/histórico. No recursos agregados ni aceptación full.
+
+## Inventario histórico de las rutas directas
+
+La tabla siguiente conserva la clasificación de las rutas de desarrollo
+y las referencias de la fase inicial. Para confirmar la disponibilidad en
+la terminal instalada consultá las secciones anteriores y la
+[guía de operación](OPERACION.md).
 
 Fuente: `libl400/src/cmd.rs`, `libl400/src/bin/l400cmd.rs`, `libl400/src/ffi_commands.rs`, TUI y scripts de test; continuaciones verificadas en `docs/plan/resume.md` hasta2026-10-18.
 

@@ -1,3 +1,30 @@
+## 2026-12-25 UTC · Guía de comandos y copia del índice de Alpine
+
+La consulta de las 19:38 UTC detectó un nuevo índice x86_64 de
+`community` en Alpine 3.25. Se conservó el caché de las ISO de
+`0be8d35fa85e` y se actualizó una copia para el siguiente trabajo.
+El índice de `main` se mantuvo. El de `community` pasó a
+`73cc800aa68f9a3a0ed4ed2766be7d90a5c19dbd2acf5e2fbd33151767e01f1d`.
+
+Se compararon entradas completas de los dos índices y los SHA-256 de
+los archivos de ambos cachés. Cambiaron 14 nombres de las familias
+`librime` y `mpd`. Los 187 paquetes de `main` y los cinco de
+`community` en el caché mantuvieron versiones y contenido. El constructor
+aislado aceptó los dos índices sin red y `apk verify` verificó age, cpio,
+gnucobol, libcob4 y shadow. Índice local de esta comparación
+`145396fcf0c74973f261d02efbdd4a5009a842610bd1d3d26bbd15511d8c49f9`.
+
+La repetición con el nuevo índice, iniciada a las 19:39 UTC, dio
+`24330953c936bd06ad9e3d144ceb8b1b709a0c28f5db9dee66a47d2846078292`.
+Se comprobaron 61 entradas, 23 manifiestos y 13 locks. El cambio frente
+a las 17:54 UTC se limita a los horarios y a `alpine.community`.
+Las 31 dependencias directas siguen vigentes. Persisten las
+[29 versiones restringidas por terceros](#restricciones-transitivas)
+con 81 rechazos de Cargo. Para verificar las ISO anteriores, usar el
+informe que incluye el índice con el que se construyeron.
+
+<a id="insumos-0be8d35f"></a>
+
 ## 2026-12-25 UTC · Identidad de los sistemas de archivos
 
 La consulta de las 17:54 UTC produjo

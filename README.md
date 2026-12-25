@@ -37,8 +37,8 @@ El programa eBPF requiere su toolchain específica. No se incluye en la construc
 | [Estado del producto](docs/PROJECT.md) | Alcance implementado y requisitos abiertos. |
 | [Plan](docs/plan/implementation_plan.md) | Fases, requisitos y aceptación. |
 | [Base de implementación](docs/plan/baseline.md) | Evidencia técnica y limitaciones. |
-| [Matriz de comandos](docs/COMMAND_MATRIX.md) | Disponibilidad de comandos y parámetros. |
-| [Guía de comandos](docs/cheetsheet.md) | Referencia por función. |
+| [Guía por rol](docs/cheetsheet.md) | Comandos de consola, desarrollo, pedidos y recuperación. |
+| [Matriz de comandos](docs/COMMAND_MATRIX.md) | Definiciones del servicio instalado y rutas directas de desarrollo. |
 | [Construcción y pruebas](scripts/README.md) | Artefactos, validación e instalación. |
 | [Operación](docs/OPERACION.md) | Turno, perfiles, servicios y apagado. |
 | [Recuperación](docs/BACKUP_RESTORE.md) | Objetos, disco completo y actualización. |

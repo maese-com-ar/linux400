@@ -1,317 +1,127 @@
-# Linux/400 Cheatsheet de Comandos por Rol
+# Guía de comandos por rol
 
-Referencia rapida de comandos estilo AS/400 para operar, administrar y programar en Linux/400. Los comandos implementados pueden ejecutarse desde la linea de comandos de la TUI, como binarios/symlinks en `PATH`, o con `l400cmd <CMD> [parametros]`.
+Usá la línea de comandos de la consola instalada o una
+[terminal SSH registrada](architecture/ssh-terminal-entry.md). Los ejemplos
+suponen objetos de prueba y autoridad suficiente. Sustituí nombres y números
+por los que acabás de verificar. En la barra superior comprobá el perfil
+efectivo, la biblioteca y el trabajo.
 
-Formas de parametros aceptadas por el dispatcher actual:
-
-```bash
-CRTLIB QGPL
-CRTLIB LIB(QGPL)
-CRTLIB LIB=QGPL
-```
-
-## Estado
-
-| Estado | Significado |
+| Para empezar | Acción |
 | --- | --- |
-| Implementado | Existe en `l400cmd`, TUI o script actual. |
-| Parcial | Existe, pero todavia cubre un subconjunto de AS/400. |
-| Script | Existe como herramienta Linux/400 fuera del dispatcher de comandos. |
-| Objetivo V1 | Debe agregarse para la operacion basica de Version 1. |
-| Objetivo V2 | Debe agregarse para programacion ampliada, RPG o SQL avanzado. |
+| Ver el menú principal y el contexto | `GO MAIN` y `SESSION` |
+| Buscar las órdenes accesibles que empiezan con WRK | `WRKCMD CMD(WRK*)` |
+| Leer los parámetros y la autoridad de una orden | `DSPCMD CMD(WRKUSRJOB)` |
+| Pedir ayuda o completar parámetros | F1 en la vista. F4 en la línea de comandos. |
+| Actualizar, cancelar o salir | F5 en vistas actualizables. F12 vuelve o cancela. F3 sale de la función según el pie de pantalla. |
+| Terminar el trabajo interactivo | `SIGNOFF` |
 
-## Teclas TUI frecuentes
+El [catálogo 116](COMMAND_MATRIX.md) describe definiciones y parámetros.
+Cada ejecución vuelve a comprobar la sesión y los permisos. Algunas acciones
+requieren una pantalla de confirmación o la consola local. La variante
+directa de desarrollo `l400cmd` puede tener otro alcance.
 
-```text
-F3=Exit/Save
-F4=Prompt/Command line
-F5=Refresh/Clear
-F6=Create
-F12=Cancel
-Enter=Select/Run
-```
+## Operación
 
-En la linea de comandos, `F4` abre prompt por campos; `Tab`/`Shift-Tab` cambia parametro y `Enter` ejecuta.
+| Tarea | Comandos y controles |
+| --- | --- |
+| Abrir el turno | `WRKSYSSTS`, `L400OPS OP(STATUS)`, `WRKSYSVAL` y `WRKPTF`. Revisá perfil, hora, espacio libre, procesos y nivel del último IPL. |
+| Localizar un trabajo | `WRKACTJOB` y `WRKUSRJOB USER(*CURRENT)`. Opción 8 o `WRKJOB JOB(77)` para el detalle. |
+| Leer el historial | F11 hasta **Log**. Para continuar en la línea de comandos, usá el valor de FROM recibido, por ejemplo `DSPJOBLOG JOB(77) FROM(1025) MAXENT(128)`. |
+| Ver colas y subsistemas | `WRKJOBQ JOBQ(QBATCH)` y `L400WRKSBS`. La cola retenida impide nuevos despachos. |
+| Revisar mensajes | `DSPMSG MSGQ(QSYS/QSYSOPR)`. Identificá el trabajo emisor y la consulta pendiente antes de responder. |
+| Revisar salidas | `WRKSPLF JOB(77)` para las salidas asociadas. `WRKWTR` para los escritores. Comprobá propiedad, entrega y retención antes de mover o exportar una salida. |
 
-## Rol: operador
+Para retener y liberar un trabajo usá `HLDJOB JOB(77)` y `RLSJOB JOB(77)`.
+Las órdenes `HLDJOBQ JOBQ(QBATCH)` y `RLSJOBQ JOBQ(QBATCH)` afectan a la cola.
+Con `CHGJOB JOB(77) JOBPTY(10)` cambiás la prioridad del trabajo indicado.
+Revisá el estado tras cada cambio.
 
-El operador mantiene el sistema en marcha: revisa salud, sesiones, jobs, colas, spool, logs, backups basicos y apagado controlado.
+**Si figura Interrupted**, conservá el número y comprobá datos, log,
+mensajes y spool antes de decidir. Una cancelación puede coincidir con una
+confirmación de SQL. `RCVJOB` reconoce la revisión del incidente y libera
+la reserva. La confirmación mantiene el estado `Interrupted`. Seguí el
+[procedimiento de conciliación](OPERACION.md#consultar-un-trabajo-interrumpido)
+antes de volver a enviar un trabajo.
 
-### Sesion y navegacion
+## Seguridad y administración
 
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `GO` | Implementado | Abre un menu por nombre. | `GO MAIN` |
-| `SIGNOFF` | Implementado | Cierra la sesion actual. | `SIGNOFF` |
-| `HELP` | Parcial | Muestra ayuda basica en la linea de comandos de la TUI. | `HELP` |
-| `CALL` | Implementado | Ejecuta un programa catalogado resolviendo `CURLIB` y `LIBLIST`. | `CALL PGM(QGPL/MYPGM)` |
+1. En la consola local de QSECOFR abrí `WRKUSRPRF`. F6 inicia el alta,
+   Enter permite revisar y F10 confirma. Si ves `PENDING`, recuperá el
+   [alta original](OPERACION.md#dar-de-alta-un-operador). El acceso SSH
+   requiere además el registro de la clave.
+2. Consultá `WRKUSRPRF USRPRF(OPER01)`. Verificá UID y estado.
+   F11 abre las [autoridades especiales](OPERACION.md#autoridades-especiales).
+   Se reemplaza la asignación completa al confirmar.
+3. Para revisar el acceso a un área existente usá
+   `DSPOBJAUT OBJ(QGPL/ZONA) OBJTYPE(*DTAARA)`.
+   Si se administra por lista, revisá también `DSPAUTL AUTL(VENTAS)`.
+   Aplicá el [procedimiento de permisos](OPERACION.md#administrar-permisos-compartidos)
+   y comprobá el resultado con el operador afectado, incluso en su sesión abierta.
+4. Con `DSPAUD SCOPE(*CATALOG) USER(*CURRENT) LIMIT(20)` consultá los
+   [cambios de catálogo completados](architecture/D08D-authenticated-catalog-history.md).
+   Para el diario de un archivo de PostgreSQL con autoridad `*ALL`, usá
+   `L400DSPJRN FILE(ORDAPP/ORDHDR) FROMSEQ(1) MAXENT(128)`.
 
-### Salud del sistema
+Consultá `DSPPOLICY SCOPE(*RUNTIME)` para el estado de la protección.
+Si esperabas full y el perfil efectivo difiere, detené la puesta en servicio.
+Para cambios de [valores](OPERACION.md#cambiar-valores) o de
+[red](OPERACION.md#control-de-servicios-y-red) verificá la revisión actual
+y los permisos de la consola antes de confirmar.
 
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `WRKSYSSTS` | Implementado | Muestra carga, memoria, uptime y resumen de trabajos. | `WRKSYSSTS` |
-| `WRKSYSVAL` | Implementado | Muestra valores de sistema relevantes para Linux/400. | `WRKSYSVAL` |
-| `DSPLOG` | Implementado | Muestra mensajes recientes del sistema o QHST equivalente. | `DSPLOG` |
-| `DSPAUD` | Implementado | Muestra eventos de auditoria recientes. | `DSPAUD` |
-| `DSPPOLICY` | Implementado | Muestra modo de politica runtime/eBPF. | `DSPPOLICY` |
-| `PWRDWNSYS` | Implementado | Apaga o reinicia con confirmacion y autoridad. | `PWRDWNSYS OPTION(*RESTART) CONFIRM(*YES)` |
-| `WRKCFGSTS` | Objetivo V1 | Trabaja con estado de dispositivos/servicios configurados. | `WRKCFGSTS CFGTYPE(*DEV)` |
-| `DSPMSG` | Objetivo V1 | Muestra mensajes de una cola de mensajes. | `DSPMSG MSGQ(QSYSOPR)` |
-| `SNDMSG` | Objetivo V1 | Envia mensaje a usuario o cola. | `SNDMSG MSG('Backup listo') TOUSR(QSYSOPR)` |
+## Programación
 
-### Jobs, colas y subsistemas
+| Paso | Acción |
+| --- | --- |
+| Ubicar objetos | `DSPLIBL` para el orden de búsqueda. `WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)` para buscar por nombre y tipo. |
+| Editar | Abrí `STRPDM`, elegí el archivo de fuentes en PDM y usá F6 para crear un miembro u opción 2 para editar en SEU. |
+| Depurar el cálculo | F22 abre la vista local. En CL, C y COBOL, F9 pone una parada, F5 continúa y F6 avanza una instrucción. En RPG elegí el formato. F12 vuelve al editor. |
+| Compilar | F14 guarda y pide la compilación. F15 va al siguiente diagnóstico. Revisá el listado en `WRKSPLF`. En miembros SQL, F14 prepara la ejecución y F10 la confirma. |
+| Ejecutar | Para un programa compilado, opción 16 o `CALL PGM(QGPL/HELLO)`. Consultá el enlace con `DSPPGM PGM(QGPL/BOUND) DETAIL(*BINDING)`. |
+| Enviar a batch | Con un programa de prueba preparado, `SBMJOB CMD(CALL PGM(QGPL/MYPGM)) JOB(MYJOB)`. Guardá el número recibido. |
+| Examinar archivos | `DSPFD FILE(ORDAPP/ORDHDR)`, `DSPFFD FILE(ORDAPP/ORDHDR)` y `DSPDBR FILE(ORDAPP/ORDHDR)` para definición, campos y dependencias. |
+| Consultar datos | `DSPPFM FILE(ORDAPP/ORDHDR)` y `STRSQL`. Revisá la transacción antes de confirmar, revertir o publicar cambios de fuentes. |
 
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `WRKACTJOB` | Implementado | Lista trabajos activos o registrados. | `WRKACTJOB SBS(QBATCH) STATUS(ACTIVE)` |
-| `WRKJOB` | Implementado | Muestra detalle de un trabajo. | `WRKJOB JOB(MYJOB)` |
-| `WRKJOBQ` | Implementado | Lista trabajos retenidos o en cola. | `WRKJOBQ JOBQ(QBATCH)` |
-| `SBMJOB` | Implementado | Envia un comando a batch. | `SBMJOB CMD(WRKSYSSTS) JOB(MYSTS) JOBQ(QBATCH)` |
-| `HLDJOB` | Implementado | Retiene un trabajo. | `HLDJOB JOB(MYJOB)` |
-| `RLSJOB` | Implementado | Libera un trabajo retenido. | `RLSJOB JOB(MYJOB)` |
-| `ENDJOB` | Implementado | Finaliza un trabajo con confirmacion. | `ENDJOB PID(1234) CONFIRM(*YES)` |
-| `WRKSBS` | Objetivo V1 | Lista y trabaja con subsistemas. | `WRKSBS` |
-| `STRSBS` | Objetivo V1 | Inicia un subsistema. | `STRSBS SBSD(QINTER)` |
-| `ENDSBS` | Objetivo V1 | Finaliza un subsistema. | `ENDSBS SBS(QBATCH) OPTION(*CNTRLD)` |
-| `HLDJOBQ` | Objetivo V1 | Retiene una cola de trabajos. | `HLDJOBQ JOBQ(QBATCH)` |
-| `RLSJOBQ` | Objetivo V1 | Libera una cola de trabajos. | `RLSJOBQ JOBQ(QBATCH)` |
+La [depuración desde SEU](OPERACION.md#probar-un-cálculo-desde-el-editor)
+ejecuta un cálculo local sobre el texto actual. La llamada del programa
+catalogado usa el trabajo autenticado. Consultá los
+[límites por lenguaje](architecture/D07FJ-scalar-debugger.md) y el
+[recorrido de fuentes y resultados SQL](CONSOLE.md#desarrollo-desde-una-sesión-instalada).
 
-Subsistemas base:
+## Aplicación de pedidos
 
-```text
-QINTER  Sesiones interactivas/TUI
-QBATCH  Trabajos batch
-```
+En una instalación de prueba y con la biblioteca disponible para su
+creación, QSECOFR puede instalar la muestra desde `GO ORDAPP`,
+opción 9 y F10. Si ya existe, revisá su estado antes de actuar.
+La [guía de ORDAPP](../examples/order_entry/README.md#uso-desde-la-terminal-instalada)
+indica los permisos por perfil y la secuencia de cierre.
 
-### Spool y output queues
+1. Con datos iniciales y un identificador libre, elegí la opción 1.
+   Ingresá `RCP01`, Tab, `C1`, Tab. Bajá a `TAPE` y pedí siete unidades.
+2. Enter muestra el detalle. Verificá 0,10 por unidad y 0,70 de total.
+   F12 permite cancelar. Para confirmar usá `Y` y Enter.
+3. Si se corta la sesión, verificá cabecera, líneas, movimientos y stock
+   antes de repetir. Si cambió el precio, volvé a revisar el pedido.
 
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `WRKSPLF` | Implementado | Lista spool files. | `WRKSPLF SELECT(*CURRENT)` |
-| `DSPSPLF` | Implementado | Muestra un spool file. | `DSPSPLF FILE(QPRINT)` |
-| `CHGSPLFA` | Implementado | Cambia atributos basicos de spool. | `CHGSPLFA FILE(QPRINT) STATUS(*HELD)` |
-| `DLTSPLF` | Implementado | Elimina un spool file con confirmacion. | `DLTSPLF FILE(QPRINT) CONFIRM(*YES)` |
-| `WRKOUTQ` | Implementado | Lista output queues. | `WRKOUTQ OUTQ(QPRINT)` |
-| `CRTOUTQ` | Implementado | Crea una output queue `*OUTQ`. | `CRTOUTQ OUTQ(QGPL/QPRINT)` |
-| `DLTOUTQ` | Implementado | Elimina una output queue. | `DLTOUTQ OUTQ(QGPL/QPRINT) CONFIRM(*YES)` |
-| `HLDSPLF` | Objetivo V1 | Retiene un spool file. | `HLDSPLF FILE(QPRINT)` |
-| `RLSSPLF` | Objetivo V1 | Libera un spool file. | `RLSSPLF FILE(QPRINT)` |
-| `HLDOUTQ` | Objetivo V1 | Retiene una output queue. | `HLDOUTQ OUTQ(QGPL/QPRINT)` |
-| `RLSOUTQ` | Objetivo V1 | Libera una output queue. | `RLSOUTQ OUTQ(QGPL/QPRINT)` |
-| `STRPRTWTR` | Objetivo V1 | Inicia writer/exportador de salida. | `STRPRTWTR OUTQ(QGPL/QPRINT)` |
-| `ENDWTR` | Objetivo V1 | Finaliza writer/exportador. | `ENDWTR WTR(QPRINT)` |
+## Copias, rescate y soporte
 
-### Backup, restore y mantenimiento
+| Alcance | Procedimiento |
+| --- | --- |
+| Objeto | Con la transacción propia cerrada y los permisos necesarios, `SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1)`. Guardá la huella aparte. Verificá con `DSPSAVF` antes de considerar `RSTOBJ`. |
+| Biblioteca de datos | `SAVLIB LIB(SAVDATA) SAVF(WEEK1)` para PF, LF, áreas y colas. Detené productores y consumidores de las colas. `RSTLIB` exige la biblioteca original vacía y las autoridades correspondientes. |
+| Disco completo | En **Linux/400 Rescue**, opción 4, usá `SAVSYS` en frío y `VERIFICAR`. Separá la copia cifrada, la identidad y la huella. `RSTSYS` requiere un disco nuevo a cero, del mismo tamaño y sector, con el original desconectado. |
+| Mantenimiento | Consultá `WRKPTF`. Para aplicar o retirar una PTF firmada seguí el flujo de rescate. Para cambiar de versión conservá el disco de origen hasta verificar el retorno. |
+| Soporte | En la consola de QSECOFR, `GO PROBLEM`, opción 6, o `L400OPS OP(SUPPORT)`. Revisá el diagnóstico antes de compartirlo. |
+| Apagado | Coordiná el cierre, revisá trabajos y mensajes. En la consola local de QSECOFR usá `PWRDWNSYS` y verificá el destino. Enter confirma y F12 cancela. |
 
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `l400-upgrade-check` | Script | Valida metadata, xattrs, persistencia y backup recomendado. | `l400-upgrade-check` |
-| `l400-migrate` | Script | Aplica migraciones versionadas de `/l400`. | `l400-migrate` |
-| `l400-support-report` | Script | Reporta plataforma, loader, BPF, cgroups y xattrs. | `l400-support-report --write` |
-| `SAVSYS` | Objetivo V1 | Respalda el sistema Linux/400 completo. | `SAVSYS DEV('/backup/l400.tar')` |
-| `SAVLIB` | Objetivo V1 | Respalda una biblioteca. | `SAVLIB LIB(QGPL) DEV('/backup/qgpl.tar')` |
-| `SAVOBJ` | Objetivo V1 | Respalda objetos seleccionados. | `SAVOBJ OBJ(MYFILE) LIB(QGPL) DEV('/backup/obj.tar')` |
-| `RSTSYS` | Objetivo V1 | Restaura un backup de sistema. | `RSTSYS DEV('/backup/l400.tar')` |
-| `RSTLIB` | Objetivo V1 | Restaura una biblioteca. | `RSTLIB LIB(QGPL) DEV('/backup/qgpl.tar')` |
-| `RSTOBJ` | Objetivo V1 | Restaura objetos seleccionados. | `RSTOBJ OBJ(MYFILE) LIB(QGPL) DEV('/backup/obj.tar')` |
-| `DSPPTF` | Objetivo V1 | Lista PTFs aplicados o pendientes. | `DSPPTF` |
-| `APYPTF` | Objetivo V1 | Aplica, verifica o revierte un PTF. | `APYPTF LICPGM(L400) SELECT(L4000001) OPTION(*APPLY)` |
+Consultá los [requisitos de copia y restauración](BACKUP_RESTORE.md),
+el [procedimiento de PTF](PTF_FORMAT.md#operación-en-el-sistema-instalado)
+y la [actualización reversible](architecture/D13G-upgrade.md) antes de
+intervenir. Una copia de archivos con `rsync` deja sin comprobar la
+consistencia de la base, el catálogo y el arranque en otro disco.
 
-Flujo actual recomendado antes de upgrades:
+## Referencia de desarrollo
 
-```bash
-l400-upgrade-check
-rsync -aX /l400/ /backup/l400/
-l400-migrate
-```
-
-## Rol: administrador
-
-El administrador define usuarios, seguridad, objetos base, bibliotecas, valores de sistema, comandos catalogados y politica de plataforma.
-
-### Usuarios y perfiles
-
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `WRKUSRPRF` | Parcial | Lista, muestra, crea o desactiva perfiles Linux/400. | `WRKUSRPRF USRPRF(TESTUSR) ACTION(*CREATE)` |
-| `CRTUSRPRF` | Objetivo V1 | Crea un perfil de usuario. | `CRTUSRPRF USRPRF(QPGMR)` |
-| `CHGUSRPRF` | Objetivo V1 | Cambia atributos de un perfil. | `CHGUSRPRF USRPRF(QPGMR) STATUS(*DISABLED)` |
-| `DLTUSRPRF` | Objetivo V1 | Elimina un perfil. | `DLTUSRPRF USRPRF(TESTUSR)` |
-| `DSPUSRPRF` | Objetivo V1 | Muestra detalle de un perfil. | `DSPUSRPRF USRPRF(QSECOFR)` |
-| `CHGPWD` | Objetivo V1 | Cambia password de perfil. | `CHGPWD USRPRF(QPGMR)` |
-| `WRKUSRJOB` | Objetivo V1 | Lista trabajos de un usuario. | `WRKUSRJOB USER(QPGMR)` |
-
-### Autorizaciones y auditoria
-
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `DSPOBJAUT` | Implementado | Muestra autorizaciones de un objeto. | `DSPOBJAUT OBJ(QGPL/MYPGM) OBJTYPE(*PGM)` |
-| `CHKOBJAUT` | Implementado | Verifica autorizacion efectiva. | `CHKOBJAUT OBJ(QGPL/MYPGM) USER(QPGMR) AUT(*USE)` |
-| `GRTOBJAUT` | Implementado | Otorga autorizacion sobre un objeto. | `GRTOBJAUT OBJ(QGPL/MYPGM) USER(QPGMR) AUT(*USE)` |
-| `RVKOBJAUT` | Implementado | Revoca autorizacion sobre un objeto. | `RVKOBJAUT OBJ(QGPL/MYPGM) USER(QPGMR)` |
-| `CHKOBJINT` | Implementado | Verifica metadata e integridad basica de objeto. | `CHKOBJINT OBJ(QGPL/MYFILE)` |
-| `DSPAUD` | Implementado | Muestra auditoria runtime. | `DSPAUD` |
-| `DSPPOLICY` | Implementado | Muestra politica runtime/eBPF. | `DSPPOLICY` |
-| `CHGOWN` | Objetivo V1 | Cambia owner logico de un objeto. | `CHGOWN OBJ(QGPL/MYFILE) OWNER(QPGMR)` |
-| `WRKOBJOWN` | Objetivo V1 | Lista objetos por propietario. | `WRKOBJOWN USER(QSECOFR)` |
-| `CHGAUD` | Objetivo V1 | Cambia atributos de auditoria. | `CHGAUD OBJ(QGPL/MYPGM) AUDLVL(*CHANGE)` |
-
-Autoridades comunes:
-
-```text
-*USE
-*CHANGE
-*ALL
-*EXCLUDE
-```
-
-### Bibliotecas, objetos y comandos
-
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `CRTLIB` | Implementado | Crea una biblioteca `*LIB`. | `CRTLIB LIB(MYLIB)` |
-| `DLTLIB` | Implementado | Elimina una biblioteca. | `DLTLIB LIB(MYLIB)` |
-| `ADDLIBLE` | Implementado | Agrega biblioteca a la library list. | `ADDLIBLE LIB(QGPL)` |
-| `CHGCURLIB` | Implementado | Cambia la biblioteca actual. | `CHGCURLIB CURLIB(QGPL)` |
-| `WRKOBJ` | Implementado | Lista objetos por nombre, biblioteca o tipo. | `WRKOBJ OBJ(QSYS/*ALL) OBJTYPE(*PGM)` |
-| `DSPOBJD` | Implementado | Muestra descripcion y metadata de objeto. | `DSPOBJD OBJ(QGPL/MYPGM) OBJTYPE(*PGM)` |
-| `CPYOBJ` | Implementado | Copia objeto preservando metadata. | `CPYOBJ OBJ(QGPL/A) TOOBJ(QGPL/B)` |
-| `DLTOBJ` | Implementado | Elimina un objeto catalogado. | `DLTOBJ OBJ(QGPL/OLDPGM) OBJTYPE(*PGM) CONFIRM(*YES)` |
-| `RNMOBJ` | Implementado | Renombra un objeto. | `RNMOBJ OBJ(OLDPGM) NEWNAME(NEWPGM)` |
-| `CHGOBJD` | Implementado | Cambia texto o atributos de objeto. | `CHGOBJD OBJ(QGPL/MYPGM) TEXT('Demo')` |
-| `DSPCMD` | Implementado | Muestra metadata de un comando. | `DSPCMD CMD(WRKOBJ)` |
-| `WRKCMD` | Implementado | Lista comandos catalogados por nombre/estado/autoridad. | `WRKCMD CMD(WRK*)` |
-| `CRTCMD` | Parcial | Cataloga un comando `*CMD`. | `CRTCMD CMD(QSYS/MYCMD) TEXT('Demo')` |
-| `WRKLIB` | Objetivo V1 | Lista y trabaja con bibliotecas. | `WRKLIB LIB(Q*)` |
-| `DSPLIB` | Objetivo V1 | Muestra informacion de biblioteca. | `DSPLIB LIB(QGPL)` |
-| `DSPLIBL` | Objetivo V1 | Muestra library list actual. | `DSPLIBL` |
-| `RMVLIBLE` | Objetivo V1 | Quita biblioteca de la library list. | `RMVLIBLE LIB(QGPL)` |
-| `CRTDUPOBJ` | Objetivo V1 | Duplica un objeto con semantica AS/400. | `CRTDUPOBJ OBJ(A) FROMLIB(QGPL) OBJTYPE(*PGM) TOLIB(TEST)` |
-| `WRKOBJLCK` | Objetivo V1 | Muestra locks de objeto. | `WRKOBJLCK OBJ(QGPL/MYFILE) OBJTYPE(*FILE)` |
-
-### Valores de sistema y plataforma
-
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `WRKSYSVAL` | Implementado | Lista valores de sistema conocidos. | `WRKSYSVAL` |
-| `CHGSYSVAL` | Objetivo V1 | Cambia un valor de sistema. | `CHGSYSVAL SYSVAL(QAUTOCFG) VALUE(*NO)` |
-| `l400-bootstrap` | Script | Inicializa bibliotecas y objetos base. | `l400-bootstrap --root /l400` |
-| `l400-loader` | Script | Carga la politica eBPF LSM. | `l400-loader --mode full --once` |
-| `l400-loader --mode degraded` | Script | Intenta cargar politica y continua si no puede. | `l400-loader --mode degraded --once` |
-| `l400-loader --mode dev` | Script | Modo tolerante para desarrollo local. | `l400-loader --mode dev --once` |
-| `l400-support-report` | Script | Muestra modo efectivo y capacidades. | `l400-support-report` |
-
-## Rol: programador
-
-El programador trabaja con miembros fuente, compilacion, programas, PF/LF, DTAQ, SQL y ejecucion interactiva/batch.
-
-### Desarrollo interactivo
-
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `STRPDM` | Implementado | Abre el Programming Development Manager. | `STRPDM` |
-| `WRKMBRPDM` | Implementado | Lista miembros de un source file. | `WRKMBRPDM FILE(QGPL/QCLSRC)` |
-| `STRSEU` | Implementado | Edita o muestra un miembro fuente. | `STRSEU FILE(QGPL/QCLSRC) MBR(HELLO.CLP)` |
-| `STRSQL` | Parcial | Abre SQL o ejecuta `SELECT/INSERT/UPDATE/DELETE/CREATE TABLE` minimo. | `STRSQL "SELECT * FROM QGPL/CUSTOMERS"` |
-| `DLTMBR` | Implementado | Elimina un miembro con confirmacion. | `DLTMBR FILE(QGPL/QCLSRC) MBR(OLD.CLP) CONFIRM(*YES)` |
-| `CPYMBR` | Implementado | Copia un miembro. | `CPYMBR FILE(QGPL/QCLSRC) MBR(A.CLP) TOMBR(B.CLP)` |
-| `CHGMBRD` | Implementado | Cambia texto de un miembro. | `CHGMBRD FILE(QGPL/QCLSRC) MBR(A.CLP) TEXT(Demo)` |
-| `DSPFD` | Objetivo V1 | Muestra descripcion de archivo. | `DSPFD FILE(QGPL/CUSTOMERS)` |
-| `DSPFFD` | Objetivo V1 | Muestra descripcion de campos. | `DSPFFD FILE(QGPL/CUSTOMERS)` |
-
-### Compilacion y programas
-
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `CRTCLPGM` | Implementado | Compila un miembro CL como `*PGM`. | `CRTCLPGM PGM(QGPL/HELLO) SRCFILE(QGPL/QCLSRC) SRCMBR(HELLO)` |
-| `CRTPGM` | Implementado | Cataloga o crea un objeto programa `*PGM`. | `CRTPGM PGM(QGPL/HELLO)` |
-| `CALL` | Implementado | Ejecuta un programa catalogado. | `CALL PGM(QGPL/HELLO)` |
-| `SBMJOB` | Implementado | Ejecuta un comando/programa en batch. | `SBMJOB CMD(CALL PGM(QGPL/HELLO)) JOB(HELLO)` |
-| `DLTPGM` | Objetivo V1 | Elimina un programa con semantica AS/400. | `DLTPGM PGM(QGPL/HELLO)` |
-| `DSPPGM` | Objetivo V1 | Muestra descripcion de programa. | `DSPPGM PGM(QGPL/HELLO)` |
-| `CRTRPGPGM` | Objetivo V2 | Compila RPG como `*PGM`. | `CRTRPGPGM PGM(QGPL/INVOICE) SRCFILE(QGPL/QRPGSRC)` |
-| `CRTSQLRPGI` | Objetivo V2 | Compila RPG con SQL embebido. | `CRTSQLRPGI OBJ(QGPL/INVOICE) SRCFILE(QGPL/QRPGLESRC)` |
-| `CRTSQLCI` | Objetivo V2 | Compila C con SQL embebido. | `CRTSQLCI OBJ(QGPL/MYSQLC) SRCFILE(QGPL/QCSRC)` |
-
-Compiladores disponibles desde shell de desarrollo:
-
-```bash
-clc --input tests/prueba.clp --output /l400/QSYS/HELLOCL
-c400c --input tests/hola_mundo.c --output /l400/QSYS/HELLOC
-```
-
-### Archivos PF/LF y datos
-
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `CRTPF` | Implementado | Crea un archivo fisico `*FILE PF`. | `CRTPF FILE(QGPL/CUSTOMERS) RCDLEN(128)` |
-| `CRTLF` | Implementado | Crea un archivo logico `*FILE LF` sobre un PF. | `CRTLF FILE(QGPL/CUSTBYNAME) SRCFILE(QGPL/CUSTOMERS)` |
-| `DSPPFM` | Implementado | Muestra miembros o registros de un PF. | `DSPPFM FILE(QGPL/CUSTOMERS)` |
-| `CLRPFM` | Implementado | Limpia un miembro de PF. | `CLRPFM FILE(QGPL/CUSTOMERS) CONFIRM(*YES)` |
-| `ADDPFM` | Implementado | Agrega un miembro a un PF. | `ADDPFM FILE(QGPL/CUSTOMERS) MBR(JAN2026)` |
-| `WRTPFM` | Implementado | Escribe un registro por clave o RRN automatico. | `WRTPFM FILE(QGPL/CUSTOMERS) KEY(C001) DATA(ALICE)` |
-| `CPYF` | Objetivo V1 | Copia registros entre archivos. | `CPYF FROMFILE(QGPL/A) TOFILE(QGPL/B)` |
-| `RUNQRY` | Objetivo V1 | Ejecuta una consulta simple sobre archivo. | `RUNQRY QRYFILE(QGPL/CUSTOMERS)` |
-| `OPNQRYF` | Objetivo V2 | Abre vista/query estilo AS/400. | `OPNQRYF FILE((QGPL/CUSTOMERS)) QRYSLT('KEY *EQ C001')` |
-
-### Data queues
-
-| Comando | Estado | Descripcion | Ejemplo |
-| --- | --- | --- | --- |
-| `CRTDTAQ` | Implementado | Crea una data queue `*DTAQ`. | `CRTDTAQ DTAQ(QUSRSYS/QEZJOBLOG)` |
-| `SNDDTAQ` | Implementado | Envia un mensaje a una data queue. | `SNDDTAQ DTAQ(QUSRSYS/QEZJOBLOG) MSG(JobStarted)` |
-| `RCVDTAQ` | Implementado | Recibe un mensaje desde una data queue. | `RCVDTAQ DTAQ(QUSRSYS/QEZJOBLOG) WAIT(0)` |
-| `DSPDTAQ` | Implementado | Muestra contenido de una data queue. | `DSPDTAQ DTAQ(QUSRSYS/QEZJOBLOG)` |
-| `DLTDTAQ` | Objetivo V1 | Elimina una data queue. | `DLTDTAQ DTAQ(QUSRSYS/QEZJOBLOG)` |
-
-## Opciones TUI utiles
-
-| Pantalla | Opcion/tecla | Accion |
-| --- | --- | --- |
-| `WRKOBJ` | `3` | Muestra registros PF con `DSPPFM`. |
-| `WRKOBJ` | `4` | Solicita confirmacion visual y borra el objeto seleccionado. |
-| `WRKOBJ` | `8` | Abre visor de `*DTAQ`. |
-| `WRKACTJOB` | `4` o `F10` | Solicita confirmacion visual y termina el job seleccionado. |
-| `WRKACTJOB` | `9` | Muestra las ultimas lineas del log del job. |
-| `ObjectDetail` | `2/3/4/8` | Cambia texto, copia, borra con confirmacion o muestra autorizaciones. |
-| `PolicyAudit` | `1/2/0` | Filtra denegados, cambios de usuarios o vuelve a todos los eventos. |
-| `SpoolOutq` | `5` | Muestra el primer spool file disponible. |
-| `STRSQL` | `F7/F8` | Desplaza columnas de resultados. |
-
-## Variables de entorno utiles
-
-| Variable | Descripcion | Ejemplo |
-| --- | --- | --- |
-| `L400_ROOT` | Root logico de objetos. | `export L400_ROOT=/l400` |
-| `L400_RUN_DIR` | Estado runtime: jobs, loader-status, support-profile. | `export L400_RUN_DIR=/run/l400` |
-| `L400_CURLIB` | Biblioteca actual. | `export L400_CURLIB=QGPL` |
-| `L400_LIBLIST` | Lista de bibliotecas de busqueda. | `export L400_LIBLIST=QGPL:QSYS` |
-| `L400_STORAGE_BACKEND` | Backend para PF/LF/DTAQ. | `export L400_STORAGE_BACKEND=sled` |
-| `L400_BPF_PATH` | Ruta al artefacto eBPF. | `export L400_BPF_PATH=/opt/l400/hooks/l400-ebpf` |
-
-## Operacion diaria guiada por rol
-
-Operador:
-
-1. Entrar a `GO MAIN`.
-2. Revisar salud con `WRKSYSSTS`, `DSPLOG` y `DSPPOLICY`.
-3. Revisar jobs con `WRKACTJOB` y `WRKJOBQ`.
-4. Revisar salidas con `WRKSPLF` y `WRKOUTQ`.
-5. Antes de mantenimiento: `l400-upgrade-check` y backup con `rsync -aX`.
-
-Administrador:
-
-1. Crear bibliotecas con `CRTLIB`.
-2. Gestionar perfiles con `WRKUSRPRF` y, cuando esten disponibles, `CRTUSRPRF`/`CHGUSRPRF`.
-3. Asignar autoridad con `GRTOBJAUT` y revisar con `DSPOBJAUT`.
-4. Revisar auditoria con `DSPAUD`.
-5. Verificar integridad con `CHKOBJINT`.
-
-Programador:
-
-1. Crear o abrir source members con `STRPDM`, `WRKMBRPDM` y `STRSEU`.
-2. Crear PF/LF con `CRTPF` y `CRTLF`.
-3. Compilar CL con `CRTCLPGM`.
-4. Ejecutar con `CALL` o enviar a batch con `SBMJOB`.
-5. Consultar datos con `STRSQL` y revisar resultados con `DSPPFM`.
+Para pruebas directas y construcción usá la [guía de scripts](../scripts/README.md)
+y la [matriz de comandos](COMMAND_MATRIX.md). La versión de esta hoja en
+`1132c917e4b9` conserva el inventario histórico de V1, los comandos
+propuestos y las variables de entorno del desarrollo original.

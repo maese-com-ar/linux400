@@ -1,3 +1,28 @@
+## 2026-12-25 UTC · Guía de consola por rol
+
+La [guía de comandos](../cheetsheet.md) usa la sesión instalada.
+Distingue la copia selectiva, la de una biblioteca y la imagen de disco
+en frío. El inventario original de propuestas y rutas directas se
+conserva en Git en `1132c917e4b9:docs/cheetsheet.md`.
+
+Se compiló la [tabla de definiciones](../COMMAND_MATRIX.md) del código
+de `0be8d35fa85e` con Rust 1.101.0. Se comprobaron 190 nombres únicos,
+nueve definiciones ajustadas para la sesión y los niveles de la ruta base.
+Se pasaron los 34 ejemplos con argumentos de la guía por la gramática de
+la consola y se compararon los nombres de parámetros y los obligatorios
+con los de cada definición. Este cotejo es sintáctico. Pasaron 15 pruebas
+de Rust del analizador y del catálogo, seis de esquema y el control de
+respuestas de los stubs de V1.
+
+- Índice de la tabla compilada `66526594c064460723a5301ba664b1fcba032c75d08cba978d58ce2f18f8d921`.
+- Índice de la comprobación de ejemplos `c6f0424eb3dfa395f5ab5b8ddb207192d09a9f899a8375407cc307ccac8ac1f3`.
+
+La [consulta del registro y de Alpine](../DEPENDENCIES.md) encontró
+14 cambios ajenos a los 192 paquetes del caché. Se guardó el nuevo índice
+aparte de los medios en calificación. Siguen pendientes las 29 versiones
+transitivas hasta que los consumidores permitan sus rangos. Resolver y
+probar nuevamente los locks afectados al actualizar cada componente.
+
 ## 2026-12-25 UTC · Portabilidad de procfs, cgroup2 y ZFS
 
 En la revisión del binario musl se detectaron cuatro errores de
