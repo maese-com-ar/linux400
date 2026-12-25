@@ -109,18 +109,26 @@ class ProtocolTests(unittest.TestCase):
         active = "Work with Active Jobs\n  7   DBDEMO   QSECOFR    ACTIVE   QBATCH"
         detail = ("WRKJOB Number 7\nTab: Detail\nNumber   : 7\nName   : DBDEMO\nUser : QSECOFR"
                   "\nState  : Completed\nWorker PID : 827")
-        native = ("WRKJOB Number 7\nTab: Log\nLIVE-DEMO-NATIVE uid=65534 pid=881 nnp=1 groups=0"
+        native = ("WRKJOB Number 7\nTab: Log\nCPF0000 Program completed: QGPL/BATCHPG"
+                  "\nLIVE-DEMO-NATIVE uid=65534 pid=827 nnp=1 groups=0"
                   "\nLIVE-DEMO-POSTGRES-OK")
         result = ("DSPPFM\nFile: QGPL/BATCHDB MBR(PF_MEMBER) Count(1)\n"
                   "│RRN   ID  VALUE                  │\n│1      1   42                    │")
         facts = {}
-        self.assertFalse(observes("submitted", "CPF0000 Job 0 submitted durably", facts))
-        self.assertTrue(observes("submitted", "CPF0000 Job 7 submitted durably", facts))
+        submitted = "CMD: SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)\nCPF0000 Job 7 submitted durably"
+        self.assertFalse(observes("submitted", submitted.replace("Job 7", "Job 0"), facts))
+        self.assertFalse(observes("submitted", submitted.replace("BATCHPG", "OTHER"), facts))
+        self.assertFalse(observes("submitted", submitted + "\nCPF0000 Job 17 submitted durably", facts))
+        self.assertEqual(facts, {})
+        self.assertTrue(observes("submitted", submitted + "\nCPF0000 Job 7 submitted durably", facts))
         for label, screen, invalid in (
             ("active-job", active, [("7", "17"), ("ACTIVE", "HELD"), ("   DBDEMO", "\n DBDEMO")]),
             ("completed-job", detail, [("Number 7", "Number 17"), (": 7", ": 17"), ("827", "0"),
+                                       ("827", "827\nWorker PID : 999"),
                                        ("Completed", "Running"), ("QSECOFR", "JOB"), ("DBDEMO", "DB")]),
             ("native-postgres-log", native, [("7", "8"), ("uid=65534", "uid=0"), ("nnp=1", "nnp=0"),
+                                            ("pid=827", "pid=881"), ("QGPL/BATCHPG", "QGPL/OTHER"),
+                                            ("groups=0", "groups=0\nLIVE-DEMO-NATIVE uid=65534 pid=1 nnp=1 groups=0"),
                                             ("groups=0", "groups=01"), ("-OK", "-ERR"), ("Log", "Wait")]),
             ("postgres-result", result, [("Count(1)", "Count(2)"), ("42", "142"), ("1   42", "2   42"),
                                          ("BATCHDB", "OTHER"), ("42 ", "0 \n Job 42 ")]),
@@ -129,7 +137,7 @@ class ProtocolTests(unittest.TestCase):
                 with self.subTest(label=label, old=old):
                     self.assertFalse(observes(label, screen.replace(old, new), facts))
             self.assertTrue(observes(label, screen, facts))
-        self.assertEqual(facts, dict(job_number=7, worker_pid=827, native_worker_uid=65534, native_worker_pid=881,
+        self.assertEqual(facts, dict(job_number=7, worker_pid=827, native_worker_uid=65534, native_worker_pid=827,
                                      native_supplementary_groups=0, native_no_new_privs=True))
 
     def test_live_replay_requires_ordered_byte_offsets_and_exact_screens(self):

@@ -37,11 +37,12 @@ class TestCandidateLive(unittest.TestCase):
         screens = {"demo-menu": "Linux/400 Live PostgreSQL demo",
                    "sign-on": "Sign On Password Enter=Sign on",
                    "menu": menu, "menu-after-submit": menu, "menu-before-data": menu,
-                   "submitted": "CPF0000 Job 7 submitted durably",
+                   "submitted": "CMD: SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO) CPF0000 Job 7 submitted durably",
                    "active-job": "Work with Active Jobs 7 DBDEMO QSECOFR ACTIVE QBATCH",
                    "completed-job": "WRKJOB Number 7 Tab: Detail Number : 7 Name : DBDEMO User : QSECOFR "
                                     "State : Completed Worker PID : 992",
-                   "native-postgres-log": "WRKJOB Number 7 Tab: Log LIVE-DEMO-NATIVE uid=65534 pid=998 "
+                   "native-postgres-log": "WRKJOB Number 7 Tab: Log CPF0000 Program completed: QGPL/BATCHPG "
+                                          "LIVE-DEMO-NATIVE uid=65534 pid=992 "
                                           "nnp=1 groups=0 LIVE-DEMO-POSTGRES-OK",
                    "list-after-log": "Work with Active Jobs",
                    "postgres-result": "DSPPFM File: QGPL/BATCHDB MBR(PF_MEMBER) Count(1) RRN ID VALUE\r\n│1 1 42│"}
@@ -55,7 +56,7 @@ class TestCandidateLive(unittest.TestCase):
         log.write_bytes(data.encode())
         report["log_sha256"] = digest(log)
         if demo:
-            report.update(job_number=7, worker_pid=992, native_worker_pid=998, native_worker_uid=65534,
+            report.update(job_number=7, worker_pid=992, native_worker_pid=992, native_worker_uid=65534,
                           native_no_new_privs=True, native_supplementary_groups=0)
         replay(work, report)
         summary = work / "summary.json"
@@ -90,6 +91,20 @@ class TestCandidateLive(unittest.TestCase):
         path.write_text(json.dumps(report))
         row = path.parent / "postgres-result.txt"
         row.write_text(row.read_text().replace("42", "41"))
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_matching_log_and_report_cannot_substitute_a_different_process(self):
+        self.sample(False)
+        path, report = self.sample(True)
+        # Keep byte offsets, log digest, rendered snapshot and declared child PID
+        # internally consistent. Only the retained job's PID disagrees.
+        log = path.parent / "live.log"
+        for p in (log, path.parent / "native-postgres-log.txt"):
+            self.assertIn(b"pid=992", p.read_bytes())
+            p.write_bytes(p.read_bytes().replace(b"pid=992", b"pid=998"))
+        report.update(native_worker_pid=998, log_sha256=digest(log))
+        path.write_text(json.dumps(report))
         with self.assertRaises(ValueError):
             self.check()
 

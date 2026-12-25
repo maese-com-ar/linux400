@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Comprobación del proceso de la demo
+
+Se volvió a contrastar el conjunto completo de 61 entradas a las
+09:49 UTC. SHA-256 del informe
+`ad1d55e920a254b6b893bff36ba75914a7fe1a634a0c18e9f838f539f7c20f69`.
+Se comprobaron los hashes de las entradas, las 13 resoluciones de Cargo
+y las herramientas del sistema de pruebas. No hubo cambios compatibles.
+Siguen las 29 versiones transitivas limitadas por sus consumidores.
+La revisión de las pantallas usa la biblioteca estándar de Python.
+
 ## 2026-12-25 UTC · Validación de permisos antes de ejecutar CL
 
 El primer sondeo no completó la conexión TLS a GNU para GRUB, Mtools

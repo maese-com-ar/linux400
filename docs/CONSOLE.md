@@ -368,13 +368,17 @@ el modo de rescate y el perfil full lo rechazan.
    hasta ver Completed. Comprobá el número, el perfil y el PID del trabajo.
 4. Pulsá F11 dos veces para llegar a Log. Revisá `LIVE-DEMO-NATIVE` y
    `LIVE-DEMO-POSTGRES-OK`. Esa pestaña consulta `DSPJOBLOG` del trabajo.
+   Comprobá que el programa completado sea QGPL/BATCHPG y que el PID que
+   imprimió coincida con el PID de la pestaña Detail.
 5. Volvé con F3 a la lista y con F12 al menú. Al ejecutar
    `DSPPFM FILE(QGPL/BATCHDB)` debe aparecer una fila, ID 1 y VALUE 42.
 
 El programa C se compila en el huésped desde BATCHSRC. El trabajo conserva
 el perfil solicitante QSECOFR. El proceso nativo usa `nobody`, sin grupos
 suplementarios y con `no_new_privs`. Recibe el canal autenticado para SQL y
-un límite de 30 segundos. La prueba comprueba los dos procesos por separado.
+un límite de 30 segundos. Esta llamada directa arranca BATCHPG como
+proceso principal. El número persistente identifica al trabajo. El PID
+sólo sirve para contrastar las dos observaciones de esa ejecución.
 El acceso de administración usa la identidad local por el socket privado y
 los roles de trabajo usan SCRAM. Ante un error de inicio se interrumpe la
 demostración. Las credenciales operativas corresponden al sistema instalado.

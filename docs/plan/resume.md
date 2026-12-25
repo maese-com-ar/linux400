@@ -1,3 +1,34 @@
+## 2026-12-25 UTC · Identidad del trabajo en la demo live
+
+En la ISO degraded de `06f9d6fe9e3f`, SHA-256
+`59d31545c19a715a6bd2f77cc699200e1b189514ebd9372df11c3759890fcd3f`,
+se completaron 11 observaciones de consola en un arranque KVM independiente.
+El trabajo 1 y el programa C mostraron el PID 930. Una prueba negativa
+detectó que el revisor aceptaba otro PID si se modificaban juntos el
+registro, la captura y el resumen. El control exige ahora el comando
+de envío, un único número confirmado, QGPL/BATCHPG y coincidencia
+del proceso principal. El número del trabajo sigue siendo su identidad.
+
+Se reconstruyó el primer ensayo y se arrancó de nuevo la misma ISO.
+En la VM nueva el trabajo 1 terminó con el PID 931 en ambas vistas.
+El programa informó UID 65534 sin grupos suplementarios, con
+`no_new_privs`. Se verificó una única fila con ID 1 y valor 42.
+Inventarios de los dos ensayos en orden
+`76a5aa50a1441079037e96a14a2df97525b65511614d3fe0f2b516f8cf074277`
+y `789077c0834642fd67f9107ad577e2c9b6b9b723d29ef40eff9dc62c1b42b21a`.
+Son pruebas separadas de la instalación y de los medios del siguiente corte.
+
+Pasaron 759 pruebas tanto en Python 3.14.8 como en 3.15.3. La revisión
+`19625c73c4cd` superó Clippy estricto en los objetivos de usuario y las 48
+pruebas privadas con PostgreSQL 19. En el ensayo nativo de CL pasaron
+el inicio, la negativa a suspender el servicio y la terminación inmediata
+con observación explícita y estado final `Interrupted`. Los dos intentos
+de cierre controlado con trabajos independientes encontraron la frontera
+ocupada 20 y 15 veces respectivamente. No hubo intención durable y los dos
+trabajos terminaron en `Completed`. Se conservan ambos fallos.
+SHA-256 del inventario de esta serie de tres sobre cinco
+`bed2f90e4b48760e58fe0d9f5ebe87f72451d40a2b8bac38818008bf8015479d`.
+
 ## 2026-12-25 UTC · Cancelación durante la autorización de CL
 
 El control de CLJOB1 y el del contexto autenticado comprueban la

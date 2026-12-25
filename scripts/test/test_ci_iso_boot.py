@@ -147,6 +147,7 @@ def guest_arguments(iso, firmware, variables, qemu_data_dir=None, *, accel="tcg"
 
 MAX_SERIAL = 2 * 1024 * 1024
 LOGIN = ("sign-on", "menu")
+DEMO_SUBMIT = "SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)"
 DEMO = ("demo-menu", *LOGIN, "submitted", "menu-after-submit", "active-job",
         "completed-job", "native-postgres-log", "list-after-log", "menu-before-data", "postgres-result")
 
@@ -158,10 +159,12 @@ def observes(label, screen, facts):
     if label in LOGIN or label in ("menu-after-submit", "menu-before-data"):
         return form_visible(screen, "sign-on" if label == "sign-on" else "menu")
     if label == "submitted":
-        match = re.search(r"\bCPF0000 Job ([1-9][0-9]*) submitted durably\b", screen)
-        if match:
-            facts["job_number"] = int(match[1])
-        return bool(match)
+        # The status bar can repeat the same submission confirmation.
+        numbers = set(re.findall(r"\bCPF0000 Job ([1-9][0-9]*) submitted durably\b", screen))
+        if len(numbers) != 1 or f"CMD: {DEMO_SUBMIT}" not in screen:
+            return False
+        facts["job_number"] = int(numbers.pop())
+        return True
     number = facts["job_number"]
     if label == "active-job":
         return ("Work with Active Jobs" in screen
@@ -171,7 +174,7 @@ def observes(label, screen, facts):
             return False
         if label == "completed-job":
             fields = {"Number": number, "Name": "DBDEMO", "User": "QSECOFR", "State": "Completed"}
-            if "Tab: Detail" not in screen or not all(
+            if "Tab: Detail" not in screen or screen.count("Worker PID") != 1 or not all(
                     re.search(rf"\b{key}[ \t]*:[ \t]*{value}\b", screen) for key, value in fields.items()):
                 return False
             match = re.search(r"\bWorker PID[ \t]*:[ \t]*([1-9][0-9]*)\b", screen)
@@ -179,7 +182,12 @@ def observes(label, screen, facts):
                 facts["worker_pid"] = int(match[1])
             return bool(match)
         match = re.search(r"\bLIVE-DEMO-NATIVE uid=([1-9][0-9]*) pid=([1-9][0-9]*) nnp=1 groups=0\b", screen)
-        if not match or "Tab: Log" not in screen or not re.search(r"\bLIVE-DEMO-POSTGRES-OK\b", screen):
+        # This job calls BATCHPG directly. Its getpid() must agree with
+        # the primary process retained by the scheduler for this job number.
+        if (not match or int(match[2]) != facts.get("worker_pid") or "Tab: Log" not in screen
+                or screen.count("LIVE-DEMO-NATIVE") != 1
+                or not re.search(r"\bCPF0000 Program completed: QGPL/BATCHPG(?=[\s│]|$)", screen)
+                or not re.search(r"\bLIVE-DEMO-POSTGRES-OK\b", screen)):
             return False
         facts.update(native_worker_uid=int(match[1]), native_worker_pid=int(match[2]),
                      native_no_new_privs=True, native_supplementary_groups=0)
@@ -314,7 +322,7 @@ def main():
             send(b"QSECOFR\tl400\r")  # Public live defaults only.
             wait_for('menu')
             if args.postgres_demo:
-                send(b'SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)\r')
+                send(DEMO_SUBMIT.encode("ascii") + b"\r")
                 wait_for('submitted', 60)
                 send(b'\x1b[24~')  # F12 back to main menu.
                 wait_for('menu-after-submit', 15)
