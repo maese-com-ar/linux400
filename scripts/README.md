@@ -29,7 +29,8 @@ C, readelf y ldd para la serie completa. La prueba de los programas de
 pedidos compila bibliotecas temporales sobre transporte simulado. Los ensayos
 instalados verifican por separado PostgreSQL y la aplicación real.
 Ejecuta las pruebas Cargo del workspace, incluida la TUI, y los nueve
-proyectos independientes con sus locks. Usa `umask 077` dentro de la prueba
+proyectos independientes con sus locks. Prueba `format_file` también con
+`program-config`. Usa `umask 077` dentro de la prueba
 para que el servicio pueda exigir permisos privados. Para correr un test
 aislado se puede usar `(umask 077 && cargo test --locked -p l400 --lib)`.
 
@@ -69,6 +70,29 @@ y compila la biblioteca RPG para puentes con `panic=unwind`. Comprueba
 las huellas de las herramientas y las 76 fuentes y cabeceras generadas.
 Este ensayo de compilación e inspección termina antes de la activación.
 Se prueba la ejecución de programas por separado con el servicio instalado.
+
+Para comprobar también la ejecución nativa sobre Linux GNU, elegir un
+directorio de evidencia nuevo. Se requiere el mismo GnuCOBOL para
+compilar, enlazar y cargar los módulos.
+
+```sh
+L400_COBOL_ROOT="$COBOL_ROOT" python3 -B scripts/test/qualify_native_languages.py \
+  --evidence-dir "$NEW_EVIDENCE"
+```
+
+El ensayo reúne las funciones opcionales de registros y de servicios de
+`l400`. Compara el inventario de casos con el del build ordinario, prueba
+los tres casos de SQL de `cob400c` y valida los seis perfiles de compilación.
+Cada prueba corre en un proceso distinto. Las dos pruebas de cuarentena
+COBOL conservan una referencia al runtime hasta que termina su proceso y
+se ejecutan de forma individual con `--ignored --exact`. Otra incorporación
+a esa lista requiere revisión. Los casos privados del conjunto ordinario
+quedan fuera de esta selección.
+
+Cada carpeta numerada conserva la salida y los recibos del caso. El
+archivo `report.json` sólo se genera si todos los controles pasan y
+las herramientas y paquetes conservan sus SHA-256. El proceso no
+instala componentes ni habilita endpoints del servicio.
 
 Para ejercer además las pruebas de ciclo de vida SQL marcadas como
 `ignored`, construir el binario de pruebas de la biblioteca y pasarlo al

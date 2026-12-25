@@ -68,7 +68,7 @@ fn rust_build(root: bool, plan: build::Plan) -> OwnBuild {
         bundle,
     }
 }
-fn setup(rt: &runtime::Approval, rust_root: bool) -> Setup {
+fn setup(rt: runtime::Approval, rust_root: bool) -> Setup {
     let private = tempfile::tempdir().unwrap();
     let l = if rust_root {
         OwnBuild::leaf()
@@ -81,7 +81,7 @@ fn setup(rt: &runtime::Approval, rust_root: bool) -> Setup {
             },
         )
     };
-    let leaf = l.open(rt, private.path());
+    let leaf = l.open(&rt, private.path());
     let d = descriptor(false);
     let p = profile(
         BorrowedProgram::compile(source(true))
@@ -106,7 +106,7 @@ fn setup(rt: &runtime::Approval, rust_root: bool) -> Setup {
     } else {
         OwnBuild::try_new(true, plan, source(true)).unwrap()
     };
-    let root = r.open(rt, private.path());
+    let root = r.open(&rt, private.path());
     let package = mixed::Package::new(
         "APP/ROOT",
         &[
@@ -128,6 +128,7 @@ fn setup(rt: &runtime::Approval, rust_root: bool) -> Setup {
     Setup {
         _leaf: l,
         _root: r,
+        runtime: rt,
         private,
         leaf,
         root,
@@ -144,7 +145,7 @@ fn retire_native(states: Vec<mixed::State>) {
 fn native_rust_and_rpg_import_each_other_with_exact_results_and_private_jobs() {
     for rust_root in [false, true] {
         let rt = runtime();
-        let s = setup(&rt, rust_root);
+        let s = setup(rt, rust_root);
         let b = s.binder(2);
         let lock = RwLock::new(());
         for job in [0, 1] {
@@ -174,9 +175,9 @@ fn native_rust_and_rpg_import_each_other_with_exact_results_and_private_jobs() {
             retire_native(b.close(&o, &j).unwrap());
         }
         if rust_root {
-            s._root.evidence("rust-root", &rt);
+            s._root.evidence("rust-root", &s.runtime);
         } else {
-            s._leaf.evidence("rust-leaf", &rt);
+            s._leaf.evidence("rust-leaf", &s.runtime);
         }
         s.close();
     }
@@ -185,7 +186,7 @@ fn native_rust_and_rpg_import_each_other_with_exact_results_and_private_jobs() {
 fn caught_undeclared_import_or_exhausted_budget_cannot_publish_native_rust_reply() {
     for policy in ["9", "3", "4", "5"] {
         let rt = runtime();
-        let s = setup(&rt, true);
+        let s = setup(rt, true);
         let b = s.binder(1);
         let o = s.fixture.owner(0);
         let j = b.open(&o).unwrap();
@@ -232,7 +233,7 @@ fn caught_undeclared_import_or_exhausted_budget_cannot_publish_native_rust_reply
 #[test]
 fn controlled_native_rust_unwind_retires_only_failed_state_without_undoing_callee_effects() {
     let rt = runtime();
-    let s = setup(&rt, true);
+    let s = setup(rt, true);
     let b = s.binder(1);
     let o = s.fixture.owner(0);
     let j = b.open(&o).unwrap();
@@ -265,7 +266,7 @@ fn controlled_native_rust_unwind_retires_only_failed_state_without_undoing_calle
 #[test]
 fn native_rust_loop_is_cooperatively_bounded_and_retains_state_after_rejection() {
     let rt = runtime();
-    let s = setup(&rt, false);
+    let s = setup(rt, false);
     let b = s.binder(1);
     let o = s.fixture.owner(0);
     let j = b.open(&o).unwrap();

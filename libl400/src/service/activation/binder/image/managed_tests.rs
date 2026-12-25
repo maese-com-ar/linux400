@@ -94,9 +94,7 @@ fn reviewed_runtime() -> runtime::Approval {
     .unwrap();
     for m in &modules {
         assert!(
-            m.path.starts_with("/usr/lib")
-                || m.path
-                    .starts_with("/workspace/.linux400-env/sysroot/usr/lib"),
+            m.has_fixture_origin(),
             "unexpected runtime {}",
             m.path.display()
         );

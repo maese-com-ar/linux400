@@ -2,7 +2,10 @@
 #include "rpg_post.h"
 uint32_t l400_rpg_service_consumer(const l400_service_host_v1 *host, uint32_t policy,
     uint32_t expected_status, const uint8_t *expected, uint32_t length, uint32_t small) {
-    uint8_t note[8]="before  ",receipt[6],flag[4]="*OFF",result[34];
+    /* RPG fields are fixed-width bytes, without C string terminators. */
+    uint8_t note[8],receipt[6],flag[4],result[34];
+    memcpy(note, "before  ", sizeof(note));
+    memcpy(flag, "*OFF", sizeof(flag));
     const uint8_t *p=(const uint8_t*)(policy==0?"0":"1");
     l400_service_input_v1 in[5]={{0,(const uint8_t*)"0.01",4},{1,note,8},
         {2,(const uint8_t*)"0",1},{3,flag,4},{4,p,1}};

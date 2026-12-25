@@ -93,11 +93,7 @@ fn runtime_for_bundle(bundle: &build::Bundle) -> runtime::Approval {
         .collect::<Vec<_>>();
     let modules = runtime::capture_closure(&names).unwrap();
     for m in &modules {
-        assert!(
-            m.path.starts_with("/usr/lib")
-                || m.path
-                    .starts_with("/workspace/.linux400-env/sysroot/usr/lib")
-        );
+        assert!(m.has_fixture_origin());
     }
     // SAFETY: exact required already-resident runtime; no loading/search.
     unsafe { runtime::Approval::reviewed_resident_modules(modules) }.unwrap()

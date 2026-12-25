@@ -1,3 +1,17 @@
+## 2026-12-25 UTC · Compilación nativa de lenguajes
+
+Con Rust 1.101.0 se comprobó el enlace de C, COBOL y RPG en el SDK de
+desarrollo con GCC 16.2.0 y GnuCOBOL 3.2. La biblioteca de enlace de COBOL
+y la cargada en ejecución tienen que identificar el mismo archivo. En RPG
+se coteja la identidad de tipos de la biblioteca Rust y su SHA-256. Las
+herramientas de cada perfil se copian antes de compilar la siguiente
+variante para que Cargo no sustituya un ejecutable durante el ensayo.
+
+Se revisaron las 13 resoluciones Cargo y las 30 dependencias directas en
+la auditoría de las 05:44 UTC, sin cambios ni restricciones pendientes.
+La integración usa ocho selecciones de funciones de `l400` y tres pruebas
+de `cob400c` con SQL. Berkeley DB se evalúa por separado.
+
 ## 2026-12-25 UTC · Runtime y control nativo CL
 
 La auditoría de las 05:35 UTC comprobó Rust estable 1.101.0, los 30

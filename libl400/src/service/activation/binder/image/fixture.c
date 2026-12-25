@@ -30,12 +30,18 @@ uint32_t l400_service_state_dispose_v1(void *raw,uint32_t length) {
     s->cookie=0;return DISPOSE_STATUS;
 }
 static uint32_t number(l400_service_output_v1 *out,int value) {
-    uint8_t rev[6],text[6];unsigned count=0,start=0,n;
-    if(value<0){text[start++]='-';value=-value;}
-    do{rev[count++]=(uint8_t)('0'+value%10);value/=10;}while(value);
-    if(start+count>out->capacity)return L400_SERVICE_CAPACITY;
-    for(n=0;n<count;n++)text[start+n]=rev[count-n-1];
-    memcpy(out->data,text,start+count);out->length=start+count;return 0;
+    /* This freestanding image has no C runtime. Count first, then fill the
+       caller's bounded output from the right without scratch buffers. */
+    if(value < -32768 || value > 32767)return L400_SERVICE_PROVIDER;
+    unsigned magnitude=(unsigned)(value<0 ? -value : value);
+    unsigned length=1u+(value<0);
+    for(unsigned n=magnitude;n>=10;n/=10)length++;
+    if(length>out->capacity)return L400_SERVICE_CAPACITY;
+    unsigned i=length;
+    do{out->data[--i]=(uint8_t)('0'+magnitude%10);magnitude/=10;}while(magnitude);
+    if(value<0)out->data[0]='-';
+    out->length=length;
+    return 0;
 }
 uint32_t local_post_v1(void *raw,const l400_service_call_v1 *c) {
     private_state *s=raw;int delta=0,sign=1,total;uint32_t n=0;

@@ -142,7 +142,16 @@ fn own_loaded_c_calls_reside_per_job_then_dispose_and_unload_explicitly() {
     let j = b.open(&o).unwrap();
     let bound = b.bind(&o, &j, "APP/COUNTER", &d).unwrap();
     let post = bound.resolve(&d.exports[0]).unwrap();
-    for (delta, count, total) in [("2", "1", "2"), ("3", "2", "5")] {
+    for (delta, count, total) in [
+        ("2", "1", "2"),
+        ("3", "2", "5"),
+        ("32762", "3", "32767"),
+        ("-32768", "4", "-1"),
+        ("-32767", "5", "-32768"),
+        ("32767", "6", "-1"),
+        ("1", "7", "0"),
+        ("10", "8", "10"),
+    ] {
         let r = call(&b, &o, &j, &post, &[delta, "native  "]);
         assert_eq!(r.result.as_deref(), Some(total));
         assert_eq!(r.values, vec![(1, "NATIVE  ".into()), (2, count.into())]);

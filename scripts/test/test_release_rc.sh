@@ -116,7 +116,7 @@ run_dev_fast() (
             test_ssh_tui_e2e_helpers test_terminal_size test_order_close_observations \
             test_order_close_persistence_contract test_order_entry_contract test_order_entry_fault_observations \
             test_order_master_contract test_order_search_contract test_order_search_presentation \
-            test_order_search_protocol test_order_terminal_contract
+            test_order_search_protocol test_order_terminal_contract test_native_languages_driver
     )
     echo "=== Cargo test gate ==="
     # Select test targets explicitly: Cargo's default selection also rebuilds

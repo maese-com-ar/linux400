@@ -250,7 +250,8 @@ fn revocation_during_callee_sql_withholds_copyout_and_never_replays_effects() {
     let p = Arc::new(p);
     let lock = Arc::new(RwLock::new(()));
     admit(&f, &p, &lock);
-    let admin = crate::service::Session::create(f.root.path(), f.session(0).peer, None).unwrap();
+    let mut admin =
+        crate::service::Session::create(f.root.path(), f.session(0).peer, None).unwrap();
     let o = f.owner(1);
     let mut port = Port::new(&o);
     let calls = port.exchanges.clone();
@@ -259,7 +260,27 @@ fn revocation_during_callee_sql_withholds_copyout_and_never_replays_effects() {
     let q = p.clone();
     let l = lock.clone();
     port.backend.hook = Some(Box::new(move || {
-        q.revoke(&admin, "APP/ROOT", &l).unwrap();
+        // The SQL callback is still inside the caller's authenticated job.
+        // A different Session must use its own worker and its own QTEMP.
+        assert!(matches!(
+            q.revoke(&admin, "APP/ROOT", &l),
+            Err(Error::OwnerChanged)
+        ));
+        std::thread::scope(|threads| {
+            let admin = &mut admin;
+            let (provider, catalog) = (&q, &l);
+            threads
+                .spawn(move || {
+                    crate::storage::with_runtime_lifetime(&admin.lifetime, || {
+                        crate::context::with_context(&admin.context, || {
+                            provider.revoke(admin, "APP/ROOT", catalog).unwrap()
+                        })
+                    })
+                    .unwrap()
+                })
+                .join()
+                .unwrap();
+        });
         seen.store(true, Ordering::Relaxed);
     }));
     f.session_mut(1).database = Some(Box::new(port));

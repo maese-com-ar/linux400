@@ -285,11 +285,7 @@ fn own_sources_build_and_inspect_all_languages_without_mapping_then_form_reviewe
     // Existing GNU process runtime closure only, inspected origins/SONAME/hash,
     // dependencies. No dlopen, other process or /proc reads, no runtime init.
     for m in &modules {
-        assert!(
-            m.path.starts_with("/usr/lib")
-                || m.path
-                    .starts_with("/workspace/.linux400-env/sysroot/usr/lib")
-        );
+        assert!(m.has_fixture_origin());
         assert!(crate::compiler::rpg_descriptor::sha256_text(&m.sha256));
     }
     let runtime = unsafe {
@@ -360,9 +356,9 @@ fn own_sources_build_and_inspect_all_languages_without_mapping_then_form_reviewe
         host.rpg_program.root.object_id,
         crate::service::filesystem::object_id(&f.root.path().join(RPG_ROOT)).unwrap()
     );
-    let other = tempfile::tempdir().unwrap();
-    assert!(host.embedding.open(other.path()).is_err());
-    let bound = host.embedding.open(f.root.path()).unwrap();
+    let other = Fixture::new();
+    assert!(host.embedding.open(&other.session).is_err());
+    let bound = host.embedding.open(&f.session).unwrap();
     let lock = RwLock::new(());
     // Metadata-only existing administrative gates, no start()/provision/load.
     assert_eq!(
@@ -384,7 +380,7 @@ fn own_sources_build_and_inspect_all_languages_without_mapping_then_form_reviewe
         );
     }
     assert!(bound.finish(true).is_ok());
-    let second = host.embedding.open(f.root.path()).unwrap();
+    let second = host.embedding.open(&f.session).unwrap();
     assert!(second.provider.contains(STEP));
     assert_eq!(
         second
@@ -396,7 +392,7 @@ fn own_sources_build_and_inspect_all_languages_without_mapping_then_form_reviewe
     );
     assert!(second.finish(true).is_ok());
     fs::write(f.root.path().join(STEP), b"changed source metadata").unwrap();
-    assert!(host.embedding.open(f.root.path()).is_err());
+    assert!(host.embedding.open(&f.session).is_err());
 }
 
 #[test]

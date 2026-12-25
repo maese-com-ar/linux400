@@ -1,3 +1,25 @@
+## 2026-12-25 UTC · Integración nativa de lenguajes
+
+El [verificador de lenguajes](../../scripts/README.md) obtuvo 198 resultados
+distintos, incluidos tres de SQL con COBOL, y seis perfiles de compilación
+correctos. La revisión local cotejó las 198 trazas y los 62 archivos de
+recibos. El informe conserva los SHA-256 de 21 entradas. Su propia huella
+es `b16d962a1ed11f537b727e729420a23d1139be08e32f3591785e8c37ad88088f`.
+
+La primera serie completa tuvo 21 fallos. Se corrigieron las conversiones
+C de los extremos de enteros, el enlace de RPG, el aislamiento de la
+revocación SQL y de los trabajos COBOL y el rechazo persistente de un trabajo
+cancelado. En la segunda serie pasaron los 198 casos pero falló el control
+final de entradas. Cargo reemplaza el ejecutable de desarrollo al compilar
+otra selección de funciones. La tercera serie usó copias privadas cotejadas
+antes y después. El verificador conserva los errores y omite el informe
+de aceptación si falta una prueba o cambian los insumos.
+
+Pasaron también los nueve controles del verificador y los 23 casos de
+`format_file` con `program-config`. Los dos casos de cuarentena de COBOL
+se ejecutan en procesos independientes. La evidencia describe el host de
+desarrollo y no sustituye la ejecución en una instalación.
+
 ## 2026-12-25 UTC · Control nativo privado de CL
 
 El [ensayo aislado](../architecture/cl-native-control.md) pasó 23 controles

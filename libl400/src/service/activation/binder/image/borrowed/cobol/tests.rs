@@ -33,11 +33,7 @@ fn reviewed_runtime() -> runtime::Approval {
     ])
     .unwrap();
     for m in &modules {
-        assert!(
-            m.path.starts_with("/usr/lib")
-                || m.path
-                    .starts_with("/workspace/.linux400-env/sysroot/usr/lib")
-        );
+        assert!(m.has_fixture_origin());
     }
     // SAFETY: exact existing already resident modules, review as for old loader.
     unsafe {

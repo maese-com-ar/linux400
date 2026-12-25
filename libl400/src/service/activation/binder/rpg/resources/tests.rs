@@ -62,11 +62,21 @@ fn config(req: res::Requirements) -> producer::Config {
     }
 }
 fn tools() -> (PathBuf, PathBuf, PathBuf, String) {
-    let deps = std::env::current_exe()
-        .unwrap()
+    let local = std::env::current_exe().unwrap();
+    let selected = std::env::var_os("L400_RESOURCE_RPG_FRONTEND").map(PathBuf::from);
+    // Cargo may separate each crate's outputs. In that case the driver
+    // exposes the test graph in a fresh dependency directory and checks
+    // the Rust type against the exact runtime before passing the digest.
+    let deps = selected
+        .as_deref()
+        .unwrap_or(&local)
         .parent()
         .unwrap()
         .to_path_buf();
+    let pinned = std::env::var("L400_RESOURCE_RPG_FRONTEND_SHA256").ok();
+    if pinned.is_none() {
+        assert_eq!(Some(deps.as_path()), local.parent());
+    }
     let paths = fs::read_dir(&deps)
         .unwrap()
         .map(|p| p.unwrap().path())
@@ -78,9 +88,8 @@ fn tools() -> (PathBuf, PathBuf, PathBuf, String) {
                 && p.extension().is_some_and(|x| x == "rlib")
         })
         .collect::<Vec<_>>();
-    let frontend = if let Some(path) = std::env::var_os("L400_RESOURCE_RPG_FRONTEND") {
-        let path = PathBuf::from(path).canonicalize().unwrap();
-        assert_eq!(path.parent(), Some(deps.as_path()));
+    let frontend = if let Some(path) = selected {
+        assert!(path.is_absolute() && path.is_file());
         assert!(
             paths.contains(&path),
             "explicit Cargo-selected frontend rlib required"
@@ -95,6 +104,9 @@ fn tools() -> (PathBuf, PathBuf, PathBuf, String) {
         paths[0].clone()
     };
     let hash = crate::storage::file_checksum(&frontend).unwrap();
+    if let Some(pinned) = pinned {
+        assert_eq!(hash, pinned);
+    }
     (
         PathBuf::from(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into())),
         frontend,

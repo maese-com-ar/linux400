@@ -11,6 +11,62 @@ pub struct Module {
     #[serde(skip)]
     base: usize,
 }
+// The test runner selects an existing GnuCOBOL installation before Cargo
+// starts. Do not let the process under test change this selection at runtime.
+#[cfg(test)]
+impl Module {
+    pub(crate) fn has_fixture_origin(&self) -> bool {
+        self.matches_fixture(
+            option_env!("L400_COBOL_LIBDIR"),
+            option_env!("L400_TEST_LIBCOB_SHA256"),
+        )
+    }
+
+    fn matches_fixture(&self, directory: Option<&str>, digest: Option<&str>) -> bool {
+        if self.soname != "libcob.so.4" || digest.is_none() {
+            return self.path.starts_with("/usr/lib");
+        }
+        let Some(dir) = directory.map(Path::new).filter(|dir| dir.is_absolute()) else {
+            return false;
+        };
+        digest == Some(self.sha256.as_str())
+            && crate::compiler::rpg_descriptor::sha256_text(&self.sha256)
+            && ["libcob.so", "libcob.so.4"].iter().all(|name| {
+                dir.join(name)
+                    .canonicalize()
+                    .is_ok_and(|file| file == self.path)
+            })
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn private_fixture_requires_the_same_link_and_resident_cobol_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let directory = dir.path().to_str();
+    let library = dir.path().join("libcob.so.4");
+    let link = dir.path().join("libcob.so");
+    std::fs::write(&library, b"own mock").unwrap();
+    let digest = crate::spool::digest(b"own mock");
+    let mut module = Module {
+        soname: "libcob.so.4".to_string(),
+        path: library.canonicalize().unwrap(),
+        sha256: digest.clone(),
+        dependencies: vec![],
+        base: 0,
+    };
+    assert!(!module.matches_fixture(directory, Some(&digest)));
+    std::os::unix::fs::symlink(&library, &link).unwrap();
+    assert!(module.matches_fixture(directory, Some(&digest)));
+    assert!(!module.matches_fixture(directory, None));
+    assert!(!module.matches_fixture(directory, Some(&"0".repeat(64))));
+    module.soname = "libother.so.4".to_string();
+    assert!(!module.has_fixture_origin());
+    assert!(!module.matches_fixture(directory, Some(&digest)));
+    module.path = Path::new("/usr/lib/libother.so.4").to_path_buf();
+    assert!(module.has_fixture_origin());
+}
+
 struct Names {
     wanted: BTreeSet<String>,
     loaded: Vec<(String, usize)>,

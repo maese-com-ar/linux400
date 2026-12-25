@@ -144,11 +144,7 @@ pub(in crate::service::activation::binder) fn runtime(
     names.dedup();
     let modules = runtime::capture_closure(&names).unwrap();
     for m in &modules {
-        assert!(
-            m.path.starts_with("/usr/lib")
-                || m.path
-                    .starts_with("/workspace/.linux400-env/sysroot/usr/lib")
-        );
+        assert!(m.has_fixture_origin());
     }
     unsafe {
         runtime::Approval::reviewed_resident_modules(modules)

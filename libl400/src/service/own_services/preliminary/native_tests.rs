@@ -142,7 +142,7 @@ fn concrete_c_rpg_images_execute_production_imports_and_keep_jobs_isolated() {
     f.publish(C_ROOT, &declarations.c);
     f.publish(RPG_ROOT, &declarations.rpg);
     let set = built.into_host_set(reviews).unwrap();
-    let bound = set.embedding.open(f.root.path()).unwrap();
+    let bound = set.embedding.open(&f.session).unwrap();
     let catalog = Arc::new(RwLock::new(()));
     // check_pin validates exact metadata/capabilities, not administrative state.
     // Admission epochs are a separate gate, enforced by installed start/resolve
@@ -328,6 +328,8 @@ unsafe extern "C" {
 fn cobol_scope(
     built: Built,
     context: &crate::context::ExecutionContext,
+    owner: &crate::service::activation::Owner,
+    other: &crate::service::activation::Owner,
 ) -> Result<ScopedReviews, Error> {
     use crate::service::activation::binder::cobol::{Runtime, RuntimeOps};
     assert_eq!(unsafe { cob_is_initialized() }, 0);
@@ -355,11 +357,7 @@ fn cobol_scope(
     names.dedup();
     let modules = runtime::capture_closure(&names).unwrap();
     for m in &modules {
-        assert!(
-            m.path.starts_with("/usr/lib")
-                || m.path
-                    .starts_with("/workspace/.linux400-env/sysroot/usr/lib")
-        );
+        assert!(m.has_fixture_origin());
     }
     mark("cobol-runtime", serde_json::to_value(&modules).unwrap());
     // SAFETY: exact existing compatible libcob/dependencies and linked host ops,
@@ -413,15 +411,6 @@ fn cobol_scope(
         ],
     )
     .unwrap();
-    let peer = PeerCredentials {
-        pid: std::process::id() as i32,
-        uid: unsafe { libc::geteuid() },
-        gid: unsafe { libc::getegid() },
-    };
-    let first = Session::create(&context.root, peer, None).unwrap();
-    let second = Session::create(&context.root, peer, None).unwrap();
-    let owner = first.resource_owner().unwrap();
-    let other = second.resource_owner().unwrap();
     let trace = Arc::new(Mutex::new(vec![]));
     let other_trace = Arc::new(Mutex::new(vec![]));
     let mut sql = sql::Session::new(Driver {
@@ -435,8 +424,8 @@ fn cobol_scope(
         unknown: true,
     });
     let target = root(&host, COBOL_ROOT);
-    let mut caller = host.borrow(&owner, &mut sql).unwrap();
-    let mut other_caller = host.borrow(&other, &mut other_sql).unwrap();
+    let mut caller = host.borrow(owner, &mut sql).unwrap();
+    let mut other_caller = host.borrow(other, &mut other_sql).unwrap();
     result(invoke(&mut caller, target, "COUNT", &[]).unwrap(), "0");
     let reply = invoke(
         &mut caller,
@@ -523,7 +512,13 @@ fn cobol_scope(
 fn concrete_cobol_composes_real_runtime_executes_and_closes_without_installed_host() {
     let f = Fixture::new();
     let built = build_own(&f);
+    // Establish both jobs before entering the embedding's bound context.
+    // Retain the real sessions until all borrowed calls have finished.
     let context = f.session.context.clone();
+    let second = Session::create(&context.root, f.session.peer, None).unwrap();
+    let owner = f.session.resource_owner().unwrap();
+    let other = second.resource_owner().unwrap();
+    assert_ne!(owner.job(), other.job());
     let pending = Mutex::new(Some(built));
     let embedding = ReviewedEmbedding::new(move || {
         let built = pending
@@ -531,9 +526,9 @@ fn concrete_cobol_composes_real_runtime_executes_and_closes_without_installed_ho
             .map_err(|_| Error::Unavailable)?
             .take()
             .ok_or(Error::Closed)?;
-        cobol_scope(built, &context)
+        cobol_scope(built, &context, &owner, &other)
     });
-    let bound = embedding.open(f.root.path()).unwrap();
+    let bound = embedding.open(&f.session).unwrap();
     assert_eq!(unsafe { cob_is_initialized() }, 1);
     let catalog = RwLock::new(());
     for reference in [STEP, COBOL_ROOT] {
@@ -556,7 +551,7 @@ fn concrete_cobol_composes_real_runtime_executes_and_closes_without_installed_ho
     }
     bound.finish(true).unwrap();
     assert_eq!(unsafe { cob_is_initialized() }, 0);
-    assert!(embedding.open(f.root.path()).is_err());
+    assert!(embedding.open(&f.session).is_err());
     assert_eq!(unsafe { cob_is_initialized() }, 0);
     mark(
         "cobol-composition-pass",
