@@ -17,6 +17,17 @@ SPEC.loader.exec_module(AUDIT)
 
 
 class DependencyVersionAuditTests(unittest.TestCase):
+    def test_native_input_failures_are_actionable(self):
+        with mock.patch.object(AUDIT.native_sources, "audit", return_value={"llvm": {"current": False}}):
+            code, report = self.audit(extra=("--native-inputs",))
+            self.assertEqual(code, 1)
+            self.assertIn("native/llvm", report["unresolved"])
+        with mock.patch.object(AUDIT.native_sources, "audit", side_effect=ValueError("missing")):
+            code, report = self.audit(extra=("--native-inputs",))
+            self.assertEqual(code, 1)
+            self.assertIn("native/pins", report["unresolved"])
+            self.assertEqual(report["native_inputs"]["pins"]["error"], "missing")
+
     def test_latest_redirect_must_be_a_single_location_and_is_never_followed(self):
         with mock.patch.object(AUDIT, "HTTPSConnection") as client:
             conn = client.return_value

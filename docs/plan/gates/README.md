@@ -49,6 +49,9 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
    En `DEPS` indicar el informe generado con `--check-locks --media-tools`,
    `--berkeleydb` y `--alpine-cache "$L400_APK_CACHE"`. Usar en `DEPS_SHA`
    la huella SHA-256 conservada al realizar la consulta de versiones.
+   El control de medios incluye los archivos nativos de LLVM y bpf-linker
+   y las imágenes de desarrollo y prueba. Para volver a comprobar un
+   informe histórico usar el revisor que corresponde a sus entradas.
    Guardar el formulario fuera del árbol de distribución.
 
 ```sh

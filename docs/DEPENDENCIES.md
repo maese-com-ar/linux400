@@ -1,3 +1,41 @@
+## 2026-12-25 UTC · Imágenes de prueba y archivos de LLVM y bpf-linker
+
+Para trabajar sobre contenedores, eBPF o LLVM se agregó
+[`--native-inputs`](../scripts/README.md#auditoría-de-dependencias). El
+control de medios también lo ejecuta. El primer informe completo de esta
+ampliación se obtuvo en una copia privada a las 08:39 UTC. Su SHA-256 es
+`30bf5efb1826e9037a9b81252b86204f040231296cd72127a2c7efbf970397e8`.
+Se cotejaron las 61 entradas, incluidas las cinco nuevas. No hubo cambios
+compatibles. Siguen vigentes las 29 restricciones de la tabla.
+
+- Se compararon la última [publicación de LLVM](https://api.github.com/repos/llvm/llvm-project/releases/latest)
+  23.1.8 y la de [bpf-linker](https://api.github.com/repos/aya-rs/bpf-linker/releases/latest)
+  0.13.0 con las cuatro huellas de `fetch_native_tool.sh`. Se exigieron
+  archivos subidos a la ruta y versión esperadas para x86_64 y aarch64.
+  El [registro de bpf-linker](https://crates.io/api/v1/crates/bpf-linker)
+  confirmó la misma versión. Se comprueban metadatos de las dos
+  arquitecturas. Los ensayos de ejecución locales corresponden a x86_64.
+- El origen de Ubuntu es la [lista de versiones publicadas](https://changelogs.ubuntu.com/meta-release).
+  Se tomó la serie soportada más reciente y se verificó el
+  [índice 26.10](https://hub.docker.com/v2/repositories/library/ubuntu/tags/26.10).
+  El Dockerfile y las pruebas usan la misma huella. El contenedor de
+  desarrollo declara el mismo Rust 1.101.0 que el proyecto.
+- La [versión vigente de PostgreSQL](https://www.postgresql.org/versions.json)
+  determina el tag exacto. Se compararon los índices publicados para
+  [Debian](https://hub.docker.com/v2/repositories/library/postgres/tags/19.0) y
+  [Alpine](https://hub.docker.com/v2/repositories/library/postgres/tags/19.0-alpine).
+  Los dos índices 19.0 incluyen amd64 y arm64, y corresponden a las
+  huellas que usan las pruebas. Un cambio de índice también requiere una
+  actualización aunque el número de versión se mantenga.
+
+El revisor sin red comprueba esas entradas contra el informe y los
+archivos locales. Para las ISO de `84c7dd564fab` se conserva su informe
+de 56 entradas con el revisor `94382d1adc27`. La comparación ampliada
+es una comprobación adicional del desarrollo. Se descartó un informe
+con dos tiempos de espera en GNU. En la repetición estricta de las
+08:54 UTC se confirmaron todas las fuentes y las 29 incompatibilidades
+con SHA-256 `ea5750b9a2f2d027900d6c62ba5fc63fe7f9e5f7997d0f0a4485ccb93dc5d151`.
+
 ## 2026-12-25 UTC · Versiones transitivas y rangos de terceros
 
 El [control de versiones](../scripts/README.md#auditoría-de-dependencias)

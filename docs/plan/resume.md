@@ -1,3 +1,28 @@
+## 2026-12-25 UTC · Control de SDK e imágenes
+
+El gate `dev-fast` de `94382d1adc27` pasó 738 pruebas Python y 3.342
+de Rust, incluidas las suites independientes. Quedaron 62 optativas de
+Rust fuera de esa invocación. Los dos registros coinciden con SHA-256
+`16abb52c9692649a27321fdb09f63d68c2baac6c7f1dbff8dac702a52630d736`.
+La verificación se repitió sobre los archivos originales.
+
+El [control de versiones](../DEPENDENCIES.md) ahora comprueba las
+publicaciones de LLVM y bpf-linker para dos arquitecturas y los índices
+de las tres imágenes de pruebas. Se incluyen en `--media-tools` o por
+separado con `--native-inputs`. Pasaron 50 pruebas dirigidas. Con
+`python -O` pasaron 75 controles en 3.14.8 y otros 75 en 3.15.3.
+El primer sondeo estricto de las 08:51 UTC tuvo dos tiempos de espera de
+TLS en GNU. Se descartó para la calificación y se conservaron sus datos.
+Se leyeron de nuevo los dos índices en el mismo origen, con GRUB 2.14 y
+mtools 4.0.50.
+La repetición contra los registros oficiales terminó a las 08:54 UTC.
+Se comprobaron las 61 entradas y se reprodujeron las mismas 81
+restricciones. Los únicos pendientes de `--require-latest` son las 29
+versiones que requieren adaptación en sus consumidores. La lista y la
+prueba por componente figuran en [dependencias](../DEPENDENCIES.md).
+SHA-256 del informe estricto
+`ea5750b9a2f2d027900d6c62ba5fc63fe7f9e5f7997d0f0a4485ccb93dc5d151`.
+
 ## 2026-12-25 UTC · Revisión de dependencias y medios
 
 La [revisión local del candidato](gates/README.md) admite el informe

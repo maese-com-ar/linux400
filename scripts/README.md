@@ -32,9 +32,16 @@ también ante incompatibilidades confirmadas. Una falla de red, un paquete
 retirado, un cambio compatible o un diagnóstico desconocido dan error
 en ambos modos.
 
+Añadir `--native-inputs` para el contenedor de desarrollo, las imágenes de
+prueba, LLVM y bpf-linker. Se comparan los archivos publicados de ambas
+arquitecturas, la versión estable de Rust, la imagen de Ubuntu y las
+imágenes de PostgreSQL para Debian y Alpine. El control sólo consulta
+metadatos. La descarga y la prueba de los binarios se hacen por separado.
+
 Añadir `--berkeleydb` para el motor opcional y
 `--alpine-cache "$L400_APK_CACHE" --media-tools` para el instalador,
-las imágenes o el entorno nativo Alpine. Repetir al cambiar las entradas.
+las imágenes o el entorno nativo Alpine. `--media-tools` ya incluye
+`--native-inputs`. Repetir al cambiar las entradas.
 Conservar el informe junto a los resultados de las pruebas de cada
 componente. Ver [dependencias](../docs/DEPENDENCIES.md).
 

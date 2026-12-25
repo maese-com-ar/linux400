@@ -63,9 +63,12 @@ stable upstreams too. Review Cargo's constrained versions even when the audit
 passes. Record dated evidence and outstanding exceptions in `docs/DEPENDENCIES.md`.
 For the optional Berkeley DB backend, include `--berkeleydb`. Use the
 [private SDK and opt-in test](scripts/README.md#berkeley-db-opcional).
+For development containers, PostgreSQL test images, LLVM or bpf-linker,
+also use `--native-inputs`. It checks both SDK architectures, the Rust
+toolchain in Docker and the Ubuntu and PostgreSQL image digests.
 For a media, installer or native Alpine component, include
 `--alpine-cache <cache-dir> --media-tools` to check both minirootfs targets,
-the two builder pins, both x86_64 repository indexes, firmware and the
+the two builder pins, both x86_64 repository indexes, native inputs, firmware and the
 tools for ISO creation, VM tests and offline handover. Use the same private cache for the
 offline build. Reuse a current audit for components in the
 same change only if the inputs recorded in the report are unchanged.

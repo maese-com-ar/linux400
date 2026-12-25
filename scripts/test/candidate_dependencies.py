@@ -144,6 +144,7 @@ def check_tools(report):
             row = actual[key]
             require(row["current"] is True and row["pin"] == row["latest_stable"] == pin
                     and "error" not in row, f"Outdated or unknown tool {key}")
+    require(audit.native_sources.verified(report["native_inputs"]), "Unexpected native SDK or image versions")
     sdk = report["berkeleydb"]
     bdb = audit.berkeleydb_sdk
     require(sdk["current"] is True and "error" not in sdk

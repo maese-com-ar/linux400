@@ -21,6 +21,7 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import locked_registry
+import native_sources
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
 import media_tools
@@ -202,7 +203,7 @@ def release_tools(fetch):
     return result
 
 
-def inputs(manifests, alpine, media=False, berkeleydb=False):
+def inputs(manifests, alpine, media=False, berkeleydb=False, native=False):
     paths = set(manifests)
     paths.update(path.with_name("Cargo.lock") for path in manifests)
     paths.update((Path("scripts/dev/locked_registry.py"), Path("scripts/dev/audit_dependency_versions.py")))
@@ -213,6 +214,8 @@ def inputs(manifests, alpine, media=False, berkeleydb=False):
     if berkeleydb:
         paths.update((berkeleydb_sdk.PIN, Path("scripts/build/berkeleydb_sdk.py"),
                       Path("libl400/build.rs"), Path("libl400/src/bdb_shim.c")))
+    if media or native:
+        paths.update(native_sources.INPUTS)
     if media:
         paths.update(Path("scripts/build") / name for name in
                      ("media_tools.py", "media_inventory.py", "build_iso.sh", "build_release_rc.sh",
@@ -233,14 +236,16 @@ def main():
     parser.add_argument("--alpine-cache", type=Path, metavar="DIR",
                         help="Check latest stable minirootfs pins, builder digests and x86_64 APK indexes in DIR")
     parser.add_argument("--media-tools", action="store_true",
-                        help="Check stable UEFI, ISO, storage, emulator and offline handover tools")
+                        help="Check stable native, UEFI, ISO, storage, emulator and offline handover tools")
+    parser.add_argument("--native-inputs", action="store_true",
+                        help="Check LLVM, bpf-linker and test container pins (included in --media-tools)")
     parser.add_argument("--berkeleydb", action="store_true",
                         help="Check the optional native Berkeley DB release and source archive pin")
     args = parser.parse_args()
     args.check_locks = args.check_locks or args.require_latest
     started = datetime.now(UTC).isoformat()
     manifests = list(cargo_files())
-    initial = inputs(manifests, args.alpine_cache, args.media_tools, args.berkeleydb)
+    initial = inputs(manifests, args.alpine_cache, args.media_tools, args.berkeleydb, args.native_inputs)
     declarations = {}
     locks = {}
     for path in manifests:
@@ -307,19 +312,27 @@ def main():
     bdb = berkeleydb_sdk.audit(fetch) if args.berkeleydb else {}
     if args.berkeleydb and not bdb["current"]:
         errors.append("berkeleydb")
+    native = {}
+    if args.native_inputs or args.media_tools:
+        try:
+            native = native_sources.audit(fetch)
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            native = {"pins": {"current": False, "error": str(error)}}
+        errors.extend(f"native/{name}" for name, item in native.items() if not item["current"])
     sdk = release_tools(fetch) if args.media_tools else {}
     errors.extend(f"release/{name}" for name, item in sdk.items() if not item["current"])
-    if inputs(list(cargo_files()), args.alpine_cache, args.media_tools, args.berkeleydb) != initial:
+    if inputs(list(cargo_files()), args.alpine_cache, args.media_tools, args.berkeleydb, args.native_inputs) != initial:
         errors.append("inputs changed during audit")
     report = {"started_at": started, "finished_at": datetime.now(UTC).isoformat(), "inputs_sha256": initial,
               "rust": rust, "crates": crates, "unresolved": errors, "lock_checks": checks, "alpine": alpine, "media_tools": media,
-              "release_tools": sdk, "berkeleydb": bdb,
+              "release_tools": sdk, "berkeleydb": bdb, "native_inputs": native,
               "registry_versions": registry, "requires_adaptation": deferred,
               "all_registry_versions_current": all_latest,
               "limits": "With --check-locks, confirmed constraints are reported separately. Use --require-latest for a strict comparison. Alpine metadata does not verify package signatures. Review constrained versions, build and test optional features separately."}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"direct_crates": len(crates), "locks_checked": len(checks or {}),
+                      "native_inputs": len(native),
                       "registry_versions": len(registry or []), "requires_adaptation": len(deferred),
                       "all_registry_versions_current": all_latest,
                       "unresolved": errors, "rust": rust}, indent=2))
