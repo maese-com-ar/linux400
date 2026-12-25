@@ -109,7 +109,14 @@ run_dev_fast() (
             test_alpine_build_inputs test_distribution_toolchain test_container_package_inputs \
             test_live_demo test_ptf_maintenance test_ptf_service test_savsys_transfer \
             test_ci_iso_boot_protocol test_ci_iso_install_protocol test_capacity_protocol test_candidate_review test_recovery_reference \
-            test_rpg_release_gate test_rpg_toolchain_package test_service_tools_driver test_workday_sheet
+            test_rpg_release_gate test_rpg_toolchain_package test_service_tools_driver test_workday_sheet \
+            test_artifact_checkpoint test_buildscript_variant_gate test_ci_image_cache test_container_preflight \
+            test_initramfs_runtime test_llvm_native_oracle test_llvm_native_retention test_rpg_variant_gate \
+            test_runtime_cargo_selection test_runtime_g06_phases test_runtime_g06_readiness \
+            test_ssh_tui_e2e_helpers test_terminal_size test_order_close_observations \
+            test_order_close_persistence_contract test_order_entry_contract test_order_entry_fault_observations \
+            test_order_master_contract test_order_search_contract test_order_search_presentation \
+            test_order_search_protocol test_order_terminal_contract
     )
     echo "=== Cargo test gate ==="
     # Select test targets explicitly: Cargo's default selection also rebuilds

@@ -131,6 +131,10 @@ class OrderEntryContract(unittest.TestCase):
     def test_changed_display_price_rolls_back_before_header_insert(self):
         self.fail_at('article:NUT', args=('O1', 'C1', '0', 'NUT:2@1.24'))
 
+    def test_second_display_price_change_cannot_publish_any_part_of_the_order(self):
+        self.fail_at('article:TAPE', steps=scenario(new=(('NUT', 2), ('TAPE', 1))),
+                     args=('O1', 'C1', '0', 'TAPE:1@0.11,NUT:2@1.25'))
+
     def test_edit_uses_revision_and_current_article_price(self):
         self.queue(scenario(new=[('NUT',3)], old=[('NUT',2,'1.25')], rev=1, cid='C2', prices={'NUT':'1.50'}, balances={'NUT':97}))
         self.run_entry(('O1','C2','1','NUT:3'))

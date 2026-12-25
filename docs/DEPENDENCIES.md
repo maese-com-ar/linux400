@@ -1,3 +1,12 @@
+## 2026-12-25 UTC · Contratos de pedidos y terminal
+
+La serie del control rápido se ensayó con Rust 1.101.0, GCC 16.2.0,
+binutils 2.47, Git 2.98.0 y Python del host y del SDK 3.15.3. El
+cotejo de dependencias de las 04:46 UTC no encontró actualizaciones
+en los 30 crates y 13 locks. El repositorio temporal de los contratos
+se crea sin plantillas, configuración global ni acceso remoto. No hay
+dependencias Python nuevas en el control rápido.
+
 ## 2026-12-25 UTC · Identidad de la máquina de ensayo
 
 El cotejo de las 04:46 UTC verificó Rust 1.101.0, 30 crates, 13 locks,

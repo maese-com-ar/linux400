@@ -23,6 +23,11 @@ L400_TEST_PREBUILT=1 RUN_BUILD_USERSPACE=0 ./scripts/test/test_release_rc.sh
 ```
 
 `dev-fast` verifica los contratos de comandos, instalación y empaquetado.
+Incluye las pruebas locales de pedidos, la recuperación de artefactos, la
+selección de Cargo y las geometrías de terminal. Requiere Git, un compilador
+C, readelf y ldd para la serie completa. La prueba de los programas de
+pedidos compila bibliotecas temporales sobre transporte simulado. Los ensayos
+instalados verifican por separado PostgreSQL y la aplicación real.
 Ejecuta las pruebas Cargo del workspace, incluida la TUI, y los nueve
 proyectos independientes con sus locks. Usa `umask 077` dentro de la prueba
 para que el servicio pueda exigir permisos privados. Para correr un test

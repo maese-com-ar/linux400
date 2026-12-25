@@ -139,18 +139,56 @@ class FaultEvidence(unittest.TestCase):
  def test_terminal_identity_must_still_be_same_authenticated_worker(self):
   r=self.p['cuts'][0];r['terminal']['SESSION_ID']='foreign'
   with self.assertRaises(ValueError):cut_effect(r,1000)
- def test_original_writer_sources_remain_exact_candidate(self):
-  import subprocess
-  repo=Path(__file__).resolve().parents[2]
-  for name in ['put.c','put.clp','master.c','master.clp','receive.clp','finish.c','finish.clp']:
-   path='examples/order_entry/'+name
-   self.assertEqual((repo/path).read_bytes(),subprocess.check_output(['git','-C',str(repo),'show','d143528973012e5032fa7efadff608aa9574fe3c:'+path]))
+ def test_reviewed_business_sources_have_exact_digest(self):
+  import hashlib
+  # d1435289 for the original writers except receipt-aware finish.c
+  # (9313b107) and quote-aware put.c (875ce471). Search is from 87e6b97f.
+  # Keep the evidence independent of HEAD and available in a source archive.
+  expected={
+   'put.c':'f990e9db4c23d39815e464d0cd883d48059d33b1c60469b9b768db8d01b55d05',
+   'put.clp':'046d9be55c84a6f56032d00d31fe5154fd89116cf171c4223bb297a9cf2b13ed',
+   'master.c':'5df6d2af555991ec5c24969cbb7d149cf43d1b6696785ed64198ed415127d46d',
+   'master.clp':'d8a8bcc56cb740e0cf1a78d4c8a307d0ff6cf6d4a90752e1b4df2bb12cb3ebd4',
+   'receive.clp':'def89fc3c3e6a8eb492f64631dc49a59ef661bea1862bb11a26904152471c331',
+   'finish.c':'ad2269ee09970088264424a996eb75b631dc154be1e0d171faf17969b82acc87',
+   'finish.clp':'3b74fcb5d47d79cdec00c971e63c7da257d0a6531f16d356b6068dd82eb2e93c',
+   'search.c':'1ba99bf19104151b422634cdb4ab486b50591d70043b5c652782d16318f22dbf',
+   'search.clp':'2af12a9d849631ac1bc6a59dccffa8dd201fa1810c41490c5c63a15f05f41997',
+  }
+  folder=Path(__file__).resolve().parents[2]/'examples/order_entry'
+  for name,pin in expected.items():
+   with self.subTest(name=name):
+    self.assertEqual(hashlib.sha256((folder/name).read_bytes()).hexdigest(),pin)
+
  def test_previous_product_candidate_cannot_adopt_search_extension(self):
-  import subprocess
+  import os,subprocess,tempfile
+  from unittest.mock import patch
   from order_entry_fault_sources import source_manifest
-  repo=Path(__file__).resolve().parents[2]
-  with self.assertRaises(subprocess.CalledProcessError):
-   source_manifest(repo,'d143528973012e5032fa7efadff608aa9574fe3c')
+  # Both a missing commit in a shallow clone and an actual change made
+  # git diff fail. Prove the candidate works first, then introduce drift.
+  with tempfile.TemporaryDirectory() as tmp:
+   repo=Path(tmp)
+   folder=repo/'examples/order_entry'
+   folder.mkdir(parents=True)
+   env={k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
+   env.update(HOME=tmp,XDG_CONFIG_HOME=tmp,GIT_CONFIG_NOSYSTEM='1')
+   with patch.dict(os.environ,env,clear=True):
+    def git(*args):
+     return subprocess.check_output(['git','-C',tmp,*args],text=True).strip()
+    git('init','-q','--template=','-b','fixture')
+    for name in ('put.c','master.c','finish.c'):
+     (folder/name).write_text('/* original */')
+    git('add','examples')
+    candidate=git('-c','user.name=Fixture','-c','user.email=test@example.invalid',
+                  'commit-tree',git('write-tree'),'-m','offline fixture')
+    self.assertEqual(set(source_manifest(repo,candidate)),{'put.c','master.c','finish.c'})
+    (folder/'search.c').write_text('/* unreviewed */')
+    with self.assertRaisesRegex(ValueError,'Untracked production source'):
+     source_manifest(repo,candidate)
+    git('add','examples')
+    with self.assertRaises(subprocess.CalledProcessError) as error:
+     source_manifest(repo,candidate)
+    self.assertEqual(error.exception.returncode,1)
  def test_source_generator_embeds_exact_candidate_span_without_compiling(self):
   repo=Path(__file__).resolve().parents[2]
   for name in ['put.c','master.c','finish.c']:

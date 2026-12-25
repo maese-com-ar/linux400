@@ -1,3 +1,19 @@
+## 2026-12-25 UTC · Contratos de pedidos y recuperación de artefactos
+
+El control rápido incluye ahora nueve módulos de pedidos y trece módulos
+de herramientas y terminales. El primer pase de pedidos dio 289 de 290.
+La comparación del conjunto completo contra `d1435289` ya no describe la
+revisión de precios ni el cierre con recibo. Se cotejaron los bytes con
+los cuatro commits de origen y se fijaron nueve SHA-256. Se comprueba
+también en un repositorio temporal que un cambio fuera del candidato se
+rechaza antes y después de incorporarlo al índice.
+
+Pasaron los 291 casos de pedidos, incluido el cambio de precio del segundo
+artículo antes de publicar la cabecera, y los otros 94 controles. La
+serie Python combinada pasó 700 de 700 tanto con 3.14.8 como con 3.15.3.
+Las pruebas de contratos C usan un transporte de ensayo. La concurrencia
+de PostgreSQL y los fallos de escritura se miden en la instalación.
+
 ## 2026-12-25 UTC · Aplicación sobre la instalación degraded
 
 La instalación limpia de `eed3e8e666fa` terminó con 162 controles en el
