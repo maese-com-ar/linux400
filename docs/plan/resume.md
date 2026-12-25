@@ -1,3 +1,16 @@
+## 2026-12-25 UTC · Fallo reproducido al apagar el perfil full
+
+En `d9920dda95c2` pasaron 3.296 pruebas Rust, 233 controles Python y los
+dos arranques con SSH, SQL, BTF, 25 hooks y ZFS. El recorrido adicional
+en consola confirmó el valor del sistema, instaló ORDAPP, registró el
+pedido y verificó 3,20 por SQL. Al apagar, `umount /l400` falló antes de
+exportar el pool. Este medio no pasó la calificación. Se conservó el
+primer fallo y se reprodujo el error en una instalación independiente
+sin SSH. El lector de serie conserva ahora la línea de diagnóstico
+fragmentada, con los mismos controles de secretos y rechazo obligatorio.
+Se probaron 13 casos del protocolo, incluidos el final de archivo y la
+interrupción de la salida en medio del error.
+
 ## 2026-12-25 UTC · Actualización y componentes
 
 Con la ISO full de `d9920dda95c2`, SHA-256

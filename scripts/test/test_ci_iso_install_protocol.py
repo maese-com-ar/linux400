@@ -124,6 +124,31 @@ class InstallationProtocolTests(unittest.TestCase):
                 self.assertEqual(guest.serial, 'aplicación')
             self.assertEqual(log.read_text(), 'aplicación')
 
+    def test_fragmented_ipl_failure_is_rejected_with_its_cause_and_no_secrets(self):
+        prefix = b'Linux/400 IPL failed (C'
+        for suffix, expected, log_tail in [
+                (b'alledProcessError) umount /l400\n', 'Guest failed', 'umount /l400\n'),
+                (b'alledProcessError) secret\n', 'echoed', '[redacted]\n'),
+                (b'', 'Guest failed', '(C')]:
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as directory, \
+                    mock.patch('test_ci_iso_install.subprocess.Popen'), \
+                    mock.patch('test_ci_iso_install.select.select', return_value=([True], [], [])), \
+                    mock.patch('test_ci_iso_install.os.read', side_effect=[prefix, suffix]):
+                log = Path(directory) / 'install.log'
+                with self.assertRaisesRegex(RuntimeError, expected), Guest([], log, 'secret') as guest:
+                    guest.read()
+                self.assertTrue(log.read_text().endswith(log_tail))
+
+    def test_truncated_ipl_failure_does_not_wait_for_another_byte_indefinitely(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch('test_ci_iso_install.subprocess.Popen'), \
+                mock.patch('test_ci_iso_install.select.select', return_value=([], [], [])) as waiting, \
+                mock.patch('test_ci_iso_install.os.read', return_value=b'Linux/400 IPL failed'):
+            with self.assertRaisesRegex(RuntimeError, 'Guest failed'), \
+                    Guest([], Path(directory) / 'install.log', 'secret') as guest:
+                guest.read()
+            self.assertLessEqual(waiting.call_args.args[3], 2)
+
     def test_same_private_disk_without_iso_or_network(self):
         files = [Path('/test') / name for name in ('candidate.iso', 'code', 'vars', 'guest.qcow2')]
         install = install_arguments(*files)

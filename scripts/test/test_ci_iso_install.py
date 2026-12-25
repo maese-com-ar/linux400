@@ -298,15 +298,32 @@ class Guest:
                     protected = protected.replace(secret, '[redacted]')
                 self.stream.write(protected.encode())
 
-    def read(self):
-        data = os.read(self.process.stdout.fileno(), 65536)
+    def _receive(self, size):
+        data = os.read(self.process.stdout.fileno(), size)
         self.serial += self.decoder.decode(data, final=not data)
         if any(secret in self.serial for secret in self.secrets):
             raise RuntimeError('Guest echoed the disposable account password')
         if len(self.serial) > 2 * 1024 * 1024:
             raise RuntimeError('Guest serial exceeded 2MiB')
-        if any(marker in self.serial for marker in (
-                'Kernel panic - not syncing:', 'La instalacion fallo. Presione Enter', 'Linux/400 IPL failed',
+        return data
+
+    def read(self):
+        data = self._receive(65536)
+        marker = 'Linux/400 IPL failed'
+        if marker in self.serial:
+            # The UART can split a fatal status even in the middle of its
+            # exception type. Preserve the rest of this line under the same
+            # byte and secret checks, then unconditionally reject the guest.
+            start = self.serial.index(marker)
+            deadline = time.monotonic() + 2
+            while data and len(self.serial) - start < 512 and '\n' not in self.serial[start:]:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([self.process.stdout], [], [], remaining)[0]:
+                    break
+                data = self._receive(512 - (len(self.serial) - start))
+            raise RuntimeError('Guest failed; see preserved serial log')
+        if any(failure in self.serial for failure in (
+                'Kernel panic - not syncing:', 'La instalacion fallo. Presione Enter',
                 'Usuario mega.io:', 'Ingrese sus credenciales de mega.io')):
             raise RuntimeError('Guest failed; see preserved serial log')
         return data
