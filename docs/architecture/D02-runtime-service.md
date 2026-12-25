@@ -24,8 +24,8 @@ La alternativa de abrir sled desde cada proceso no permite coordinar una espera 
 | Contexto | Perfil, UID, nombres de grupo y GID, biblioteca actual, library list, raíz y QTEMP propios. Se aplica al hilo durante la operación y se restaura al terminar. |
 | Datos temporales | `<raíz>/.jobs/<id>/QTEMP`, sin biblioteca QTEMP global en esta ruta. No son direccionables desde otra sesión mediante nombres de objetos. |
 | Exclusión | Un lock del sistema operativo impide dos servicios sobre la misma raíz. |
-| Cierre | EOF cierra la sesión y elimina QTEMP después de liberar sus handles. SIGTERM cierra conexiones y espera a los workers. |
-| Reinicio | El lock permite identificar un propietario anterior terminado. Se limpia su almacenamiento temporal; las operaciones confirmadas sobre bibliotecas permanentes permanecen. No se reenvían peticiones automáticamente. |
+| Cierre | EOF termina el acceso del job a QTEMP y revierte la transacción SQL pendiente al cerrar la conexión. SIGTERM cierra conexiones y espera a los workers. |
+| Reinicio | Se mantienen los espacios de jobs anteriores bajo [RetainOnly](../plan/retainonly-reimplementation-20261110.md). El siguiente job obtiene un espacio distinto. Las operaciones confirmadas permanecen y las peticiones interrumpidas no se reenvían automáticamente. |
 
 Antes de aceptar comandos se recuperan las operaciones xattr pendientes, conforme a [D10](D10-filesystem-catalog.md). Las operaciones de catálogo se coordinan con el uso de objetos dentro de la instancia.
 
@@ -58,7 +58,7 @@ l400-runtime --root /ruta/datos --socket /ruta/run/runtime.sock
 l400-session --socket /ruta/run/runtime.sock
 ```
 
-`l400-session` mantiene la conexión mientras lee comandos de la entrada estándar. `--command` ejecuta un solo comando y cierra la sesión; por ello no conserva QTEMP entre invocaciones. `--json` permite automatizar el protocolo de resultados.
+`l400-session` mantiene la conexión mientras lee comandos de la entrada estándar. `--command` ejecuta un solo comando y cierra la sesión. La siguiente invocación no tiene acceso al QTEMP anterior. `--json` permite automatizar el protocolo de resultados.
 
 Los dos binarios se incluyen en el empaquetado de usuario. Para conectar los clientes existentes:
 
@@ -67,7 +67,7 @@ export L400_RUNTIME_SOCKET=/ruta/run/runtime.sock
 os400-tui
 ```
 
-La línea de comandos, STRSQL y DSPPFM de la TUI comparten una conexión. Cambiar de pantalla conserva QTEMP y la transacción; cerrar la sesión los termina. El perfil mostrado procede del servicio. La TUI rechaza iniciar sesión con un perfil distinto del usuario del proceso; el launcher con cambio autenticado de UID continúa pendiente.
+La línea de comandos, STRSQL y DSPPFM de la TUI comparten una conexión. Cambiar de pantalla conserva QTEMP y la transacción. Cerrar la sesión termina el acceso y revierte los cambios pendientes. El perfil mostrado procede del servicio. La TUI rechaza iniciar sesión con un perfil distinto del usuario del proceso; el launcher con cambio autenticado de UID continúa pendiente.
 
 `l400cmd` también acepta esta configuración, pero cada invocación constituye un job independiente. No sirve para repartir una transacción entre varios procesos. Con el servicio configurado, un error de conexión o un comando no disponible devuelve un fallo; no se ejecuta el backend directo como alternativa.
 
@@ -81,7 +81,7 @@ El resto de las pantallas y APIs directas requiere migración. La opción de ser
 
 ## Evidencia
 
-`libl400/tests/runtime_service.rs` ejecuta procesos reales. Comprueba identidad, independencia de contextos, aislamiento y limpieza de QTEMP, DTAQ entre procesos con espera, rechazo de mensajes inválidos, exclusión entre servicios y recuperación después de SIGKILL. También comprueba lectura SQL y modificación por registro sobre el mismo PF de QTEMP, y parada durante una espera DTAQ de 30 segundos.
+`libl400/tests/runtime_service.rs` ejecuta procesos reales. Comprueba identidad, independencia de contextos, aislamiento y retención de QTEMP, DTAQ entre procesos con espera, rechazo de mensajes inválidos, exclusión entre servicios y recuperación después de SIGKILL. También comprueba lectura SQL y modificación por registro sobre el mismo PF de QTEMP, y parada durante una espera DTAQ de 30 segundos.
 
 La prueba siguiente utiliza un contenedor desechable sin red, con tres binarios montados en sólo lectura:
 

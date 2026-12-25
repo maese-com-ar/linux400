@@ -25,7 +25,7 @@ coordinado con filesystem o servicios ni recuperación por replay.
 
 El servicio de ejecución utiliza una conexión PostgreSQL por job. SQL y las operaciones por registro comparten tablas, bloqueos y transacciones. Una conexión administrativa separada mantiene el catálogo y ejecuta DDL; los comandos SQL del usuario nunca utilizan esa conexión.
 
-Cada UID tiene un rol de autoridades sin acceso de inicio de sesión. Cada job recibe un rol temporal que hereda sus permisos, sin facultad de asumir el rol padre. Los objetos de QTEMP se conceden exclusivamente al rol del job. La conexión local requiere un archivo de configuración privado, propiedad del servicio. El socket de PostgreSQL debe quedar accesible únicamente al servicio y al administrador de la base.
+Cada UID tiene un rol de autoridades sin acceso de inicio de sesión. Cada job recibe un rol exclusivo que hereda sus permisos, sin facultad de asumir el rol padre. Los objetos de QTEMP se conceden exclusivamente al rol del job. La conexión local requiere un archivo de configuración privado, propiedad del servicio. El socket de PostgreSQL debe quedar accesible únicamente al servicio y al administrador de la base.
 
 Esta separación utiliza las [opciones de membresía de PostgreSQL](https://www.postgresql.org/docs/18/sql-grant.html). Las vistas SQL operan con los permisos del invocador mediante [security_invoker](https://www.postgresql.org/docs/18/sql-createview.html).
 
@@ -48,7 +48,9 @@ Esta separación utiliza las [opciones de membresía de PostgreSQL](https://www.
 | Journal | Imágenes anterior y posterior, operación, miembro, RRN, transacción y rol de sesión. El journal se confirma o revierte con los datos. La consulta ordinaria muestra las entradas de la sesión SQL actual. |
 | Bloqueos | Bloqueos de escritura y lectura con actualización. Tiempo inicial de espera de lock: 2 segundos. |
 | Límites | Solicitudes al motor: 30 segundos, independientemente de `statement_timeout`. Resultados: 1.000 filas y 512 KiB de contenido acumulado. El exceso termina la conexión de datos. |
-| Terminación | Cerrar el job revierte su transacción, elimina QTEMP y retira su rol SQL. El reinicio limpia los recursos temporales de jobs anteriores. |
+| Terminación | Cerrar el job desconecta su sesión de PostgreSQL y revierte su transacción pendiente. El rol, el esquema y los objetos ya confirmados de QTEMP quedan retenidos y aislados después del cierre y del reinicio. |
+
+La [política de retención](../plan/retainonly-reimplementation-20261110.md) impide deducir que el cierre del cliente autoriza el borrado físico. La acumulación de roles y objetos consume recursos. El sondeo de COBOL verifica que el backend anterior terminó y conserva la identidad del archivo y su importe exacto. Comprueba además que otro job no puede abrir ese archivo ni consultar el esquema anterior, incluso tras reiniciar el servicio y PostgreSQL.
 
 El límite de salida se aplica durante la lectura del resultado. No constituye un límite estricto de memoria: el driver puede recibir una fila grande antes de comprobarla. Los errores de timeout o exceso de salida no autorizan a repetir escrituras automáticamente; una operación en autocommit puede haber terminado antes del error de entrega.
 

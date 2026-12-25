@@ -494,9 +494,10 @@ def main():
                 check("unhandled CPF stops compiled CL with failure", result.returncode != 0 and "must not run" not in result.stdout)
 
             if args.cobol:
-                from runtime_cobol_probe import exercise as exercise_cobol
+                from runtime_cobol_probe import exercise as exercise_cobol, verify_retention
                 client_env = {**env, "L400_RUNTIME_SOCKET": str(runtime_socket), "L400_LIB_PATH": str(toolchain)}
-                exercise_cobol(first, directory, toolchain, client_env, run, check, admin, wait_until)
+                cobol_identity = exercise_cobol(first, directory, toolchain, client_env, run, check, admin, wait_until)
+                verify_retention(cobol_identity, admin, check, check_qtemp_isolation, "COBOL exit")
 
             if args.records:
                 from runtime_record_probe import exercise as exercise_records
@@ -806,6 +807,8 @@ def main():
             runtime_log.write_text("")
             start()
             crash_job = connect()
+            if args.cobol:
+                verify_retention(cobol_identity, admin, check, check_qtemp_isolation, "COBOL runtime restart")
             if args.order_close:
                 order_close_phase("orderly-reopen", initial_application_evidence)
             if args.order_entry:
@@ -888,6 +891,8 @@ def main():
             runtime_log.write_text("")
             start()
             durable = connect()
+            if args.cobol:
+                verify_retention(cobol_identity, admin, check, check_qtemp_isolation, "COBOL database restart")
             if args.order_close:
                 order_close_phase("database-crash-reopen", initial_application_evidence)
             if args.order_entry:

@@ -1,3 +1,21 @@
+## 2026-12-25 UTC · Retención de QTEMP en el recorrido de COBOL
+
+El sondeo original agotó la espera porque exigía borrar el PF al cerrar el
+cliente. El contrato de [retención](retainonly-reimplementation-20261110.md)
+exige conservarlo. El recorrido corregido comprueba que desaparece el backend
+anterior, que la transacción incompleta se revierte y que coinciden el ámbito,
+la tabla, el rol y el importe confirmado de 9007199254740992,03. Otro job del
+mismo UID recibe una denegación por nombre local y otra por acceso SQL al
+esquema anterior. Se repite tras reiniciar el servicio y la base.
+
+Sobre los binarios locales de `4db6170a7cf6` con PostgreSQL 19 pasaron
+226 controles de clientes, COBOL, registro y DDS, y 172 de catálogo, diario y
+receptores en otra instancia. Se cotejaron las listas completas con los logs.
+No hubo controles bloqueados en esas dos ejecuciones. Sus informes tienen
+SHA-256 `56c6166f0a673c076fc019525059443f7bbc64bc13d3a40ad1dc0dc568bcf45b`
+y `535230c9565a3553e389dc89e4db955eb6b91ffd7b49c84ec397fce4e4f578fb`.
+La recursión CL y la mutación de un área con SQL abierto se ensayan aparte.
+
 ## 2026-12-25 UTC · Control batch desde una sesión con PostgreSQL
 
 El [recorrido completo](../architecture/D05E-batch-postgresql-probe.md)
