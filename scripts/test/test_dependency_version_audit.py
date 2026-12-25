@@ -21,6 +21,8 @@ class DependencyVersionAuditTests(unittest.TestCase):
         sources = {value[1]: name for name, value in AUDIT.RELEASE_TOOLS.items()}
 
         def fetch(url):
+            if sources[url] == "cpio":
+                return b'href="cpio-2.15.tar.gz" href="cpio-2.16-rc.tar.xz"'
             if sources[url] == "openssl":
                 raise OSError("not available")
             if sources[url] == "python":
@@ -30,6 +32,7 @@ class DependencyVersionAuditTests(unittest.TestCase):
         self.assertEqual(result["git"]["latest_stable"], "2.101.0")
         self.assertFalse(result["git"]["current"])
         self.assertEqual(result["python"]["latest_stable"], "3.15.3")
+        self.assertTrue(result["cpio"]["current"])
         self.assertIn("error", result["openssl"])
         self.assertFalse(result["openssl"]["current"])
 

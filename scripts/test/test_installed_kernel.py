@@ -67,16 +67,25 @@ def layer(directory, identifier, pool, scenario=None, *, capacity=None):
         launch = LAUNCH.replace("installed_kernel_probe.py", "installed_capacity_probe.py")
         path = "installed_capacity_probe.py"
         shutil.copyfile(TESTS / path, probe / path)
-        (probe / "capacity.json").write_text(json.dumps(capacity))
+        (probe / "capacity.json").write_text(json.dumps(capacity, sort_keys=True))
     for name, script in [("init", SHIM), ("launch", launch)]:
         path = probe / name
         path.write_text(script)
         path.chmod(0o755)
     (probe / "environment").write_text(f"{identifier} {pool} {scenario or ''}".rstrip() + "\n")
     names = ["probe", *sorted(str(p.relative_to(directory)) for p in probe.iterdir())]
-    archive = subprocess.check_output(["cpio", "--quiet", "-o", "-H", "newc", "--owner", "0:0"],
+    options = ["cpio", "--quiet", "-o", "-H", "newc", "--owner", "0:0"]
+    if capacity is not None:
+        # Rebuild the exact private layer at review time, across temporary
+        # directories, filesystem inode allocation, umasks and wall clocks.
+        for name in names:
+            path = directory / name
+            path.chmod(0o755 if name in ("probe", "probe/init", "probe/launch") else 0o644)
+            os.utime(path, (0, 0))
+        options.append("--reproducible")
+    archive = subprocess.check_output(options,
                                       input=("\n".join(names) + "\n").encode(), cwd=directory)
-    return gzip.compress(archive, mtime=0)
+    return gzip.compress(archive, compresslevel=9, mtime=0) if capacity is not None else gzip.compress(archive, mtime=0)
 
 
 def policy(stage, output, accel):

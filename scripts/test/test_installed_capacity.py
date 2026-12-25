@@ -202,6 +202,48 @@ def guest_command(disk, ticket):
             "-device", f"virtio-blk-pci,drive=test,serial=n03{ticket[:10]}"]
 
 
+def emulator(report):
+    """The load snapshot uses a direct kernel boot under the installation's QEMU."""
+    binary = shutil.which("qemu-system-x86_64")
+    if binary is None:
+        raise ValueError("QEMU is required")
+    banner = subprocess.check_output([binary, "--version"], text=True, timeout=15).splitlines()[0]
+    sha = digest(Path(binary))
+    if ("platform_inputs" in report and
+            (report["platform_inputs"]["emulator_sha256"] != sha or report["qemu_version"] != banner)):
+        raise ValueError("QEMU differs from the installed guest")
+    return {"hypervisor": banner, "emulator_sha256": sha}
+
+
+def boot_inputs(iso, stage, ticket, pool, plan, *, log=subprocess.DEVNULL):
+    """Replay the same source, kernel, early boot and probe overlay without executing the guest."""
+    subprocess.run(["xorriso", "-osirrox", "on", "-indev", iso,
+                    "-extract", "/boot/vmlinuz", stage / "kernel",
+                    "-extract", "/boot/initramfs.img", stage / "initrd",
+                    "-extract", "/boot/grub/grub.cfg", stage / "grub.cfg"],
+                   check=True, timeout=120, stdout=log, stderr=subprocess.STDOUT)
+    flags = set(re.findall(r"\blsm=[a-z0-9_,]+", (stage / "grub.cfg").read_text()))
+    if len(flags) > 1 or (pool != "-" and (not flags or "bpf" not in next(iter(flags))[4:].split(","))):
+        raise ValueError("Ambiguous or missing LSM configuration")
+    payload = layer(stage, ticket, pool, capacity=plan)
+    initrd = stage / "initrd"
+    original = digest(initrd)
+    initrd.chmod(0o600)
+    with initrd.open("ab") as stream:
+        stream.write(payload)
+    return dict(kernel_sha256=digest(stage / "kernel"), original_initrd_sha256=original, initrd_sha256=digest(initrd),
+                layer_sha256=hashlib.sha256(payload).hexdigest(), boot_flags=BOOT + next(iter(flags), ""),
+                probe_sha256=digest(stage / "probe/installed_capacity_probe.py"))
+
+
+def check_inputs(result, report, inputs):
+    if result["argv"][-1] != inputs["boot_flags"] or any(result.get(k) != v for k, v in inputs.items()):
+        raise ValueError("Capacity kernel, initramfs or probe changed")
+    if "platform_inputs" in report and (result["emulator_sha256"] != report["platform_inputs"]["emulator_sha256"]
+                                        or result["hypervisor"] != report["qemu_version"]):
+        raise ValueError("QEMU differs from the installation record")
+
+
 def verify(iso, install, output, plan):
     disk, report, pool = installation(iso, install)
     result = read(output / "RESULT.json")
@@ -210,6 +252,9 @@ def verify(iso, install, output, plan):
     if (result["iso_sha256"] != report["iso_sha256"] or result["source_commit"] != report["source_commit"]
             or digest(disk) != result["disk_sha256"] or digest(log) != result["log_sha256"]):
         raise ValueError("Changed artifacts or serial evidence")
+    with tempfile.TemporaryDirectory() as tmp:
+        inputs = boot_inputs(iso, Path(tmp), result["witness"]["id"], pool, plan)
+    check_inputs(result, report, inputs)
     computed = replay(log, result["witness"]["id"], pool, plan)
     if any(result[key] != value for key, value in computed.items()):
         raise ValueError("Changed observations or assessment")
@@ -220,6 +265,7 @@ def run(iso, install, output, plan):
     if os.geteuid() == 0 or not os.access("/dev/kvm", os.R_OK | os.W_OK):
         raise ValueError("Use an unprivileged account with KVM access")
     disk, report, pool = installation(iso, install)
+    qemu = emulator(report)
     output.mkdir(parents=True)
     if shutil.disk_usage(output).free < 10 * 1024**3:
         raise ValueError("Insufficient snapshot space")
@@ -231,35 +277,25 @@ def run(iso, install, output, plan):
     with tempfile.TemporaryDirectory(dir=output) as td:
         stage = Path(td)
         with (output / "extract.log").open("xb") as out:
-            subprocess.run(["xorriso", "-osirrox", "on", "-indev", iso,
-                            "-extract", "/boot/vmlinuz", stage / "kernel",
-                            "-extract", "/boot/initramfs.img", stage / "initrd",
-                            "-extract", "/boot/grub/grub.cfg", stage / "grub.cfg"],
-                           check=True, timeout=120, stdout=out, stderr=subprocess.STDOUT)
-        flags = set(re.findall(r"\blsm=[a-z0-9_,]+", (stage / "grub.cfg").read_text()))
-        if len(flags) > 1 or (pool != "-" and (not flags or "bpf" not in next(iter(flags))[4:].split(","))):
-            raise ValueError("Ambiguous or missing LSM configuration")
-        payload = layer(stage, ticket, pool, capacity=plan)
-        source_hash = digest(stage / "probe/installed_capacity_probe.py")
-        initrd = stage / "initrd"
-        initrd.chmod(0o600)
-        with initrd.open("ab") as stream:
-            stream.write(payload)
+            inputs = boot_inputs(iso, stage, ticket, pool, plan, log=out)
         args = guest_command(disk, ticket) + [
-            "-kernel", str(stage / "kernel"), "-initrd", str(initrd),
-            "-append", BOOT + next(iter(flags), ""),
+            "-kernel", str(stage / "kernel"), "-initrd", str(stage / "initrd"),
+            "-append", inputs["boot_flags"],
         ]
         with log.open("xb") as out:
             subprocess.run(args, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                            timeout=plan["seconds"] + 3600, check=True, env=dict(os.environ, TMPDIR=str(stage)))
+    if emulator(report) != qemu:
+        raise RuntimeError("QEMU changed during the observation")
     if digest(disk) != original:
         raise RuntimeError("Original installation changed")
     result = replay(log, ticket, pool, plan)
     result.update(source_commit=report["source_commit"], iso_sha256=report["iso_sha256"], disk_sha256=original,
-                  log_sha256=digest(log), probe_sha256=source_hash, layer_sha256=hashlib.sha256(payload).hexdigest(),
+                  log_sha256=digest(log), **inputs,
                   storage=storage, base_storage=base_storage, argv=args,
                   virtual_disk="16 GiB qcow2, virtio, disposable snapshot", network="none",
-                  hypervisor=subprocess.check_output(["qemu-system-x86_64", "--version"], text=True).splitlines()[0])
+                  **qemu)
+    check_inputs(result, report, inputs)
     check_platform(result, disk, output)
     (output / "RESULT.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return result

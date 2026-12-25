@@ -29,7 +29,9 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
    construcciones y los ensayos posteriores. `N08-tools` señala un
    inventario sin las herramientas, firmware distinto del previsto o una
    versión desactualizada. La identidad de QEMU y los hashes de ambas
-   imágenes de OVMF deben coincidir con la instalación observada. Conservar
+   imágenes de OVMF deben coincidir con la instalación, la migración y la
+   recuperación de referencia. El ensayo de capacidad arranca el kernel
+   directamente y compara el emulador con el de la instalación. Conservar
    cada directorio completo y su `rc-evidence/<versión>`. Para dev archivar
    la ejecución de `L400_RELEASE_GATE=dev-fast` y los ensayos de componentes.
 2. En cada perfil ejecutar el [ensayo de carga de 24 horas](../../architecture/installed-capacity.md)

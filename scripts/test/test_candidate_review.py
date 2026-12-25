@@ -140,6 +140,16 @@ class TestCandidate(unittest.TestCase):
             summary = work / "summary.json"
             summary.write_text(json.dumps(dict(catalog_pool_guid="17", recovery=data)))
             with patch.object(review, "verify_receipt") as check:
+                qemu = dict(banner="QEMU 11.2.0", sha256="a"*64)
+                current["host_tools"] = dict(commands={"qemu-system-x86_64": qemu}, firmware_sha256={"code": "b"*64})
+                report = read(summary)
+                report.update(qemu_version=qemu["banner"], platform_inputs=dict(
+                    emulator_sha256=qemu["sha256"], firmware_sha256={"code": "c"*64}))
+                summary.write_text(json.dumps(report))
+                with self.assertRaisesRegex(ValueError, "firmware"):
+                    review.transition(previous, "full", current)
+                report["platform_inputs"]["firmware_sha256"] = {"code": "b"*64}
+                summary.write_text(json.dumps(report))
                 result = review.transition(previous, "full", current)
                 self.assertEqual(result["after"], after)
                 self.assertEqual(result["rollback"], before)

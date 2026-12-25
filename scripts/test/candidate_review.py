@@ -73,8 +73,10 @@ def receipt(directory, profile):
                    require_kernel=profile == "full", require_terminals=True,
                    require_recovery=True, require_maintenance=True, require_console=True)
     report = read(install / "summary.json")
+    info["host_tools"] = None
     if components is not None and data["schema"] == media_inventory.SCHEMA:
         verify_platform(data["host_tools"], report)
+        info["host_tools"] = data["host_tools"]
     if profile == "full":
         policy = verify_kernel(directory / "installed-kernel", report, install / "guest.qcow2")
         if policy["kernel_sha256"] != digest(directory / "artifacts/vmlinuz"):
@@ -113,6 +115,8 @@ def transition(supplied, profile, candidate):
     old_media = old_media.resolve(strict=True)
     verify_digest(old_media, pin)
     report = read(work / "summary.json")
+    if candidate.get("host_tools") is not None:
+        verify_platform(candidate["host_tools"], report)
     if bool(report.get("catalog_pool_guid")) != (profile == "full"):
         raise ValueError("Upgrade profile mismatch")
     target = candidate["source_commit"], candidate["iso_sha256"]
@@ -183,6 +187,8 @@ def review(args):
             verify_receipt(reference, iso, info["iso_sha256"], info["source_commit"],
                            require_kernel=profile == "full", require_reference=True)
             report = read(reference / "summary.json")
+            if info.get("host_tools") is not None:
+                verify_platform(info["host_tools"], report)
             if bool(report.get("catalog_pool_guid")) != (profile == "full"):
                 raise ValueError("Recovery profile mismatch")
             outcome["disaster"] = report["recovery"]["reference"]

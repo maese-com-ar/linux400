@@ -17,6 +17,17 @@ invitado, los parámetros de KVM, la sonda de carga, el modo de arranque
 y el aislamiento del disco. Las mediciones anteriores se revisan con los
 scripts de su propia revisión.
 
+La sonda de referencia se arma con GNU cpio 2.15 en modo reproducible.
+El comprobante conserva las huellas del kernel y del initramfs original,
+la capa de prueba y la imagen combinada. También incluye los parámetros LSM,
+la versión y el SHA-256 de QEMU. Si la instalación registró el emulador,
+deberá coincidir antes y después de la carga. Con `--verify-only` se vuelven
+a extraer el kernel, la configuración de GRUB y el initramfs de la ISO
+comprobada. La capa se reconstruye a partir del código, el plan, la identidad
+del invitado y el pool. Se comparan todas las huellas sin arrancar otra VM.
+Guardar la revisión exacta del conjunto de pruebas cuando se ejecuten desde
+un commit de verificación posterior al del medio.
+
 Desde la raíz, después de la instalación UEFI de `test_release_rc.sh`, ajustar
 las rutas al candidato y al directorio de evidencias.
 

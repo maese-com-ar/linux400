@@ -161,6 +161,7 @@ def check_alpine(cache):
 
 
 RELEASE_TOOLS = {
+    "cpio": ("2.15", "https://ftp.gnu.org/gnu/cpio/", r'href="cpio-(\d+(?:\.\d+)+)\.tar\.(?:gz|xz)"'),
     "git": ("2.98.0", "https://www.kernel.org/pub/software/scm/git/", r'href="git-(\d+\.\d+\.\d+)\.tar\.xz"'),
     "python": ("3.15.3", "https://www.python.org/downloads/", r'/Python-(\d+\.\d+\.\d+)\.tar\.xz"'),
     "openssl": ("4.1.1", "https://openssl-library.org/source/", r'/openssl-(\d+\.\d+\.\d+)\.tar\.gz"'),
@@ -192,6 +193,8 @@ def inputs(manifests, alpine, media=False):
                      ("media_tools.py", "media_inventory.py", "build_iso.sh", "build_release_rc.sh",
                       "release_attestation.py"))
         paths.update((Path("scripts/runtime/l400_ptf_signature.py"), Path("scripts/dev/audit_dependency_versions.py")))
+        paths.update(Path("scripts/test") / name for name in
+                     ("test_installed_capacity.py", "test_installed_kernel.py", "installed_capacity_probe.py"))
     return {str(path): sha256_file(path) for path in sorted(paths) if path.is_file()}
 
 

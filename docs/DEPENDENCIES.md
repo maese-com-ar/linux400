@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Reconstrucción del ensayo de carga
+
+A las 01:56 UTC se comprobó también [GNU cpio 2.15](https://ftp.gnu.org/gnu/cpio/)
+en el índice de herramientas. Pasó la comparación con 30 crates directos,
+13 locks, cinco referencias de Alpine, siete herramientas de medios y
+cuatro de verificación. `cpio --reproducible` evita que los identificadores
+de archivos temporales alteren la medición. La reconstrucción sobre las
+ISO de diagnóstico y referencia, con umask 022 y 077 y Python 3.14.8
+y 3.15.3, produjo hashes idénticos dentro de cada perfil.
+
 ## 2026-12-25 UTC · Acta de jornada
 
 A las 01:49 UTC se repitió la auditoría de Rust 1.101.0, 30 crates directos,

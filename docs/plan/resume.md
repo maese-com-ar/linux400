@@ -1,3 +1,24 @@
+## 2026-12-25 UTC · Reconstrucción y primer diagnóstico de latencia
+
+La verificación de capacidad reconstruye el arranque desde la ISO y la
+capa reproducible del ensayo. La revisión cruza las huellas del emulador
+y, para los arranques UEFI, las de firmware en instalación, actualización
+y desastre. Pasaron 278 pruebas Python y 39 del grupo de capacidad,
+revisión y versiones en Python 3.14.8 y 3.15.3.
+
+En una instalación de diagnóstico del catálogo 114, con la corrección de
+apagado, la prueba de 4.000 filas y 20 salidas completó las 20 sesiones
+y diez trabajos. Tres p95 superaron los límites, con 112,30 ms en eco
+132×27, 130,23 ms en navegación 80×24 y 1.477,78 ms en consulta
+indexada. Coincidió con otra máquina virtual y la preparación de una ISO.
+La segunda lectura reprodujo exactamente el fallo. Conservarlo para la
+comparación sin compilaciones simultáneas. Este ensayo no mide N05.
+
+La ISO previa de `80650e4f` repitió el fallo al apagar desde ORDAPP.
+El medio full de `5aee5e4e` con la corrección y el catálogo 115 tiene
+SHA-256 `8b200e056bacad5fb35e5d965f9e5f69f89c69695baaa2f0982625ffd6285d38`.
+Coinciden el inventario y las herramientas. Su calificación sigue en curso.
+
 ## 2026-12-25 UTC · Evidencia independiente de la jornada
 
 El [registro de aceptación](gates/README.md) describe cómo asociar

@@ -39,6 +39,32 @@ def full_witness():
 
 
 class TestCapacityProtocol(unittest.TestCase):
+    def test_recreated_boot_layer_covers_the_entire_plan_and_catalog(self):
+        import test_installed_capacity as capacity
+        plan = {"seconds": 600, "spool": 1000, "records": 1_000_000}
+
+        def build(pool, values):
+            with TemporaryDirectory() as stage:
+                return capacity.layer(Path(stage), "ticket", pool, capacity=values)
+
+        first = build("42", plan)
+        self.assertEqual(first, build("42", dict(reversed(list(plan.items())))))
+        self.assertNotEqual(first, build("42", dict(plan, seconds=601)))
+        self.assertNotEqual(first, build("-", plan))
+
+    def test_inputs_cannot_change_after_the_install_or_before_replay(self):
+        import test_installed_capacity as capacity
+        report = dict(qemu_version="QEMU 11.2.0", platform_inputs=dict(emulator_sha256="a"*64))
+        fields = dict(kernel_sha256="1"*64, original_initrd_sha256="2"*64, initrd_sha256="3"*64,
+                      layer_sha256="4"*64, probe_sha256="5"*64, boot_flags="lsm=bpf")
+        result = dict(**fields, hypervisor=report["qemu_version"], emulator_sha256="a"*64,
+                      argv=["-append", "lsm=bpf"])
+        capacity.check_inputs(result, report, fields)
+        for name in list(fields) + ["hypervisor", "emulator_sha256", "argv"]:
+            changed = dict(result, **{name: "f"*64})
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                capacity.check_inputs(changed, report, fields)
+
     def test_capacity_replay_requires_both_local_disks_and_exact_virtual_machine(self):
         from unittest.mock import patch
         import uuid
