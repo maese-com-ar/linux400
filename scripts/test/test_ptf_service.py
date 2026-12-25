@@ -46,7 +46,34 @@ def identities(root):
         key.chmod(0o600)
 
 
-class Distribution(fixture.SignedPackageFixture):
+class ServiceFixture:
+    def add_tls(self, fields, action):
+        party, peer = ("server", "client") if action == "serve" else ("client", "server")
+        cert = (self.work / f"{peer}.pem").read_text()
+        fields.update(ca=self.work / "ca.pem", cert=self.work / f"{party}.pem",
+                      key=self.work / f"{party}.key", address="127.0.0.1", port=self.port,
+                      peer_sha256=payload.sha(ssl.PEM_cert_to_DER_cert(cert)))
+
+    @contextmanager
+    def offer(self, **overrides):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            self.port = sock.getsockname()[1]
+        with subprocess.Popen(self.command("serve", **overrides), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              stdin=subprocess.DEVNULL) as server:
+            try:
+                with selectors.DefaultSelector() as ready:
+                    ready.register(server.stderr, selectors.EVENT_READ)
+                    self.assertTrue(ready.select(30))
+                    self.assertEqual(server.stderr.readline(), b"SERVICE READY\n")
+                yield server
+            finally:
+                if server.poll() is None:
+                    server.kill()
+                server.wait(timeout=10)
+
+
+class Distribution(ServiceFixture, fixture.SignedPackageFixture):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -82,11 +109,7 @@ class Distribution(fixture.SignedPackageFixture):
         if action != "serve":
             fields["output"] = self.output
         if action != "copy":
-            party, peer = ("server", "client") if action == "serve" else ("client", "server")
-            cert = (self.work / f"{peer}.pem").read_text()
-            fields.update(ca=self.work / "ca.pem", cert=self.work / f"{party}.pem",
-                          key=self.work / f"{party}.key", address="127.0.0.1", port=self.port,
-                          peer_sha256=payload.sha(ssl.PEM_cert_to_DER_cert(cert)))
+            self.add_tls(fields, action)
         fields.update(overrides)
         return self.argv + [action] + [v for k, val in fields.items() for v in ("--" + k.replace("_", "-"), str(val))]
 
@@ -102,24 +125,6 @@ class Distribution(fixture.SignedPackageFixture):
             self.assertEqual(receipt["peer_sha256"] is None, action == "copy")
         else:
             self.assertEqual(result.stdout, b"")
-
-    @contextmanager
-    def offer(self, **overrides):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            self.port = sock.getsockname()[1]
-        with subprocess.Popen(self.command("serve", **overrides), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              stdin=subprocess.DEVNULL) as server:
-            try:
-                with selectors.DefaultSelector() as ready:
-                    ready.register(server.stderr, selectors.EVENT_READ)
-                    self.assertTrue(ready.select(30))
-                    self.assertEqual(server.stderr.readline(), b"SERVICE READY\n")
-                yield server
-            finally:
-                if server.poll() is None:
-                    server.kill()
-                server.wait(timeout=10)
 
     def test_reproducible_copy_and_rescue_review(self):
         other = self.root / "copy"

@@ -1,3 +1,21 @@
+## 2026-12-25 UTC · Copia externa de SAVSYS y entrega de herramientas
+
+[Transferencia de SAVSYS](../BACKUP_RESTORE.md#transferencia-opcional-de-una-copia-cifrada)
+cubre la copia local y una sesión TLS entre estaciones. La estación recibe
+sólo la imagen cifrada indicada por tamaño y huella. La restauración se
+autoriza en el entorno de rescate por separado. El
+[paquete para el operador](../ENTREGA.md#estación-externa-de-mantenimiento)
+incorpora las fuentes exactas de ambas herramientas en el archivo de
+manuales. Se comprobó el armado con esos archivos en una carpeta vacía.
+
+Pasaron 298 pruebas Python. En la estación local y en el SDK aislado se
+repitieron nueve de transferencia de respaldo y diez de mantenimiento.
+La prueba de recuperación con age generó una identidad temporal y comparó
+cada byte de la imagen recuperada. Las nueve pruebas pasaron además en
+Alpine 3.25.1 en contenedor aislado con usuario sin privilegios. Las
+conexiones fueron de loopback. Este ensayo de archivo y canal es distinto
+del arranque en otro equipo con la carga de 10 GiB de N06.
+
 ## 2026-12-25 UTC · Revocación entre el primer IPL y las pruebas
 
 En full de `5aee5e4e` la prueba de consola asignó y retiró `*AUDIT` a

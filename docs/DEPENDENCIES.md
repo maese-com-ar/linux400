@@ -1,3 +1,18 @@
+## 2026-12-25 UTC · Estaciones de transferencia y armado
+
+A las 02:48 y 02:57 UTC se repitió el cotejo de Rust estable 1.101.0,
+30 dependencias directas, 13 locks, cinco insumos de Alpine y once
+herramientas de medios y entrega. Ambos controles pasaron.
+Se contrastó [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0)
+con los ejecutables de rescate. Las estaciones reutilizan la biblioteca
+estándar de Python, [TLS de Python](https://docs.python.org/3/library/ssl.html)
+y `renameat2` de Linux. No incorporan paquetes de PyPI.
+
+Se verificaron el canal y la restauración con age en la imagen de prueba
+Alpine 3.25.1, con Python 3.14.11 y OpenSSL 3.5.10 de esa rama. La misma
+prueba pasó en el SDK privado con Python 3.15.3 y OpenSSL 4.1.1.
+Se mantienen separados los insumos del sistema base y de la estación.
+
 ## 2026-12-25 UTC · Prueba de administración instalada
 
 El control de las 02:38 UTC confirmó 30 dependencias directas de Rust,

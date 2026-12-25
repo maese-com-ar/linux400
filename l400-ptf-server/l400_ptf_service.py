@@ -1,12 +1,9 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Transfer one independently pinned Linux/400 PTF locally or via mutual TLS."""
 import argparse
-import ctypes
-import ipaddress
 import json
 import os
 from pathlib import Path
-import socket
 import ssl
 import stat
 import struct
@@ -18,14 +15,14 @@ import time
 
 import l400_ptf_payload as payload
 import l400_ptf_signature as signature
-from l400_system_image import require
+from l400_system_image import require, sync_directory as sync
+from l400_transfer import TIMEOUT, channel, exact, publish_exclusive
 
 PROTOCOL = "l400-ptf/1"
 REQUEST = struct.Struct("!32s32s")
 LENGTHS = struct.Struct("!III")
 LIMITS = {"package.tar.gz": payload.LIMIT, "signature": 64, "public.pem": 8192}
 MACHINES = {"x86_64": 62, "aarch64": 183}
-TIMEOUT = 120
 
 
 def inspect(args, inputs):
@@ -34,14 +31,6 @@ def inspect(args, inputs):
     require(info["id"] == args.id and info["origin"] == args.origin,
             "Identificador o versión de partida incorrectos.")
     return info
-
-
-def sync(directory):
-    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
 
 
 def publish(args, inputs, signer):
@@ -63,59 +52,9 @@ def publish(args, inputs, signer):
                 os.fsync(stream.fileno())
         sync(root)
         signature.check_policy(args.trust_policy, signer)
-        rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
-        require(rename is not None, "Se requiere renameat2 de Linux.")
-        # AT_FDCWD, RENAME_NOREPLACE. A non-atomic fallback could lose a prior package.
-        if rename(-100, os.fsencode(root), -100, os.fsencode(output), 1):
-            raise OSError(ctypes.get_errno(), "No se publicó el paquete")
+        publish_exclusive(root, output)
         sync(Path(stage))
     sync(parent)
-
-
-def credentials(path, private=False):
-    with signature.regular_input(path, 65536, private=private) as stream:
-        meta = os.fstat(stream.fileno())
-        require(meta.st_uid in (os.geteuid(), 0) and not meta.st_mode & 0o022,
-                "Se necesitan credenciales protegidas.")
-        return stream.read(65537)
-
-
-def context(args):
-    server = args.action == "serve"
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    ctx.verify_mode = ssl.CERT_REQUIRED
-    ctx.verify_flags |= ssl.VERIFY_X509_STRICT
-    ctx.set_alpn_protocols([PROTOCOL])
-    if server:
-        ctx.num_tickets = 0
-    else:
-        ctx.hostname_checks_common_name = False
-    ctx.load_verify_locations(cadata=credentials(args.ca).decode("ascii"))
-    with tempfile.TemporaryDirectory(prefix="l400-identity-") as tmp:
-        cert, key = Path(tmp) / "cert", Path(tmp) / "key"
-        cert.write_bytes(credentials(args.cert))
-        key.write_bytes(credentials(args.key, private=True))
-        ctx.load_cert_chain(cert, key, password=b"")  # Never prompt on a service channel.
-    return ctx
-
-
-def peer(stream, fingerprint):
-    require(stream.selected_alpn_protocol() == PROTOCOL
-            and payload.sha(stream.getpeercert(binary_form=True)) == fingerprint,
-            "Identidad TLS o protocolo SERVICE incorrectos.")
-
-
-def exact(stream, length, deadline):
-    result = bytearray()
-    while len(result) < length:
-        left = deadline - time.monotonic()
-        require(left > 0, "Tiempo de transferencia agotado.")
-        stream.settimeout(left)
-        block = stream.recv(min(length - len(result), 1024 * 1024))
-        require(block, "Transferencia PTF incompleta.")
-        result.extend(block)
-    return bytes(result)
 
 
 def request(args):
@@ -123,7 +62,6 @@ def request(args):
 
 
 def send(stream, args, inputs, info):
-    peer(stream, args.peer_sha256)
     require(exact(stream, REQUEST.size, time.monotonic() + TIMEOUT) == request(args),
             "La solicitud no corresponde a la oferta.")
     # The operator may revoke a signing key while waiting for a connection.
@@ -134,7 +72,6 @@ def send(stream, args, inputs, info):
 
 
 def receive(stream, args):
-    peer(stream, args.peer_sha256)
     stream.sendall(request(args))
     deadline = time.monotonic() + TIMEOUT
     sizes = LENGTHS.unpack(exact(stream, LENGTHS.size, deadline))
@@ -146,32 +83,11 @@ def receive(stream, args):
 
 
 def transfer(args, inputs=None, info=None):
-    ctx = context(args)
-    addr = ipaddress.ip_address(args.address)
-    require(not addr.is_unspecified and not addr.is_multicast and 1024 <= args.port <= 65535,
-            "Dirección o puerto SERVICE inválidos.")
-    endpoint = (str(addr), args.port)
-    server = args.action == "serve"
-    if server:
-        family = socket.AF_INET if addr.version == 4 else socket.AF_INET6
-        with socket.socket(family, socket.SOCK_STREAM) as listener:
-            listener.settimeout(TIMEOUT)
-            listener.bind(endpoint)
-            listener.listen(1)
-            print("SERVICE READY", file=sys.stderr, flush=True)
-            connection, _ = listener.accept()
-    else:
-        connection = socket.create_connection(endpoint, timeout=TIMEOUT)
-    with connection:
-        connection.settimeout(TIMEOUT)
-        hostname = None if server else str(addr)
-        with ctx.wrap_socket(connection, server_side=server, server_hostname=hostname,
-                             suppress_ragged_eofs=False) as stream:
-            if server:
-                send(stream, args, inputs, info)
-            else:
-                inputs = receive(stream, args)
-            stream.unwrap().close()
+    with channel(args, PROTOCOL) as stream:
+        if args.action == "serve":
+            send(stream, args, inputs, info)
+        else:
+            inputs = receive(stream, args)
     return inputs
 
 

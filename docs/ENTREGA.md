@@ -38,7 +38,7 @@ y repetir en una carpeta nueva. El expediente de revisión queda con QA.
 La entrega contiene su huella y la lista de pendientes. El preparador
 comprueba el manifiesto de cada perfil registrado por el revisor y copia
 sus cinco archivos. Relee las copias, compara los insumos compartidos y
-vincula el archivo de manuales y fuentes obtenido por `git archive` del
+vincula los manuales, las herramientas de transferencia y las fuentes obtenidas por `git archive` del
 commit exacto. Un cambio de versión, binario o manifiesto requiere otra
 revisión. Cambiar las notas también invalida la firma.
 
@@ -90,3 +90,25 @@ de pedidos y cierre están en `docs`, `examples/order_entry` y
 material de consulta. Aplicar sólo las instrucciones identificadas para
 esta versión en las notas. El operador independiente registra el primer
 arranque, el uso de la aplicación y la restauración desde la entrega.
+
+### Estación externa de mantenimiento
+
+Después de verificar la entrega, usar las fuentes extraídas de
+`manuals-and-ordapp.tar` en una estación Linux aislada. Se requieren Python
+3.11 o posterior con TLS 1.3, `renameat2` y OpenSSL. Preparar las herramientas
+en esa carpeta. No se necesita un checkout ni acceso a Internet.
+
+```sh
+umask 077
+python3 -I -B scripts/build/build_ptf_server.py ./l400-ptf-server.pyz
+python3 -I -B scripts/build/build_ptf_server.py --tool savsys ./l400-savsys-transfer
+```
+
+Para PTF en una estación x86_64 copiar junto al primer ejecutable el
+validador estático `/opt/l400/bin/l400-ptf-create` del medio verificado,
+con el nombre `l400-ptf-create`. Seguir la [guía de distribución](PTF_FORMAT.md#distribución-service)
+usando `service=(./l400-ptf-server.pyz)`. La
+[transferencia cifrada de SAVSYS](BACKUP_RESTORE.md#transferencia-opcional-de-una-copia-cifrada)
+sólo requiere la segunda herramienta. Cargar las políticas, certificados
+e identidades de cada estación mediante el procedimiento independiente
+de seguridad.

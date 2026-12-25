@@ -24,9 +24,13 @@ DOMAIN = b"Linux/400 distribution Ed25519 v1\n"
 TRUST = "L400-RELEASE-TRUST-V1"
 PROFILES = ("degraded", "full")
 GUIDES = ("docs/OPERACION.md", "docs/CONSOLE.md", "docs/BACKUP_RESTORE.md",
-          "docs/PTF_FORMAT.md", "docs/ordapp-search-view.md", "docs/plan/requirements.md")
+          "docs/PTF_FORMAT.md", "docs/ordapp-search-view.md", "docs/plan/requirements.md", "docs/ENTREGA.md")
+STATION = ("scripts/build/build_ptf_server.py", "scripts/runtime/l400_ptf_signature.py",
+           "scripts/runtime/l400_ptf_payload.py", "scripts/runtime/l400_system_image.py",
+           "l400-ptf-server/l400_transfer.py", "l400-ptf-server/l400_ptf_service.py",
+           "l400-ptf-server/l400_savsys_transfer.py")
 DIRECTORIES = ("examples/order_close", "examples/order_entry", "docs/architecture")
-CORE = (*GUIDES, "examples/order_close/close.cob", "examples/order_entry/amount.rpgle",
+CORE = (*GUIDES, *STATION, "examples/order_close/close.cob", "examples/order_entry/amount.rpgle",
         "examples/order_entry/entry.dds", "examples/order_entry/finish.clp", "examples/order_entry/put.c")
 HANDOVER = "manuals-and-ordapp.tar"
 NOTES = "release-notes.md"
@@ -63,7 +67,7 @@ def manuals(root, commit):
     destination = root / HANDOVER
     with destination.open("xb") as output:
         subprocess.run(["git", "--no-replace-objects", "-c", "tar.umask=0022", "-C", inventory.ROOT,
-                        "archive", "--format=tar", commit, "--", *GUIDES, *DIRECTORIES],
+                        "archive", "--format=tar", commit, "--", *GUIDES, *STATION, *DIRECTORIES],
                        stdout=output, timeout=120, check=True)
 
 
@@ -80,10 +84,10 @@ def inspect_manuals(path, commit):
             seen.add(member.name)
             if member.isdir():
                 continue
-            require(member.name in GUIDES or any(member.name.startswith(name + "/") for name in DIRECTORIES),
+            require(member.name in (*GUIDES, *STATION) or any(member.name.startswith(name + "/") for name in DIRECTORIES),
                     "Unexpected handover file")
             files.add(member.name)
-        require(set(CORE) <= files, "Incomplete manuals or ORDAPP")
+        require(set(CORE) <= files, "Incomplete manuals, transfer tools or ORDAPP")
     return digest(path)
 
 

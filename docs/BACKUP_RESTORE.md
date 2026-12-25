@@ -223,6 +223,64 @@ escritos antes de publicar las tablas GPT. El volumen se abre en sólo lectura
 sin reproducir su journal. La prueba aislada se activa con
 `test_ci_iso_install.py --system-recovery`.
 
+### Transferencia opcional de una copia cifrada
+
+La estación externa mueve únicamente `linux400.savsys.age`. El rescate
+permanece desconectado. Ejecutar primero `VERIFICAR` en el equipo de
+rescate y conservar por separado el tamaño exacto en bytes y la huella
+SHA-256 que registró `SAVSYS`. No llevar la clave privada de recuperación
+a las estaciones. Usar una generación por volumen y evitar escrituras
+durante la lectura.
+
+La herramienta forma parte del paquete de usuarios. Para prepararla desde
+las fuentes en Linux se necesitan Python con TLS 1.3 y `renameat2`. Usar
+rutas absolutas de confianza con propietario igual al usuario efectivo y
+sin escritura de terceros. La copia debe ser un archivo regular privado de
+un solo enlace. Para el volumen L400SAVE de rescate se requiere UID 0.
+Un volumen intermedio puede pertenecer al operador de la estación.
+
+```bash
+umask 077
+python3 -I -B scripts/build/build_ptf_server.py --tool savsys ./l400-savsys-transfer
+expected=(--sha256 "$HUELLA_SAVSYS" --size "$BYTES_SAVSYS")
+./l400-savsys-transfer copy "${expected[@]}" --volume "$FUENTE" --output "$DESTINO"
+```
+
+Para la transferencia remota, preparar dos certificados y una CA específica
+según el [procedimiento de SERVICE](PTF_FORMAT.md#distribución-service).
+Separar las identidades de las utilizadas para mantenimiento de PTF.
+Acordar por otra vía las huellas de los certificados en DER, la IP literal
+del emisor y el puerto. Definir `expected` con los mismos valores en los
+dos equipos. Ejecutar una sola vez en el emisor.
+
+```bash
+./l400-savsys-transfer serve "${expected[@]}" --volume "$FUENTE" \
+  --address "$IP" --port "$PUERTO" --ca "$CA" --cert "$CERT_EMISOR" \
+  --key "$CLAVE_TLS_EMISOR" --peer-sha256 "$DER_RECEPTOR"
+```
+
+En el receptor, elegir un directorio vacío con espacio para la copia.
+
+```bash
+./l400-savsys-transfer fetch "${expected[@]}" --output "$DESTINO" \
+  --address "$IP" --port "$PUERTO" --ca "$CA" --cert "$CERT_RECEPTOR" \
+  --key "$CLAVE_TLS_RECEPTOR" --peer-sha256 "$DER_EMISOR"
+```
+
+El canal exige TLS 1.3 con autenticación mutua y ALPN `l400-savsys/1`.
+Los extremos cotejan tamaño y huella antes del envío. La lectura usa bloques
+de hasta 1 MiB. `SENT` registra el envío. Exigir además `COPIED` en el
+receptor tras la lectura de control y la publicación sin reemplazo.
+Ante un corte revisar el volumen, incluidos los directorios temporales
+`.receiving-*`. Una copia previa o parcial exige revisión antes de elegir
+otro destino. Conservar ambos recibos con el registro de la generación.
+El estado `UNVERIFIED` obliga a comprobar la recuperación con `VERIFICAR`
+en la consola aislada antes de utilizar `RSTSYS`.
+
+El ensayo `python3 -B scripts/test/test_savsys_transfer.py --age-bin /usr/bin`
+crea una identidad temporal, cifra una imagen de prueba, la transfiere por
+loopback, la restaura en un archivo nuevo y compara todos los bytes.
+
 ### Actualización con vuelta atrás
 
 1. Para migrar de comandos 103 y catálogo SQL 7 a comandos 116 y catálogo 8,

@@ -227,6 +227,7 @@ copy_required "${TARGET_DIR}/l400-order-entry-demo" "${BIN_DIR}/l400-order-entry
 copy_required "${TARGET_DIR}/l400-order-close-demo" "${BIN_DIR}/l400-order-close-demo"
 copy_required "${TARGET_DIR}/l400-ptf-create" "${BIN_DIR}/l400-ptf-create"
 python3 -I -B "${L400_SRC_DIR}/scripts/build/build_ptf_server.py" "${BIN_DIR}/l400-ptf-server"
+python3 -I -B "${L400_SRC_DIR}/scripts/build/build_ptf_server.py" --tool savsys "${BIN_DIR}/l400-savsys-transfer"
 copy_required "$(find_artifact libl400.a)" "${LIB_DIR}/libl400.a"
 copy_required "${L400_SRC_DIR}/libl400/include/l400_runtime.h" "${INCLUDE_DIR}/l400_runtime.h"
 copy_required "${L400_SRC_DIR}/libl400/include/l400_service_v1.h" "${INCLUDE_DIR}/l400_service_v1.h"

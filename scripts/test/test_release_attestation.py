@@ -192,8 +192,24 @@ class Handover(unittest.TestCase):
                     self.assertRaises(ValueError):
                 release.prepare(self.args)
 
+    def test_both_transfer_commands_build_from_just_the_listed_station_inputs(self):
+        import shutil
+        station = self.root / "offline"
+        for member in release.STATION:
+            target = station / member
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(release.inventory.ROOT / member, target)
+        for kind in ("savsys", "ptf"):
+            tool = station / kind
+            subprocess.run([sys.executable, "-I", "-B", "scripts/build/build_ptf_server.py",
+                            "--tool", kind, tool], cwd=station, check=True, timeout=10)
+            result = subprocess.run([sys.executable, "-I", "-B", tool, "--help"], cwd=station,
+                                    capture_output=True, check=True, timeout=10)
+            self.assertIn(b"copy,serve,fetch", result.stdout)
+
     def test_handover_requires_the_source_revision_and_ordinary_files(self):
-        for commit, options in (("f"*40, {}), (COMMIT, {"link": True}), (COMMIT, {"omit": release.CORE[-1]})):
+        for commit, options in (("f"*40, {}), (COMMIT, {"link": True}), (COMMIT, {"omit": release.CORE[-1]}),
+                                (COMMIT, {"omit": "l400-ptf-server/l400_savsys_transfer.py"})):
             path = self.root / release.HANDOVER
             manuals(self.root, commit, **options)
             with self.assertRaises(ValueError):
