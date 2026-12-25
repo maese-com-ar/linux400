@@ -1,3 +1,21 @@
+## 2026-12-25 UTC · Entrada de consola y perfil del menú UEFI
+
+La revisión de la ISO `full` de `84c7dd564fab` detectó una entrada
+de GRUB para la demostración PostgreSQL. El servicio limita ese modo a
+`dev` y `degraded`. Se corrigió el menú según el perfil de la imagen y el
+instalador de prueba selecciona la opción que preceden una o dos entradas
+live. Cuatro registros UEFI anteriores conservaron su selección. El
+nuevo [control del medio](../../scripts/README.md#comprobación-de-acceso-desde-la-iso)
+rechazó la ISO full afectada y aceptó la degraded de `eed3e8e666fa`.
+Se ejecutaron 110 pruebas en Python 3.14.8 y otras 110 en 3.15.3, con
+una omisión en cada serie. Repetir la instalación con los medios corregidos.
+
+En la consola live de esa degraded antigua se observó DBDEMO activo y
+finalizado con Exit(0) desde la línea de comandos. El detalle visual con
+opción 8 falló al decodificar las dos tablas del servicio. Esa compilación
+precede al cambio `efa0bee5`. Falta validar la pantalla, el log del programa
+y el valor SQL final en una misma sesión de la nueva imagen.
+
 ## 2026-12-25 UTC · Control de SDK e imágenes
 
 El gate `dev-fast` de `94382d1adc27` pasó 738 pruebas Python y 3.342

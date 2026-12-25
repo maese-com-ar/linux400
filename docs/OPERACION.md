@@ -1,5 +1,18 @@
 # Operación desde la terminal de Linux/400
 
+## Elegir el modo de arranque
+
+En la ISO se selecciona **Linux/400 Live** de manera predeterminada.
+Para instalar elegí **Linux/400 Install** por su nombre. En los medios
+full actuales es la segunda entrada. En dev y degraded se ofrece además
+**Live PostgreSQL demo** con la tecla **D**. Esa demostración usa datos
+temporales. No guarda el trabajo al apagar la máquina. En las ISO full
+anteriores que todavía muestran esa opción, evitá seleccionarla.
+
+La instalación pide una credencial nueva de `QSECOFR`. Usá la que elegiste
+en ese paso al ingresar al sistema instalado. **Linux/400 Rescue** abre el
+entorno de recuperación, descripto en la [guía de respaldo](BACKUP_RESTORE.md).
+
 ## Iniciar el turno
 
 1. Ingresá en la consola local o con una [terminal SSH enrolada](architecture/ssh-terminal-entry.md).

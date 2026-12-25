@@ -328,6 +328,32 @@ Se deben validar por separado el runtime real en Docker y el arranque de la
 ISO con `test/test_ci_iso_boot.py`. Ese arranque live no acredita instalación,
 persistencia ni los gates completos de un release candidate.
 
+## Comprobación de acceso desde la ISO
+
+En un checkout del medio, conservar fuera del directorio de prueba su
+SHA-256 de referencia. La comprobación usa xorriso y la versión de
+`unsquashfs` del [inventario de herramientas](../docs/DEPENDENCIES.md).
+
+```sh
+scripts/test/test_console_login_flow.sh --iso "$ISO" --iso-sha256 "$SHA256" --profile "$PROFILE"
+```
+
+La salida identifica la ISO, el SquashFS, el perfil y las dos consolas.
+Se extraen los archivos de inicio en un directorio privado y se comprueban
+los permisos y las rutas sin ejecutar código del medio. Se exige que el
+primer arranque sea live, con instalación y rescate separados. La demo
+PostgreSQL se ofrece sólo en dev y degraded. Un medio full que la ofrezca
+falla este control. El instalador y el acceso con credencial
+nueva se prueban al arrancar en QEMU. El control se ejecuta antes de ese
+arranque en `install-qemu` y `all` con `RUN_E2E_INSTALL=1`.
+
+Para revisar sólo una carpeta ya preparada se usa
+`scripts/test/test_console_login_flow.sh --rootfs "$ROOTFS_DIR"`.
+Sin argumentos se usa `ROOTFS_DIR` o el directorio `rootfs-build` de
+`OUTPUT_DIR`. Si falta este último se conserva el flujo de construcción
+temporal con los requisitos de `build_alpine_base.sh`, incluidos los
+permisos de construcción. La revisión de la carpeta no acredita el medio.
+
 ## Mantenimiento y recuperación
 
 Para conservar artefactos de desarrollo detenidos sin repetir los archivos ya

@@ -105,7 +105,7 @@ run_dev_fast() (
         L400_TEST_CARGO="$(rustup which cargo 2>/dev/null || command -v cargo)" \
         python3 -B -m unittest test_command_schema test_dependency_version_audit test_native_sources test_media_inventory test_media_tools test_release_attestation \
             test_installer_selection test_installer_credentials test_installer_external_opt_in \
-            test_installed_runtime test_installed_storage test_installed_access test_operations test_profiles test_system_image test_upgrade_catalog test_upgrade_system test_ssh_terminal_entry \
+            test_installed_runtime test_installed_storage test_installed_access test_operations test_profiles test_system_image test_upgrade_catalog test_upgrade_system test_ssh_terminal_entry test_console_login_flow \
             test_alpine_build_inputs test_distribution_toolchain test_container_package_inputs \
             test_live_demo test_ptf_maintenance test_ptf_service test_savsys_transfer \
             test_ci_iso_boot_protocol test_ci_iso_install_protocol test_capacity_protocol test_candidate_review test_candidate_dependencies test_recovery_reference \
@@ -174,6 +174,10 @@ run_install_qemu() {
             requirements+=(--terminal-pair --system-recovery --maintenance --order-console)
         fi
         echo "=== Offline UEFI install and runtime persistence in ${L400_RC_EVIDENCE_DIR}/install-qemu ==="
+        echo "=== Packaged live and installed console entry points ==="
+        "${L400_SRC_DIR}/scripts/test/test_console_login_flow.sh" \
+            --iso "$L400_RC_ISO_PATH" --iso-sha256 "$L400_RC_ISO_SHA256" \
+            --profile "${ARTIFACT_PROFILE:-degraded}"
         python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" \
             --accel "$accel" "${requirements[@]}" \
             --iso "${L400_RC_ISO_PATH}" --iso-sha256 "${L400_RC_ISO_SHA256}" \

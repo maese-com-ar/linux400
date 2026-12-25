@@ -28,6 +28,15 @@ def verify_digest(iso, expected):
         raise ValueError(f'ISO SHA-256 mismatch: expected {expected}, observed {actual}')
 
 
+def install_selection(serial):
+    """Choose Install on both the current menu and prior media with the live demo."""
+    before, label, _ = serial.partition("Linux/400 Install")
+    menu = re.findall(r"Linux/400 (Live(?: PostgreSQL demo)?|Rescue)", before)
+    if not label or menu not in (["Live"], ["Live", "Live PostgreSQL demo"]):
+        raise ValueError("Unrecognized Linux/400 boot menu before Install")
+    return b"\x1b[B" * len(menu) + b"\r"
+
+
 def catalog_guid(serial, *, require_export=False):
     guids = re.findall(r"Linux/400 ZFS ([1-9][0-9]{0,19}) xattr=sa /l400 \| BPF LSM 25 \| BTF \| cgroup2 cpu memory pids", serial)
     if len(guids) != 1 or int(guids[0]) >= 2**64 or "Linux/400 IPL failed" in serial:
@@ -533,7 +542,7 @@ def main():
               if pair else Guest(install, work / 'install.log', password)) as guest:
             evidence['install_argv'] = guest.args
             guest.see('GRUB install entry', lambda text: 'Linux/400 Install' in text, 240)
-            guest.send(b'\x1b[B\x1b[B\r')
+            guest.send(install_selection(guest.serial))
             guest.see('disk selection', lambda text: 'Linux/400 Installation Manager' in text
                       and 'Ingrese el disco destino' in text
                       and bool(re.search(rf'(?m)^/dev/vda\s+{size}\b', text)))

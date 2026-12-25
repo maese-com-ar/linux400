@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from test_ci_iso_install import (
-    Guest, command_succeeded, disk_only_arguments, install_arguments, installed_session, verify_digest,
+    Guest, command_succeeded, disk_only_arguments, install_arguments, install_selection, installed_session, verify_digest,
 )
 
 MARKER = '1ABBCCDDEEFF'
@@ -51,6 +51,16 @@ class SerialFixture:
 
 
 class InstallationProtocolTests(unittest.TestCase):
+    def test_installer_selection_tracks_the_visible_menu_on_old_and_current_media(self):
+        live = "Linux/400 Live\n"
+        demo = "Linux/400 Live PostgreSQL demo (ephemeral)\n"
+        install = "Linux/400 Install"
+        self.assertEqual(install_selection(live + install), b"\x1b[B\r")
+        self.assertEqual(install_selection(live + demo + install), b"\x1b[B\x1b[B\r")
+        for menu in (live, install, demo + install, live * 2 + install, live + "Linux/400 Rescue" + install):
+            with self.assertRaises(ValueError):
+                install_selection(menu)
+
     def test_service_history_rejects_a_failed_trial_or_missing_acceptance(self):
         from installed_services_probe import FILES, MENU, labels, profile_steps, steps, verify
         controls = {}

@@ -189,11 +189,21 @@ menuentry "Linux/400 Live" {
     initrd /boot/initramfs.img
 }
 
+EOF
+    # The ephemeral service accepts only explicit dev and degraded live boots.
+    # Read the packaged profile, even if the caller's environment says otherwise.
+    local profile
+    profile=$(cat "$ROOTFS_DIR/opt/l400/profile")
+    if [[ $profile == artifact_profile=dev || $profile == artifact_profile=degraded ]]; then
+        cat >> "${GRUB_DIR}/grub.cfg" <<'EOF'
 menuentry "Linux/400 Live PostgreSQL demo (ephemeral)" --hotkey=d {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200 l400.live=1 l400.demo=postgres
     initrd /boot/initramfs.img
 }
 
+EOF
+    fi
+    cat >> "${GRUB_DIR}/grub.cfg" <<'EOF'
 menuentry "Linux/400 Install" {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200 l400.install=1
     initrd /boot/initramfs.img

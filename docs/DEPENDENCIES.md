@@ -1,3 +1,14 @@
+## 2026-12-25 UTC · Consola e instalación
+
+Se repitió la auditoría con `--check-locks --media-tools --berkeleydb`
+al revisar la consola del medio. SHA-256 del informe de las 08:59 UTC
+`45af31bc285694fb748fab25a11461799b76528d4d1029b64f528416a64ec0dd`.
+Se cotejaron 61 entradas, 23 manifiestos y 13 archivos de bloqueo.
+Los 30 nombres directos están al día. Persisten las 29 versiones
+transitivas bloqueadas por los consumidores que se detallan más abajo.
+La corrección del menú y el control de la raíz del medio reutilizan las
+herramientas de construcción auditadas.
+
 ## 2026-12-25 UTC · Imágenes de prueba y archivos de LLVM y bpf-linker
 
 Para trabajar sobre contenedores, eBPF o LLVM se agregó
