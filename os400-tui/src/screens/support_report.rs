@@ -35,10 +35,9 @@ impl SupportReport {
         let loader = read_loader_status().ok();
 
         // Effective mode
-        let effective_mode = loader
-            .as_ref()
-            .and_then(|status| status.effective_mode.clone())
-            .unwrap_or_else(|| "unknown".to_string());
+        let effective_mode = crate::widgets::status_bar::current_mode()
+            .label()
+            .to_lowercase();
         self.items
             .push(("Effective Mode".to_string(), effective_mode));
 

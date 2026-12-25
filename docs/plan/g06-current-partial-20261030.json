@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "state": "PARTIAL_NOT_G06_PASS",
+  "source_base": "d77e50d85aeeef775d9bcae657ce002a13f4495a",
+  "profile": "Actual Cargo CL-workspace/dev l400-runtime; not root-default or release",
+  "runtime_sha256": "0f4a242b889941b49afc0b95b6d58fcebdb96e351cb79328e13bd3edf5276974",
+  "database": "PostgreSQL18.6 Alpine linux/amd64, pinned official digest, mandatory SCRAM, private Unix socket, Docker network none",
+  "image": "postgres@sha256:3b0ef735388b2cb097fc29b8bb421d86d57d0ddbe7aa1fbd6493e06d65028503",
+  "proposal_sha256": "5fdd4416b28635ec567cf93b605b277d8a0079f66ef66028a8069a284dfb5c98",
+  "fixture_attempts": 3,
+  "attempt_results": [
+    "FAIL TCP config rejected by existing Unix-only runtime guard",
+    "FAIL transient init server accepted pg_isready before database existed",
+    "PARTIAL seven functional SQL/PF vectors; source publication rejected after SQL facade binding"
+  ],
+  "infrastructure_checks": 5,
+  "functional_sql_pf_vectors": 7,
+  "distinct_final_checks": [
+    "pinned image identity",
+    "every PG HBA rule uses SCRAM",
+    "PG password encryption is SCRAM",
+    "PostgreSQL server version",
+    "private Unix socket exists",
+    "two authenticated jobs have distinct identities",
+    "structured SQL preserves separators NULL and exact decimal",
+    "PF write is visible through SQL exactly",
+    "PF text survives SQL quoting",
+    "SQL update is visible through PF",
+    "default SQL view excludes the other member",
+    "explicit PF member retains its own data"
+  ],
+  "repeated_checks_not_added": true,
+  "blocked_request": "CRTSRCPF FILE(QGPL/G06SRC) after first SQL/data resource binding: CPF0001; publication route not integrated while bound",
+  "gate_unchanged": true,
+  "future_fixture_correction": "Publish own source/compile before first SQL on same fresh job. This corrected live sequence and integrated CALL admission remain NOT_RUN.",
+  "new_python_regressions": {
+    "tests": 2,
+    "tdd_red_then_green": true,
+    "readiness_vectors": "temporary PID1 shell+pg_isready true rejects; final postgres+ready accepts; final postgres+not-ready rejects",
+    "phase_order": "same fresh job must finish source setup before first SQL; model only, not live compile acceptance"
+  },
+  "existing_full_runner": "Only shares final-postmaster readiness helper; help exit0. Full crash/C-COBOL runner NOT_RUN; canonical image unchanged.",
+  "not_executed": [
+    "Corrected live source publication/CRTCLPGM",
+    "L400RCD cursor",
+    "CL CALL",
+    "Explicit COMMIT/ROLLBACK",
+    "SQLSTATE/error vectors beyond reached boundary",
+    "F09/crash/reopen/upgrade/multiUID/installed acceptance"
+  ],
+  "retirement": {
+    "exact_old_generated_elf_files": 2,
+    "physical_net_gain": 512860160,
+    "no_additional_cleanup": true,
+    "regenerable_not_identical_duplicate_claim": true
+  },
+  "capacity": {
+    "sampled_root_peak": 2225819648,
+    "maximum_growth": 2684354560,
+    "reserve": 2147483648,
+    "stop_at": 3221225472,
+    "minimum_available": 3856363520,
+    "final_available": 6082039808,
+    "minimum_final": 5905580032,
+    "elapsed_original_wall_seconds": 398.8646386845794,
+    "maximum_original_wall_seconds": 540,
+    "tmp_initial": 2133618688,
+    "tmp_final": 2133618688
+  },
+  "cleanup": {
+    "all_three_attempts_own_container_tmpfs_and_new_idle_image_removed": true,
+    "image_force_or_prune": false,
+    "private_fixture_and_synthetic_credential_files_absent": true,
+    "readback_images_containers_volumes": 0,
+    "protected_tools_unchanged": true
+  },
+  "protected": {
+    "core_source_inputs": 562,
+    "locks": 13,
+    "existing_bundles": 22,
+    "qualified_dependencies": 6,
+    "warm_nodes": 401,
+    "cargo_output_files": 250,
+    "original_guards_unchanged": true
+  },
+  "executed_probe_sha256": "0589863a49b09752dfc84ad3325b0a45cb2cfb0109989ef01f6d7ff2409d3692",
+  "new_elf_outputs": 0,
+  "new_bundles": 0,
+  "rust_global_or_clippy_rerun": false,
+  "ci": "NOT_RUN",
+  "preliminary_complete": false
+}

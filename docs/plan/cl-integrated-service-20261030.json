@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "result": "PASS_LOCAL_CONNECTED_CL_CONSUMER",
+  "profile": "Direct rustc1.99.1 core default-feature units opt0/debug0; existing qualified dependencies, no dependency build. Direct strict production Clippy metadata; not Cargo/global/release.",
+  "tests": {
+    "distinct_rust": 74,
+    "host_including_eight_new_consumer_cases": 46,
+    "plan": 12,
+    "call": 4,
+    "compile": 4,
+    "program_view": 4,
+    "command_catalog": 4,
+    "python_phase": 2
+  },
+  "build": {
+    "compile_exit": 0,
+    "consumer_exit": 0,
+    "stop": null,
+    "elapsed_seconds": 22.847027518000687,
+    "peak": 123174912,
+    "minimum_initial": 5905580032,
+    "minimum_final": 5368709120,
+    "maximum_growth": 536870912,
+    "final_available": 5934587904
+  },
+  "production_clippy": {
+    "exit": 0,
+    "stop": null,
+    "elapsed_seconds": 9.719455279991962,
+    "maximum_growth": 67108864,
+    "final_available": 5924564992
+  },
+  "g06": "PARTIAL_CLOSED_NO_NEW_LIVE_TRIAL",
+  "runtime_binary_with_new_cljob1": "NOT_BUILT",
+  "protected_files": 688,
+  "protected_mismatches_at_last_readback": 0,
+  "no_new_pg": true,
+  "no_pruning": true,
+  "no_protected_output_rewrite": true,
+  "no_fingerprint_rewrite": true,
+  "no_new_bundles": true,
+  "no_ci_pass_claim": true
+}

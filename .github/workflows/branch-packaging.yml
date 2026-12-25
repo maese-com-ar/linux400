@@ -16,7 +16,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Detect version
         id: version
@@ -30,7 +30,7 @@ jobs:
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Cache cargo registry and build
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -75,21 +75,46 @@ jobs:
             echo "name=linux400-${{ steps.version.outputs.value }}.iso" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Login to Docker Hub for Alpine pull
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/linux400-docker-auth
+        id: docker_login
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ecr: false
+          logout: true
+
       - name: Build Alpine rootfs (Docker)
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/linux400-docker-auth
         run: |
           mkdir -p "${{ github.workspace }}/output"
-          docker run --rm \
+          # One original Hub pull; no retry or fallback. Record the resolved image.
+          docker image pull --platform linux/amd64 alpine:latest
+          docker image inspect alpine:latest --format '{{json .RepoDigests}} {{.Id}}'
+          date -u +%Y-%m-%dT%H:%M:%SZ
+          ALPINE_IMAGE_ID=$(docker image inspect alpine:latest --format '{{.Id}}')
+          docker run --rm --pull=never \
             -v "${{ github.workspace }}:/work" \
             -w /work \
             -e OUTPUT_DIR=/work/output \
             -e L400_SRC_DIR=/work \
-            alpine:3.23 \
+            "$ALPINE_IMAGE_ID" \
             sh -lc '
               set -eu
               apk add --no-cache bash curl
               bash scripts/build/build_alpine_base.sh
             '
           sudo chown -R "$(id -u):$(id -g)" "${{ github.workspace }}/output"
+
+      - name: Logout Docker Hub after Alpine acquisition
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/linux400-docker-auth
+        if: always() && steps.docker_login.outcome == 'success'
+        run: docker logout docker.io
 
       - name: Build initramfs
         run: |
@@ -123,17 +148,8 @@ jobs:
           echo "value=$TARGET" >> "$GITHUB_OUTPUT"
 
       - name: Upload ISO package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ steps.iso_name.outputs.name }}
           path: ${{ steps.iso_path.outputs.value }}
           retention-days: 30
-
-      - name: Create release on main
-        if: ${{ github.ref_name == 'main' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: release/${{ steps.version.outputs.value }}
-          name: release/${{ steps.version.outputs.value }}
-          generate_release_notes: true
-          files: ${{ steps.iso_path.outputs.value }}

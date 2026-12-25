@@ -5,14 +5,13 @@ edition = "2024"
 description = "Linux/400 Control Language Compiler"
 
 [features]
-# Habilitar backend LLVM nativo (requiere llvm-20-dev)
-# En host de dev se usa enlazado dinámico manual vía build.rs para evitar el bloqueo de libPolly.a
+# llvm-sys discovers and links a matching LLVM 23.1 SDK through LLVM_SYS_231_PREFIX.
+# Userspace default does not enable this feature.
 llvm-backend = ["inkwell", "llvm-sys"]
 
 [dependencies]
-pest = "2.8"
-pest_derive = "2.8"
-clap = { version = "4.6", features = ["derive"] }
-inkwell = { version = "0.9.0", features = ["llvm20-1"], optional = true }
-llvm-sys = { version = "221.0", features = ["no-llvm-linking"], optional = true }
+clap = { version = "4.6.10", features = ["derive"] }
+inkwell = { version = "0.11.0", features = ["llvm23-1"], optional = true }
+llvm-sys = { version = "231.0.6", features = ["prefer-dynamic", "strict-versioning"], optional = true }
 l400 = { path = "../../libl400" }
+tempfile = "3.27.0"

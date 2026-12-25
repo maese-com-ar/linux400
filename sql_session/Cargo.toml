@@ -1,0 +1,15 @@
+[package]
+name = "l400-sql-session"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Parameterized embedded SQL session contract and optional PostgreSQL client adapter"
+
+[dependencies]
+l400-rpg-frontend = { path = "../rpg_frontend" }
+
+[features]
+default = []
+postgres-libpq = []
+
+[workspace]

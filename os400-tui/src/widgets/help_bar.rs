@@ -1,10 +1,8 @@
 use ratatui::{
     Frame,
     layout::Rect,
-    widgets::{Block, Borders, Paragraph, Widget},
+    widgets::{Paragraph, Widget},
 };
-use std::collections::HashSet;
-use std::sync::{Mutex, OnceLock};
 
 use crate::style::*;
 use crate::widgets::{ellipsize, sanitize_runtime_message};
@@ -45,15 +43,11 @@ impl HelpBar {
     }
 
     pub fn render(self, frame: &mut Frame, area: Rect) {
-        let block = Block::default()
-            .style(STYLE_HELP)
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
         frame.render_widget(
-            Paragraph::new(ellipsize(self.line_string(), inner.width as usize)).style(STYLE_HELP),
-            inner,
+            Paragraph::new(self.line_string())
+                .style(STYLE_HELP)
+                .wrap(ratatui::widgets::Wrap { trim: true }),
+            area,
         );
     }
 
@@ -63,7 +57,8 @@ impl HelpBar {
             text.push_str(&format!("{}={}   ", action.key, action.label));
         }
 
-        if let Some(command) = self.command.as_deref()
+        if self.actions.is_empty()
+            && let Some(command) = self.command.as_deref()
             && let Some(metadata) = l400::command_metadata(command)
         {
             text.push_str(&format!("{}: {}", metadata.name, metadata.text));
@@ -80,45 +75,61 @@ impl Default for HelpBar {
 }
 
 impl Widget for HelpBar {
-    fn render(self, _area: Rect, _buf: &mut ratatui::buffer::Buffer) {
-        // Screen-level rendering uses HelpBar::render so it can draw a bordered area.
+    fn render(self, area: Rect, buf: &mut ratatui::buffer::Buffer) {
+        Paragraph::new(self.line_string())
+            .style(STYLE_HELP)
+            .wrap(ratatui::widgets::Wrap { trim: true })
+            .render(area, buf);
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CpfMessage {
-    pub id: &'static str,
+    pub id: String,
     pub text: String,
     pub error: bool,
 }
 
+// Display text is not an audit event. The authenticated job records the
+// command and result. In particular, never open QHST or QEZJOBLOG from a
+// terminal, which would retain the catalog after the service shuts down.
 impl CpfMessage {
-    pub fn info(id: &'static str, text: impl Into<String>) -> Self {
-        let text = text.into();
-        log_cpf_once(id, &text);
+    pub fn info(id: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
-            id,
-            text,
+            id: id.into(),
+            text: text.into(),
             error: false,
         }
     }
 
-    pub fn error(id: &'static str, text: impl Into<String>) -> Self {
-        let text = text.into();
-        log_cpf_once(id, &text);
+    pub fn error(id: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
-            id,
-            text,
+            id: id.into(),
+            text: text.into(),
             error: true,
         }
     }
 
+    pub fn from_status(message: String) -> Self {
+        if let Some((code, text)) = message.split_once(' ')
+            && code.len() == 7
+            && code.starts_with("CPF")
+            && code[3..].bytes().all(|b| b.is_ascii_digit())
+        {
+            return if code == "CPF0000" {
+                Self::info(code, text)
+            } else {
+                Self::error(code, text)
+            };
+        }
+        if message.to_ascii_lowercase().contains("error") {
+            Self::error("CPF9898", message)
+        } else {
+            Self::info("CPF0000", message)
+        }
+    }
+
     pub fn render(&self, frame: &mut Frame, area: Rect) {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
         let style = if self.error {
             STYLE_ERROR
         } else {
@@ -127,29 +138,52 @@ impl CpfMessage {
         frame.render_widget(
             Paragraph::new(ellipsize(
                 format!("{} {}", self.id, sanitize_runtime_message(&self.text)),
-                inner.width as usize,
+                area.width as usize,
             ))
-            .style(style)
-            .wrap(ratatui::widgets::Wrap { trim: true }),
-            inner,
+            .style(style),
+            area,
         );
-    }
-}
-
-fn log_cpf_once(id: &str, text: &str) {
-    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    let key = format!("{id}:{}", sanitize_runtime_message(text));
-    let seen = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
-    if let Ok(mut seen) = seen.lock()
-        && seen.insert(key)
-    {
-        let _ = l400::audit_event("TUI_CPF", "TUI", "os400-tui", &format!("{id} {text}"));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpf_display_does_not_write_status_text_to_the_catalog() {
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::cpf_display_does_not_write_status_text_to_the_catalog"
+            ),
+            || {
+                let root = tempfile::tempdir().unwrap();
+                // Only this test runs in the child process.
+                unsafe { std::env::set_var("L400_ROOT", root.path()) };
+                let history = root.path().join("QSYS/QHST");
+                assert_eq!(l400::qhst_path(), history);
+                std::fs::create_dir(history.parent().unwrap()).unwrap();
+                std::fs::write(&history, "prior event\n").unwrap();
+                for code in ["CPF0000", "CPF9898"] {
+                    let message = CpfMessage::from_status(format!("{code} Private terminal data"));
+                    assert_eq!(message.id, code);
+                    assert_eq!(message.text, "Private terminal data");
+                }
+                assert_eq!(std::fs::read_to_string(history).unwrap(), "prior event\n");
+                assert!(!root.path().join("QUSRSYS").exists());
+            },
+        );
+    }
+
+    #[test]
+    fn runtime_status_preserves_failure_code_and_severity() {
+        let failed = CpfMessage::from_status("CPF3202 Catalog is in use".into());
+        assert_eq!(failed.id, "CPF3202");
+        assert!(failed.error);
+        assert_eq!(failed.text, "Catalog is in use");
+        assert!(!CpfMessage::from_status("CPF0000 Source saved".into()).error);
+    }
 
     #[test]
     fn help_bar_line_has_predictable_order() {

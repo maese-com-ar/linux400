@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "scope": "Current l400-sql-session contracts plus real libpq/postgres18.6 synthetic SQL, and separate D04 engine primitives; not full runtime/G06 acceptance",
+  "source_base": "e0ebca22298d7d13ef30837d0ac04328dce3c71d",
+  "sql_sources_changed": false,
+  "sql_rust": {
+    "default_passed": 65,
+    "initially_ignored": 2,
+    "explicit_live_passed": 2,
+    "distinct_passed": 67,
+    "live_binary_sha256": "54dee362a8cf4296145904d1e0a779ad6e311c029c5cf8a4c8cc4a7c5294b327",
+    "libpq_version": 170011,
+    "live_log_sha256": "66e9c5a0f72204eaffa4a22a05fe32cbb37e26da2714af4608a80a26c37ba4f2"
+  },
+  "engine": {
+    "passed_checks": 14,
+    "checks": [
+      "exact decimal aggregation",
+      "duplicate access-path keys",
+      "member isolation",
+      "large exact decimal arithmetic",
+      "referential integrity rejects invalid write",
+      "multi-file rollback",
+      "journal rolls back with data",
+      "uncommitted record hidden",
+      "record lock timeout",
+      "job termination rolls back",
+      "confirmed commit survives crash",
+      "uncommitted insert absent after crash",
+      "data and journal recover together",
+      "index agrees after recovery"
+    ],
+    "version": "PostgreSQL 18.6 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+    "image_ref": "postgres@sha256:3b0ef735388b2cb097fc29b8bb421d86d57d0ddbe7aa1fbd6493e06d65028503",
+    "image_id": "sha256:57b23a0326ee442e83b3d3fa027c5a148be0a392d7c91d1ca4e1e70131ee859a",
+    "canonical_runtime_image_used": false
+  },
+  "local_build": {
+    "profile": "SQL/dev/postgres-libpq same target; exact6 local packages allowed; no external registry rebuild",
+    "minimum_initial": 4831838208,
+    "maximum_growth": 536870912,
+    "reserve_bytes": 2147483648,
+    "stop_threshold_bytes": 3221225472,
+    "initial_available": 6389538816,
+    "minimum_available": 6100140032,
+    "peak_sampled": 289398784,
+    "initial_unexpected_build_stop": "l400-format-file; retained and resolved from offline Cargo metadata before exact local closure qualification"
+  },
+  "image_and_fixture": {
+    "first_attempt": "CAPACITY_STOP",
+    "first_absence_readback": "Superseded by asynchronous docker create completion; exact ID/labels/image/status revalidated before resume, no second create",
+    "initial_image_budget_peak": 1633742848,
+    "image_download_exit": 0,
+    "resumed_owned_fixture_budget": {
+      "minimum_initial": 3758096384,
+      "max_growth": 268435456,
+      "reserve": 2147483648,
+      "stop": 3221225472,
+      "initial_available": 3809787904,
+      "minimum_available": 3768500224,
+      "final_available": 4434112512,
+      "sampled_peak_consumption": 41287680,
+      "reserve_preserved": true,
+      "fixture_absent": true
+    },
+    "live_fixture_budget": {
+      "minimum_initial": 4294967296,
+      "maximum_growth": 805306368,
+      "reserve": 2147483648,
+      "stop": 3221225472,
+      "initial_available": 4434100224,
+      "minimum_available": 3768623104,
+      "final_available": 4434092032,
+      "sampled_peak_consumption": 665477120,
+      "reserve_preserved": true,
+      "fixture_absent": true
+    },
+    "fixture_scope": "architecture networknone; live Rust endpoint ephemeral host loopback only;512MiB/1CPU/256pids; synthetic data, no credentials generated",
+    "new_image_cache_retained": true
+  },
+  "not_validated": [
+    "Full configured Linux/400 runtime PF/SQL/service/admission regressions on this head",
+    "Latest PostgreSQL stable claim beyond exact checked18.6 image",
+    "Powerloss/global coordinated recovery or installed target",
+    "Remote CI"
+  ],
+  "recovery": "Private Cloud reports/logs/scripts retained under pg-sql-resume-20261029; current67 SQL tests do not reattribute historical331/484 runtime checks"
+}

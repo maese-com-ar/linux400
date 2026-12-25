@@ -1,0 +1,134 @@
+{
+  "block": "D05DI",
+  "development_base": "238f00066eb9a61534d8c1d21fb40fe906e0f05a",
+  "PASS": {
+    "unique_Rust": 54,
+    "core": 52,
+    "TUI": 2,
+    "new_Rust_cases": 7,
+    "new_package_CLI_controls": 12,
+    "old_CLI_regression_controls": 13
+  },
+  "commands": {
+    "cohort-integrated": [
+      "cargo",
+      "test",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--lib",
+      "--",
+      "--test-threads=1",
+      "scheduler::registry::",
+      "service::batch::definitions::namespace_tests::",
+      "service::batch::objects::namespace_tests::",
+      "service::batch::resources::namespace_tests::",
+      "service::batch::registry::qualified_tests::",
+      "service::job_queue_view::tests::",
+      "scheduler::routing::tests::qualified_namespace",
+      "scheduler::routing::tests::sequence_orders",
+      "scheduler::routing::tests::winning_class",
+      "scheduler::routing::tests::denial_never",
+      "scheduler::routing::tests::malformed_duplicate",
+      "scheduler::routing::tests::capture_preserves",
+      "scheduler::routing::tests::dispatch_revalidation",
+      "scheduler::routing::tests::replaced_rule"
+    ],
+    "tui-regression": [
+      "cargo",
+      "test",
+      "--offline",
+      "--locked",
+      "-p",
+      "os400-tui",
+      "--lib",
+      "--",
+      "--test-threads=1",
+      "screens::batch_registry::namespace_tests::"
+    ],
+    "strict-core-final": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo-clippy",
+      "clippy",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--lib",
+      "--tests",
+      "--bin",
+      "l400-job-registry",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "cli-build-final": [
+      "cargo",
+      "build",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--bin",
+      "l400-job-registry"
+    ],
+    "package-cli": [
+      "python3",
+      "scripts/test/test_job_registry_package.py",
+      "--binary",
+      "/tmp/linux400-rpg-key-prefix-20261026/target/debug/l400-job-registry",
+      "--evidence",
+      "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05di-cohort-provision-selection-20261027/package-cli"
+    ],
+    "old-cli-regression": [
+      "python3",
+      "scripts/test/test_job_registry_cold.py",
+      "--binary",
+      "/tmp/linux400-rpg-key-prefix-20261026/target/debug/l400-job-registry",
+      "--evidence",
+      "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05di-cohort-provision-selection-20261027/old-cli-regression"
+    ],
+    "format": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustfmt",
+      "--edition",
+      "2024",
+      "--config",
+      "skip_children=true",
+      "--check",
+      "libl400/src/scheduler/registry/cohort/provision.rs",
+      "libl400/src/scheduler/registry/cohort/provision/tests.rs",
+      "libl400/src/bin/l400-job-registry.rs"
+    ],
+    "strict-tui": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo-clippy",
+      "clippy",
+      "--offline",
+      "--locked",
+      "-p",
+      "os400-tui",
+      "--lib",
+      "--tests",
+      "--",
+      "-D",
+      "warnings"
+    ]
+  },
+  "actual": "canonical three-document candidate -> fsynced immutable generation -> one reviewed selector -> complete revalidated Selected/Registry -> JobQueueView and actual CLI inspect/replacement",
+  "synthetic": "Own snapshots/metadata/paths. Error before/after acknowledged rename is a finite injected I/O return, no crash or recovery.",
+  "candidate_package_kind": "L400_COHORT17_CANDIDATE",
+  "CLI_binary_sha256": "0eaaaa2888d193757b554a8bf25591d7e08cfb3fdc659ef3c953609aed195197",
+  "selection_guarantee": "single owner, exact expected revision+generation; complete canonical generation verified and fsynced before atomic selector replacement. Conditional on filesystem/fsync acknowledgements; no power-loss qualification.",
+  "uncertainty": "instance poisoned on provisioning/confirmation/read errors. No rollback/replay. No persistent across-process poison or recovery protocol claimed; tests do not reopen after an error.",
+  "NOT_RUN": [
+    "installed provisioning/selection/migration/Scheduler17 activation",
+    "journal/history/recovery/F09/crash/signals/Worker/CALL/JobSession/main/server",
+    "real engine/Db2 SDK/physical pools",
+    "ISO/full/ARM64/musl/XML"
+  ],
+  "remaining_code": "installed consumer/mutating stores and complete external catalog/sidecar coordination; candidate package cannot prove physical cold state or serve as runtime admission",
+  "source_test_output_sha256": {
+    "cohort-integrated": "5a85b24a5a2a87f8667268a01aa3ff966e25ecef09947a795443f0eb550a1dc4",
+    "tui-regression": "12f734b6072636787a628b76da6a2fc464bbe9abae363f4852f9a1afa8fb3209"
+  },
+  "evidence_local": "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05di-cohort-provision-selection-20261027"
+}

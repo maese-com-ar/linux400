@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "source_base": "b4e194675c40214d7d2330d5ea57d8b92febcc2f",
+  "scope": "Fresh SQL-session default-feature source; private direct rustc opt0/debug0/strip-debuginfo test profile with exact prequalified Cargo-dev RPG9f4a graph. No normal Cargo/root-default/release or live PG acceptance.",
+  "tests": {
+    "resources": 49,
+    "contract": 12,
+    "raw_shared": 3,
+    "library_default_features": 1,
+    "total": 65,
+    "new_mixed_lifecycle_tests": 3,
+    "optional_libpq_and_live_tests_run": false
+  },
+  "new_cases": [
+    "Both typed/raw cursor kinds and cloned aliases expire on explicit COMMIT and ROLLBACK, never revive after BEGIN; no extra driver or Drop cleanup",
+    "Backend23505 retained; failed transaction blocks typed/raw fetch and COMMIT without sending; one explicit ROLLBACK invalidates both and permits fresh BEGIN",
+    "Uncertain COMMIT retains08006/Unknown, quarantines typed/raw cursors; no further transaction/fetch/close/drop dispatch or output mutation"
+  ],
+  "production_sql_code_changed": false,
+  "initial_cfg_diagnostic": "Declared cfg(test) for strict private rustc check-cfg; no warnings disabled. Initial compiler failure retained, no library output existed before correction.",
+  "strict_clippy": "Direct clippy-driver resources test target --emit metadata -D warnings PASS; not Cargo all-targets",
+  "format": "New Rust test module rustfmt2024 and git diff-check PASS",
+  "python_g06_regressions": 2,
+  "future_harness": "Own-source prepare separated from data acceptance; standalone COMMIT/ROLLBACK and SQLSTATE assertions now precede CALL. Future full live sequence remains NOT_RUN.",
+  "capacity": {
+    "initial_available": 6080393216,
+    "sampled_peak": 17309696,
+    "observed_envelope_peak": 17313792,
+    "maximum_growth": 25165824,
+    "final_available": 6063079424,
+    "minimum_final": 6039797760,
+    "reserve": 2147483648,
+    "stop_at": 3221225472,
+    "original_guards_unchanged": true
+  },
+  "artifact_manifest": {
+    "bin/library": {
+      "bytes": 3906056,
+      "sha256": "df59ea7434a84f261557af04c83cb8575a9598f942398133325f15090926fafd"
+    },
+    "bin/raw_shared": {
+      "bytes": 3168536,
+      "sha256": "1be57a37a05998f8607d185a0aefd35cadfceafd339efa4ebc24bc19f230eb97"
+    },
+    "bin/contract": {
+      "bytes": 3133088,
+      "sha256": "fad9b20ae7e4a3dca5936cbcb5f07328cb350985d5faba80b128ebaeb38d12ac"
+    },
+    "bin/libl400_sql_session.rlib": {
+      "bytes": 887788,
+      "sha256": "a464d0656792505dd5b0cd6fee39b7c2ecdf33a199158effe530c9e52dd841f5"
+    },
+    "bin/resources.clippy.rmeta": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "bin/resources": {
+      "bytes": 6267912,
+      "sha256": "29b0a7157f1dab030e83b3e207e150b0373ae80b1b078f2b556d8d6485cdea62"
+    }
+  },
+  "rpg_70833": "Not restored: existing equivalent dev rlib ~48.85MB exceeds available margin over next5.625GiB gate. No arbitrary graph substitution or new cleanup.",
+  "g06": "Remains PARTIAL from prior window; no new DB/SCRAM/image/runtime fixture this turn",
+  "new_proposal": {
+    "state": "PENDING_NEW_SPECIFIC_APPROVAL_NOT_EXECUTED",
+    "hard_window_seconds": 720,
+    "preflight_source_before_acquisition": true,
+    "single_image_acquisition": true,
+    "old_artifact_retirements": 0,
+    "runtime_profile": "Existing actual Cargo CL/dev; root-default/release excluded",
+    "sha256": "fbe9354544f00dc2568931423e2b6df5298602c5a7127ed7ec34bf8c4aadb73a"
+  },
+  "ci": "NOT_RUN",
+  "preliminary_complete": false
+}

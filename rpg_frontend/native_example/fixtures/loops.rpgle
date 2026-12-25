@@ -1,0 +1,21 @@
+**free
+dcl-s N int(5);
+dcl-s Total int(5);
+dou N>=2;
+    N+=1;
+    iter;
+    N=99999;
+enddo;
+dow N<5;
+    N+=1;
+    dou *off;
+        Total+=1;
+        leave;
+    enddo;
+    if N=4;
+        iter;
+    endif;
+    Total+=N;
+enddo;
+return;
+N=99999;

@@ -1,0 +1,66 @@
+{
+  "date": "2026-10-29",
+  "base_commit": "02438e21c0ac848f25499b552a472e52ea75ccb4",
+  "result": "PASS",
+  "scope": "TUI_END_CONFIRMATION_STATE_REVALIDATION",
+  "checks": {
+    "red-corrected": {
+      "exit": 101,
+      "log_sha256": "e49e4a1218193a76c1ef5ffb4192fa2bb3e3ad371d4dad8dd53b65fadfdd65f6",
+      "passed": 4,
+      "failed": 1,
+      "ignored": 0
+    },
+    "green": {
+      "exit": 0,
+      "log_sha256": "73e8162b727af83659ead47ff45b26d616d8eea35649b1814466fa8fe9b947fb",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0
+    },
+    "tui": {
+      "exit": 0,
+      "log_sha256": "009d9233cf983719eaf3dd484512ec90002b4f41456a97db91e18851998fb786",
+      "passed": 354,
+      "failed": 0,
+      "ignored": 0
+    },
+    "format": {
+      "exit": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "clippy": {
+      "exit": 0,
+      "log_sha256": "b65af41b10f1208f6107791b1ad079bfad3067147d13fc553e84af072902aa28"
+    }
+  },
+  "new_tests": 3,
+  "newly_ineligible_state_subcases": 14,
+  "subcases_not_added_to_test_total": true,
+  "production_change": "Repeat existing JobInfo::can_end after refreshed identity validation, before ENDJOB; refuse and cancel queued options if no longer eligible. No new states, commands or permissions.",
+  "initial_harness_attempt": {
+    "exit": 101,
+    "log_sha256": "f6baa5f7da0f811a3cd7efd4370f6d4953f61cb17acf7049c52568dff0bb7545",
+    "reason": "Incorrect F10/F11 expectations; corrected before production change. Not counted as application bugs."
+  },
+  "source_hashes": {
+    "os400-tui/src/screens/work_mgmt.rs": "2017924e22be1edad08793c1dd7c18865cab7be8937341cc10bc975d2b357739",
+    "os400-tui/src/screens/job_test_support.rs": "8847b48127413d568b0394e4ec6a73ab4e018283a0dcb6f388c8976804312482"
+  },
+  "locks_unchanged": {
+    "Cargo.lock": "0a566894b0b13f7c279f43deddd0314b0966d8ec5dd1c71f2fd99fad84ce3a20",
+    "rpg_frontend/Cargo.lock": "b7dfe64c31bb36d1c4943c272db8e1f774fb1c037ea6e422fa06caf3d3c444c2",
+    "source_tools/Cargo.lock": "4ff8b07bc01c32ec6c5797bfe50862d3b5b10387bfe4ffd1a896f35afc5d2136"
+  },
+  "negative_protocol_assertion": "Only two WRKUSRJOB reads, no ENDJOB/HLDJOB or subsequent batch control after current state becomes ineligible. Identity changes also stop both request modes.",
+  "positive_protocol_assertion": "Queued\u2192RunningHeld sends one ENDJOB by durable number77, correct mode, never PID1234; refreshed state is not guessed from acknowledgement.",
+  "fixture": "Real TUI and framed client over private Unix sockets, finite synthetic job responses. Captures all requests until client disconnect; read/accept deadline and16request cap.",
+  "temporary_socket_escalation": true,
+  "real_jobs_or_processes_controlled": false,
+  "scheduler_worker_activated": false,
+  "new_ibm_semantics": false,
+  "ibm_sources_retried": false,
+  "cobol_delete_enabled": false,
+  "installed_acceptance": false,
+  "deployed": false
+}

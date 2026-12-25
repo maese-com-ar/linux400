@@ -37,6 +37,36 @@ impl SystemPanel {
     }
 
     fn refresh(&mut self) {
+        if self.session.uses_runtime() {
+            let tokens = tokenize_cl_command(&self.command);
+            match tokens.split_first() {
+                Some((command, arguments)) => {
+                    match self.session.execute_runtime(command, arguments) {
+                        Ok(response) => {
+                            self.lines = response.message.lines().map(str::to_string).collect();
+                            self.status = format!("{} {}", response.code, self.command);
+                        }
+                        Err(error) => {
+                            let error = if l400::status::is_cpf_identifier(
+                                error.split_whitespace().next().unwrap_or(""),
+                            ) {
+                                error
+                            } else {
+                                format!("CPF9898 {error}")
+                            };
+                            self.status = error.clone();
+                            self.lines = vec![error];
+                        }
+                    }
+                }
+                None => {
+                    self.lines = vec!["CPF0006 Command is required".into()];
+                    self.status = "CPF0006".into();
+                }
+            }
+            self.scroll = self.scroll.min(self.lines.len().saturating_sub(1));
+            return;
+        }
         let state = self.session.snapshot();
         match Command::new("l400cmd")
             .args(tokenize_cl_command(&self.command))
@@ -191,4 +221,38 @@ fn command_title(command: &str) -> String {
         .first()
         .cloned()
         .unwrap_or_else(|| "DISPLAY".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::job_test_support::{server, server_with_optional_response, status};
+    use super::*;
+    #[test]
+    fn native_system_status_panel_uses_bound_client_and_clears_data_on_denial() {
+        let (_root, context, worker) = server(vec![
+            status("CPF0000", "AUTHENTICATED_RUNTIME stored: 2"),
+            status("CPF2204", "permission revoked"),
+        ]);
+        let mut panel = SystemPanel::new("WRKSYSSTS", context);
+        assert!(panel.lines.join(" ").contains("AUTHENTICATED_RUNTIME"));
+        panel.handle_key(KeyEvent::from(KeyCode::F(5)));
+        assert!(!panel.lines.join(" ").contains("stored: 2"));
+        assert!(panel.status.contains("CPF2204"));
+        let requests = worker.join().unwrap();
+        assert_eq!(
+            requests.iter().filter(|r| r.command == "WRKSYSSTS").count(),
+            2
+        );
+    }
+    #[test]
+    fn native_system_status_panel_transport_failure_keeps_no_ambient_fallback_or_old_rows() {
+        let (_root, context, worker) =
+            server_with_optional_response(vec![Some(status("CPF0000", "bound stored: 9")), None]);
+        let mut panel = SystemPanel::new("WRKSYSSTS", context);
+        assert!(panel.lines.join(" ").contains("stored: 9"));
+        panel.handle_key(KeyEvent::from(KeyCode::F(5)));
+        assert!(!panel.lines.join(" ").contains("stored: 9"));
+        assert!(panel.lines.join(" ").contains("CPF9898"));
+        worker.join().unwrap();
+    }
 }

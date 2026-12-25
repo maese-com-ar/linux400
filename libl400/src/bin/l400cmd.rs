@@ -9,19 +9,40 @@ use std::process::ExitCode;
 use l400::ffi_commands;
 
 const COMMAND_BINARIES: &[&str] = &[
+    "CHGJOB",
     "WRKSYSSTS",
     "WRKACTJOB",
+    "WRKUSRJOB",
+    "HLDJOBQ",
+    "RLSJOBQ",
+    "CHGJOBQ",
+    "STRSBS",
+    "ENDSBS",
+    "CHGSBSD",
+    "RCVJOB",
+    "DSPJOBLOG",
     "WRKJOB",
     "WRKJOBQ",
     "HLDJOB",
     "RLSJOB",
     "ENDJOB",
     "WRKSYSVAL",
+    "CHGSYSVAL",
+    "L400OPS",
     "DSPLOG",
     "DSPCMD",
     "WRKCMD",
     "CRTCMD",
     "WRKUSRPRF",
+    "DSPUSRPRF",
+    "CRTUSRPRF",
+    "CHGUSRPRF",
+    "DLTUSRPRF",
+    "SAVOBJ",
+    "DSPSAVF",
+    "RSTOBJ",
+    "SAVLIB",
+    "RSTLIB",
     "WRKSPLF",
     "WRKOUTQ",
     "CRTOUTQ",
@@ -37,19 +58,36 @@ const COMMAND_BINARIES: &[&str] = &[
     "DSPOBJD",
     "CHGOBJD",
     "DSPOBJAUT",
+    "CRTAUTL",
+    "DSPAUTL",
+    "ADDAUTLE",
+    "CHGAUTLE",
+    "RMVAUTLE",
+    "DLTAUTL",
     "GRTOBJAUT",
     "RVKOBJAUT",
     "CHKOBJAUT",
     "CHKOBJINT",
+    "DSPPGM",
     "DSPPOLICY",
     "DSPAUD",
     "CRTLIB",
+    "WRKLIB",
+    "DSPLIB",
     "DLTLIB",
     "ADDLIBLE",
+    "RMVLIBLE",
+    "CHGLIBL",
+    "DSPLIBL",
     "CHGCURLIB",
     "RNMOBJ",
     "CRTPGM",
+    "CRTCMOD",
+    "CRTCLMOD",
+    "CRTCBLMOD",
     "CRTCLPGM",
+    "CRTCBLPGM",
+    "CRTRPGPGM",
     "CALL",
     "GO",
     "SIGNOFF",
@@ -63,6 +101,16 @@ const COMMAND_BINARIES: &[&str] = &[
     "CRTPF",
     "CRTLF",
     "DSPPFM",
+    "DSPFFD",
+    "DSPFD",
+    "DSPDBR",
+    "CRTSRCPF",
+    "CPYSRCF",
+    "CHGPFM",
+    "RMVM",
+    "OVRDBF",
+    "DLTOVR",
+    "DSPOVR",
     "CLRPFM",
     "ADDPFM",
     "WRTPFM",
@@ -72,13 +120,74 @@ const COMMAND_BINARIES: &[&str] = &[
     "DSPDTAQ",
 ];
 
+fn runtime_output(command: &str, response: &l400::service::Response) -> String {
+    let mut output = format!("{} {}", response.code, response.message);
+    if response.succeeded() && command.eq_ignore_ascii_case("L400DSPSESSIONLOG") {
+        for table in &response.tables {
+            output.push('\n');
+            output.push_str(&table.display());
+        }
+    }
+    output
+}
+
+// Validate only the D04A journal envelope before presenting any successful rows.
+// Legacy output (including history) remains on its existing path unchanged.
+fn checked_runtime_output(
+    command: &str,
+    response: &l400::service::Response,
+) -> Result<String, String> {
+    if command.eq_ignore_ascii_case("L400DSPJRN") && response.succeeded() {
+        l400::journal::project_response(response)
+            .map(|lines| format!("CPF0000 Committed journal metadata\n{}", lines.join("\n")))
+            .map_err(|e| format!("Invalid journal response: {e}"))
+    } else {
+        Ok(runtime_output(command, response))
+    }
+}
+
 fn main() -> ExitCode {
     let invocation = match Invocation::from_env() {
         Ok(invocation) => invocation,
         Err(code) => return code,
     };
 
-    dispatch(&invocation.command, &invocation.args)
+    if invocation.command != "STRSQL"
+        && let Err(error) = l400::cl::validate_arguments(&invocation.args)
+    {
+        eprintln!("{error}");
+        return ExitCode::from(2);
+    }
+    if let Some(mut session) = l400::service::RuntimeSession::configured() {
+        return match session.command(&invocation.command, &invocation.args) {
+            Ok(response) => {
+                let output = match checked_runtime_output(&invocation.command, &response) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        eprintln!("{error}");
+                        return ExitCode::from(1);
+                    }
+                };
+                println!("{output}");
+                if response.succeeded() {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                }
+            }
+            Err(error) => {
+                eprintln!("CPF9898 {error}");
+                ExitCode::from(1)
+            }
+        };
+    }
+    l400::ffi::clear_last_cpf();
+    let exit = dispatch(&invocation.command, &invocation.args);
+    if exit == ExitCode::SUCCESS && l400::ffi::l400_last_cpf_code() != 0 {
+        ExitCode::from(1)
+    } else {
+        exit
+    }
 }
 
 struct Invocation {
@@ -119,6 +228,19 @@ impl Invocation {
 
 fn dispatch(command: &str, args: &[String]) -> ExitCode {
     match command {
+        "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM" | "CRTCBLPGM" | "CRTCBLMOD"
+        | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
+        | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" => {
+            eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
+            ExitCode::from(1)
+        }
+        "DSPFD" | "DSPDBR" | "DSPFFD" | "L400DSPJRN" | "L400JRNRCV" | "OVRDBF" | "DLTOVR"
+        | "DSPOVR" => {
+            eprintln!(
+                "CPF9898 This command requires L400_RUNTIME_SOCKET and the PostgreSQL profile"
+            );
+            ExitCode::from(1)
+        }
         "WRKSYSSTS" => {
             ffi_commands::l400_wrksyssts();
             ExitCode::SUCCESS
@@ -276,13 +398,14 @@ fn dispatch(command: &str, args: &[String]) -> ExitCode {
             ffi_commands::l400_dspaudit();
             ExitCode::SUCCESS
         }
-        "CRTLIB" => dispatch_unary_required(
+        "CRTLIB" => dispatch_spec(
             command,
             args,
-            &["LIB", "NAME"],
-            "CRTLIB LIB(QGPL)",
+            &["LIB", "NAME", "TEXT", "CRTAUT"],
             ffi_commands::l400_crtlib,
         ),
+        "WRKLIB" => dispatch_spec(command, args, &["LIB"], ffi_commands::l400_wrklib),
+        "DSPLIB" => dispatch_spec(command, args, &["LIB"], ffi_commands::l400_dsplib),
         "DLTLIB" => dispatch_unary_required(
             command,
             args,
@@ -297,6 +420,23 @@ fn dispatch(command: &str, args: &[String]) -> ExitCode {
             "ADDLIBLE LIB(QGPL)",
             ffi_commands::l400_addlible,
         ),
+        "RMVLIBLE" => dispatch_unary_required(
+            command,
+            args,
+            &["LIB"],
+            "RMVLIBLE LIB(QGPL)",
+            ffi_commands::l400_rmvlible,
+        ),
+        "CHGLIBL" => dispatch_spec(
+            command,
+            args,
+            &["LIB", "POSITION"],
+            ffi_commands::l400_chglibl,
+        ),
+        "DSPLIBL" => {
+            ffi_commands::l400_dsplibl();
+            ExitCode::SUCCESS
+        }
         "CHGCURLIB" => dispatch_unary_required(
             command,
             args,
@@ -453,6 +593,10 @@ fn validate_named_args(command: &str, args: &[String], keys: &[&str]) -> Option<
 }
 
 fn dispatch_sbmjob(args: &[String]) -> ExitCode {
+    if extract_named_arg(args, &["JOBPTY"]).is_some() {
+        eprintln!("CPF9898 JOBPTY requires the authenticated scheduler service");
+        return ExitCode::from(1);
+    }
     let cmd = extract_named_arg(args, &["CMD"]).or_else(|| {
         positional_args(args, &["CMD", "JOB", "JOBQ"])
             .first()
@@ -772,7 +916,10 @@ fn command_spec(args: &[String], keys: &[&str]) -> String {
     for key in keys {
         if let Some(value) = extract_named_arg(args, &[*key]) {
             let normalized_key = if *key == "FILTER" { "OBJ" } else { key };
-            parts.push(format!("{}={}", normalized_key.to_uppercase(), value));
+            parts.push(l400::cl::encode_field(
+                normalized_key,
+                &l400::cl::decode_value(&value),
+            ));
         }
     }
 
@@ -783,7 +930,10 @@ fn command_spec(args: &[String], keys: &[&str]) -> String {
             .iter()
             .any(|part| part.starts_with(&format!("{normalized_key}=")))
         {
-            parts.push(format!("{normalized_key}={first_positional}"));
+            parts.push(l400::cl::encode_field(
+                &normalized_key,
+                &l400::cl::decode_value(first_positional),
+            ));
         }
     }
 
@@ -799,22 +949,8 @@ fn normalize_spec_key(key: &str) -> String {
 }
 
 fn parse_named_arg(token: &str, key: &str) -> Option<String> {
-    if token.len() > key.len() + 2
-        && token[..key.len()].eq_ignore_ascii_case(key)
-        && token[key.len()..].starts_with('(')
-        && token.ends_with(')')
-    {
-        return Some(token[key.len() + 1..token.len() - 1].trim().to_string());
-    }
-
-    if token.len() > key.len() + 1
-        && token[..key.len()].eq_ignore_ascii_case(key)
-        && token[key.len()..].starts_with('=')
-    {
-        return Some(token[key.len() + 1..].trim().to_string());
-    }
-
-    None
+    let (candidate, value) = l400::cl::named_argument(token).ok()??;
+    candidate.eq_ignore_ascii_case(key).then_some(value)
 }
 
 fn positional_args(args: &[String], keys: &[&str]) -> Vec<String> {
@@ -860,10 +996,72 @@ fn print_usage(bad_command: Option<&str>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pending_priority_cli_is_listed_and_requires_the_runtime() {
+        assert!(super::COMMAND_BINARIES.contains(&"CHGJOB"));
+        assert_eq!(
+            super::dispatch("CHGJOB", &["JOB(1)".into(), "JOBPTY(10)".into()]),
+            std::process::ExitCode::from(1)
+        );
+    }
     use super::{
         COMMAND_BINARIES, command_spec, parse_named_arg, positional_args, validate_named_args,
     };
 
+    #[test]
+    fn history_cli_output_exposes_discoverable_id_and_selected_event_code() {
+        let mut response = l400::service::Response {
+            version: l400::service::PROTOCOL_VERSION,
+            code: "CPF0000".into(),
+            message: "Own historical observations".into(),
+            session: None,
+            tables: vec![l400::service::ResultTable {
+                columns: ["SESSION", "CLASS", "MATCHES"].map(String::from).into(),
+                rows: vec![vec![
+                    Some("a".repeat(32)),
+                    Some("*ERROR".into()),
+                    Some("1".into()),
+                ]],
+            }],
+        };
+        let output = super::runtime_output("L400DSPSESSIONLOG", &response);
+        assert!(output.starts_with("CPF0000 Own historical observations\n"));
+        assert!(output.contains(&format!("{}\t*ERROR\t1", "a".repeat(32))));
+        response.tables = vec![l400::service::ResultTable {
+            columns: ["SEQUENCE", "CODE", "CLASS"].map(String::from).into(),
+            rows: vec![vec![
+                Some("2".into()),
+                Some("CPF2204".into()),
+                Some("*ERROR".into()),
+            ]],
+        }];
+        assert!(
+            super::runtime_output("l400dspsessionlog", &response).contains("2\tCPF2204\t*ERROR")
+        );
+    }
+    #[test]
+    fn history_cli_output_omits_error_rows_and_preserves_other_command_output() {
+        let mut response = l400::service::Response {
+            version: l400::service::PROTOCOL_VERSION,
+            code: "CPF2204".into(),
+            message: "Access denied".into(),
+            session: None,
+            tables: vec![l400::service::ResultTable {
+                columns: vec!["SESSION".into()],
+                rows: vec![vec![Some("old-row-must-not-appear".into())]],
+            }],
+        };
+        assert_eq!(
+            super::runtime_output("L400DSPSESSIONLOG", &response),
+            "CPF2204 Access denied"
+        );
+        response.code = "CPF0000".into();
+        response.message = "Runtime configuration".into();
+        assert_eq!(
+            super::runtime_output("WRKSYSSTS", &response),
+            "CPF0000 Runtime configuration"
+        );
+    }
     #[test]
     fn parse_named_arg_supports_parentheses() {
         assert_eq!(
@@ -902,7 +1100,7 @@ mod tests {
 
         assert_eq!(
             command_spec(&args, &["OBJ", "OBJTYPE", "LIB"]),
-            "OBJ=QSYS/WRK* OBJTYPE=*CMD LIB=QSYS"
+            "OBJ='QSYS/WRK*' OBJTYPE='*CMD' LIB='QSYS'"
         );
     }
 
@@ -912,7 +1110,7 @@ mod tests {
 
         assert_eq!(
             command_spec(&args, &["OBJ", "CONFIRM"]),
-            "CONFIRM=*YES OBJ=QGPL/DEMO"
+            "CONFIRM='*YES' OBJ='QGPL/DEMO'"
         );
     }
 
@@ -920,14 +1118,14 @@ mod tests {
     fn command_spec_maps_positional_to_first_command_key() {
         let args = vec!["QPGMR".to_string()];
 
-        assert_eq!(command_spec(&args, &["USRPRF", "ACTION"]), "USRPRF=QPGMR");
+        assert_eq!(command_spec(&args, &["USRPRF", "ACTION"]), "USRPRF='QPGMR'");
     }
 
     #[test]
     fn command_spec_does_not_overwrite_named_first_key() {
         let args = vec!["USRPRF(QPGMR)".to_string(), "EXTRA".to_string()];
 
-        assert_eq!(command_spec(&args, &["USRPRF", "ACTION"]), "USRPRF=QPGMR");
+        assert_eq!(command_spec(&args, &["USRPRF", "ACTION"]), "USRPRF='QPGMR'");
     }
 
     #[test]
@@ -947,6 +1145,50 @@ mod tests {
         assert_eq!(
             validate_named_args("WRKOBJ", &args, &["OBJ", "FILTER", "OBJTYPE", "LIB"]),
             Some("parametro BOGUS no valido".to_string())
+        );
+    }
+}
+
+#[cfg(test)]
+mod journal_cli_tests {
+    use super::*;
+    fn fixture() -> l400::service::Response {
+        serde_json::from_str(include_str!(
+            "../../tests/fixtures/journal-committed-page.json"
+        ))
+        .unwrap()
+    }
+    #[test]
+    fn checked_journal_cli_exposes_complete_metadata_and_snapshot_limits() {
+        let r = fixture();
+        let text = checked_runtime_output("l400dspjrn", &r).unwrap();
+        for value in [
+            "CPF0000",
+            "NEXT_FROMSEQ 21",
+            "SQL_ACTOR_ROLE: old_sql_role_not_a_person",
+            "NOT a commit watermark",
+            "not Unix identity",
+            "CURRENT_LIBRARY: LIB",
+        ] {
+            assert!(text.contains(value), "{value}");
+        }
+        assert!(!text.contains(&r.message));
+    }
+    #[test]
+    fn malformed_success_is_an_error_and_failed_responses_never_display_rows() {
+        let mut r = fixture();
+        r.tables[1].rows[0][4] = Some("30".into());
+        assert!(checked_runtime_output("L400DSPJRN", &r).is_err());
+        r.code = "CPF2204".into();
+        r.message = "Denied".into();
+        let text = checked_runtime_output("L400DSPJRN", &r).unwrap();
+        assert_eq!(text, "CPF2204 Denied");
+        assert!(!text.contains("SQL_ACTOR_ROLE"));
+        r.code = "CPF0000".into();
+        r.message = "Configuration".into();
+        assert_eq!(
+            checked_runtime_output("WRKSYSSTS", &r).unwrap(),
+            runtime_output("WRKSYSSTS", &r)
         );
     }
 }

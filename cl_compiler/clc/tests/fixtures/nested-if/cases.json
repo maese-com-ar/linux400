@@ -1,0 +1,26 @@
+{
+  "contract": "D07AK/C closed nested integer IF, existing parser32 embedding limit; expectations only",
+  "cases": [
+    {
+      "id": "N01",
+      "source_file": "N01.clp",
+      "expected": {
+        "user_messages": [
+          "new",
+          "DEPTH32"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "N02",
+      "source_file": "N02.clp",
+      "expected": {
+        "user_messages": [
+          "BEFORE"
+        ],
+        "exit": 1
+      }
+    }
+  ]
+}

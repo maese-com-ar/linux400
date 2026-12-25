@@ -1,0 +1,24 @@
+{
+  "dataset_version": "# version 2026b",
+  "source": "System installed IANA-derived tzdata, captured in cloud with protected file modes; deterministic parser fixtures, not runtime trusted source or latest database certification",
+  "files": {
+    "new-york.tzif": {
+      "zone": "America/New_York",
+      "source": "/usr/share/zoneinfo/America/New_York",
+      "sha256": "e9ed07d7bee0c76a9d442d091ef1f01668fee7c4f26014c0a868b19fe6c18a95",
+      "bytes": 3552
+    },
+    "buenos-aires.tzif": {
+      "zone": "America/Argentina/Buenos_Aires",
+      "source": "/usr/share/zoneinfo/America/Argentina/Buenos_Aires",
+      "sha256": "26653c941c26cb6f6047a3a67b2b6f15d311c7a39b24a9d834798bc8c9975f63",
+      "bytes": 1062
+    },
+    "utc.tzif": {
+      "zone": "Etc/UTC",
+      "source": "/usr/share/zoneinfo/Etc/UTC",
+      "sha256": "8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2",
+      "bytes": 114
+    }
+  }
+}

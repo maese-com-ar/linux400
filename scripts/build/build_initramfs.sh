@@ -7,6 +7,8 @@ L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 OUTPUT_DIR="${OUTPUT_DIR:-${L400_SRC_DIR}/output}"
 INITRAMFS_DIR="${OUTPUT_DIR}/initramfs"
 KERNEL_VERSION="${KERNEL_VERSION:-$(uname -r)}"
+KERNEL_MODULE_ROOT="${KERNEL_MODULE_ROOT:-/}"
+L400_BUSYBOX="${L400_BUSYBOX:-/usr/bin/busybox}"
 INITRAMFS_NAME="${INITRAMFS_NAME:-initramfs-${KERNEL_VERSION}-l400.img}"
 INITRAMFS_OUTPUT="${OUTPUT_DIR}/${INITRAMFS_NAME}"
 L400_INIT="${INITRAMFS_DIR}/init"
@@ -41,10 +43,14 @@ copy_busybox_applets() {
         blkid
         ln
         chown
+        chmod
+        stat
         dmesg
         mountpoint
         tty
         zcat
+        uname
+        head
     )
 
     for applet in "${applets[@]}"; do
@@ -62,35 +68,64 @@ copy_modules() {
     echo ">> Copiando módulos del kernel..."
     mkdir -p "${INITRAMFS_DIR}/lib/modules"
 
-    decompress_module() {
-        local module_name="$1"
-        local module_src=""
-        local module_dst=""
-
-        module_src="$(modinfo -k "${KERNEL_VERSION}" -n "${module_name}" 2>/dev/null || true)"
-        [ -n "${module_src}" ] || return 0
-        [ -f "${module_src}" ] || return 0
-
-        case "${module_src}" in
-            *.zst)
-                if command -v zstd >/dev/null 2>&1; then
-                    module_dst="${INITRAMFS_DIR}${module_src%.zst}"
-                    mkdir -p "$(dirname "${module_dst}")"
-                    zstd -d -c "${module_src}" > "${module_dst}"
-                fi
-                ;;
-        esac
-    }
-
-    if [ -d "/lib/modules/${KERNEL_VERSION}" ]; then
-        cp -a "/lib/modules/${KERNEL_VERSION}" "${INITRAMFS_DIR}/lib/modules/"
-        decompress_module overlay
-        decompress_module vfat
-        decompress_module fat
-        decompress_module nls_cp437
-        decompress_module nls_cp850
-        decompress_module nls_ascii
-        decompress_module nls_utf8
+    # Finite disk/filesystem/console/network boot set, not the complete host
+    # module tree: a decompressed vendor tree plus embedded rootfs can exhaust
+    # the normal 2GiB guest before /init. modprobe -D supplies dependency closure
+    # from the exact vendor metadata without ever loading a host module.
+    local modules=(ahci ata_piix sd_mod sr_mod virtio_pci virtio_blk virtio_scsi nvme loop squashfs
+        overlay isofs udf ext4 fat nls_cp437 nls_cp850 nls_ascii nls_utf8 vfat
+        usb_storage uas xhci_pci ehci_pci ohci_pci usbhid hid_generic e1000 e1000e virtio_net)
+    local base module_dir relative
+    base="$(realpath -e -- "${KERNEL_MODULE_ROOT}")" || return 1
+    module_dir="${base%/}/lib/modules/${KERNEL_VERSION}"
+    if grep -qx 'artifact_profile=full' "${USERSPACE_DIR}/profile"; then
+        modules+=(zfs)
+    fi
+    printf '%s\n' "${modules[@]}" > "${INITRAMFS_DIR}/etc/l400-modules"
+    if [ -d "${module_dir}" ]; then
+        command -v modprobe >/dev/null || return 1
+        local staged="${INITRAMFS_DIR}/lib/modules/${KERNEL_VERSION}"
+        local metadata module dependencies action path rest
+        mkdir -p "${staged}"
+        for metadata in modules.builtin modules.builtin.modinfo modules.order; do
+            if [ -f "${module_dir}/${metadata}" ]; then
+                cp "${module_dir}/${metadata}" "${staged}/"
+            fi
+        done
+        : > "${INITRAMFS_DIR}/etc/l400-module-dependencies.txt"
+        for module in "${modules[@]}"; do
+            dependencies="$(modprobe -C /dev/null -d "$base" -S "${KERNEL_VERSION}" --show-depends "${module}")" || return 1
+            printf '%s\n' "${dependencies}" >> "${INITRAMFS_DIR}/etc/l400-module-dependencies.txt"
+            while read -r action path rest; do
+                case "${action}" in
+                    builtin|'') continue ;;
+                    insmod)
+                        [[ "$path" == "$module_dir/"* && -f "$path" ]] || return 1
+                        relative="${path#"$module_dir/"}"
+                        [[ "$relative" != *..* && "$relative" != /* ]] || return 1
+                        mkdir -p "$staged/$(dirname "$relative")"
+                        cp -L "$path" "$staged/$relative"
+                        ;;
+                    *) echo "ERROR: unexpected module dependency declaration." >&2; return 1 ;;
+                esac
+            done <<< "${dependencies}"
+        done
+        # BusyBox modprobe need not support Ubuntu's outer zstd compression.
+        # Expand only OUR copied dependency set, retaining signed .ko bytes.
+        if find "${staged}" -name '*.ko.zst' -print -quit | grep -q .; then
+            command -v zstd >/dev/null || return 1
+            while IFS= read -r -d '' module; do
+                zstd -d -c "${module}" > "${module%.zst}" || return 1
+                rm -- "${module}"
+            done < <(find "${staged}" -type f -name '*.ko.zst' -print0)
+        fi
+        find "$staged" -type f -name '*.ko.gz' -exec gzip -d {} + || return 1
+        find "$staged" -type f -name '*.ko.xz' -exec xz -d {} + || return 1
+        command -v depmod >/dev/null || return 1
+        depmod -b "${INITRAMFS_DIR}" "${KERNEL_VERSION}"
+    elif [[ "$base" != / || -f "${USERSPACE_DIR}/hooks/l400-ebpf" ]]; then
+        echo "ERROR: missing kernel tree $module_dir." >&2
+        return 1
     else
         echo "WARNING: no se encontró /lib/modules/${KERNEL_VERSION}; se dependerá de módulos built-in."
     fi
@@ -98,15 +133,41 @@ copy_modules() {
 
 copy_payloads() {
     echo ">> Copiando busybox y payloads..."
-    cp /usr/bin/busybox "${INITRAMFS_DIR}/bin/busybox"
+    cp "${L400_BUSYBOX}" "${INITRAMFS_DIR}/bin/busybox"
+    # Ubuntu's busybox may be dynamically linked. /init runs BEFORE switch_root,
+    # so the Alpine rootfs cannot supply its ELF interpreter or shared objects.
+    # Stage only dependencies reported for this trusted host executable.
+    copy_elf_runtime "${L400_BUSYBOX}"
     copy_busybox_applets
 
-    cp "${USERSPACE_DIR}/bin/l400-loader" "${INITRAMFS_DIR}/bin/l400-loader"
-    if [ -f "${USERSPACE_DIR}/hooks/l400-ebpf" ]; then
-        cp "${USERSPACE_DIR}/hooks/l400-ebpf" "${INITRAMFS_DIR}/l400/hooks/l400-ebpf"
-    fi
+    chmod +x "${INITRAMFS_DIR}/bin/busybox"
+}
 
-    chmod +x "${INITRAMFS_DIR}/bin/busybox" "${INITRAMFS_DIR}/bin/l400-loader"
+copy_elf_runtime() {
+    local executable="$1"
+    local interpreter dependency dependencies
+    command -v readelf >/dev/null || {
+        echo 'ERROR: readelf is required to qualify initramfs executables.' >&2
+        return 1
+    }
+    interpreter="$(LC_ALL=C readelf -l "${executable}" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"
+    # A static ELF needs no host libraries. A malformed/non-ELF input fails above.
+    [ -n "${interpreter}" ] || return 0
+    command -v ldd >/dev/null || return 1
+    dependencies="$(LC_ALL=C ldd "${executable}")" || return 1
+    if [[ "${dependencies}" == *'not found'* ]]; then
+        echo "ERROR: unresolved initramfs dependency for ${executable}." >&2
+        return 1
+    fi
+    while IFS= read -r dependency; do
+        [ -n "${dependency}" ] || continue
+        [ -f "${dependency}" ] || return 1
+        mkdir -p "${INITRAMFS_DIR}$(dirname "${dependency}")"
+        cp -L "${dependency}" "${INITRAMFS_DIR}${dependency}"
+    done < <(printf '%s\n%s\n' "${interpreter}" "${dependencies}" | awk '{
+        for (i=1; i<=NF; ++i) if ($i ~ /^\//) print $i
+    }' | sort -u)
+    [ -f "${INITRAMFS_DIR}${interpreter}" ]
 }
 
 embed_live_rootfs() {
@@ -162,8 +223,20 @@ mount_early_fs() {
     mkdir -p /dev/pts /run
     mount -t devpts devpts /dev/pts 2>/dev/null || true
     mount -t tmpfs tmpfs /run
-    mkdir -p /run/l400 /run/l400/media
+    # The runtime rejects a group-writable socket directory, even on a fresh tmpfs.
+    mkdir -m 0755 /run/l400
+    mkdir /run/l400/media
     /bin/mdev -s
+    # mdev's default 0660 prevents services running as postgres from opening
+    # standard devices. Only change the intended character devices.
+    [ -c /dev/null ] && [ "$(stat -c '%t:%T' /dev/null)" = '1:3' ] || panic_shell 'Invalid /dev/null'
+    [ -c /dev/urandom ] && [ "$(stat -c '%t:%T' /dev/urandom)" = '1:9' ] || panic_shell 'Invalid /dev/urandom'
+    chmod 0666 /dev/null
+    chmod 0444 /dev/urandom
+    mkdir -p /dev/shm
+    mount -t tmpfs -o mode=1777,nosuid,nodev,noexec tmpfs /dev/shm
+    mount -t securityfs securityfs /sys/kernel/security || log "securityfs unavailable"
+    mount -t cgroup2 cgroup2 /sys/fs/cgroup || log "cgroup v2 unavailable"
 }
 
 load_kernel_modules() {
@@ -215,19 +288,9 @@ load_kernel_modules() {
         load_builtin_module "${module}"
     done
 
-    for module in loop squashfs overlay isofs udf fat nls_cp437 nls_cp850 nls_ascii nls_utf8 vfat; do
+    while IFS= read -r module; do
         modprobe "${module}" 2>/dev/null || true
-    done
-}
-
-load_l400_ebpf() {
-    if [ -x /bin/l400-loader ] && [ -f /l400/hooks/l400-ebpf ]; then
-        log "Cargando BPF LSM..."
-        L400_BPF_PATH=/l400/hooks/l400-ebpf /bin/l400-loader >/run/l400-loader.log 2>&1 &
-        echo "$!" > /run/l400-loader.pid
-    else
-        log "BPF LSM no disponible en initramfs; continuando sin loader."
-    fi
+    done < /etc/l400-modules
 }
 
 find_live_media() {
@@ -391,7 +454,8 @@ main() {
     log "=== Linux/400 initramfs ==="
     mount_early_fs
     load_kernel_modules
-    load_l400_ebpf
+    # The installed supervisor attaches the policy to the final catalog
+    # after importing its recorded ZFS pool, never to the initramfs tree.
 
     case " $(cat /proc/cmdline) " in
         *" l400.installed=1 "*)
@@ -415,7 +479,7 @@ pack_initramfs() {
     echo ">> Empaquetando initramfs..."
     (
         cd "${INITRAMFS_DIR}"
-        find . -print0 | cpio --null -ov --format=newc > "${OUTPUT_DIR}/initramfs.cpio"
+        find . -print0 | cpio --null -ov --owner=0:0 --format=newc > "${OUTPUT_DIR}/initramfs.cpio"
     ) >/dev/null 2>&1
 
     gzip -c "${OUTPUT_DIR}/initramfs.cpio" > "${INITRAMFS_OUTPUT}"
@@ -437,4 +501,6 @@ main() {
     echo "Ubicación: ${INITRAMFS_OUTPUT}"
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

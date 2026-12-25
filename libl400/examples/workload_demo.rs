@@ -1,10 +1,11 @@
 use l400::{
-    WorkloadType, assign_to_workload, cgroup::JobStatus, create_l400_slices, list_jobs,
-    register_current_job, register_job, remove_job, update_job_status,
+    WorkloadType, assign_to_workload, cgroup::JobStatus, list_jobs, register_current_job,
+    register_job, remove_job, update_job_status,
 };
-use std::process::{Command, Stdio};
-use std::thread;
-use std::time::Duration;
+use std::io::{self, Write};
+use std::process::{Command, Output, Stdio};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn current_user() -> String {
     std::env::var("SUDO_USER")
@@ -13,38 +14,14 @@ fn current_user() -> String {
         .unwrap_or_else(|| "l400".to_string())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let _ = create_l400_slices();
-    let _ = assign_to_workload(std::process::id() as u64, WorkloadType::Interactive);
-    let interactive_pid = register_current_job(
-        "WORKLOADDEMO",
-        WorkloadType::Interactive,
-        JobStatus::Active,
-        "workload_demo",
-    )?;
+fn report_assignment(pid: u64, workload: WorkloadType, subsystem: &str) {
+    match assign_to_workload(pid, workload) {
+        Ok(()) => println!("CGROUP {subsystem} ASSIGNED"),
+        Err(error) => println!("CGROUP {subsystem} DEGRADED ({error})"),
+    }
+}
 
-    let child = Command::new("sh")
-        .arg("-lc")
-        .arg("printf 'Linux/400 batch demo\\n'; sleep 1")
-        .stdout(Stdio::piped())
-        .spawn()?;
-
-    let batch_pid = child.id() as u64;
-    let batch_status = if assign_to_workload(batch_pid, WorkloadType::Batch).is_ok() {
-        JobStatus::Active
-    } else {
-        JobStatus::Failed
-    };
-    register_job(
-        batch_pid,
-        "BATCHDEMO",
-        &current_user(),
-        WorkloadType::Batch,
-        batch_status,
-        "sh -lc 'printf Linux/400 batch demo; sleep 1'",
-    )?;
-
-    thread::sleep(Duration::from_millis(100));
+fn snapshot() -> Result<()> {
     println!("== Workload snapshot ==");
     for job in list_jobs()? {
         println!(
@@ -52,14 +29,101 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             job.pid, job.name, job.user, job.status, job.subsystem
         );
     }
-
-    let output = child.wait_with_output()?;
-    update_job_status(batch_pid, JobStatus::Completed)?;
-    println!("== Batch output ==");
-    print!("{}", String::from_utf8_lossy(&output.stdout));
-
-    let _ = remove_job(batch_pid);
-    let _ = update_job_status(interactive_pid, JobStatus::Completed);
-    let _ = remove_job(interactive_pid);
     Ok(())
+}
+
+fn batch_output(output: Output) -> io::Result<Vec<u8>> {
+    if !output.status.success() {
+        return Err(io::Error::other(format!("BATCHDEMO {}", output.status)));
+    }
+    Ok(output.stdout)
+}
+
+fn finish(pid: u64, name: &str, result: Result<()>) -> Result<()> {
+    let status = if result.is_ok() {
+        JobStatus::Completed
+    } else {
+        JobStatus::Failed
+    };
+    let updated = update_job_status(pid, status);
+    let removed = remove_job(pid);
+    updated?;
+    println!("{name} {status}");
+    result?;
+    removed?;
+    Ok(())
+}
+
+fn run_batch() -> Result<()> {
+    // Keep the child alive until the snapshot, even under a slow scheduler.
+    let mut child = Command::new("/bin/sh")
+        .args([
+            "-c",
+            "read -r start || exit 1; printf 'Linux/400 batch demo\\n'",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let pid = u64::from(child.id());
+    report_assignment(pid, WorkloadType::Batch, "QBATCH");
+    if let Err(error) = register_job(
+        pid,
+        "BATCHDEMO",
+        &current_user(),
+        WorkloadType::Batch,
+        JobStatus::Active,
+        "printf 'Linux/400 batch demo'",
+    ) {
+        // wait_with_output closes stdin. EOF cancels the batch before printf.
+        child.wait_with_output()?;
+        return Err(error.into());
+    }
+    let start = snapshot().and_then(|()| {
+        child
+            .stdin
+            .take()
+            .expect("piped stdin")
+            .write_all(b"go\n")?;
+        Ok(())
+    });
+    let output = child.wait_with_output().and_then(batch_output);
+    finish(
+        pid,
+        "BATCHDEMO",
+        start.and_then(|()| {
+            println!("== Batch output ==");
+            io::stdout().write_all(&output?)?;
+            Ok(())
+        }),
+    )
+}
+
+fn main() -> Result<()> {
+    report_assignment(
+        u64::from(std::process::id()),
+        WorkloadType::Interactive,
+        "QINTER",
+    );
+    let pid = register_current_job(
+        "WORKLOADDEMO",
+        WorkloadType::Interactive,
+        JobStatus::Active,
+        "workload_demo",
+    )?;
+    finish(pid, "WORKLOADDEMO", run_batch())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn printed_banner_does_not_hide_a_batch_failure() {
+        let child = Command::new("/bin/sh")
+            .args(["-c", "printf 'Linux/400 batch demo\\n'; exit 17"])
+            .output()
+            .unwrap();
+        assert_eq!(child.stdout, b"Linux/400 batch demo\n");
+        assert!(batch_output(child).unwrap_err().to_string().contains("17"));
+    }
 }

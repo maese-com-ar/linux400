@@ -1,15 +1,27 @@
 [workspace]
 resolver = "2"
 
+# Standalone source/model tools retain their own test graphs without the service.
+exclude = [
+    "source_tools",
+    "sql_session",
+    "rpg_frontend",
+    "format_file",
+    "format_bindings",
+    "dspf_compiler",
+    "dspf_tui",
+    "prtf_compiler",
+]
+
 members = [
     "l400-ebpf",
     "l400-ebpf-common",
     "l400-loader",
     "c400_compiler",
+    "cob400_compiler",
     "cl_compiler/clc",
     "libl400",
     "os400-tui",
-    "l400-ptf-server",
     "l400-ptf-create",
 ]
 
@@ -18,3 +30,7 @@ panic = "abort"
 
 [profile.release]
 panic = "abort"
+
+# BTF is required for kernel function relocation and verifier diagnostics.
+[profile.release.package.l400-ebpf]
+debug = 2

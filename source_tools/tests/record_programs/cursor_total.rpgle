@@ -1,0 +1,28 @@
+**free
+dcl-f Inventory keyed usage(*input);
+dcl-ds Item qualified;
+ DEPT char(1);
+ ID packed(5:0);
+ AMOUNT packed(18:2);
+end-ds;
+dcl-s Total packed(18:2);
+dcl-s Value packed(18:2) inz(99.25);
+dcl-s ValueNull int(5);
+dcl-s NullCount int(5);
+dcl-s RecordAmount packed(18:2);
+dcl-s State char(5);
+setll ('A':2) Inventory;
+read Inventory Item;
+RecordAmount=Item.AMOUNT;
+exec sql declare C cursor for select amount from cursor_fixture;
+exec sql open C;
+exec sql fetch C into :Value:ValueNull;
+dow State='00000';
+ if ValueNull<0;
+  NullCount+=1;
+ else;
+  Total+=Value;
+ endif;
+ exec sql fetch C into :Value:ValueNull;
+enddo;
+exec sql close C;

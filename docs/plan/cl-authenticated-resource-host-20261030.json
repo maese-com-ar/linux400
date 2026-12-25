@@ -1,0 +1,79 @@
+{
+  "at": "2026-10-30T14:22:20.865576+00:00",
+  "state": "CURRENT_SOURCE_CORE_PASS_FINAL_RLIB_DAEMON_BLOCKED_GROWTH",
+  "source_base": "ec4a6218f2a24c8bdedb2db4901e90cb0b20072e",
+  "distinct_core_rust_pass": 162,
+  "authenticated_resource_consumer_tests": 8,
+  "previous_core_regressions": 149,
+  "shared_channel_regressions": 5,
+  "registry_count": 1474,
+  "production_clippy_pass": true,
+  "execution_context_red_reproduced_and_fixed": true,
+  "wire_parm_rejected": true,
+  "native_internal_cl_parameters": false,
+  "source_manifest_matches": true,
+  "source_manifest_sha256": "eb850c4e0ae9a4b378c1ae55a5e86b45b1b80787381c1ed6fe62b8a677f76f17",
+  "protected_checked": 693,
+  "protected_mismatches": [],
+  "sdk_preserved": true,
+  "guard_unchanged": true,
+  "artifacts": {
+    "core-tests": {
+      "bytes": 72316080,
+      "sha256": "eb0f18118936b59cbd4d1a6aa0acb76c2a933e1ce93ae3a2e4a363969385f16d"
+    },
+    "production-clippy.rmeta": {
+      "bytes": 10192667,
+      "sha256": "7bdd72b2924b6a7595cbcc61977816f54b2575f48e6b7a0937f4b77457f44fca"
+    },
+    "bin/libl400.rlib": {
+      "bytes": 174641808,
+      "sha256": "03646b2cf6a9db571ef06bc84d90a062e15b48c2cf4c483dbc1a93499c14951f"
+    },
+    "bin/l400-runtime": {
+      "bytes": 41821904,
+      "sha256": "4b7274d78f6b20c844a17f5a1dbe4fdd01108795f043e11806946c39490042c4"
+    }
+  },
+  "current_source_rlib_qualified": false,
+  "current_source_daemon_qualified": false,
+  "prior_daemon_no_database_checks": 37,
+  "prior_daemon_before_execution_context_fix": true,
+  "prior_daemon_children_closed": true,
+  "prior_daemon_fixture_removed": true,
+  "g06": "PARTIAL_CLOSED_NO_NEW_RUN",
+  "pg_credentials_new_pruning_permissions": false,
+  "cargo_global_root_release_ci_pass": false,
+  "capacity_stop": {
+    "command": "context2-library",
+    "exit": -15,
+    "maximum_growth": 536870912,
+    "sampled_growth": 562946048,
+    "available": 6219182080,
+    "execution_seconds": 223.6483897779981,
+    "max_execution_seconds": 300
+  },
+  "temp_cleanup_executed": false,
+  "schema": 1,
+  "source_hashes": {
+    "libl400/src/service/activation/binder/imports/resources.rs": "4ad2efe1de1fd33bff0bddac5a3cf44bc4f5ddb97ddff95a7512420dc6296d5a",
+    "libl400/src/service/activation/binder/imports/resources/cl_program.rs": "de78111f5dceb2ffb8cd89f841e609e5f5fe47396bca97c021892c586b261296",
+    "libl400/src/service/activation/binder/imports/resources/host.rs": "d59f0c6fb56cf717fa5b188f81cc90040cf71b0e08b19d5892f630e6ae90ef36",
+    "libl400/src/service/activation/binder/imports/resources/host/lifecycle.rs": "3803f18da0084eaa199fc59f3063c54708b256674739d4b199f812f9e615c6ab",
+    "libl400/src/service/activation/binder/imports/resources/host/tests/shared_data.rs": "c403828108979ac3a81ec62687fad35ddecbbf5858abf49518b36daa406bf870",
+    "libl400/src/service/activation/binder/imports/resources/host/tests/shared_data/cl_integrated.rs": "628e39d4976cf430f6a77978f5ca0aaeca285972ab81f2bb3474b4c9b930d40b",
+    "libl400/src/service/activation/binder/imports/resources/host/tests/shared_data/cl_resource.rs": "58b9ce53c12c04d73c417a0f28a092e1c918c88f9b61fd3521ab76d9b2212f17",
+    "libl400/src/service/own_services.rs": "17506114c06fdbd87d197c4e25d7a1b5407b40d96c84e3c27946b06de69563ff",
+    "libl400/src/service/own_services/cl_job.rs": "f3b07d756deea8717fb49cfb93b5dba65b2fe71b852b782579363068480ed50a",
+    "libl400/src/service/own_services/cl_job/resource_authority.rs": "24b9d55088f9a584f207fdc75579690bb4eb0fb23704794c2206bae9cbb5e6cb",
+    "scripts/test/test_cl_integrated_runtime.py": "dcea2b4def027bf9619a51be4fc274e6c3b450beffff24ff85bc2d05ed7ae84e"
+  },
+  "profile": "Private rustc1.99.1/default/opt0/debug0/strip=debuginfo, original qualified e2 graph; current core only; final rlib/daemon blocked",
+  "source_production_core_clippy_pass": true,
+  "no_current_source_daemon_pass": true,
+  "capacity_threshold_enforced_by_stop": true,
+  "runtime_prior_sha256": "4b7274d78f6b20c844a17f5a1dbe4fdd01108795f043e11806946c39490042c4",
+  "incomplete_temporary_files": 20,
+  "temporary_allocated_bytes": 346136576,
+  "manual_deletion_executed": false
+}

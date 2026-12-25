@@ -1,0 +1,107 @@
+{
+  "block": "D05DG",
+  "development_base": "9030e6dde8a7c493963870e226d62d5ff9393325",
+  "PASS": {
+    "unique_Rust": 43,
+    "core": 41,
+    "TUI": 2,
+    "new_cases": 6
+  },
+  "commands": {
+    "jobd-admission-integrated": [
+      "cargo",
+      "test",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--lib",
+      "--",
+      "--test-threads=1",
+      "scheduler::registry::",
+      "service::batch::definitions::namespace_tests::",
+      "service::batch::registry::qualified_tests::",
+      "service::job_queue_view::tests::",
+      "scheduler::routing::tests::qualified_namespace",
+      "scheduler::routing::tests::sequence_orders",
+      "scheduler::routing::tests::winning_class",
+      "scheduler::routing::tests::denial_never",
+      "scheduler::routing::tests::malformed_duplicate",
+      "scheduler::routing::tests::capture_preserves",
+      "scheduler::routing::tests::dispatch_revalidation",
+      "scheduler::routing::tests::replaced_rule"
+    ],
+    "tui-regression": [
+      "cargo",
+      "test",
+      "--offline",
+      "--locked",
+      "-p",
+      "os400-tui",
+      "--lib",
+      "--",
+      "--test-threads=1",
+      "screens::batch_registry::namespace_tests::"
+    ],
+    "strict-core-final": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo-clippy",
+      "clippy",
+      "--offline",
+      "--locked",
+      "-p",
+      "l400",
+      "--lib",
+      "--tests",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "strict-tui": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo-clippy",
+      "clippy",
+      "--offline",
+      "--locked",
+      "-p",
+      "os400-tui",
+      "--lib",
+      "--tests",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "format": [
+      "/workspace/.linux400-env/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustfmt",
+      "--edition",
+      "2024",
+      "--config",
+      "skip_children=true",
+      "--check",
+      "libl400/src/service/batch/definitions/namespace_tests.rs",
+      "libl400/src/service/batch/registry/qualified_tests.rs"
+    ]
+  },
+  "execution": "Real private producer, reader/admission-context/display handlers and actual SBMJOB queue selector, over own finite synthetic catalog fixtures; not installed dispatch",
+  "format_change": "local JOBD JSON version5 only for explicit qualified queue+mandatory ID;1..4 unchanged; separate from registry17 and ABI2/3",
+  "source_test_output_sha256": {
+    "jobd-admission-integrated": "928d4ff87c808248d3c88cedc2393fa8806fd703b3e47be1ebba8bb34a0a2c99",
+    "tui-regression": "12f734b6072636787a628b76da6a2fc464bbe9abae363f4852f9a1afa8fb3209"
+  },
+  "source": "libl400/src/service/batch/definitions/namespace_tests.rs",
+  "NOT_RUN": [
+    "positive create/revision publication via journal",
+    "installed SBMJOB/Scheduler/Worker/CALL/main/server or JobSession",
+    "17 activation/installed migration/durable writer IO",
+    "F09/history/journal/recovery/crash/signals",
+    "SQL/real DB/Db2 SDK/physical pools",
+    "ISO/full/ARM64/musl/XML"
+  ],
+  "corrected_attempt": "initial test selection ran zero because range formatter moved a module declaration; restored explicit declaration and verified actual nonzero counts (41+2). Zero-selection result is not PASS evidence.",
+  "remaining_code": "runtime17 bootstrap/selection, qualified routing/object creators and complete durable sidecar activation; these remain development work, separate from installed acceptance",
+  "evidence_local": "/workspace/scratch/linux400-implementation-20261018-g_29o3a4/evidence/d05dg-qualified-jobd-producer-20261027",
+  "quota_before_publication": {
+    "limit": 15000,
+    "used": 153,
+    "remaining": 14847,
+    "reset": 1793071871
+  }
+}

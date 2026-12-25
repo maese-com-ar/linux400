@@ -1,0 +1,17 @@
+[package]
+name = "l400-source-tools"
+version = "0.1.0"
+edition = "2024"
+description = "SEU current-buffer RPG reference navigation without the Linux/400 service"
+publish = false
+
+[dependencies]
+sha2 = { version = "=0.11.3", default-features = false }
+l400-rpg-frontend = { path = "../rpg_frontend" }
+crossterm = { version = "=0.29.0", default-features = false, features = ["events"] }
+ratatui-core = { version = "=0.1.2", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+l400-format-file = { path = "../format_file" }
+
+[workspace]

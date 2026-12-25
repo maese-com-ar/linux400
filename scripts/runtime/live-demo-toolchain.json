@@ -1,0 +1,6 @@
+{
+  "library_directory": "/lib/l400",
+  "c": "/opt/l400/bin/c400c",
+  "cl": "/opt/l400/bin/clc",
+  "cobol": "/opt/l400/bin/cob400c"
+}

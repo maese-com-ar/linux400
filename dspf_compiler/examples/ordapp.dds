@@ -1,0 +1,11 @@
+     A          R SEARCH
+     A                                  1  1'ORDAPP - BUSQUEDA / MUESTRA AISLADA'
+     A                                  2  1'Nombre:'
+     A            NAME          32A  B  2 10
+     A                                  4  1'ID           NOMBRE                            PRECIO   OPT'
+     A                                 23  1'Enter=datos  F1=ayuda  F3=salir  F12=cancelar'
+     A          R ITEM
+     A            ID            10A  O  1  1
+     A            NAME          32A  O  1 14
+     A            PRICE          6S 2O  1 48
+     A            OPT            2A  I  1 58

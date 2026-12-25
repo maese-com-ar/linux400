@@ -1,0 +1,23 @@
+**free
+dcl-f Balances keyed usage(*input:*update);
+dcl-ds Account qualified;
+ DEPT char(1);
+ ID packed(5:0);
+ AMOUNT packed(18:2);
+end-ds;
+dcl-s Group char(1);
+dcl-s Delta packed(18:2);
+dcl-s Mode int(5);
+dcl-s Next packed(18:2);
+dcl-s Selected packed(5:0);
+dcl-s Found ind;
+chain Group Balances Account;
+Found=%found(Balances);
+if Found;
+ Selected=Account.ID;
+ exec sql select cast(:Account.AMOUNT as decimal(18,2)) + cast(:Delta as decimal(18,2)) into :Next;
+ Account.AMOUNT=Next;
+ update Balances Account;
+endif;
+if Mode=1;exec sql commit;endif;
+if Mode=2;exec sql rollback;endif;

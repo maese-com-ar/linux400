@@ -1,55 +1,29 @@
-# l400-loader
+# Loader de Linux/400
 
-## Objetivo
+Carga y adjunta los hooks de la política de objetos. Requiere BPF LSM habilitado, BTF del kernel y los privilegios necesarios para cargar programas BPF.
 
-`l400-loader` es el cargador privilegiado del programa eBPF LSM. Su objetivo es adjuntar la politica kernel, publicar el estado efectivo del sistema y permitir que Linux/400 opere de forma explicita en modo `full`, `degraded` o `dev`.
+## Modos
 
-Tambien funciona como pieza de soporte: si el host no cumple los requisitos, debe dejar claro que el sistema esta operando sin enforcement kernel completo.
-
-## Nivel de avance
-
-Estado: **medio-alto**.
-
-Ya soporta modos operativos, carga/adjunta eBPF cuando el entorno lo permite y persiste estado para reportes y TUI. El flujo esta cubierto por smoke tests de loader.
-
-Para plena funcionalidad faltan:
-
-- integracion de servicio de arranque instalada y monitoreo continuo;
-- comandos operativos para ver, reiniciar o diagnosticar la politica activa;
-- mensajes de soporte mas completos para fallos de BTF, permisos, kernel o artefacto ausente;
-- cobertura e2e sistematica en perfil `full`;
-- estrategia de actualizacion/PTF del artefacto eBPF con rollback.
-
-## Modos y estado publicado
-
-`l400-loader` publica su estado en:
-
-```text
-${L400_RUN_DIR:-/run/l400}/loader-status
-```
-
-Campos relevantes:
-
-| Campo | Significado |
+| Modo | Comportamiento |
 | --- | --- |
-| `mode` | `full`, `degraded` o `dev`. |
-| `protection_active` | `1` si los hooks estan activos. |
-| `phase` | `starting`, `active`, `fallback`, `stopped`, etc. |
-| `attached_hooks` | Hooks LSM adjuntados. |
-| `policy_version` | Version de contrato esperada por userspace. |
-| `last_error` | Error de carga o adjunte si aplica. |
+| `full` | Falla si no puede cargar los trece hooks. |
+| `degraded` | Registra el error y continúa sin protección kernel. |
+| `dev` | Tolera capacidades ausentes para desarrollo local. |
 
-Modos:
+`--once` verifica carga y retira los hooks antes de salir. SIGINT y SIGTERM realizan el mismo retiro. `L400_BPF_PATH` selecciona un artefacto explícito; una ruta inválida produce error sin buscar sustitutos.
 
-- `full`: requiere enforcement activo o falla.
-- `degraded`: intenta activar enforcement; si falla, continua sin proteccion kernel y lo reporta.
-- `dev`: tolera entorno incompleto para desarrollo local.
+`--service-uid UID` configura una cuenta dedicada para mediar almacenamiento. Es la única cuenta autorizada a modificar los atributos `user.l400.*` y los nombres o enlaces de objetos etiquetados. No debe asignarse a una sesión ordinaria.
 
-Diagnostico rapido:
+`--catalog-root RUTA` selecciona el árbol que se registra antes de adjuntar la política; el valor predeterminado es `/l400`. El runtime debe estar detenido: el loader mantiene su bloqueo de catálogo hasta completar el attachment. Luego puede iniciarse el runtime. El registro se reconstruye en cada inicio y falla ante un catálogo ocupado, errores de lectura o falta de capacidad.
+
+## Estado
+
+Publica `${L400_RUN_DIR:-/run/l400}/loader-status`, con modo solicitado, fase, hooks, versión, protección y brechas conocidas. Incluye el UID de servicio y la identidad física del catálogo para validar la dependencia del runtime. El estado `active` indica que los trece hooks fueron adjuntados. El perfil efectivo permanece degradado mientras no se complete la calificación de seguridad de la distribución.
+
+Cada consulta verifica la identidad y vigencia del proceso registrado. Una caída, SIGKILL, cambio de arranque o identidad no verificable devuelve protección inactiva y fase `lost`. El reporte anterior permanece disponible como evidencia. Un lock impide ejecutar dos loaders sobre la misma instancia. Consulte el [contrato de la política](../docs/architecture/kernel-policy.md) para conocer el alcance verificado.
 
 ```bash
-cat "${L400_RUN_DIR:-/run/l400}/loader-status"
-l400-support-report --write
+cargo build -p l400-loader
 cargo run -p l400-loader -- --mode dev --once
-cargo run -p l400-loader -- --mode degraded --once
+l400-loader --status
 ```

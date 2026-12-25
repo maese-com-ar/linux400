@@ -1,0 +1,24 @@
+                                     Sign On                                    
+                                                                                
+                                                                System:   L400  
+                                                       Subsystem: QINTER        
+                                                       Display:   DSP01         
+                                                                                
+ User  . . . . . . . . . . . . :                                                
+ Password  . . . . . . . . . . :                                                
+ Program/procedure . . . . . . : *NONE                                          
+ Menu  . . . . . . . . . . . . : MAIN                                           
+ Current library . . . . . . . : QGPL                                           
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ F3=Exit   Enter=Sign on                                                        
+                                                                                
+                                                                                

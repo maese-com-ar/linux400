@@ -1,0 +1,243 @@
+{
+  "status": "APPROVED_GROUP_EXECUTED_PASS_COMPONENTS_ONLY",
+  "supersedes": "native-musl-next-probe-20261023.json",
+  "previous_approval_completed": "D07CO assembly/two versions remain historical;grouped approval now additionally completed as recorded in execution_report",
+  "purpose": "One bounded technical qualification of the verified official native-musl toolchain and independent project component tests;not installation or release acceptance",
+  "toolchain_root": "/tmp/linux400-native-musl-1.99.1/toolchain",
+  "runtime_root": "/tmp/linux400-native-musl-1.99.1/runtime",
+  "new_work_root": "/tmp/linux400-native-musl-qualification-20261023",
+  "execution_method": {
+    "loader": "/tmp/linux400-native-musl-1.99.1/runtime/lib/ld-musl-x86_64.so.1",
+    "library_path": "/tmp/linux400-native-musl-1.99.1/toolchain/lib:/tmp/linux400-native-musl-1.99.1/runtime/lib:/tmp/linux400-native-musl-1.99.1/runtime/usr/lib",
+    "private_launchers": "Review and create only under new_work_root. Rustc launcher supplies pinned --sysroot;Cargo invokes this launcher explicitly. Do not write global loader paths or configs. Inspect bundled linker ELF/interpreter before execution and use a private-loader launcher if needed. Cargo target runner uses private loader for dynamically linked own fixtures;static ELF can run directly after ELF/ABI inspection. Bundled linker path was inspected as a file only;no llvm-ar exists in this verified toolchain,so none is requested.",
+    "allowed_official_executables": [
+      "toolchain/bin/rustc",
+      "toolchain/bin/cargo",
+      "toolchain/lib/rustlib/x86_64-unknown-linux-musl/bin/rust-lld (or its bundled gcc-ld/ld.lld alias) required by self-contained link"
+    ],
+    "existing_tools": "Existing Python/shell/readelf/hash tools only;no new download/install/package-manager invocation"
+  },
+  "stages": [
+    {
+      "id": "M",
+      "work": "Generate fixture and compile library metadata with --crate-type=lib --emit=metadata --edition=2024 --target x86_64-unknown-linux-musl;inspect exit/output hash"
+    },
+    {
+      "id": "L",
+      "work": "Compile and link own no-network std fixtures and unit-test harness with bundled self-contained linker/CRT;inspect ELF machine,interpreter,DT_NEEDED and symbols;reject GNU substitutions",
+      "flags": [
+        "-C",
+        "linker-flavor=ld.lld",
+        "-C",
+        "link-self-contained=yes",
+        "-C",
+        "debuginfo=0"
+      ]
+    },
+    {
+      "id": "T",
+      "work": "Execute only reviewed own fixture binaries or test harnesses produced in the new_work_root,with bounded test inputs and all writable test data under it;no services/endpoints/user data"
+    },
+    {
+      "id": "C",
+      "work": "Review exact locked dependency/build-script/proc-macro graph before first run,then Cargo metadata/check/test --locked --offline --jobs1 for independent component library/unit tests. Compiled build scripts/proc macros are allowed only from that reviewed existing graph,for builds inside the private target. Unknown new executable/dependency stops that portion.",
+      "candidate_manifests": [
+        "format_file/Cargo.toml",
+        "prtf_compiler/Cargo.toml",
+        "dspf_compiler/Cargo.toml",
+        "format_bindings/Cargo.toml",
+        "rpg_frontend/Cargo.toml",
+        "sql_session/Cargo.toml",
+        "source_tools/Cargo.toml"
+      ],
+      "exclude": "Root runtime/service/TUI test graphs,installed/native_example runtime entry tests,postgres-libpq feature or real database connections;no blanket workspace build/test or unreviewed examples"
+    },
+    {
+      "id": "R",
+      "work": "Correct private launcher/build incompatibilities within this scope,rerun only affected checks,then preserve exit/stdout/stderr,input/tool/output hashes,ABI report and actual test counts;cleanup task-owned regenerable targets only after known command completion and exclusive Cargo lock"
+    }
+  ],
+  "resources": {
+    "workspace_additional_bytes_max": 33554432,
+    "tmp_additional_bytes_max": 2147483648,
+    "reserve_workspace_bytes": 268435456,
+    "reserve_tmp_bytes": 536870912,
+    "cargo_jobs": 1,
+    "incremental": false,
+    "debug_info": false,
+    "network": "Cargo --offline;no network in fixtures/no dependency fetch",
+    "preflight": "Require cap plus reserve free before stage;measure between components;do not begin next component if budget would be exceeded",
+    "run_limits": "Own fixtures small finite inputs;test threads1;no unattended soak,stress,resource-heavy workspace builds.15minute review checkpoint per stage;do not use process signals to enforce it. No guarantee or host-level memory/cgroup limit is claimed.",
+    "cleanup": "Only exact task-owned regenerable files under new_work_root;no old archive/base/chain/history/unique evidence or prior cache removal without separate recoverability/use proof"
+  },
+  "exclusions": [
+    {
+      "operation": "F09 crash-during-history-write recovery,its five pending files/tests,or equivalent alternate route",
+      "status": "DENIED_PREVIOUSLY_DO_NOT_RETRY",
+      "rule": "Not included in requested authorization",
+      "preserve_exact_pending_files": [
+        "libl400/src/service/interactive_log.rs",
+        "libl400/tests/runtime_service.rs",
+        "scripts/test/test_order_search_local.py",
+        "libl400/src/service/interactive_log/staging.rs",
+        "scripts/test/test_interactive_history_crash.py"
+      ]
+    },
+    {
+      "operation": "Installed worker,object publication,CALL,final installed RPG entry,interactive/audit/history/service test graphs",
+      "status": "EXCLUDED_DEPENDENT_OR_OUTSIDE_SCOPE",
+      "rule": "No installed runtime or bypass of F09"
+    },
+    {
+      "operation": "System installation/global loader/library/config/permissions changes,new credentials/access,open ports/firewall/service activation",
+      "status": "NOT_AUTHORIZED_NOT_REQUESTED",
+      "rule": "Private tool execution only;separate specific decision if later needed"
+    },
+    {
+      "operation": "Denied /proc/rustup/IBM/Alpine reference accesses",
+      "status": "DENIED_READS_DO_NOT_RETRY",
+      "rule": "Not an alternative way to qualify tools"
+    },
+    {
+      "operation": "Db2,realSQL,ARM64/full/ISO,release,merge,tags,Actions,deployment",
+      "status": "NOT_INCLUDED_NOT_QUALIFIED"
+    },
+    {
+      "operation": "SLS/TIMI and deferred Code for IBM i/TN5250",
+      "status": "OUT_OF_CURRENT_SCOPE"
+    }
+  ],
+  "current_space_bytes": {
+    "/workspace": 371982336,
+    "/tmp": 7249809408
+  },
+  "approval_reason": "Grouped approval received via Sentinel_87b34768ce448191ae3ab37b68c3670e;all exclusions remain. Original proposed bytes preserved in commit8d4ba168 and SHA256 in approval record.",
+  "exact_command_templates": {
+    "metadata": [
+      "/tmp/linux400-native-musl-1.99.1/runtime/lib/ld-musl-x86_64.so.1",
+      "--library-path",
+      "/tmp/linux400-native-musl-1.99.1/toolchain/lib:/tmp/linux400-native-musl-1.99.1/runtime/lib:/tmp/linux400-native-musl-1.99.1/runtime/usr/lib",
+      "/tmp/linux400-native-musl-1.99.1/toolchain/bin/rustc",
+      "--sysroot",
+      "/tmp/linux400-native-musl-1.99.1/toolchain",
+      "--target",
+      "x86_64-unknown-linux-musl",
+      "--edition=2024",
+      "--crate-type=lib",
+      "--emit=metadata",
+      "--crate-name",
+      "l400_musl_probe",
+      "/tmp/linux400-native-musl-qualification-20261023/fixtures/metadata.rs",
+      "-o",
+      "/tmp/linux400-native-musl-qualification-20261023/outputs/probe.rmeta"
+    ],
+    "fixture_link": [
+      "/tmp/linux400-native-musl-qualification-20261023/launch/rustc",
+      "--target",
+      "x86_64-unknown-linux-musl",
+      "--edition=2024",
+      "-C",
+      "linker=/tmp/linux400-native-musl-qualification-20261023/launch/rust-lld",
+      "-C",
+      "linker-flavor=ld.lld",
+      "-C",
+      "link-self-contained=yes",
+      "-C",
+      "debuginfo=0",
+      "/tmp/linux400-native-musl-qualification-20261023/fixtures/std_smoke.rs",
+      "-o",
+      "/tmp/linux400-native-musl-qualification-20261023/outputs/std-smoke"
+    ],
+    "fixture_test_build": [
+      "/tmp/linux400-native-musl-qualification-20261023/launch/rustc",
+      "--test",
+      "--target",
+      "x86_64-unknown-linux-musl",
+      "--edition=2024",
+      "-C",
+      "linker=/tmp/linux400-native-musl-qualification-20261023/launch/rust-lld",
+      "-C",
+      "linker-flavor=ld.lld",
+      "-C",
+      "link-self-contained=yes",
+      "-C",
+      "debuginfo=0",
+      "/tmp/linux400-native-musl-qualification-20261023/fixtures/isolated_tests.rs",
+      "-o",
+      "/tmp/linux400-native-musl-qualification-20261023/outputs/isolated-tests"
+    ],
+    "static_fixture_execute": [
+      "/tmp/linux400-native-musl-qualification-20261023/outputs/isolated-tests",
+      "--test-threads=1"
+    ],
+    "dynamic_fixture_execute": [
+      "/tmp/linux400-native-musl-1.99.1/runtime/lib/ld-musl-x86_64.so.1",
+      "--library-path",
+      "/tmp/linux400-native-musl-1.99.1/toolchain/lib:/tmp/linux400-native-musl-1.99.1/runtime/lib:/tmp/linux400-native-musl-1.99.1/runtime/usr/lib",
+      "/tmp/linux400-native-musl-qualification-20261023/outputs/isolated-tests",
+      "--test-threads=1"
+    ],
+    "cargo_metadata": [
+      "/tmp/linux400-native-musl-qualification-20261023/launch/cargo",
+      "metadata",
+      "--manifest-path",
+      "<one_allowlisted_manifest>",
+      "--locked",
+      "--offline",
+      "--format-version",
+      "1"
+    ],
+    "cargo_check": [
+      "/tmp/linux400-native-musl-qualification-20261023/launch/cargo",
+      "check",
+      "--manifest-path",
+      "<one_allowlisted_manifest>",
+      "--locked",
+      "--offline",
+      "--jobs",
+      "1",
+      "--target",
+      "x86_64-unknown-linux-musl",
+      "--lib"
+    ],
+    "cargo_test": [
+      "/tmp/linux400-native-musl-qualification-20261023/launch/cargo",
+      "test",
+      "--manifest-path",
+      "<one_allowlisted_manifest>",
+      "--locked",
+      "--offline",
+      "--jobs",
+      "1",
+      "--target",
+      "x86_64-unknown-linux-musl",
+      "--lib",
+      "--",
+      "--test-threads=1"
+    ]
+  },
+  "private_environment": {
+    "CARGO_HOME": "/workspace/.linux400-env/cargo (existing offline dependency cache,no new credential/config writes)",
+    "CARGO_TARGET_DIR": "/tmp/linux400-native-musl-qualification-20261023/target",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_BUILD_JOBS": "1",
+    "RUSTC": "/tmp/linux400-native-musl-qualification-20261023/launch/rustc",
+    "RUSTDOC": "not invoked;no doctests in this scope",
+    "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER": "/tmp/linux400-native-musl-qualification-20261023/launch/rust-lld",
+    "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUNNER": "/tmp/linux400-native-musl-qualification-20261023/launch/test-runner",
+    "RUSTFLAGS": "-C debuginfo=0 -C linker-flavor=ld.lld -C link-self-contained=yes",
+    "TMPDIR": "/tmp/linux400-native-musl-qualification-20261023/scratch",
+    "PATH": "private launch directory then existing host tools;do not change global PATH/HOME/RUSTUP_HOME"
+  },
+  "own_fixture_contract": "Only local std scalar/string/collections/formatting and bounded filesystem I/O under new_work_root. No sockets,signaling,service/catalog/history/audit calls,new accounts or user data. Read emitted ELF before choosing static direct execution versus private dynamic loader.",
+  "approval": {
+    "reference": "Sentinel_87b34768ce448191ae3ab37b68c3670e",
+    "utc": "2026-10-24T00:05:15Z",
+    "approved_proposal_commit": "8d4ba16837a25a19d2e03774f98a2ce6d5d20154",
+    "approved_proposal_sha256": "9d60391804a656763c9899ed402d3ae251ca2491b4ea00a4786e9db0d17cc69f",
+    "scope": "Private native-musl metadata,link and own isolated tests,offline,onejob,2GiBtmp;exclusions preserved"
+  },
+  "execution_report": "native-musl-qualification-20261024.json",
+  "corrections": "ld.lld stable spelling;private -L directories before self-contained archives;libgcc_s.so alias to pinned runtime. Exact tested launcher sources in execution_report.",
+  "additional_reviewed_test_targets": "33explicit pure public-API unit-test targets from the seven approved manifests,reviewed before execution;no CLI/subprocess/installed-entry tests or blanket examples/workspace execution"
+}

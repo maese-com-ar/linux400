@@ -1,0 +1,44 @@
+{
+  "cases": [
+    {
+      "id": "G01",
+      "source_file": "G01.clp",
+      "expected": {
+        "user_messages": [
+          "NOT_0_TRUE",
+          "NOT_1_FALSE",
+          "AND_00_FALSE",
+          "AND_01_FALSE",
+          "AND_10_FALSE",
+          "AND_11_TRUE",
+          "OR_00_FALSE",
+          "OR_01_TRUE",
+          "OR_10_TRUE",
+          "OR_11_TRUE",
+          "PRECEDENCE_TRUE",
+          "GROUP_FALSE",
+          "NOT_BINDING_FALSE",
+          "NOT_GROUP_TRUE",
+          "SIGNED_BOUNDARY_TRUE",
+          "ALIASES_TRUE",
+          "UNARY_32_TRUE",
+          "LEAVES_64_TRUE",
+          "hi",
+          "HANDLED",
+          "hi"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "G02",
+      "source_file": "G02.clp",
+      "expected": {
+        "user_messages": [
+          "BEFORE"
+        ],
+        "exit": 1
+      }
+    }
+  ]
+}

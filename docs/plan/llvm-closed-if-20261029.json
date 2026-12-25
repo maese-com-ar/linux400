@@ -1,0 +1,181 @@
+{
+  "date_utc": "2026-10-29",
+  "base": "ab9ea15e59458ee9c5a0c5d63f54219908ff5163",
+  "code_commit": "4e6eb331818e818b11519248d30ff6cd2bf52b32",
+  "scope": "Constant fold single inline IF using signed decimal integer literal comparisons with max15 digits; supported simple THEN only",
+  "candidate_digit_limit_is_not_general_ibm_or_c_limit": true,
+  "tests": {
+    "rust": {
+      "passed": 135,
+      "failed": 0,
+      "c_frontend": 94,
+      "llvm": 41,
+      "new": 6
+    },
+    "tdd_red": {
+      "passed": 3,
+      "failed": 3,
+      "filtered": 129
+    },
+    "intermediate_full": {
+      "passed": 134,
+      "failed": 1,
+      "reason": "Old blanket numeric guard rejected a fully validated closed predicate; gate now requires full closed-plan validation"
+    },
+    "python_oracle_integrity": 8,
+    "native_suites": {
+      "if": {
+        "native_executions": 8,
+        "exit0": 6,
+        "expected_exit1": 2,
+        "cli_rejections": 10,
+        "c_oracle_replays": 4,
+        "receipt_sha256": "442db8b7a484e39c3afc581356f53127b149d4af2910713adc0045115dc43e38"
+      },
+      "return": {
+        "native_executions": 8,
+        "exit0": 6,
+        "expected_exit1": 2,
+        "cli_rejections": 8,
+        "c_oracle_replays": 4,
+        "receipt_sha256": "27b9a44e198ffb0d341d27eceb6325a721204cae033d8b0d73c2b41b38c90395"
+      },
+      "cpf": {
+        "native_executions": 8,
+        "exit0": 4,
+        "expected_exit1": 4,
+        "cli_rejections": 6,
+        "c_oracle_replays": 4,
+        "receipt_sha256": "56e3b9bea9193c8fb09b1dcb363179b9a52d538bdfa2a6cdc90a5b5bb6a63d31"
+      },
+      "literal": {
+        "native_executions": 3,
+        "exit0": 3,
+        "expected_exit1": 0,
+        "cli_rejections": 29,
+        "c_oracle_replays": 1,
+        "receipt_sha256": "15e78e77b46a9209c6c01e7381bed49a1632338163d22913c537c7e5d5d1eecf"
+      }
+    },
+    "initial_c_oracle_preparation_executions": 4,
+    "oracle_preparation_initial_error": "Catalog used messages key instead of user_messages; stopped before any compile; corrected expectations then prepared into fresh evidence directory"
+  },
+  "checks": {
+    "cargo_clippy_all_targets_strict": "PASS",
+    "rustfmt_touched": "PASS",
+    "diff_check": "PASS",
+    "global_regression_repeated": false,
+    "remote_ci_pass_claimed": false
+  },
+  "compiler": {
+    "bytes": 126596744,
+    "sha256": "b33fbf3b1891e58d3181044dce005a2eea7bac503d374c6864876aaae0b7c741",
+    "source_files_sha256": {
+      "cl_compiler/clc/tests/fixtures/closed-if/I01.clp": "03e3f727ff449c46522f021fe9c9ad0f12b090948a30d09301b600a0daefb15a",
+      "cl_compiler/clc/tests/fixtures/closed-if/I02.clp": "161a2377c4b857d9e84816997bed53472033c2186042cce0dfacd0d8fcd35f70",
+      "cl_compiler/clc/tests/fixtures/closed-if/I03.clp": "d3fcf21a6c06993af0d7272c3018118faeb0623144db2587db87b24768385f67",
+      "cl_compiler/clc/tests/fixtures/closed-if/I04.clp": "b6cea1de0fd03594c3d83d854760854982b009bd1f62447b27ce52924457521f",
+      "cl_compiler/clc/tests/fixtures/closed-if/cases.json": "ba581375ca7b4f4314d41e3b87d70ab8d127e90d78c6a6c2bc4fffd51b164566",
+      "cl_compiler/clc/Cargo.toml": "cd83d271046ba32bea8721a092ea057b940e9e913c865e67089d6773040847ab",
+      "cl_compiler/clc/src/ast.rs": "5460affbd7b9dea0ba2f32e55ba047fb5f4bcce4ecfebe217d050432da2cf9d7",
+      "cl_compiler/clc/src/codegen.rs": "4d21af4b7f567a1068cf510c2fb28a240747c9ff33ea7e8318134af2c17af9c4",
+      "cl_compiler/clc/src/codegen/closed_char.rs": "8eb261dc5ef3b589625269164907cd6e1fe4892f41f66af763841789f9066ac6",
+      "cl_compiler/clc/src/compiler.rs": "e687e3ee3b80eabdb87cf67d81014b497e0989e30dda900d6159e4e91f0af818",
+      "cl_compiler/clc/src/compiler/arithmetic.c": "46d8daada3213d6f1617fc948028819c47909138a1ef6bda2a916d2dac6757bd",
+      "cl_compiler/clc/src/compiler/arithmetic.rs": "eca0e3b24da89646523225e693a5da473fbf567850bca024c5ec04582d9755bf",
+      "cl_compiler/clc/src/compiler/assignment.rs": "f7808068eafb871a993f8609b2916fcde9fdaac01637391313256a4455d798cf",
+      "cl_compiler/clc/src/compiler/control_flow.rs": "84acf6849fb6637a6deaf87596328189993fcce9ad896344ab991d3dd9066275",
+      "cl_compiler/clc/src/compiler/data_area.rs": "5b150152c4958ac158495c635c530d7fa08d7ee89e08a541ce6ce1b20f94cf83",
+      "cl_compiler/clc/src/compiler/fifo.rs": "9d4b6235736613494a0e9d7aa1402c1fcf02413b8afb9d493147d95c7f5a7478",
+      "cl_compiler/clc/src/compiler/keyed.rs": "28e7f92f1fdba1a46d02ed132eabda9694755ece2ed72a975653aac72320385c",
+      "cl_compiler/clc/src/compiler/module.rs": "e3ea38534db6233fba929ec03317873d8cdc550cafec8c74e128c260876ece5e",
+      "cl_compiler/clc/src/compiler/numeric.rs": "e75ddf31fabea881e7851ce01ae8a95b4f09db6cb544e54de159e38677f2fde8",
+      "cl_compiler/clc/src/compiler/parameters.rs": "80e98a52a83f33a0d703b70ee9fe30eaf9f14cd15b00526864df41906d45ea2c",
+      "cl_compiler/clc/src/compiler/pending_priority_tests.rs": "568ed1a46779270aa0eb33d1c864676de3265788d6f8fd470b15d75751d88480",
+      "cl_compiler/clc/src/compiler/queue_control_tests.rs": "5ea272726b36bc958ee5526f2424ff2a7823a0b9349cc38ba52a0ccd4ab8a857",
+      "cl_compiler/clc/src/conditions.rs": "e52f168900135b65ba87d136059e2fa8d944bd3357e85ac01b615548b2087079",
+      "cl_compiler/clc/src/declarations.rs": "56716045fa9bec9bb2d0de663a99ba001ec532ed17b4179c3ec0e1a6a2a47163",
+      "cl_compiler/clc/src/expressions.rs": "bce6a557ac8973e61939c30a216d6242af6c6d4276ab99c2052f63f09289f9f1",
+      "cl_compiler/clc/src/logical_values.rs": "05ddfe9fdd17a7cf1e836cd686635fc0cc4228ce162f39198baff85c2e80351e",
+      "cl_compiler/clc/src/main.rs": "ba664804c889576f31d9d1717b896f99a00d7b10cd1dfa33c238099e416c1a9c",
+      "cl_compiler/clc/src/parser.rs": "7ef0df1673706c847a4e60e50926654d875d4d0ed165166ef603fd4a10478872",
+      "cl_compiler/clc/tests/fixtures/closed-return/R01.clp": "02f7ac66ce2f23536768ae51f02f51f325ee4c0dcd3f044c36f37a720673faa7",
+      "cl_compiler/clc/tests/fixtures/closed-return/R02.clp": "9bc83dec8faa434134a17d6b971e6171c44b53da62b6988339ffe4df059fc9ef",
+      "cl_compiler/clc/tests/fixtures/closed-return/R03.clp": "759b903cee193c1ec7b52b4cd9792dd11a2e4409622828944511b029ad05bd17",
+      "cl_compiler/clc/tests/fixtures/closed-return/R04.clp": "ce63c94ba00268473c3da0c6f48f8c82c061073d8dfdf698dc3dca7093f0cc52",
+      "cl_compiler/clc/tests/fixtures/closed-return/cases.json": "063eae365ac33545fb43876c0422191ec203198744ec42ef0ed0346d5e4804fa",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM01.clp": "39c3518a8e10316f936034d8001f7aec242a17ea4f460805d7ce6845a7382efd",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM02.clp": "0cbad1766883c2aaa5102c4824aba93509df2b8cf2d7d194faec3b81fe812dc0",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM03.clp": "f5adb7e7bfd1a06f874a329272dbead30354217edc16c4358a48facc7f1aa005",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM04.clp": "0c7e6a1321907658c5db1bc6a307076c88bc229215aeb7999f0e5ae47d0bd26d",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM05.clp": "08a24737ea913ca155a26a37fd78b141473fc97c114353def70cb328956d6337",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM06.clp": "e964681037aaef9964cef8d2fdcf5fa7c19d5adb5d20edd87e0e93fa1c02a33c",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM07.clp": "ddf278c446401748cdd3129ac2334049b62463cca1e51cd3a56b27072001fb74",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM08.clp": "ee4b7d66fd0e891d9d0a9623a3cb8782f3fcf4921475edcc644cc28e757120c3",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM09.clp": "98f949f3cc92a15554313b338b5c77a3f12538fcaa6be9b17515070fa9d5f469",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM10.clp": "cf4fac3084d1722593ed0c2346e79356f180f3ba3d33f3780863ac64ca044a15",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/CM11.clp": "f2fc0fdbdedcd7de90e9c9df0f617f603f1d14808e4a2e1b5160a412e49de04f",
+      "cl_compiler/clc/tests/fixtures/cpf-monmsg/cases.json": "5b073f3e96a2c3be7a71351c122631dd9ee9c834bfd0146b99ecc429afe1e5ff",
+      "cl_compiler/Cargo.toml": "9f650ade72dfe9b0231071a5890f0815abab452625a4e2ee96cdfa1f2a7dc4de",
+      "cl_compiler/Cargo.lock": "def1aa11d93aa3975692cb7d589e1c7cf06e9373e568cd4f2b46a42f39885d55"
+    },
+    "source_bound_before_and_after_build": true,
+    "stable_mutable_work_path": true
+  },
+  "resources": {
+    "initial_available": 7405023232,
+    "minimum_available": 6335836160,
+    "final_available": 6335836160,
+    "sampled_peak_consumption": 1069187072,
+    "minimum_initial": 4831838208,
+    "maximum_growth": 1610612736,
+    "reserve_bytes": 2147483648,
+    "stop_threshold_bytes": 3221225472,
+    "reserve_preserved": true,
+    "state": "CLOSED"
+  },
+  "preserved": {
+    "locks": 13,
+    "prior_bundles": 18,
+    "qualified_dependencies": 6,
+    "warm_graph_nodes": 401,
+    "warm_metadata_unchanged": true,
+    "default_c_runtime": true,
+    "old_guards": true
+  },
+  "cleanup": {
+    "files_deleted": 0,
+    "future_pruning_authorized": false
+  },
+  "previous_negative_sources_moved_to_positive": [
+    "control",
+    "closed-char-control",
+    "unsupported-if-return"
+  ],
+  "replacement_negative_sources": [
+    "block-control",
+    "closed-char-dynamic-control",
+    "unsupported-composed-if-return"
+  ],
+  "evidence_sha256": {
+    "if-red.log": "b8e50b56ed2e16be52c7b5a543ff5345379ed4b742babad8071c48aaa75b2f55",
+    "if-full.log": "66c46500f30cedbaadd8cf74af013d882da25137b457554f229cbfb188a9f42f",
+    "if-full-v2.log": "4f2fc721369bcfac4fedb331d6374c5bfdefd02ccb1c27525b9eb12e12970eda",
+    "if-native.log": "ef1e4c03701cca8ad047ed916054f054f7bb75806ffd3d1a0455e3543c067a44",
+    "if-regression-return.log": "c9e853e40acbe454843677a6dd0566dd32b4ce8324becfda1e2e5605b76ebaab",
+    "if-regression-cpf.log": "cdc2ce53aa20f6df98620e12dd31f7588597ee6b5763b11724c7c7e49f8657d4",
+    "if-regression-literal.log": "0cf214ca01186318c63c2023bf935a03f52a63e11792bb7f13615ccb7471968a",
+    "if-python.log": "c6352adff70a6982c739a1cd77bbb43d2425eefd2dc2112b92b0ceebf2a6ca31",
+    "if-clippy.log": "7d4285d4facf6d64c90a0dccda91911fe9983943edf75fdc94b92fdbdfec415b",
+    "budget-session.json": "31379725cbe76f0a95bb2318d89cc4ffd12481fd6f9cb9493a5a0d1594d8b687",
+    "integrity-after.json": "ea2df1db0baf6be989b8b1f35a0e0c14bb4df9382e0001b2280b1fe19bb53ca3"
+  },
+  "not_validated": [
+    "Dynamic inputs/status or variable predicates",
+    "CHAR/decimal/exponent/composed predicates",
+    "IF blocks/ELSE/nesting/conditional handlers",
+    "Loops/other control transfers",
+    "LLVM modules/CALL/matcher bool ABI",
+    "LLVM23/Db2/durable17/global or installed acceptance/remote CI"
+  ]
+}

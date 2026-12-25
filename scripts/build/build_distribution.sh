@@ -21,6 +21,10 @@ sync_live_boot_assets() {
 export L400_SRC_DIR OUTPUT_DIR ROOTFS_DIR
 
 "${L400_SRC_DIR}/scripts/build/build_userspace.sh"
+if [[ -n "${L400_APK_CACHE:-}" ]]; then
+    # The signed offline builder supplies matching kernel, modules and EFI.
+    exec "${L400_SRC_DIR}/scripts/build/build_alpine_media.sh"
+fi
 "${L400_SRC_DIR}/scripts/build/build_alpine_base.sh"
 EMBED_LIVE_ROOTFS=0 INITRAMFS_NAME="$(basename "${INSTALL_INITRAMFS_IMG}")" \
     "${L400_SRC_DIR}/scripts/build/build_initramfs.sh"

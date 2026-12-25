@@ -1,32 +1,48 @@
 pub mod admin_views;
+pub mod batch_registry;
+pub mod classic;
 pub mod cmd_line;
 pub mod dsp_log;
 pub mod dsp_pfm;
 pub mod dsp_policy;
 pub mod dtaq_viewer;
 pub mod install_summary;
+pub mod installed_profiles;
+#[cfg(test)]
+pub(crate) mod job_test_support;
 pub mod main_menu;
+pub mod message_queue;
 pub mod object_authority;
 pub mod object_browser;
 pub mod object_detail;
 pub mod pdm_browser;
+mod pool_console;
 pub mod power_down;
 pub mod ptf_maintenance;
+mod retention_plan;
 pub mod sign_on;
+mod source_references;
+pub mod spool;
 pub mod str_seu;
 pub mod str_sql;
 pub mod submit_job;
 pub mod support_report;
 pub mod system_panel;
 pub mod work_mgmt;
+pub mod writer_config;
+pub mod writers;
 pub mod wrk_job;
+pub mod wrk_jobq;
 pub mod wrk_lib;
 pub mod wrk_mbr_pdm;
 pub mod wrk_sysval;
 pub mod wrk_usrprf;
 
 use crossterm::event::KeyEvent;
-use ratatui::{Frame, layout::Rect};
+use ratatui::{
+    Frame,
+    layout::{Constraint, Direction, Layout, Rect},
+};
 use std::cell::Cell;
 
 thread_local! {
@@ -52,16 +68,20 @@ pub enum ScreenId {
     PowerDown,
     WorkManagement,
     WrkJob,
+    WrkJobQueue,
     WrkLib,
     ObjectBrowser,
     DataQueueViewer,
+    MessageQueue,
     DspLog,
     DspPolicy,
     DspPfm,
     CommandLine,
+    CommandPrompt,
     PdmBrowser,
     WrkMbrPdm,
     StrSeu,
+    DisplaySource,
     StrSql,
     SubmitJob,
     ObjectDetail,
@@ -70,6 +90,9 @@ pub enum ScreenId {
     WrkSysVal,
     PolicyAudit,
     SpoolOutq,
+    Writers,
+    BatchRegistry,
+    WriterConfigure,
     SystemPanel,
     InstallSummary,
     PtfMaintenance,
@@ -124,6 +147,62 @@ impl ScreenResult {
 }
 
 pub trait Screen {
+    fn take_order_action(&mut self) -> Option<main_menu::OrderAction> {
+        None
+    }
+    fn finish_order_action(&mut self, _result: Result<String, String>) {}
+    fn take_runtime_call(&mut self) -> Option<Vec<String>> {
+        None
+    }
+    fn finish_runtime_call(&mut self, _result: Result<l400::service::Response, String>) {}
+    /// Optional pure source-debug dialog. It never selects an installed program.
+    fn take_local_debug_request(&mut self) -> Option<l400_source_tools::debugger::dialog::Request> {
+        None
+    }
+    fn finish_local_debug(
+        &mut self,
+        _result: Result<l400_source_tools::debugger::dialog::Outcome, String>,
+    ) {
+    }
+
+    fn contextual_help(&self) -> Vec<String> {
+        [
+            "Enter confirms the selection or executes the command.",
+            "Tab / Shift+Tab moves between input fields.",
+            "Use the function keys listed on the current display.",
+            "Shift+F1 through Shift+F12 sends F13 through F24.",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+    }
+
+    fn activate(&mut self) -> ScreenResult {
+        ScreenResult::none()
+    }
     fn render(&mut self, frame: &mut Frame);
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult;
 }
+
+/// Helper to center a widget within a given area.
+pub fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
+    let horizontal = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length((area.width.saturating_sub(width)) / 2),
+            Constraint::Length(width.min(area.width)),
+            Constraint::Length((area.width.saturating_sub(width)) / 2),
+        ])
+        .split(area);
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length((area.height.saturating_sub(height)) / 2),
+            Constraint::Length(height.min(area.height)),
+            Constraint::Length((area.height.saturating_sub(height)) / 2),
+        ])
+        .split(horizontal[1]);
+    vertical[1]
+}
+
+mod source_compile;

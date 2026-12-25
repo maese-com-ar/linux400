@@ -1,0 +1,98 @@
+{
+  "qualified_rust": "800249f073c1b62e74e3cd34050f36d6c5c9e9bd",
+  "distinct_pass": 88,
+  "selections": [
+    {
+      "phase": "qualified-wire",
+      "log": "/workspace/linux400-retainonly-reimplementation-20261110/evidence/sql-lifecycle-timeouts-20261112/qualified-wire/tests.log",
+      "tests": 8,
+      "summary": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1968 filtered out; finished in 10.07s"
+    },
+    {
+      "phase": "qualified-sql-regressions",
+      "log": "/workspace/linux400-retainonly-reimplementation-20261110/evidence/sql-lifecycle-timeouts-20261112/qualified-sql-regressions/tests.log",
+      "tests": 28,
+      "summary": "test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 1948 filtered out; finished in 9.65s"
+    },
+    {
+      "phase": "qualified-regressions",
+      "log": "/workspace/linux400-retainonly-reimplementation-20261110/evidence/sql-lifecycle-timeouts-20261112/qualified-regressions/lifecycle.log",
+      "tests": 36,
+      "summary": "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1940 filtered out; finished in 4.53s"
+    },
+    {
+      "phase": "qualified-regressions",
+      "log": "/workspace/linux400-retainonly-reimplementation-20261110/evidence/sql-lifecycle-timeouts-20261112/qualified-regressions/cancellation.log",
+      "tests": 6,
+      "summary": "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1970 filtered out; finished in 0.00s"
+    },
+    {
+      "phase": "qualified-regressions",
+      "log": "/workspace/linux400-retainonly-reimplementation-20261110/evidence/sql-lifecycle-timeouts-20261112/qualified-regressions/data-port.log",
+      "tests": 6,
+      "summary": "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1970 filtered out; finished in 0.00s"
+    },
+    {
+      "phase": "qualified-regressions",
+      "log": "/workspace/linux400-retainonly-reimplementation-20261110/evidence/sql-lifecycle-timeouts-20261112/qualified-regressions/worker-panic.log",
+      "tests": 1,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1975 filtered out; finished in 0.46s"
+    },
+    {
+      "phase": "qualified-regressions",
+      "log": "/workspace/linux400-retainonly-reimplementation-20261110/evidence/sql-lifecycle-timeouts-20261112/qualified-regressions/worker-completion.log",
+      "tests": 1,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1975 filtered out; finished in 0.26s"
+    },
+    {
+      "phase": "qualified-regressions",
+      "log": "/workspace/linux400-retainonly-reimplementation-20261110/evidence/sql-lifecycle-timeouts-20261112/qualified-regressions/job-list.log",
+      "tests": 1,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1975 filtered out; finished in 0.19s"
+    },
+    {
+      "phase": "qualified-regressions",
+      "log": "/workspace/linux400-retainonly-reimplementation-20261110/evidence/sql-lifecycle-timeouts-20261112/qualified-regressions/legacy-retain.log",
+      "tests": 1,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1975 filtered out; finished in 0.22s"
+    }
+  ],
+  "final_phase_seconds_accumulated": 175.76668409900049,
+  "all_recorded_phase_seconds_accumulated": 658.6864515549969,
+  "counting": "Only final SHA selections; eight real-resource SQL/wire cases include TWO controlled scheduling injections, plus28 related realSQL, plus affected noSQL; no duplicated names counted.",
+  "review": "LGTM static scoped for exact Rust800249, no P1/P2 found; test validation separate.",
+  "coverage_boundaries": {
+    "qualified_scope": "Real default-feature production API; own PostgreSQL18.6 fixture and real close resources; root execute_bound_request -> Session -> Control -> WRKJOB. Full threaded SQL scheduling/settlement not qualified.",
+    "cancel_timeout": {
+      "controlled_case": "3s cfg(test) async delay inside existing2s timeout before polling actual cancel future",
+      "observed": "Must preserve unknown send/error and actual local driver outcome",
+      "real_transport_status": "PENDING: NoTls CancelRequest writes16bytes and flushes/shuts down, does not await backend acknowledgement. Holding replies does not deterministically block send."
+    },
+    "second_collection_timeout": {
+      "controlled_case": "Actual held PostgreSQL response triggers unchanged first2s close wait;3s cfg(test) scheduling delay inside existing post-abort1s collection timeout",
+      "observed": "Retain actual JoinHandle, cached uncertain failure; later cancelled join must not rewrite boundary facts",
+      "real_transport_status": "PENDING: current-thread cooperative aborted PG driver normally becomes collectable; held response alone does not force second collection timeout. Owned handle may already have finished."
+    },
+    "states": [
+      "RetainOnly only",
+      "caller delivery NotRecorded",
+      "external effects NotAttested",
+      "backend exit NOT_OBSERVED by lifecycle",
+      "transaction outcome UNKNOWN by lifecycle",
+      "No Ended/retirement/wire/global cleanup/replay"
+    ],
+    "historical_execution": "4bb1f7e still uncertain, untouched and not repeated",
+    "denied_action": {
+      "action": "Path.is_dir metadata read",
+      "target": "/root/.cargo/registry/src",
+      "reason": "PermissionError EACCES",
+      "completed": "No directory content read; independent review continued on supplied authorized workspace sources",
+      "result": "denied; closed, no retry"
+    }
+  },
+  "check_exit_codes": [
+    0,
+    0,
+    0
+  ]
+}

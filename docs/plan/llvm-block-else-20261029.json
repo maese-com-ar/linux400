@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "functional_commit": "85b111c95ca58c37129b7c4c54aa89bfadac4c3c",
+  "base": "e0ebca22298d7d13ef30837d0ac04328dce3c71d",
+  "scope": "LLVM22 closed integer IF THEN(DO)/ELSE; exact existing C monitor/RETURN contract; no dynamic input/status support",
+  "rust": {
+    "passed": 151,
+    "failed": 0,
+    "c_frontend": 94,
+    "llvm": 57,
+    "new": 7
+  },
+  "python": {
+    "oracle": 8,
+    "retention": 9
+  },
+  "clippy": "PASS all-targets -D warnings",
+  "rustfmt": "PASS touched Rust",
+  "diff_check": "PASS",
+  "consumers": [
+    {
+      "suite": "block",
+      "result": "PASS_CLOSED_BLOCK_ELSE_C_PARITY",
+      "native_executions": 4,
+      "negative_cli_cases": 8,
+      "replayed_c_artifacts": 2,
+      "fresh_duplicates_retired": 1,
+      "receipt_sha256": "205653050b2a90777139832a5f35b5b2cd4773754ef74655c2f9588e957b8833"
+    },
+    {
+      "suite": "cpf",
+      "result": "PASS_BOUNDED_CLOSED_CHAR_CPF_MONMSG_C_PARITY",
+      "native_executions": 8,
+      "negative_cli_cases": 6,
+      "replayed_c_artifacts": 4,
+      "fresh_duplicates_retired": 4,
+      "receipt_sha256": "bb717b4fb33190ef9de29d2f40517849326f2857c94d18f5b6b847471d6957a5"
+    },
+    {
+      "suite": "handler",
+      "result": "PASS_CLOSED_CONDITIONAL_MONMSG_C_PARITY",
+      "native_executions": 8,
+      "negative_cli_cases": 8,
+      "replayed_c_artifacts": 4,
+      "fresh_duplicates_retired": 4,
+      "receipt_sha256": "50a24cde79e3159f516adfc5ba05d368bc1229fb6ce18f2bf684981c6a729f52"
+    },
+    {
+      "suite": "if",
+      "result": "PASS_CLOSED_INLINE_INTEGER_IF_C_PARITY",
+      "native_executions": 8,
+      "negative_cli_cases": 10,
+      "replayed_c_artifacts": 4,
+      "fresh_duplicates_retired": 4,
+      "receipt_sha256": "a84e46c53623bbf517ed08dbad5bb70a5c1147a8e8448e8712d91bf3380afdcf"
+    },
+    {
+      "suite": "literal",
+      "result": "PASS_REAL_RUNTIME_LITERAL_INFO_USER_MESSAGES_C_PARITY_WITH_EXISTING_C_BANNER",
+      "native_executions": 3,
+      "negative_cli_cases": 29,
+      "replayed_c_artifacts": 1,
+      "fresh_duplicates_retired": 2,
+      "receipt_sha256": "35817ea1a5111af3c82d5ddb70136a5ddb90825e015f822f545f6bbafca905b9"
+    },
+    {
+      "suite": "nested",
+      "result": "PASS_CLOSED_NESTED_IF_C_PARITY",
+      "native_executions": 4,
+      "negative_cli_cases": 10,
+      "replayed_c_artifacts": 2,
+      "fresh_duplicates_retired": 2,
+      "receipt_sha256": "625c2f2a8e5eb9c22d5b87302c3422961840ac5a22b106e556de2cc6ed73b402"
+    },
+    {
+      "suite": "return",
+      "result": "PASS_CLOSED_PGM_RETURN_C_PARITY",
+      "native_executions": 8,
+      "negative_cli_cases": 8,
+      "replayed_c_artifacts": 4,
+      "fresh_duplicates_retired": 4,
+      "receipt_sha256": "0f67192b2f1b78f1e374ecdc6d30f97a364a18a26410955064f22aa4cfa562d8"
+    }
+  ],
+  "totals": {
+    "native_executions": 43,
+    "negative_cli_cases": 79,
+    "replayed_c_artifacts": 21,
+    "fresh_duplicates_retired": 21,
+    "expected_exit_0": 29,
+    "expected_exit_1": 14
+  },
+  "capacity": {
+    "initial_available": 6515601408,
+    "minimum_available": 5973372928,
+    "final_available": 6035759104,
+    "sampled_peak_consumption": 542228480,
+    "reserve_preserved": true,
+    "maximum_growth": 1610612736,
+    "minimum_initial": 4831838208,
+    "reserve_bytes": 2147483648,
+    "stop_threshold_bytes": 3221225472
+  },
+  "cleanup": {
+    "approved_historical_files": 50,
+    "physical_available_gain": 2826465280,
+    "manifest_sha256": "a95652161caaacf55c069c11ac453233a7ff4ecf6ed452e6c2630daf374968f0",
+    "no_hardlinks": true,
+    "visibility": "Observable use checked; opaque infrastructure not certified",
+    "future_pruning_authorized": false
+  },
+  "preserved": {
+    "locks": 13,
+    "prior_bundles": 21,
+    "qualified_dependencies": 6,
+    "warm_metadata": 401,
+    "independent_fsck": "PASS",
+    "default_c_runtime_guards": "unchanged",
+    "all50_absent_and_keepers_intact": true
+  },
+  "compiler_sha256": "bdaee3255659f9fce5efb7f6fc10a220c720c833dc0ecbb36b1fc77981a08ddb",
+  "ci": "NOT_EXECUTED",
+  "preliminary_complete": false
+}

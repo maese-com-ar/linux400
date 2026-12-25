@@ -1,0 +1,11 @@
+[package]
+name = "l400-dspf"
+version = "0.1.0"
+edition = "2024"
+description = "Isolated declarative display formats, input model and subfiles"
+publish = false
+
+[dependencies]
+l400-prtf = { path = "../prtf_compiler" }
+
+[workspace]

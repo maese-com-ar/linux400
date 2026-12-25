@@ -1,11 +1,15 @@
+mod owned;
+mod sled_handles;
+pub(crate) use owned::{ResourceLease, reserve_resource};
 use sha2::Digest;
+pub use sled_handles::{SledDb, SledIter, SledTree};
 use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use thiserror::Error;
 
 pub const L400_STORAGE_BACKEND_ATTR: &str = "user.l400.storage_backend";
@@ -26,13 +30,47 @@ pub const L400_SPOOL_STATUS_ATTR: &str = "user.l400.spool.status";
 pub const L400_SPOOL_SIZE_ATTR: &str = "user.l400.spool.size";
 pub const L400_SPOOL_PAGES_ATTR: &str = "user.l400.spool.pages";
 pub const L400_SPOOL_CREATED_ATTR: &str = "user.l400.spool.created";
+pub const L400_SPOOL_RETAINED_ATTR: &str = "user.l400.spool.retained";
+pub const L400_SPOOL_FORMTYPE_ATTR: &str = "user.l400.spool.formtype";
 pub const L400_TOOLCHAIN_MANIFEST_ATTR: &str = "user.l400.toolchain.manifest";
 pub const L400_TOOLCHAIN_MANIFEST_VERSION: u32 = 1;
 pub const L400_JOBQ_STATUS_ATTR: &str = "user.l400.jobq.status";
 pub const L400_JOBQ_SUBSYSTEM_ATTR: &str = "user.l400.jobq.subsystem";
 pub const L400_JOBQ_MAX_ACTIVE_ATTR: &str = "user.l400.jobq.max_active";
 pub const L400_JOBQ_PRIORITY_ATTR: &str = "user.l400.jobq.priority";
-static SLED_DB_CACHE: OnceLock<Mutex<HashMap<PathBuf, sled::Db>>> = OnceLock::new();
+// Cache, Db, Tree and Iter share the same actual backend owner. Explicit eviction
+// does not certify closure while any derived value survives.
+type CachedDb = Arc<sled_handles::Backend>;
+static SLED_DB_CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedDb>>> = OnceLock::new();
+thread_local! {
+    static RUNTIME_LIFETIME: std::cell::RefCell<Option<crate::service::lifetime::Lease>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Only a live original Service-issued capability enters this dynamic scope.
+/// Nothing is derived from ExecutionContext, a path, UID or a serialized record.
+pub(crate) fn with_runtime_lifetime<T>(
+    lease: &crate::service::lifetime::Lease,
+    operation: impl FnOnce() -> T,
+) -> std::io::Result<T> {
+    lease.check()?;
+    struct Restore(Option<crate::service::lifetime::Lease>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            RUNTIME_LIFETIME.with(|current| *current.borrow_mut() = self.0.take());
+        }
+    }
+    let previous = RUNTIME_LIFETIME.with(|current| current.replace(Some(lease.clone())));
+    let _restore = Restore(previous);
+    Ok(operation())
+}
+
+pub(crate) fn runtime_lifetime() -> Option<crate::service::lifetime::Lease> {
+    RUNTIME_LIFETIME.with(|scope| scope.borrow().clone())
+}
+
+fn lifetime_error(error: impl ToString) -> sled::Error {
+    sled::Error::Unsupported(error.to_string())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StorageBackend {
@@ -41,6 +79,14 @@ pub enum StorageBackend {
 }
 
 impl StorageBackend {
+    #[cfg(test)]
+    pub(crate) fn conflicting(self) -> Self {
+        match self {
+            Self::Sled => Self::BerkeleyDb,
+            Self::BerkeleyDb => Self::Sled,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             StorageBackend::Sled => "sled",
@@ -93,16 +139,119 @@ pub fn read_storage_backend(path: &Path) -> Result<Option<StorageBackend>, Stora
     }
 }
 
-pub fn open_sled_db(path: &Path) -> Result<sled::Db, sled::Error> {
-    let cache = SLED_DB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut cache = cache.lock().expect("sled db cache poisoned");
-    if let Some(db) = cache.get(path) {
-        return Ok(db.clone());
+// Present-but-rejected is always Err, never an absent entry eligible for open.
+// Match Original before observing identity: a foreign caller cannot poison it.
+fn validate_cached(
+    entry: &CachedDb,
+    caller: &Option<crate::service::lifetime::Lease>,
+) -> Result<(), sled::Error> {
+    match (&entry.lifetime, caller) {
+        (None, None) => {}
+        (Some(original), Some(caller)) if original.same_original(caller) => {}
+        _ => {
+            return Err(lifetime_error(
+                "Storage cache original lifetime mismatch; no adoption",
+            ));
+        }
     }
+    entry.check()
+}
 
-    let db = sled::open(path)?;
-    cache.insert(path.to_path_buf(), db.clone());
-    Ok(db)
+/// Validate an existing cache owner without opening or creating a backend.
+/// Known exact keys are checked before fallible resolution. No authority issued.
+pub(crate) fn check_existing_cache_lifetime(path: &Path) -> Result<(), sled::Error> {
+    let caller = runtime_lifetime();
+    if let Some(caller) = &caller {
+        caller.check().map_err(lifetime_error)?;
+    }
+    let cache = SLED_DB_CACHE
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|_| lifetime_error("sled db cache poisoned"))?;
+    if let Some(entry) = cache.get(path) {
+        return validate_cached(entry, &caller);
+    }
+    // Unrecognized unresolved aliases cannot identify a backend to revoke. A
+    // surviving handle still validates its captured canonical path independently.
+    let canonical = fs::canonicalize(path).map_err(lifetime_error)?;
+    for (key, entry) in cache.iter() {
+        if key.as_path() == canonical.as_path()
+            || fs::canonicalize(key).is_ok_and(|p| p == canonical)
+        {
+            validate_cached(entry, &caller)?;
+        }
+    }
+    if let Some(caller) = &caller {
+        caller.check().map_err(lifetime_error)?;
+    }
+    Ok(())
+}
+
+/// Opens the finite original-scoped facade, not a raw sled handle.
+/// API migration: callers use SledDb/SledTree; len/is_empty/tree_names are fallible.
+/// Direct third-party sled::open and offline backup staging remain separate.
+pub fn open_sled_db(path: &Path) -> Result<SledDb, sled::Error> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let lifetime = runtime_lifetime();
+    if let Some(lease) = &lifetime {
+        lease.check().map_err(lifetime_error)?;
+    }
+    let mut cache = SLED_DB_CACHE
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|_| lifetime_error("sled db cache poisoned"))?;
+    // Under the same existing cache lock, known paths observe changed/absent
+    // ancestors before storage_path can return early without latching the owner.
+    if let Some(entry) = cache.get(path) {
+        validate_cached(entry, &lifetime)?;
+        return Ok(SledDb {
+            owner: entry.clone(),
+        });
+    }
+    let mut key = match &lifetime {
+        Some(lease) => lease.storage_path(path).map_err(lifetime_error)?,
+        None => path.to_path_buf(),
+    };
+    // Preserve relative standalone keys. Canonical aliases cannot adopt a bound
+    // cache owner without its Original, nor poison it through an unauthorized read.
+    if lifetime.is_none()
+        && let Ok(canonical) = fs::canonicalize(path)
+        && cache
+            .get(&canonical)
+            .is_some_and(|entry| entry.lifetime.is_some())
+    {
+        key = canonical;
+    }
+    if let Some(entry) = cache.get(&key) {
+        validate_cached(entry, &lifetime)?;
+        return Ok(SledDb {
+            owner: entry.clone(),
+        });
+    }
+    if let Some(lease) = &lifetime {
+        lease.check().map_err(lifetime_error)?;
+    }
+    let db = sled::open(&key)?;
+    let directory = if let Some(lease) = &lifetime {
+        let directory = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&key)
+            .map_err(lifetime_error)?;
+        lease.check().map_err(lifetime_error)?;
+        Some(directory)
+    } else {
+        None
+    };
+    let owner = Arc::new(sled_handles::Backend::new(
+        db,
+        directory,
+        key.clone(),
+        lifetime,
+    ));
+    owner.check()?;
+    cache.insert(key, owner.clone());
+    Ok(SledDb { owner })
 }
 
 pub fn write_string_attr(path: &Path, attr: &str, value: &str) -> Result<(), StorageError> {
@@ -196,7 +345,7 @@ pub fn verify_toolchain_manifest(path: &Path) -> Result<(), String> {
         return Err("unsupported toolchain manifest version".to_string());
     }
     let toolchain = fields.get("toolchain").map(String::as_str).unwrap_or("");
-    if !matches!(toolchain, "clc" | "c400c") {
+    if !matches!(toolchain, "clc" | "c400c" | "cob400c" | "rpg400c") {
         return Err(format!("unsupported toolchain '{toolchain}'"));
     }
     let expected = fields
@@ -206,7 +355,60 @@ pub fn verify_toolchain_manifest(path: &Path) -> Result<(), String> {
     if expected != &actual {
         return Err("toolchain manifest checksum mismatch".to_string());
     }
+    let attribute = read_string_attr(path, crate::object::L400_OBJATTR_ATTR)
+        .map_err(|error| error.to_string())?;
+    if toolchain == "rpg400c" || attribute.as_deref() == Some("RPGLE") {
+        if attribute.as_deref() != Some("RPGLE") {
+            return Err("RPG program attribute mismatch".into());
+        }
+        let size = fs::metadata(path).map_err(|error| error.to_string())?.len();
+        crate::service::verify_rpg_constructor(&manifest, size, &actual)
+            .map_err(|error| error.to_string())?;
+    }
     Ok(())
+}
+
+pub(crate) fn close_sled_under(root: &Path) -> Result<(), sled::Error> {
+    let cache = SLED_DB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut cache = cache
+        .lock()
+        .map_err(|_| sled::Error::Unsupported("Database cache poisoned".into()))?;
+    // Queue constructors register before acquiring this cache. A live or
+    // constructing handle denies close; hold the registry gate until all
+    // flushes and eviction succeed. Errors never silently reset poison.
+    let health = crate::dtaq::quiesce_health_under(root)
+        .map_err(|e| sled::Error::Unsupported(e.to_string()))?;
+    for (_, db) in cache.iter().filter(|(path, _)| path.starts_with(root)) {
+        db.db.flush()?;
+    }
+    cache.retain(|path, _| !path.starts_with(root));
+    health.commit();
+    Ok(())
+}
+
+/// Offline capture excludes constructors until this guard drops. Unlike explicit
+/// recovery close, a backup never clears an uncertain queue's health decision.
+pub(crate) fn quiesce_sled_for_backup(
+    root: &Path,
+) -> Result<crate::dtaq::HealthClose<'static>, sled::Error> {
+    let cache = SLED_DB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut cache = cache
+        .lock()
+        .map_err(|_| sled::Error::Unsupported("Database cache poisoned".into()))?;
+    let health = crate::dtaq::quiesce_health_for_backup(root)
+        .map_err(|e| sled::Error::Unsupported(e.to_string()))?;
+    health
+        .ensure_healthy()
+        .map_err(|e| sled::Error::Unsupported(e.to_string()))?;
+    for (_, db) in cache.iter().filter(|(path, _)| {
+        path.starts_with(root) || std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(root))
+    }) {
+        db.db.flush()?;
+    }
+    cache.retain(|path, _| {
+        !(path.starts_with(root) || std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(root)))
+    });
+    Ok(health)
 }
 
 #[cfg(test)]
@@ -238,11 +440,13 @@ mod tests {
         let program = dir.path().join("HELLO");
         std::fs::write(&program, b"#!/bin/sh\nexit 0\n").expect("write program");
 
-        write_toolchain_manifest(&program, "clc", "0.2.0", Some("HELLO.CLP"))
-            .expect("write manifest");
-        verify_toolchain_manifest(&program).expect("verify manifest");
-
-        std::fs::write(&program, b"#!/bin/sh\nexit 1\n").expect("tamper");
-        assert!(verify_toolchain_manifest(&program).is_err());
+        for toolchain in ["clc", "c400c", "cob400c"] {
+            std::fs::write(&program, b"original").unwrap();
+            write_toolchain_manifest(&program, toolchain, "0.2.0", Some("HELLO"))
+                .expect("write manifest");
+            verify_toolchain_manifest(&program).expect("verify manifest");
+            std::fs::write(&program, b"modified").expect("tamper");
+            assert!(verify_toolchain_manifest(&program).is_err());
+        }
     }
 }

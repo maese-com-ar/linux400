@@ -18,6 +18,7 @@ use crate::widgets::help_bar::{CpfMessage, HelpAction, HelpBar};
 pub struct ObjectDetail {
     object_spec: String,
     fields: Vec<(String, String)>,
+    integrity_checks: Option<Vec<(String, String)>>,
     session: SessionContext,
     status_message: Option<String>,
     editing_text: bool,
@@ -32,6 +33,7 @@ impl ObjectDetail {
         let mut screen = Self {
             object_spec,
             fields: Vec::new(),
+            integrity_checks: None,
             session,
             status_message: None,
             editing_text: false,
@@ -43,6 +45,40 @@ impl ObjectDetail {
 
     fn refresh(&mut self) {
         self.fields.clear();
+        self.integrity_checks = None;
+        if self.session.uses_runtime() {
+            match self.session.catalog_objects(
+                "DSPOBJD",
+                &[format!("OBJ({})", l400::cl::quote_value(&self.object_spec))],
+            ) {
+                Ok(rows) if rows.len() == 1 => {
+                    let row = &rows[0];
+                    self.fields = [
+                        ("Object", "NAME"),
+                        ("Library", "LIBRARY"),
+                        ("Type", "TYPE"),
+                        ("Attribute", "ATTRIBUTE"),
+                        ("Owner", "OWNER"),
+                        ("Text", "TEXT"),
+                        ("Created", "CREATED"),
+                        ("Changed", "CHANGED"),
+                        ("Size", "SIZE"),
+                        ("Storage backend", "BACKEND"),
+                        ("Public authority", "PUBLIC"),
+                        ("Object ID", "ID"),
+                    ]
+                    .into_iter()
+                    .map(|(label, key)| {
+                        (label.to_string(), row.get(key).cloned().unwrap_or_default())
+                    })
+                    .collect();
+                    self.status_message = None;
+                }
+                Ok(_) => self.status_message = Some("Select one object to display.".into()),
+                Err(error) => self.status_message = Some(error),
+            }
+            return;
+        }
         let path = object_path(&self.object_spec, &self.session);
         match describe_object(&path) {
             Ok(object) => {
@@ -124,6 +160,26 @@ impl ObjectDetail {
     }
 
     fn save_text(&mut self) {
+        if self.session.uses_runtime() {
+            let mut arguments = vec![
+                format!("OBJ({})", l400::cl::quote_value(&self.object_spec)),
+                format!("TEXT({})", l400::cl::quote_value(self.edit_buffer.trim())),
+            ];
+            if let Some((_, id)) = self
+                .fields
+                .iter()
+                .find(|(key, value)| key == "Object ID" && !value.is_empty())
+            {
+                arguments.push(format!("OBJID({id})"));
+            }
+            match self.session.execute_runtime("CHGOBJD", &arguments) {
+                Ok(_) => self.refresh(),
+                Err(error) => self.status_message = Some(error),
+            }
+            self.editing_text = false;
+            self.edit_buffer.clear();
+            return;
+        }
         let path = object_path(&self.object_spec, &self.session);
         match describe_object(&path).and_then(|object| {
             catalog_object(
@@ -199,6 +255,45 @@ impl Screen for ObjectDetail {
                 self.edit_buffer = self.current_text();
                 ScreenResult::none()
             }
+            KeyCode::Char('9') => {
+                self.integrity_checks = None;
+                if self.session.uses_runtime() {
+                    let mut arguments =
+                        vec![format!("OBJ({})", l400::cl::quote_value(&self.object_spec))];
+                    if let Some((_, id)) = self
+                        .fields
+                        .iter()
+                        .find(|(key, value)| key == "Object ID" && !value.is_empty())
+                    {
+                        arguments.push(format!("OBJID({id})"));
+                    }
+                    match self.session.execute_runtime("CHKOBJINT", &arguments) {
+                        Ok(response) => {
+                            if let Some(table) = response.tables.first() {
+                                self.integrity_checks = Some(
+                                    table
+                                        .rows
+                                        .iter()
+                                        .map(|row| {
+                                            (
+                                                row[0].clone().unwrap_or_default(),
+                                                row[2].clone().unwrap_or_default(),
+                                            )
+                                        })
+                                        .collect(),
+                                );
+                            }
+                            self.status_message =
+                                Some("Logical integrity verified. F5=Object details".into());
+                        }
+                        Err(error) => self.status_message = Some(format!("Error: {error}")),
+                    }
+                } else {
+                    self.status_message =
+                        Some("Error: Integrity verification requires the runtime service.".into());
+                }
+                ScreenResult::none()
+            }
             KeyCode::Char('8') => ScreenResult::with_data(
                 ScreenId::ObjectAuthority,
                 format!("DSPOBJAUT OBJ({})", self.object_spec),
@@ -219,7 +314,7 @@ impl ObjectDetail {
         let line = if self.editing_text {
             format!("Text: {}", self.edit_buffer)
         } else {
-            "Options: 2=Change text 8=Authorities".to_string()
+            "Options: 2=Change text 8=Authorities 9=Integrity".to_string()
         };
         let inner = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 2);
         frame.render_widget(Paragraph::new(line).style(STYLE_NORMAL), inner);
@@ -227,7 +322,9 @@ impl ObjectDetail {
 
     fn render_fields(&self, frame: &mut Frame, area: Rect) {
         let lines = self
-            .fields
+            .integrity_checks
+            .as_ref()
+            .unwrap_or(&self.fields)
             .iter()
             .map(|(name, value)| Line::from(format!("{name:<18}: {value}")))
             .collect::<Vec<_>>();
@@ -259,6 +356,7 @@ impl ObjectDetail {
                 HelpAction::new("F5", "Refresh"),
                 HelpAction::new("2", "Text"),
                 HelpAction::new("8", "Auth"),
+                HelpAction::new("9", "Integrity"),
                 HelpAction::new("F12", "Cancel"),
             ])
             .render(frame, area);

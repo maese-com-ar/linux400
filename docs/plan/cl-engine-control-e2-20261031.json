@@ -1,0 +1,115 @@
+{
+  "state": "E2_QUALIFIED_LIMITED_SAFE_INTERRUPTION_AND_BUSY_HOLD_REJECTION",
+  "base": "d5ac142da7b274e5fb4fb58a10d3f284a7c86059",
+  "prepared_draft": "60d929f49df8b098281141f2d9f0e52461ee7155",
+  "changed_source_sha256": {
+    "libl400/src/cancellation.rs": "748ad263efa9601c97692285431b2fca4ecae792ad52fa6ad41733d85293d6ac",
+    "libl400/src/compiler/cl_dynamic/program.rs": "0d07cea71ee7882d3d1fdaa0c3aae3d22e08e07ee88b08ba2cdb0348dc5ce5a1",
+    "libl400/src/compiler/cl_dynamic/resource.rs": "b6ea04cc18e99fb863d9ddb38b5dec1f396562fcfb0186f778259ce4fbd9c1a6",
+    "libl400/src/execution_witness.rs": "fdc59ab23e419096b025559e4f14500aad202e18182ba5d4fb8d86b4ad6f1d68",
+    "libl400/src/lib.rs": "1b209e1e41f933af271168bd59709aea3cdc920c4662712d1ca61fa544efc3eb",
+    "libl400/src/service/activation/binder/imports/resources/host/tests/shared_data/cl_only/direct.rs": "da700c541c52d916a45ef4257701c8f2b17930b233f5a42945291587cdb7f424",
+    "libl400/src/service/batch/service_activity.rs": "e78d352db1e0b8ae4afc08e21f943d3dbd1a1ab5b47bb2c611a5a98042d6a758",
+    "libl400/src/service/batch.rs": "e966bc2e880a52b19da357cb6a2bcca9a48621486a510bf0fffc808f7fe13669",
+    "libl400/src/service/call.rs": "afea8b6468abc204a6ced50b040f790b877b12bc5ce58b90adc3fff54e7081a2"
+  },
+  "source_same_across_final_control_gates_tests_library_clippy": true,
+  "distinct_Rust_pass": 204,
+  "new_tests": 7,
+  "socket_controls_pass": 224,
+  "fixture_children_closed": true,
+  "fixture_removed": true,
+  "runtime_exits": [
+    0,
+    0,
+    0
+  ],
+  "socket_seconds_including_cleanup": 3.2133872079721186,
+  "owned_control_fixtures": "Final no-control preflight, busy HLDJOB rejection and real ENDJOB IMMED all PASS; actual primary distinct from daemon and current authentic kernel identity before controls, verified again by Control before signals",
+  "end_proof": "Actual body precedes durable intent, explicit cancellation observation, engine error exit, loan0, actual child reap and committed Interrupted; no successful reply after intent",
+  "hold_proof": "Actual command rejected while service loan active; no process-only Held acknowledgement; job later Completed naturally",
+  "requalification": "Original controls had already passed and closed. One explicit qualification in fresh namespaces after a Clippy style-only refactor; no failed/uncertain operation or job replayed, and original limits unchanged.",
+  "production_clippy": "PASS private default profile -D warnings",
+  "format_changed_files": "PASS skip_children=true",
+  "protected_hashes_verified": 704,
+  "normal_wire_closed": true,
+  "known_cancel_acknowledgement_implemented": false,
+  "cooperative_pause_implemented": false,
+  "new_DB_credentials_permissions_UID_pruning": false,
+  "cleanup": {
+    "socket_fixture_removed": true,
+    "control_fixture_roots_and_children_closed_by_test_scopes": true,
+    "retained_unit_utility_files": 2,
+    "retained_unit_utility_bytes": 16935,
+    "no_pruning": true
+  },
+  "remaining": [
+    "Typed runtime cancellation acknowledgement and recovery contract before Ended acceptance",
+    "Full resumable cooperative HLD/RLS, controlled/DELAY cleanup, full IBM ENDJOB semantics",
+    "Standard Cargo/staticlib/release/all-targets, recursive inherited formatting and CI",
+    "MultiUID and new PostgreSQL acceptance",
+    "Normal runtime/wire activation, merge/deploy"
+  ],
+  "budget": {
+    "execution_seconds": 114.54193641096936,
+    "maximum_execution_seconds": 180,
+    "initial_available": 5927014400,
+    "minimum_available": 5693198336,
+    "final_available": 5925629952,
+    "sampled_peak": 233816064,
+    "maximum_growth": 536870912
+  },
+  "end_trace_order": [
+    {
+      "sequence": 1,
+      "kind": "RpcEntered",
+      "detail": 1
+    },
+    {
+      "sequence": 3,
+      "kind": "EndIntentImmediate",
+      "detail": 0
+    },
+    {
+      "sequence": 4,
+      "kind": "CancelFlagSet",
+      "detail": 0
+    },
+    {
+      "sequence": 6,
+      "kind": "EngineObservedExplicit",
+      "detail": 0
+    },
+    {
+      "sequence": 7,
+      "kind": "EngineReturnedErr",
+      "detail": 0
+    },
+    {
+      "sequence": 8,
+      "kind": "RpcReleased",
+      "detail": 0
+    },
+    {
+      "sequence": 9,
+      "kind": "RpcUncertain",
+      "detail": 0
+    },
+    {
+      "sequence": 10,
+      "kind": "ChildReaped",
+      "detail": "actual owned primary"
+    },
+    {
+      "sequence": 11,
+      "kind": "TerminalCommitted",
+      "detail": 2
+    }
+  ],
+  "hold_summary": {
+    "state": "Completed",
+    "body_statements_observed": 184,
+    "active_rpc_at_rejection": 1,
+    "process_held_acknowledgements": 0
+  }
+}

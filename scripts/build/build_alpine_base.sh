@@ -3,18 +3,45 @@
 
 set -euo pipefail
 
-ALPINE_VERSION="${ALPINE_VERSION:-3.23}"
+ALPINE_RELEASE="${ALPINE_RELEASE:-3.25.1}"
+ALPINE_VERSION="${ALPINE_VERSION:-${ALPINE_RELEASE%.*}}"
+if [[ ! "${ALPINE_RELEASE}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || \
+    [[ "${ALPINE_VERSION}" != "${ALPINE_RELEASE%.*}" ]]; then
+    echo "ERROR: ALPINE_VERSION must match the major.minor of ALPINE_RELEASE." >&2
+    exit 2
+fi
 ARCH="${ARCH:-x86_64}"
 L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 OUTPUT_DIR="${OUTPUT_DIR:-${L400_SRC_DIR}/output}"
 ROOTFS_DIR="${ROOTFS_DIR:-${OUTPUT_DIR}/rootfs-build}"
 USERSPACE_DIR="${OUTPUT_DIR}/userspace"
 RUNTIME_DIR="${L400_SRC_DIR}/scripts/runtime"
-MINIROOT="alpine-minirootfs-${ALPINE_VERSION}.0-${ARCH}.tar.gz"
+MINIROOT="alpine-minirootfs-${ALPINE_RELEASE}-${ARCH}.tar.gz"
 MINIROOT_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/${ARCH}/${MINIROOT}"
+# SHA-256 from the corresponding Alpine v3.25 releases/<arch>/latest-releases.yaml.
+case "${ALPINE_RELEASE}/${ARCH}" in
+    3.25.1/x86_64) MINIROOT_SHA256=b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53 ;;
+    3.25.1/aarch64) MINIROOT_SHA256=ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964 ;;
+    *) MINIROOT_SHA256="${ALPINE_MINIROOT_SHA256:-}" ;;
+esac
+ROOTFS_USERSPACE_BINARIES=(
+    os400-tui l400-loader c400c cob400c l400-dds clc l400cmd
+    l400-runtime l400-session sbmjob l400-bootstrap l400-pg-backup l400-spool-backup l400-dtaq-backup l400-dtaara-backup l400-message-backup
+    l400-order-entry-demo l400-order-close-demo l400-ptf-create
+)
 COMMAND_BINARIES=(
     WRKSYSSTS
     WRKACTJOB
+    WRKUSRJOB
+    HLDJOBQ
+    RLSJOBQ
+    CHGJOBQ
+    CHGJOB
+    STRSBS
+    ENDSBS
+    CHGSBSD
+    RCVJOB
+    DSPJOBLOG
     WRKJOB
     WRKJOBQ
     HLDJOB
@@ -35,6 +62,8 @@ COMMAND_BINARIES=(
     DLTSPLF
     PWRDWNSYS
     SBMJOB
+    L400DSPCUR
+    L400CTLCUR
     WRKOBJ
     DLTOBJ
     CPYOBJ
@@ -45,15 +74,26 @@ COMMAND_BINARIES=(
     CHKOBJINT
     GRTOBJAUT
     RVKOBJAUT
+    DSPPGM
     DSPPOLICY
     DSPAUD
     CRTLIB
+    WRKLIB
+    DSPLIB
     DLTLIB
     ADDLIBLE
+    RMVLIBLE
+    CHGLIBL
+    DSPLIBL
     CHGCURLIB
     RNMOBJ
     CRTPGM
+    CRTCMOD
+    CRTCLMOD
+    CRTCBLMOD
     CRTCLPGM
+    CRTCBLPGM
+    CRTRPGPGM
     CALL
     GO
     SIGNOFF
@@ -67,6 +107,16 @@ COMMAND_BINARIES=(
     CRTPF
     CRTLF
     DSPPFM
+    DSPFFD
+    DSPFD
+    DSPDBR
+    CRTSRCPF
+    CPYSRCF
+    CHGPFM
+    RMVM
+    OVRDBF
+    DLTOVR
+    DSPOVR
     CLRPFM
     ADDPFM
     WRTPFM
@@ -76,148 +126,154 @@ COMMAND_BINARIES=(
     DSPDTAQ
 )
 
-copy_binary_with_runtime() {
-    local binary="$1"
-    local resolved=""
-    local dep=""
+require_rootfs_builder() {
+    local tool
+    for tool in apk chroot; do
+        if ! command -v "${tool}" >/dev/null 2>&1; then
+            echo "ERROR: ${tool} is required; an incomplete rootfs will not be published." >&2
+            return 1
+        fi
+    done
+}
 
-    [ -e "${binary}" ] || return 0
-
-    resolved="$(readlink -f "${binary}" 2>/dev/null || printf '%s' "${binary}")"
-    [ -f "${resolved}" ] || return 0
-
-    mkdir -p "${ROOTFS_DIR}$(dirname "${resolved}")"
-    cp -L "${resolved}" "${ROOTFS_DIR}${resolved}"
-
-    if [ "${binary}" != "${resolved}" ]; then
-        mkdir -p "${ROOTFS_DIR}$(dirname "${binary}")"
-        ln -sf "${resolved}" "${ROOTFS_DIR}${binary}"
-    fi
-
-    while IFS= read -r dep; do
-        [ -n "${dep}" ] || continue
-        [ -f "${dep}" ] || continue
-        mkdir -p "${ROOTFS_DIR}$(dirname "${dep}")"
-        cp -L "${dep}" "${ROOTFS_DIR}${dep}"
-    done <<EOF
-$(ldd "${resolved}" 2>/dev/null | awk '
-    {
-        for (i = 1; i <= NF; ++i) {
-            if ($i ~ /^\//) {
-                print $i
-            }
-        }
-    }')
-EOF
+verify_minrootfs() {
+    local digest
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    digest="$(sha256sum < "$1")" || return 1
+    [[ "${digest%% *}" == "${MINIROOT_SHA256}" ]] && tar -tzf "$1" >/dev/null 2>&1
 }
 
 download_minrootfs() {
+    if [[ ! "${MINIROOT_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "ERROR: set ALPINE_MINIROOT_SHA256 for a custom Alpine release or architecture." >&2
+        return 1
+    fi
     mkdir -p "${OUTPUT_DIR}"
 
-    if [ -f "${OUTPUT_DIR}/${MINIROOT}" ]; then
+    if [ -e "${OUTPUT_DIR}/${MINIROOT}" ] || [ -L "${OUTPUT_DIR}/${MINIROOT}" ]; then
+        if ! verify_minrootfs "${OUTPUT_DIR}/${MINIROOT}"; then
+            echo "ERROR: cached Alpine minirootfs is invalid; preserved ${OUTPUT_DIR}/${MINIROOT}." >&2
+            return 1
+        fi
         return 0
     fi
 
+    local temporary
+    temporary="$(mktemp "${OUTPUT_DIR}/.${MINIROOT}.XXXXXX")"
     echo ">> Descargando Alpine minirootfs..."
     if command -v curl >/dev/null 2>&1; then
-        curl -L -o "${OUTPUT_DIR}/${MINIROOT}" "${MINIROOT_URL}"
+        if ! curl --fail --location --proto '=https' --tlsv1.2 -o "${temporary}" "${MINIROOT_URL}"; then
+            rm -f "${temporary}"
+            return 1
+        fi
     elif command -v wget >/dev/null 2>&1; then
-        wget -O "${OUTPUT_DIR}/${MINIROOT}" "${MINIROOT_URL}"
+        if ! wget -O "${temporary}" "${MINIROOT_URL}"; then
+            rm -f "${temporary}"
+            return 1
+        fi
     else
+        rm -f "${temporary}"
         echo "ERROR: se requiere curl o wget para descargar Alpine." >&2
-        exit 1
+        return 1
     fi
+    if ! verify_minrootfs "${temporary}"; then
+        rm -f "${temporary}"
+        echo "ERROR: Alpine minirootfs digest or archive verification failed." >&2
+        return 1
+    fi
+    mv "${temporary}" "${OUTPUT_DIR}/${MINIROOT}"
+}
+
+userspace_inputs_available() {
+    local binary
+    for binary in "${ROOTFS_USERSPACE_BINARIES[@]}"; do
+        [ -x "${USERSPACE_DIR}/bin/${binary}" ] || return 1
+    done
+    [ -s "${USERSPACE_DIR}/profile" ] && \
+        [ -f "${USERSPACE_DIR}/lib/libl400.a" ] && \
+        [ -f "${USERSPACE_DIR}/include/l400_runtime.h" ] && \
+        [ -f "${USERSPACE_DIR}/include/l400_service_v1.h" ] && \
+        [ -f "${USERSPACE_DIR}/include/l400-runtime.cpy" ]
 }
 
 ensure_userspace() {
-    if [ ! -x "${USERSPACE_DIR}/bin/os400-tui" ] || \
-        [ ! -x "${USERSPACE_DIR}/bin/l400-bootstrap" ] || \
-        [ ! -x "${USERSPACE_DIR}/bin/sbmjob" ]; then
-        "${L400_SRC_DIR}/scripts/build/build_userspace.sh"
+    if ! userspace_inputs_available; then
+        "${L400_SRC_DIR}/scripts/build/build_userspace.sh" || return $?
+    fi
+    if ! userspace_inputs_available; then
+        echo "ERROR: required userspace artifacts are missing; previous rootfs is preserved." >&2
+        return 1
     fi
 }
 
 maybe_install_extra_packages() {
-    cat > "${ROOTFS_DIR}/etc/apk/repositories" <<EOF
-https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/main
-https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/community
-EOF
-
     if ! command -v apk >/dev/null 2>&1; then
-        echo "WARNING: apk no está disponible en el host; el rootfs se arma con minirootfs puro."
-        return 0
+        echo "ERROR: apk is required to install the distribution runtime and toolchain." >&2
+        return 1
     fi
 
     local packages=(
         alpine-base
+        busybox
         bash
         openssh
+        openssl
+        age
+        attr
         tzdata
         util-linux
+        sfdisk
+        mount
+        umount
+        kmod
         e2fsprogs
         dosfstools
         mtools
+        postgresql19
+        postgresql19-client
+        python3
+        python3-zstd
+        gcc
+        musl-dev
+        gnucobol
     )
-
-    echo ">> Instalando paquetes extra con apk del host..."
-    apk --root "${ROOTFS_DIR}" --arch "${ARCH}" update
-    apk --root "${ROOTFS_DIR}" --arch "${ARCH}" add "${packages[@]}"
-}
-
-install_host_disk_tools_fallback() {
-    local path_entry
-    local tools=(
-        /usr/bin/mount
-        /usr/bin/umount
-        /usr/bin/findmnt
-        /usr/sbin/blkid
-        /usr/sbin/findfs
-        /usr/sbin/sfdisk
-        /usr/sbin/mkfs.ext4
-        /usr/sbin/mke2fs
-        /usr/sbin/mkfs.fat
-        /usr/sbin/fsck.fat
-        /usr/sbin/mount.vfat
-    )
-
-    for path_entry in "${tools[@]}"; do
-        copy_binary_with_runtime "${path_entry}"
-    done
-}
-
-install_host_mtools_fallback() {
-    local mtools_root="${OUTPUT_DIR}/host-tools/mtools/extracted"
-    local applet=""
-    local dep=""
-
-    if [ -x /usr/bin/mtools ]; then
-        for applet in /usr/bin/mtools /usr/bin/mcopy /usr/bin/mmd /usr/bin/mdir /usr/bin/mformat /usr/bin/mlabel; do
-            copy_binary_with_runtime "${applet}"
-        done
-    elif [ -x "${mtools_root}/usr/bin/mtools" ]; then
-        mkdir -p "${ROOTFS_DIR}/usr/bin"
-        cp -L "${mtools_root}/usr/bin/mtools" "${ROOTFS_DIR}/usr/bin/mtools"
-
-        for applet in mcopy mmd mdir mformat mlabel; do
-            ln -sf /usr/bin/mtools "${ROOTFS_DIR}/usr/bin/${applet}"
-        done
-
-        while IFS= read -r dep; do
-            [ -n "${dep}" ] || continue
-            [ -f "${dep}" ] || continue
-            mkdir -p "${ROOTFS_DIR}$(dirname "${dep}")"
-            cp -L "${dep}" "${ROOTFS_DIR}${dep}"
-        done <<EOF
-$(ldd "${mtools_root}/usr/bin/mtools" 2>/dev/null | awk '
-    {
-        for (i = 1; i <= NF; ++i) {
-            if ($i ~ /^\//) {
-                print $i
-            }
-        }
-    }')
-EOF
+    if [[ -d "${USERSPACE_DIR}/rpg" && -z "${L400_RPG_RUST_HOME:-}" ]]; then
+        packages+=(rust)
     fi
+    if [[ -f "${USERSPACE_DIR}/profile" ]] && grep -qx 'artifact_profile=full' "${USERSPACE_DIR}/profile"; then
+        packages+=(zfs)
+    fi
+
+    local repositories="${ROOTFS_DIR}/etc/apk/repositories"
+    local upstream="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}"
+    local apk_args=(--root "${ROOTFS_DIR}" --arch "${ARCH}")
+    if [[ -n "${L400_APK_CACHE:-}" ]]; then
+        # Signed indexes and packages are still verified by apk, using the
+        # keys from the verified minirootfs. Never fall back to the network.
+        local cache="${L400_APK_CACHE%/}" repo
+        for repo in main community; do
+            if [[ ! "$cache" =~ ^/[a-zA-Z0-9_./-]+$ || ! -s "$cache/$repo/$ARCH/APKINDEX.tar.gz" ]]; then
+                echo "ERROR: missing local Alpine index for $repo/$ARCH." >&2
+                return 1
+            fi
+        done
+        printf '%s/main\n%s/community\n' "$cache" "$cache" > "$repositories"
+        apk_args+=(--no-network)
+    else
+        printf '%s/main\n%s/community\n' "$upstream" "$upstream" > "$repositories"
+        apk "${apk_args[@]}" update || return $?
+    fi
+    # A pinned minirootfs may predate package fixes in this same stable
+    # branch. Upgrade the target, including its own apk-tools, never the host.
+    apk "${apk_args[@]}" upgrade --no-self-upgrade || return $?
+    apk "${apk_args[@]}" add "${packages[@]}" || return $?
+    local older
+    older=$(apk "${apk_args[@]}" -q version -l '<') || return $?
+    if [[ -n "$older" ]]; then
+        printf 'ERROR: target packages behind the Alpine index\n%s\n' "$older" >&2
+        return 1
+    fi
+    printf '%s/main\n%s/community\n' "$upstream" "$upstream" > "$repositories"
 }
 
 ensure_default_user() {
@@ -228,6 +284,8 @@ ensure_default_user() {
     local default_user="qsecofr"
 
     mkdir -p "${ROOTFS_DIR}/home/${default_user}"
+    # Only enrolled terminal accounts receive access to the service socket.
+    chroot "${ROOTFS_DIR}" /bin/busybox addgroup -S l400users
 
     # Asegura que qsecofr sea root (uid=0, gid=0)
     sed -i '/^l400:/d' "${group_file}" 2>/dev/null || true
@@ -252,8 +310,48 @@ ensure_default_user() {
     fi
 }
 
+stage_optional_rpg_toolchain() {
+    [ -e "${USERSPACE_DIR}/rpg" ] || return 0
+    local expected_target
+    expected_target="${RPG_TARGET_TRIPLE:-${TARGET_TRIPLE:-${ARCH}-unknown-linux-musl}}"
+    case "${ARCH}/${expected_target}" in
+        x86_64/x86_64-unknown-linux-musl|x86_64/x86_64-alpine-linux-musl|\
+        aarch64/aarch64-unknown-linux-musl|aarch64/aarch64-alpine-linux-musl) ;;
+        *) echo "ERROR: unsupported native RPG architecture ${ARCH}/${expected_target}." >&2; return 1 ;;
+    esac
+    : "${RPG_RUSTC_PATH:?RPG_RUSTC_PATH must name the intended installed Rustc explicitly}"
+    # Verify the native ABI before copying; a GNU Cloud package is not Alpine.
+    python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" verify \
+        --package "${USERSPACE_DIR}/rpg" --target "${expected_target}" || return
+    mkdir -p "${ROOTFS_DIR}/opt/l400"
+    python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" stage \
+        --package "${USERSPACE_DIR}/rpg" --destination "${ROOTFS_DIR}/opt/l400/rpg" \
+        --target "${expected_target}" || return
+    if [[ -n "${L400_RPG_RUST_HOME:-}" ]]; then
+        [[ "$RPG_RUSTC_PATH" == /opt/l400/rust/bin/rustc ]] || return 1
+        python3 -B "${L400_SRC_DIR}/scripts/build/stage_rpg_sdk.py" \
+            --sdk "$L400_RPG_RUST_HOME" --target "$expected_target" \
+            --package "$USERSPACE_DIR/rpg" --pin "$L400_SRC_DIR/rust-toolchain.toml" \
+            --destination "$ROOTFS_DIR/opt/l400/rust" || return
+    elif [[ "$RPG_RUSTC_PATH" != /usr/bin/rustc ]]; then
+        echo 'Expected the Alpine package or an explicit native SDK' >&2
+        return 1
+    fi
+    python3 -B - "$ROOTFS_DIR$RPG_RUSTC_PATH" "$USERSPACE_DIR/rpg/manifest.json" <<'VERIFY' || return
+import hashlib, json, sys
+from pathlib import Path
+rustc, manifest = map(Path, sys.argv[1:])
+if rustc.is_symlink() or hashlib.sha256(rustc.read_bytes()).hexdigest() != json.loads(manifest.read_text())["rustc"]["sha256"]:
+    raise SystemExit("Installed Rustc differs from the release package")
+VERIFY
+    python3 "${L400_SRC_DIR}/scripts/build/package_rpg_toolchain.py" candidate \
+        --package "${ROOTFS_DIR}/opt/l400/rpg" --prefix /opt/l400/rpg \
+        --rustc-path "${RPG_RUSTC_PATH}" --output "${ROOTFS_DIR}/opt/l400/rpg-toolchain.candidate.json"
+}
+
 install_userspace() {
     echo ">> Instalando userspace Linux/400..."
+    local binary
 
     mkdir -p \
         "${ROOTFS_DIR}/opt/l400/bin" \
@@ -261,19 +359,32 @@ install_userspace() {
         "${ROOTFS_DIR}/opt/l400/scripts" \
         "${ROOTFS_DIR}/lib/l400" \
         "${ROOTFS_DIR}/usr/local/bin" \
+        "${ROOTFS_DIR}/usr/include" \
+        "${ROOTFS_DIR}/usr/share/gnucobol/copy" \
         "${ROOTFS_DIR}/usr/local/sbin" \
         "${ROOTFS_DIR}/etc/profile.d" \
         "${ROOTFS_DIR}/etc" \
         "${ROOTFS_DIR}/var/lib/l400" \
         "${ROOTFS_DIR}/l400"
 
-    cp "${USERSPACE_DIR}/bin/os400-tui" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/l400-loader" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/c400c" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/clc" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/l400cmd" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/sbmjob" "${ROOTFS_DIR}/opt/l400/bin/"
-    cp "${USERSPACE_DIR}/bin/l400-bootstrap" "${ROOTFS_DIR}/opt/l400/bin/"
+    cp "${RUNTIME_DIR}/live-demo-toolchain.json" "${ROOTFS_DIR}/opt/l400/live-demo-toolchain.json"
+    chmod 600 "${ROOTFS_DIR}/opt/l400/live-demo-toolchain.json"
+    stage_optional_rpg_toolchain
+    cp "${USERSPACE_DIR}/profile" "${ROOTFS_DIR}/opt/l400/profile"
+    python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["package"]["version"])' \
+        "${L400_SRC_DIR}/libl400/Cargo.toml" > "${ROOTFS_DIR}/opt/l400/base-version"
+    chmod 644 "${ROOTFS_DIR}/opt/l400/"{profile,base-version}
+    cp "${RUNTIME_DIR}/l400_live_demo.py" "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
+    chmod +x "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
+
+    for binary in "${ROOTFS_USERSPACE_BINARIES[@]}"; do
+        cp "${USERSPACE_DIR}/bin/${binary}" "${ROOTFS_DIR}/opt/l400/bin/"
+        chmod 755 "${ROOTFS_DIR}/opt/l400/bin/${binary}"
+    done
+    cp "${USERSPACE_DIR}/include/l400_runtime.h" "${ROOTFS_DIR}/usr/include/"
+    cp "${USERSPACE_DIR}/include/l400_service_v1.h" "${ROOTFS_DIR}/usr/include/"
+    cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/include/"
+    cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/share/gnucobol/copy/"
     cp "${USERSPACE_DIR}/lib/libl400.a" "${ROOTFS_DIR}/lib/l400/"
     if [ -f "${USERSPACE_DIR}/lib/libl400.so" ]; then
         cp "${USERSPACE_DIR}/lib/libl400.so" "${ROOTFS_DIR}/lib/l400/"
@@ -281,6 +392,7 @@ install_userspace() {
 
     if [ -f "${USERSPACE_DIR}/hooks/l400-ebpf" ]; then
         cp "${USERSPACE_DIR}/hooks/l400-ebpf" "${ROOTFS_DIR}/opt/l400/hooks/"
+        chmod 644 "${ROOTFS_DIR}/opt/l400/hooks/l400-ebpf"
     fi
 
     cp "${RUNTIME_DIR}/l400-session.sh" "${ROOTFS_DIR}/usr/local/bin/l400-session"
@@ -289,9 +401,14 @@ install_userspace() {
     cp "${RUNTIME_DIR}/l400-support-report.sh" "${ROOTFS_DIR}/usr/local/bin/l400-support-report"
     cp "${RUNTIME_DIR}/l400-upgrade-check.sh" "${ROOTFS_DIR}/usr/local/bin/l400-upgrade-check"
     cp "${RUNTIME_DIR}/l400-migrate.sh" "${ROOTFS_DIR}/usr/local/bin/l400-migrate"
+    cp "${RUNTIME_DIR}/l400-runtime-installed.sh" "${ROOTFS_DIR}/usr/local/sbin/l400-runtime-installed"
     cp "${RUNTIME_DIR}/install_linux400.sh" "${ROOTFS_DIR}/usr/local/sbin/install-linux400"
 
-    cp -r "${L400_SRC_DIR}/scripts/"* "${ROOTFS_DIR}/opt/l400/scripts/" 2>/dev/null || true
+    # Keep build tooling, test guests and their synthetic accounts off the medium.
+    mkdir -p "${ROOTFS_DIR}/opt/l400/scripts/runtime"
+    cp "${RUNTIME_DIR}"/*.{sh,py,json} "${ROOTFS_DIR}/opt/l400/scripts/runtime/"
+    mkdir -p "${ROOTFS_DIR}/opt/l400/examples"
+    cp -r "${L400_SRC_DIR}/examples/"{order_entry,order_close} "${ROOTFS_DIR}/opt/l400/examples/"
 
     chmod +x \
         "${ROOTFS_DIR}/usr/local/bin/l400-session" \
@@ -300,20 +417,51 @@ install_userspace() {
         "${ROOTFS_DIR}/usr/local/bin/l400-support-report" \
         "${ROOTFS_DIR}/usr/local/bin/l400-upgrade-check" \
         "${ROOTFS_DIR}/usr/local/bin/l400-migrate" \
+        "${ROOTFS_DIR}/usr/local/sbin/l400-runtime-installed" \
         "${ROOTFS_DIR}/usr/local/sbin/install-linux400"
 
     ln -sf /opt/l400/bin/os400-tui "${ROOTFS_DIR}/usr/local/bin/os400-tui"
     ln -sf /opt/l400/bin/l400-loader "${ROOTFS_DIR}/usr/local/bin/l400-loader"
     ln -sf /opt/l400/bin/c400c "${ROOTFS_DIR}/usr/local/bin/c400c"
+    ln -sf /opt/l400/bin/cob400c "${ROOTFS_DIR}/usr/local/bin/cob400c"
+    ln -sf /opt/l400/bin/l400-dds "${ROOTFS_DIR}/usr/local/bin/l400-dds"
     ln -sf /opt/l400/bin/clc "${ROOTFS_DIR}/usr/local/bin/clc"
     ln -sf /opt/l400/bin/l400cmd "${ROOTFS_DIR}/usr/local/bin/l400cmd"
     ln -sf /opt/l400/bin/sbmjob "${ROOTFS_DIR}/usr/local/bin/sbmjob"
     ln -sf /opt/l400/bin/l400-bootstrap "${ROOTFS_DIR}/usr/local/bin/l400-bootstrap"
+    ln -sf /opt/l400/bin/l400-pg-backup "${ROOTFS_DIR}/usr/local/bin/l400-pg-backup"
+    ln -sf /opt/l400/bin/l400-spool-backup "${ROOTFS_DIR}/usr/local/bin/l400-spool-backup"
+    ln -sf /opt/l400/bin/l400-dtaq-backup "${ROOTFS_DIR}/usr/local/bin/l400-dtaq-backup"
+    ln -sf /opt/l400/bin/l400-dtaara-backup "${ROOTFS_DIR}/usr/local/bin/l400-dtaara-backup"
+    ln -sf /opt/l400/bin/l400-message-backup "${ROOTFS_DIR}/usr/local/bin/l400-message-backup"
 
     for command_name in "${COMMAND_BINARIES[@]}"; do
         ln -sf /opt/l400/bin/l400cmd "${ROOTFS_DIR}/opt/l400/bin/${command_name}"
         ln -sf /opt/l400/bin/${command_name} "${ROOTFS_DIR}/usr/local/bin/${command_name}"
     done
+}
+
+validate_distribution_toolchain() {
+    # Distribution binaries only. Copying tools and shared objects from
+    # the build host can silently mix an incompatible ABI into the image.
+    chroot "${ROOTFS_DIR}" /bin/sh -ec '
+        for tool in sfdisk mount umount mountpoint blkid mkfs.ext4 mkfs.fat mmd mcopy; do
+            command -v "$tool" >/dev/null || { echo "Missing installer tool: $tool" >&2; exit 1; }
+        done
+        for tool in initdb postgres pg_isready psql pg_dump pg_restore; do
+            "/usr/libexec/postgresql19/$tool" --version
+        done
+    ' || return $?
+    chroot "${ROOTFS_DIR}" /usr/bin/python3 -I -B -c \
+        'from compression import zstd; assert zstd.decompress(zstd.compress(b"save")) == b"save"' || return $?
+    # Check the exact installer applets without passing any account to chpasswd.
+    printf 'fixture\n' | chroot "${ROOTFS_DIR}" /bin/busybox mkpasswd -m sha512 -S fixture -P 0 \
+        | grep -q '^\$6\$fixture\$' || return $?
+    chroot "${ROOTFS_DIR}" /bin/busybox chpasswd -e -R / </dev/null || return $?
+    echo ">> Verificando compilación C/COBOL dentro del rootfs..."
+    chroot "${ROOTFS_DIR}" /usr/bin/python3 \
+        /opt/l400/scripts/runtime/l400_toolchain_check.py \
+        --evidence /opt/l400/toolchain-validation.json
 }
 
 configure_shell_environment() {
@@ -370,8 +518,10 @@ main() {
     echo "Versión Alpine: ${ALPINE_VERSION}"
     echo "Arquitectura   : ${ARCH}"
 
-    ensure_userspace
-    download_minrootfs
+    # Fail before downloads, userspace builds or replacing an earlier rootfs.
+    require_rootfs_builder || return $?
+    ensure_userspace || return $?
+    download_minrootfs || return $?
 
     rm -rf "${ROOTFS_DIR}"
     mkdir -p "${ROOTFS_DIR}"
@@ -379,16 +529,17 @@ main() {
     echo ">> Extrayendo rootfs base..."
     tar -xzf "${OUTPUT_DIR}/${MINIROOT}" -C "${ROOTFS_DIR}"
 
-    maybe_install_extra_packages
-    install_host_disk_tools_fallback
-    install_host_mtools_fallback
+    maybe_install_extra_packages || return $?
     ensure_default_user
     install_userspace
     configure_shell_environment
     configure_console_login
+    validate_distribution_toolchain || return $?
 
     echo "=== Rootfs Linux/400 listo ==="
     echo "Ubicación: ${ROOTFS_DIR}"
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

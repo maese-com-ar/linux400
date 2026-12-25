@@ -52,7 +52,6 @@ impl CommandInput {
             }
             KeyCode::Char(c) => {
                 self.candidates.clear();
-                let c = c.to_ascii_uppercase();
                 self.value.insert(self.cursor, c);
                 self.cursor += c.len_utf8();
                 None
@@ -138,17 +137,15 @@ impl CommandInput {
         let prefix = "===> ";
         let prefix_len = prefix.len();
         let available = width.saturating_sub(prefix_len);
-        let value_chars = self.value.chars().count();
-        let display = if value_chars > available {
-            self.value
-                .chars()
-                .skip(value_chars.saturating_sub(available))
-                .collect::<String>()
-        } else {
-            self.value.clone()
-        };
-        let display_chars = display.chars().count();
-        let padding = available.saturating_sub(display_chars);
+        let cursor_chars = self.value[..self.cursor].chars().count();
+        let offset = cursor_chars.saturating_sub(available.saturating_sub(1));
+        let display = self
+            .value
+            .chars()
+            .skip(offset)
+            .take(available)
+            .collect::<String>();
+        let padding = available.saturating_sub(display.chars().count());
 
         let spans = vec![
             Span::styled(prefix, STYLE_NORMAL),
@@ -158,10 +155,7 @@ impl CommandInput {
         frame.render_widget(Paragraph::new(Line::from(spans)), area);
 
         if self.active {
-            let cursor_chars = self.value[..self.cursor].chars().count();
-            let visible_cursor = cursor_chars
-                .saturating_sub(value_chars.saturating_sub(available))
-                .min(available);
+            let visible_cursor = cursor_chars.saturating_sub(offset);
             let cursor_x = area.x + prefix_len as u16 + visible_cursor as u16;
             if cursor_x < area.x + area.width {
                 frame.set_cursor_position((cursor_x, area.y));
@@ -219,12 +213,12 @@ mod tests {
     }
 
     #[test]
-    fn typing_uppercases_automatically() {
+    fn typing_preserves_literal_case() {
         let mut input = CommandInput::new();
         input.handle_key(key(KeyCode::Char('w')));
         input.handle_key(key(KeyCode::Char('r')));
         input.handle_key(key(KeyCode::Char('k')));
-        assert_eq!(input.value, "WRK");
+        assert_eq!(input.value, "wrk");
     }
 
     #[test]

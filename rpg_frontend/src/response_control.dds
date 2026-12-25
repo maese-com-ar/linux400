@@ -1,0 +1,9 @@
+     A          R RESPONSE
+     A            KEY            2S 0O  1  1
+     A            KIND           1S 0O  2  1
+     A            INDICATOR      2S 0O  3  1
+     A            HASDATA        1A  O  4  1
+     A            ROWCOUNT       4S 0O  5  1
+     A            SELECTED       5S 0O  6  1
+     A            ROWINDEX       5S 0O  7  1
+     A            ROWID         10A  O  8  1

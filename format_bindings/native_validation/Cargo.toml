@@ -1,0 +1,16 @@
+[package]
+name = "l400-dspf-validation-native-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+l400-format-bindings = { path = ".." }
+l400-dspf = { path = "../../dspf_compiler" }
+l400-rpg-frontend = { path = "../../rpg_frontend" }
+
+[build-dependencies]
+l400-format-bindings = { path = ".." }
+l400-rpg-frontend = { path = "../../rpg_frontend" }
+
+[workspace]

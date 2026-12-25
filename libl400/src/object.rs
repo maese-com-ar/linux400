@@ -6,13 +6,19 @@ use std::env;
 use std::fs;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 pub const DEFAULT_L400_ROOT: &str = "/l400";
 pub const L400_OBJATTR_ATTR: &str = "user.l400.objattr";
 pub const L400_TEXT_ATTR: &str = "user.l400.text";
+pub const L400_ID_ATTR: &str = "user.l400.id";
 pub const L400_OWNER_ATTR: &str = "user.l400.owner";
 pub const L400_OWNER_UID_ATTR: &str = "user.l400.owner_uid";
+pub const L400_CREATED_ATTR: &str = "user.l400.created";
+pub const L400_CHANGED_ATTR: &str = "user.l400.changed";
+pub const L400_SIZE_ATTR: &str = "user.l400.size";
+pub const L400_LAST_INTEGRITY_CHECK_ATTR: &str = "user.l400.last_integrity_check";
 
 #[derive(Error, Debug)]
 pub enum ObjectError {
@@ -22,12 +28,16 @@ pub enum ObjectError {
     Fs(#[from] std::io::Error),
     #[error("Target already exists")]
     AlreadyExists,
+    #[error("Invalid object name: {0}")]
+    InvalidName(String),
     #[error("Invalid Type: {0}")]
     InvalidType(String),
     #[error("Invalid library path: {0}")]
     InvalidLibrary(String),
     #[error("Not Found: {0}")]
     NotFound(String),
+    #[error("Authorization metadata error: {0}")]
+    Auth(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +50,11 @@ pub struct L400Object {
     pub text: Option<String>,
     pub owner: Option<String>,
     pub public_auth: Option<String>,
+    pub created: Option<String>,
+    pub changed: Option<String>,
+    pub size: Option<String>,
+    pub data_format_version: Option<String>,
+    pub last_integrity_check: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +65,25 @@ pub struct SourceMemberInfo {
     pub text: String,
 }
 
+/// Validate one catalog component before joining it to a trusted library path.
+/// Source-member extensions are accepted; directory traversal is never accepted.
+pub fn validate_object_name(name: &str) -> Result<(), ObjectError> {
+    if name.is_empty()
+        || name.len() > 255
+        || name.starts_with('.')
+        || !name.bytes().all(|ch| {
+            ch.is_ascii_alphanumeric() || matches!(ch, b'_' | b'-' | b'.' | b'@' | b'#' | b'$')
+        })
+    {
+        return Err(ObjectError::InvalidName(name.to_string()));
+    }
+    Ok(())
+}
+
 pub fn resolve_l400_root() -> PathBuf {
+    if let Some(context) = crate::context::current() {
+        return context.root;
+    }
     env::var_os("L400_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_L400_ROOT))
@@ -81,45 +114,32 @@ fn write_l400_attr(path: &Path, attr: &str, value: Option<&str>) -> Result<(), O
 }
 
 fn current_owner_name() -> Option<String> {
-    env::var("SUDO_USER")
-        .ok()
-        .or_else(|| env::var("USER").ok())
-        .filter(|value| !value.is_empty())
+    Some(crate::identity::current_profile())
 }
 
 fn current_owner_uid() -> String {
-    if let Some(name) = current_owner_name()
-        && let Ok(cname) = std::ffi::CString::new(name)
-    {
-        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-        let buflen: usize = 4096;
-        let mut buf = vec![0u8; buflen];
-        let mut result: *mut libc::passwd = std::ptr::null_mut();
-        let status = unsafe {
-            libc::getpwnam_r(
-                cname.as_ptr(),
-                &mut pwd,
-                buf.as_mut_ptr() as *mut libc::c_char,
-                buflen,
-                &mut result,
-            )
-        };
-        if status == 0 && !result.is_null() && result == &mut pwd {
-            return pwd.pw_uid.to_string();
-        }
-    }
-    unsafe { libc::geteuid().to_string() }
+    crate::identity::current_uid().to_string()
 }
 
 fn object_default_attribute(objtype: &str) -> Option<&'static str> {
     match objtype {
         "*LIB" => Some("LIB"),
         "*PGM" => Some("ELF"),
+        "*MODULE" => Some("C"),
+        "*FILE" => Some("FILE"),
+        "*DTAQ" => Some("DTAQ"),
+        "*DTAARA" => Some("DTAARA"),
         "*USRPRF" => Some("USRPRF"),
         "*CMD" => Some("CMD"),
         "*SRVPGM" => Some("SRVPGM"),
         "*OUTQ" => Some("OUTQ"),
         "*JOBQ" => Some("JOBQ"),
+        "*SPLF" => Some("SPLF"),
+        "*AUTL" => Some("AUTL"),
+        "*SAVF" => Some("SAVF"),
+        "*MSGQ" => Some("MSGQ"),
+        "*MSGF" => Some("MSGF"),
+        "*SBSD" => Some("SBSD"),
         _ => None,
     }
 }
@@ -137,10 +157,47 @@ fn create_path_for_type(path: &Path, objtype: &str) -> Result<(), ObjectError> {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::File::create(path)?;
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)?;
         }
     }
     Ok(())
+}
+
+fn now_epoch_string() -> String {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_secs().to_string())
+        .unwrap_or_else(|_| "0".to_string())
+}
+
+fn object_size_string(path: &Path) -> String {
+    fn dir_size(path: &Path) -> u64 {
+        let Ok(entries) = fs::read_dir(path) else {
+            return 0;
+        };
+        entries
+            .filter_map(Result::ok)
+            .map(|entry| {
+                let path = entry.path();
+                if path.is_dir() {
+                    dir_size(&path)
+                } else {
+                    entry.metadata().map(|metadata| metadata.len()).unwrap_or(0)
+                }
+            })
+            .sum()
+    }
+
+    if path.is_dir() {
+        dir_size(path).to_string()
+    } else {
+        fs::metadata(path)
+            .map(|metadata| metadata.len().to_string())
+            .unwrap_or_else(|_| "0".to_string())
+    }
 }
 
 fn create_library_with_zfs_dataset(
@@ -186,7 +243,7 @@ fn validate_library_path(lib_path: &Path) -> Result<(), ObjectError> {
     if !lib_path.exists() {
         return Err(ObjectError::NotFound(lib_path.display().to_string()));
     }
-    if !lib_path.is_dir() {
+    if fs::symlink_metadata(lib_path)?.file_type().is_symlink() || !lib_path.is_dir() {
         return Err(ObjectError::InvalidLibrary(lib_path.display().to_string()));
     }
     let objtype = get_objtype(lib_path)?;
@@ -251,18 +308,52 @@ pub fn catalog_object(
     }
 
     set_objtype(path, objtype)?;
+    if xattr::get(path, L400_ID_ATTR)?.is_none() {
+        use std::io::Read;
+        let mut bytes = [0u8; 16];
+        fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+        let id = bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        xattr::set(path, L400_ID_ATTR, id.as_bytes())?;
+    }
     write_l400_attr(
         path,
         L400_OBJATTR_ATTR,
         attribute.or_else(|| object_default_attribute(objtype)),
     )?;
     write_l400_attr(path, L400_TEXT_ATTR, text)?;
-    write_l400_attr(path, L400_OWNER_ATTR, current_owner_name().as_deref())?;
-    write_l400_attr(path, L400_OWNER_UID_ATTR, Some(&current_owner_uid()))?;
+    if read_l400_attr(path, L400_OWNER_ATTR)?.is_none() {
+        write_l400_attr(path, L400_OWNER_ATTR, current_owner_name().as_deref())?;
+    }
+    if read_l400_attr(path, L400_OWNER_UID_ATTR)?.is_none() {
+        write_l400_attr(path, L400_OWNER_UID_ATTR, Some(&current_owner_uid()))?;
+    }
+    let now = now_epoch_string();
+    if read_l400_attr(path, L400_CREATED_ATTR)?.is_none() {
+        write_l400_attr(path, L400_CREATED_ATTR, Some(&now))?;
+    }
+    write_l400_attr(path, L400_CHANGED_ATTR, Some(&now))?;
+    write_l400_attr(path, L400_SIZE_ATTR, Some(&object_size_string(path)))?;
+    if read_l400_attr(path, crate::storage::L400_DATA_FORMAT_VERSION_ATTR)?.is_none() {
+        write_l400_attr(
+            path,
+            crate::storage::L400_DATA_FORMAT_VERSION_ATTR,
+            Some(&crate::storage::L400_DATA_FORMAT_VERSION.to_string()),
+        )?;
+    }
+    let auths = crate::auth::get_object_authorities(path)
+        .map_err(|error| ObjectError::Auth(error.to_string()))?;
+    if !auths.contains_key("*PUBLIC") {
+        crate::auth::grant_object_authority(path, "*PUBLIC", crate::auth::L400Authority::Use)
+            .map_err(|error| ObjectError::Auth(error.to_string()))?;
+    }
     Ok(())
 }
 
 pub fn create_library(root_path: &Path, name: &str) -> Result<PathBuf, ObjectError> {
+    validate_object_name(name)?;
     fs::create_dir_all(root_path)?;
     let target = root_path.join(name);
     if target.exists() {
@@ -285,6 +376,7 @@ pub fn create_library(root_path: &Path, name: &str) -> Result<PathBuf, ObjectErr
 }
 
 pub fn ensure_library(root_path: &Path, name: &str) -> Result<PathBuf, ObjectError> {
+    validate_object_name(name)?;
     let target = root_path.join(name);
     if target.exists() {
         validate_library_path(&target)?;
@@ -310,6 +402,7 @@ pub fn create_object_with_metadata(
     attribute: Option<&str>,
     text: Option<&str>,
 ) -> Result<PathBuf, ObjectError> {
+    validate_object_name(name)?;
     validate_library_path(lib_path)?;
     if !validate_objtype(objtype) {
         return Err(ObjectError::InvalidType(objtype.to_string()));
@@ -321,11 +414,15 @@ pub fn create_object_with_metadata(
     }
 
     create_path_for_type(&target, objtype)?;
-    catalog_object(&target, objtype, attribute, text)?;
+    if let Err(error) = catalog_object(&target, objtype, attribute, text) {
+        let _ = fs::remove_file(&target);
+        return Err(error);
+    }
     Ok(target)
 }
 
 pub fn lookup_object(lib_path: &Path, name: &str) -> Result<L400Object, ObjectError> {
+    validate_object_name(name)?;
     validate_library_path(lib_path)?;
     let target = lib_path.join(name);
     if !target.exists() {
@@ -361,7 +458,190 @@ pub fn describe_object(path: &Path) -> Result<L400Object, ObjectError> {
         text: read_l400_attr(path, L400_TEXT_ATTR)?,
         owner: read_l400_attr(path, L400_OWNER_ATTR)?,
         public_auth,
+        created: read_l400_attr(path, L400_CREATED_ATTR)?,
+        changed: read_l400_attr(path, L400_CHANGED_ATTR)?,
+        size: read_l400_attr(path, L400_SIZE_ATTR)?,
+        data_format_version: read_l400_attr(path, crate::storage::L400_DATA_FORMAT_VERSION_ATTR)?,
+        last_integrity_check: read_l400_attr(path, L400_LAST_INTEGRITY_CHECK_ATTR)?,
     })
+}
+
+pub fn library_list_from_env() -> Vec<String> {
+    if let Some(context) = crate::context::current() {
+        let mut libraries = vec![context.current_library];
+        for library in context.library_list {
+            if !libraries.contains(&library) {
+                libraries.push(library);
+            }
+        }
+        return libraries;
+    }
+    let mut libraries = Vec::new();
+    let env_has_library_state =
+        env::var_os("L400_CURLIB").is_some() || env::var_os("L400_LIBLIST").is_some();
+
+    if env_has_library_state {
+        if let Ok(current) = env::var("L400_CURLIB") {
+            let current = current.trim().to_uppercase();
+            if !current.is_empty() && current != "*NONE" {
+                libraries.push(current);
+            }
+        }
+        if let Ok(raw) = env::var("L400_LIBLIST") {
+            for library in raw.split([':', ',', ' ']) {
+                let library = library.trim().to_uppercase();
+                if !library.is_empty() && !libraries.iter().any(|entry| entry == &library) {
+                    libraries.push(library);
+                }
+            }
+        }
+    } else if let Ok(session) =
+        crate::runtime::read_session_state(&crate::runtime::current_session_id())
+    {
+        let current = session.current_library.trim().to_uppercase();
+        if !current.is_empty() && current != "*NONE" {
+            libraries.push(current);
+        }
+        for library in session.library_list {
+            let library = library.trim().to_uppercase();
+            if !library.is_empty() && !libraries.iter().any(|entry| entry == &library) {
+                libraries.push(library);
+            }
+        }
+    }
+    for library in ["QTEMP", "QGPL", "QUSRSYS", "QSYS"] {
+        if !libraries.iter().any(|entry| entry == library) {
+            libraries.push(library.to_string());
+        }
+    }
+    libraries
+}
+
+/// Map a logical library to its physical location in the active job.
+pub fn resolve_library_path(root: &Path, library: &str) -> Result<PathBuf, ObjectError> {
+    validate_object_name(library)?;
+    if library.eq_ignore_ascii_case("QTEMP")
+        && let Some(context) = crate::context::current()
+    {
+        return Ok(context.qtemp);
+    }
+    Ok(root.join(library.to_uppercase()))
+}
+
+pub fn resolve_library_names(root: &Path, library: &str) -> Result<Vec<String>, ObjectError> {
+    let library = library.trim().to_uppercase();
+    match library.as_str() {
+        "" | "*LIBL" => Ok(library_list_from_env()),
+        "*CURLIB" => Ok(vec![
+            crate::context::current()
+                .map(|context| context.current_library)
+                .or_else(|| env::var("L400_CURLIB").ok())
+                .map(|value| value.trim().to_uppercase())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "QGPL".to_string()),
+        ]),
+        "*ALL" => list_libraries(root),
+        "*ALLUSR" => Ok(list_libraries(root)?
+            .into_iter()
+            .filter(|library| !library.starts_with('Q') || library == "QGPL")
+            .collect()),
+        other => {
+            validate_object_name(other)?;
+            Ok(vec![other.to_string()])
+        }
+    }
+}
+
+/// Look up an existing object by (library, name, type), never by authority.
+/// The caller must still authorize and validate the selected object. In
+/// particular a denied or damaged first match cannot fall through to a
+/// different library. Creation uses a separate destination resolver.
+pub(crate) fn resolve_typed_object_path(
+    root: &Path,
+    spec: &str,
+    library: Option<&str>,
+    kind: &str,
+) -> Result<PathBuf, ObjectError> {
+    if !validate_objtype(kind) {
+        return Err(ObjectError::InvalidType(kind.into()));
+    }
+    let (selector, name) = spec
+        .split_once('/')
+        .unwrap_or((library.unwrap_or("*LIBL"), spec));
+    let selector = selector.trim().to_ascii_uppercase();
+    if !matches!(selector.as_str(), "*LIBL" | "*CURLIB") {
+        validate_object_name(&selector)?;
+    }
+    let name = name.trim().to_ascii_uppercase();
+    validate_object_name(&name)?;
+    for lib in resolve_library_names(root, &selector)? {
+        let directory = resolve_library_path(root, &lib)?;
+        if existing_type(&directory.join(&name))?.as_deref() == Some(kind) {
+            return Ok(directory.join(name));
+        }
+    }
+    Err(ObjectError::NotFound(format!("{selector}/{name} {kind}")))
+}
+
+/// Absence is the only safe negative result for an untyped candidate.
+/// Broken links, missing attributes and unknown types are catalog errors.
+pub(crate) fn existing_type(path: &Path) -> Result<Option<String>, ObjectError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| ObjectError::InvalidLibrary(path.display().to_string()))?;
+    for candidate in [parent, path] {
+        let meta = match fs::symlink_metadata(candidate) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if meta.file_type().is_symlink() || (candidate == parent && !meta.is_dir()) {
+            return Err(ObjectError::InvalidName(candidate.display().to_string()));
+        }
+    }
+    let kind = get_objtype(path)?;
+    if !validate_objtype(&kind) {
+        return Err(ObjectError::InvalidType(kind));
+    }
+    Ok(Some(kind))
+}
+
+pub fn resolve_object_path(
+    root: &Path,
+    object_spec: &str,
+    library: Option<&str>,
+) -> Result<PathBuf, ObjectError> {
+    let object_spec = object_spec.trim();
+    if object_spec.is_empty() {
+        return Err(ObjectError::NotFound("empty object spec".to_string()));
+    }
+    if let Some((lib, object)) = object_spec.split_once('/') {
+        validate_object_name(lib.trim())?;
+        validate_object_name(object.trim())?;
+        return Ok(resolve_library_path(root, &lib.trim().to_uppercase())?
+            .join(object.trim().to_uppercase()));
+    }
+
+    let object = object_spec.to_uppercase();
+    validate_object_name(&object)?;
+    for library in resolve_library_names(root, library.unwrap_or("*LIBL"))? {
+        validate_object_name(&library)?;
+        let candidate = resolve_library_path(root, &library)?.join(&object);
+        if candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+
+    let fallback = library
+        .filter(|name| !name.starts_with('*'))
+        .map(str::to_string)
+        .or_else(|| crate::context::current().map(|context| context.current_library))
+        .or_else(|| env::var("L400_CURLIB").ok())
+        .map(|value| value.trim().to_uppercase())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "QGPL".to_string());
+    validate_object_name(&fallback)?;
+    Ok(resolve_library_path(root, &fallback)?.join(object))
 }
 
 pub fn list_libraries(root_path: &Path) -> Result<Vec<String>, ObjectError> {
@@ -433,13 +713,14 @@ pub fn list_objects(lib_path: &Path) -> Result<Vec<L400Object>, ObjectError> {
 }
 
 pub fn list_members(lib_path: &Path, file: &str) -> Result<Vec<SourceMemberInfo>, ObjectError> {
+    validate_object_name(file)?;
     validate_library_path(lib_path)?;
 
     let source_file = lib_path.join(file);
     if !source_file.exists() {
         return Err(ObjectError::NotFound(source_file.display().to_string()));
     }
-    if !source_file.is_dir() {
+    if fs::symlink_metadata(&source_file)?.file_type().is_symlink() || !source_file.is_dir() {
         return Err(ObjectError::InvalidType(format!(
             "source file {} is not a directory",
             source_file.display()
@@ -460,12 +741,14 @@ pub fn list_members(lib_path: &Path, file: &str) -> Result<Vec<SourceMemberInfo>
 
 pub fn member_path(lib_path: &Path, file: &str, member: &str) -> Result<PathBuf, ObjectError> {
     validate_library_path(lib_path)?;
+    validate_object_name(file)?;
+    validate_object_name(member)?;
 
     let source_file = lib_path.join(file);
     if !source_file.exists() {
         return Err(ObjectError::NotFound(source_file.display().to_string()));
     }
-    if !source_file.is_dir() {
+    if fs::symlink_metadata(&source_file)?.file_type().is_symlink() || !source_file.is_dir() {
         return Err(ObjectError::InvalidType(format!(
             "source file {} is not a directory",
             source_file.display()
@@ -516,7 +799,7 @@ pub fn open_object_direct(path: &Path) -> Result<fs::File, ObjectError> {
         )));
     }
     let mut options = fs::OpenOptions::new();
-    options.read(true).write(true);
+    options.read(true);
 
     #[cfg(target_os = "linux")]
     options.custom_flags(rustix::fs::OFlags::DIRECT.bits() as i32);
@@ -538,6 +821,63 @@ mod tests {
 
     fn temp_root() -> TempDir {
         tempfile::tempdir().expect("No se pudo crear root temporal")
+    }
+
+    #[test]
+    fn typed_library_search_preserves_job_precedence_and_fails_on_corruption() {
+        let root = tempfile::tempdir().unwrap();
+        let job = crate::context::ExecutionContext {
+            identity: crate::auth::L400Identity::from_env(),
+            root: root.path().into(),
+            qtemp: root.path().join(".jobs/a/QTEMP"),
+            current_library: "A".into(),
+            library_list: vec!["QTEMP".into(), "B".into(), "C".into()],
+        };
+        crate::context::with_context(&job, || {
+            for lib in ["A", "QTEMP", "B", "C"] {
+                let folder = resolve_library_path(root.path(), lib).unwrap();
+                fs::create_dir_all(&folder).unwrap();
+                set_objtype(&folder, "*LIB").unwrap();
+                let path = folder.join("ITEM");
+                fs::write(&path, []).unwrap();
+                set_objtype(
+                    &path,
+                    match lib {
+                        "A" => "*DTAARA",
+                        "QTEMP" => "*MSGF",
+                        _ => "*PGM",
+                    },
+                )
+                .unwrap();
+            }
+            let lookup =
+                |name: &str, kind: &str| resolve_typed_object_path(root.path(), name, None, kind);
+            assert_eq!(
+                lookup("item", "*DTAARA").unwrap(),
+                root.path().join("A/ITEM")
+            );
+            assert_eq!(
+                lookup("*LIBL/item", "*MSGF").unwrap(),
+                job.qtemp.join("ITEM")
+            );
+            assert_eq!(lookup("ITEM", "*PGM").unwrap(), root.path().join("B/ITEM"));
+            assert_eq!(
+                lookup("C/ITEM", "*PGM").unwrap(),
+                root.path().join("C/ITEM")
+            );
+            for name in ["*CURLIB/ITEM", "A/ITEM", "*ALL/ITEM", "C/../ITEM", "/ITEM"] {
+                assert!(lookup(name, "*PGM").is_err(), "{name}");
+            }
+            assert!(lookup("ITEM", "*INVALID").is_err());
+            let earlier = root.path().join("B/ITEM");
+            xattr::remove(&earlier, crate::zfs::L400_OBJTYPE_ATTR).unwrap();
+            assert!(lookup("ITEM", "*PGM").is_err());
+            fs::remove_file(&earlier).unwrap();
+            std::os::unix::fs::symlink(root.path().join("A/ITEM"), &earlier).unwrap();
+            assert!(lookup("ITEM", "*PGM").is_err());
+            fs::remove_file(&earlier).unwrap();
+            assert_eq!(lookup("ITEM", "*PGM").unwrap(), root.path().join("C/ITEM"));
+        });
     }
 
     struct EnvGuard {
@@ -575,6 +915,37 @@ mod tests {
                 },
             }
         }
+    }
+
+    #[test]
+    fn names_cannot_escape_catalog_directories() {
+        let root = temp_root();
+        let lib = create_library(root.path(), "MYLIB").unwrap();
+        for name in ["../OUTSIDE", "/tmp/OUTSIDE", "..", ".hidden", "A/B", "A\nB"] {
+            assert!(create_library(root.path(), name).is_err());
+            assert!(create_object(&lib, name, "*PGM").is_err());
+            assert!(resolve_object_path(root.path(), &format!("MYLIB/{name}"), None).is_err());
+        }
+    }
+
+    #[test]
+    fn catalog_refresh_preserves_owner() {
+        let root = temp_root();
+        let lib = create_library(root.path(), "MYLIB").unwrap();
+        let object = create_object(&lib, "OBJ", "*PGM").unwrap();
+        xattr::set(&object, L400_OWNER_ATTR, b"ORIGINAL").unwrap();
+        xattr::set(&object, L400_OWNER_UID_ATTR, b"12345").unwrap();
+        catalog_object(&object, "*PGM", None, Some("updated")).unwrap();
+        assert_eq!(
+            describe_object(&object).unwrap().owner.as_deref(),
+            Some("ORIGINAL")
+        );
+        assert_eq!(
+            read_l400_attr(&object, L400_OWNER_UID_ATTR)
+                .unwrap()
+                .as_deref(),
+            Some("12345")
+        );
     }
 
     #[test]

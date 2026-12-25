@@ -1,9 +1,4 @@
 use crate::ast::*;
-use pest_derive::Parser;
-
-#[derive(Parser)]
-#[grammar = "grammar.pest"]
-pub struct CLParser;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
@@ -97,9 +92,35 @@ impl Frame {
 }
 
 pub fn parse_file(source: &str) -> Result<Program, ParseError> {
-    let source = strip_block_comments(source);
+    parse_located(source).map(|(program, _)| program)
+}
+
+/// Return the physical source line of each flattened command. An inline
+/// command shares its enclosing line. Structural markers have no opcode.
+pub fn parse_located(source: &str) -> Result<(Program, Vec<usize>), ParseError> {
+    if let Some(offset) = source.find('\0') {
+        return Err(
+            ParseError::new("NUL is not representable in CL text source").with_location(
+                source[..offset].bytes().filter(|b| *b == b'\n').count() + 1,
+                1,
+            ),
+        );
+    }
+    let source = l400::cl::strip_comments(source).map_err(|error| {
+        let prefix = &source[..error.offset];
+        let line = prefix.bytes().filter(|ch| *ch == b'\n').count() + 1;
+        let column = prefix
+            .rsplit('\n')
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .count()
+            + 1;
+        ParseError::new(error.message).with_location(line, column)
+    })?;
     let mut frames = vec![Frame::Root(Vec::new())];
     let mut commands = Vec::new();
+    let mut locations = Vec::new();
     let mut parameters = Vec::new();
 
     for (line_index, raw_line) in source.lines().enumerate() {
@@ -173,6 +194,13 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
 
         let command =
             parse_command_line(line).map_err(|error| error.with_location(line_number, 1))?;
+        let in_loop = frames
+            .iter()
+            .any(|frame| matches!(frame, Frame::While { .. }));
+        let nested = validate_inline_commands(&command, in_loop, 0)
+            .map_err(|error| error.with_location(line_number, 1))?;
+        locations.extend(std::iter::repeat_n(line_number, nested.len()));
+        commands.extend(nested);
         if command.name == "IF" {
             let condition =
                 parse_condition(&command).map_err(|error| error.with_location(line_number, 1))?;
@@ -194,17 +222,18 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
                     then_branch: vec![Statement::Command(inline.clone())],
                     else_branch: Vec::new(),
                 });
-                commands.push(inline);
             } else {
                 return Err(ParseError::new("IF requires THEN(DO) or THEN(command)")
                     .with_location(line_number, 1));
             }
             commands.push(command);
+            locations.push(line_number);
             continue;
         }
         if command.name == "DO" {
             frames.push(Frame::Do(Vec::new()));
             commands.push(command);
+            locations.push(line_number);
             continue;
         }
         if command.name == "DOWHILE" || command.name == "DOUNTIL" {
@@ -216,6 +245,7 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
                 until: command.name == "DOUNTIL",
             });
             commands.push(command);
+            locations.push(line_number);
             continue;
         }
 
@@ -233,10 +263,8 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
                 msgid,
                 exec: exec.clone(),
             });
-            if let Some(exec) = exec {
-                commands.push(exec);
-            }
             commands.push(command);
+            locations.push(line_number);
             continue;
         }
 
@@ -256,6 +284,7 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
             .unwrap()
             .push(Statement::Command(command.clone()));
         commands.push(command);
+        locations.push(line_number);
     }
 
     if frames.len() != 1 {
@@ -265,120 +294,209 @@ pub fn parse_file(source: &str) -> Result<Program, ParseError> {
         Frame::Root(statements) => statements,
         _ => unreachable!(),
     };
-    Ok(Program {
-        commands,
-        statements,
-        parameters,
-    })
+    crate::declarations::validate(&commands, &parameters).map_err(|(index, message)| {
+        ParseError::new(message).with_location(locations.get(index).copied().unwrap_or(1), 1)
+    })?;
+    Ok((
+        Program {
+            commands,
+            statements,
+            parameters,
+        },
+        locations,
+    ))
+}
+
+// Flatten every embedded command for the existing type/helper/dependency
+// analyses, while retaining its lexical source line and loop scope.
+fn validate_inline_commands(
+    command: &Command,
+    in_loop: bool,
+    depth: usize,
+) -> Result<Vec<Command>, ParseError> {
+    if depth > 32 {
+        return Err(ParseError::new("inline command exceeds 32 embedded levels"));
+    }
+    validate_loop_scope(command, in_loop)?;
+    if depth != 0
+        && matches!(
+            command.name.as_str(),
+            "DO" | "DOWHILE" | "DOUNTIL" | "ELSE" | "ENDDO" | "PGM" | "ENDPGM" | "MONMSG"
+        )
+    {
+        return Err(ParseError::new(
+            "inline command cannot open/close a block or declare a monitor",
+        ));
+    }
+    let key = match command.name.as_str() {
+        "IF" => {
+            parse_condition(command)?;
+            "THEN"
+        }
+        "MONMSG" => "EXEC",
+        _ => return Ok(Vec::new()),
+    };
+    let Some(value) = named_param(command, key) else {
+        return if key == "EXEC" {
+            Ok(Vec::new())
+        } else {
+            Err(ParseError::new(
+                "IF requires THEN(command) or a top-level THEN(DO)",
+            ))
+        };
+    };
+    if command_uses_do(command, key) {
+        return if depth == 0 && key == "THEN" {
+            Ok(Vec::new())
+        } else {
+            Err(ParseError::new("inline command cannot open a DO block"))
+        };
+    }
+    let child = command_from_value(value)?
+        .ok_or_else(|| ParseError::new("inline command must not be empty"))?;
+    let descendants = validate_inline_commands(&child, in_loop, depth + 1)?;
+    let mut flattened = vec![child];
+    flattened.extend(descendants);
+    Ok(flattened)
+}
+
+fn validate_loop_scope(command: &Command, in_loop: bool) -> Result<(), ParseError> {
+    if matches!(command.name.as_str(), "LEAVE" | "ITERATE") && !in_loop {
+        return Err(ParseError::new(format!(
+            "{} requires a lexically enclosing DOWHILE or DOUNTIL loop",
+            command.name
+        )));
+    }
+    Ok(())
 }
 
 fn parse_command_line(line: &str) -> Result<Command, ParseError> {
-    let (name, rest) =
-        split_first_token(line).ok_or_else(|| ParseError::new("expected CL command name"))?;
-    let mut parameters = Vec::new();
-    let mut rest = rest.trim();
-    while !rest.is_empty() {
-        let (token, remaining) = take_parameter(rest)?;
-        parameters.push(parse_parameter(&token)?);
-        rest = remaining.trim_start();
-    }
-    Ok(Command {
+    let tokens = l400::cl::tokenize(line).map_err(|error| ParseError::new(error.message))?;
+    let (name, args) = tokens
+        .split_first()
+        .ok_or_else(|| ParseError::new("expected CL command name"))?;
+    l400::cl::validate_arguments(args).map_err(|error| ParseError::new(error.message))?;
+    let mut command = Command {
         name: name.to_uppercase(),
-        parameters,
-    })
-}
-
-fn split_first_token(input: &str) -> Option<(&str, &str)> {
-    let input = input.trim_start();
-    let end = input.find(char::is_whitespace).unwrap_or(input.len());
-    Some((&input[..end], &input[end..]))
-}
-
-fn take_parameter(input: &str) -> Result<(String, &str), ParseError> {
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut depth = 0usize;
-    for (index, ch) in input.char_indices() {
-        match ch {
-            '\'' if !in_double => in_single = !in_single,
-            '"' if !in_single => in_double = !in_double,
-            '(' if !in_single && !in_double => depth += 1,
-            ')' if !in_single && !in_double => depth = depth.saturating_sub(1),
-            ch if ch.is_whitespace() && !in_single && !in_double && depth == 0 => {
-                return Ok((input[..index].to_string(), &input[index..]));
-            }
-            _ => {}
-        }
+        parameters: args
+            .iter()
+            .map(|token| {
+                parse_parameter(
+                    token,
+                    ["IF", "DOWHILE", "DOUNTIL"]
+                        .iter()
+                        .any(|control| name.eq_ignore_ascii_case(control)),
+                    name.eq_ignore_ascii_case("DCL") || name.eq_ignore_ascii_case("CHGVAR"),
+                )
+            })
+            .collect::<Result<_, _>>()?,
+    };
+    if command.name == "RETURN" && !command.parameters.is_empty() {
+        return Err(ParseError::new(
+            "RETURN accepts no operands; RTNVAL/value-return ABI is not supported",
+        ));
     }
-    if depth != 0 || in_single || in_double {
-        return Err(ParseError::new("unterminated CL parameter"));
+    if matches!(command.name.as_str(), "LEAVE" | "ITERATE") && !command.parameters.is_empty() {
+        return Err(ParseError::new(format!(
+            "{} accepts no operands; labelled loop transfers are not supported",
+            command.name
+        )));
     }
-    Ok((input.to_string(), ""))
-}
-
-fn parse_parameter(token: &str) -> Result<Parameter, ParseError> {
-    if let Some(open) = token.find('(')
-        && token.ends_with(')')
+    if matches!(command.name.as_str(), "DCL" | "CHGVAR")
+        && !matches!(named_param(&command,"VAR"),Some(Value::Variable(name)) if !name.is_empty())
     {
-        let key = token[..open].trim().to_uppercase();
-        let raw_values = &token[open + 1..token.len() - 1];
-        let values = split_values(raw_values)
-            .into_iter()
-            .map(|value| parse_value_token(&value))
-            .collect::<Vec<_>>();
-        let value = if values.len() == 1 {
+        return Err(ParseError::new(format!(
+            "{} requires VAR(&NAME) with one nonempty variable",
+            command.name
+        )));
+    }
+    crate::declarations::normalize(&mut command).map_err(ParseError::new)?;
+    let control: Option<&[&str]> = match command.name.as_str() {
+        "IF" => Some(&["COND", "THEN"]),
+        "DOWHILE" | "DOUNTIL" => Some(&["COND"]),
+        "DO" | "ENDPGM" | "ELSE" | "ENDDO" => Some(&[]),
+        _ => None,
+    };
+    if let Some(allowed) = control
+        && command
+            .parameters
+            .iter()
+            .any(|p| !matches!(p,Parameter::Named(key,_) if allowed.contains(&key.as_str())))
+    {
+        return Err(ParseError::new(format!(
+            "{} has an unsupported control parameter",
+            command.name
+        )));
+    }
+    Ok(command)
+}
+
+fn parse_parameter(token: &str, control: bool, assignment: bool) -> Result<Parameter, ParseError> {
+    if let Some((key, raw)) =
+        l400::cl::named_argument(token).map_err(|error| ParseError::new(error.message))?
+    {
+        let arithmetic = assignment && ["VALUE", "VAL"].contains(&key.as_str());
+        let values = if control && key.eq_ignore_ascii_case("COND") {
+            crate::conditions::values(&raw).map_err(ParseError::new)?
+        } else if arithmetic {
+            grouped_values(&raw, "VALUE").map_err(ParseError::new)?
+        } else {
+            l400::cl::tokenize(&raw)
+                .map_err(|error| ParseError::new(error.message))?
+                .iter()
+                .map(|value| parse_value_token(value))
+                .collect::<Vec<_>>()
+        };
+        let grouped_arithmetic = arithmetic && matches!(values.first(), Some(Value::List(_)));
+        let value = if values.len() == 1
+            && !(control && key.eq_ignore_ascii_case("COND"))
+            && !grouped_arithmetic
+        {
             values.into_iter().next().unwrap()
         } else {
             Value::List(values)
         };
-        return Ok(Parameter::Named(key, value));
+        Ok(Parameter::Named(key, value))
+    } else {
+        Ok(Parameter::Positional(parse_value_token(token)))
     }
-    Ok(Parameter::Positional(parse_value_token(token)))
 }
 
-fn split_values(input: &str) -> Vec<String> {
-    let mut values = Vec::new();
-    let mut current = String::new();
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut depth = 0usize;
-    for ch in input.chars() {
-        match ch {
-            '\'' if !in_double => {
-                in_single = !in_single;
-                current.push(ch);
-            }
-            '"' if !in_single => {
-                in_double = !in_double;
-                current.push(ch);
-            }
-            '(' if !in_single && !in_double => {
-                depth += 1;
-                current.push(ch);
-            }
-            ')' if !in_single && !in_double => {
-                depth = depth.saturating_sub(1);
-                current.push(ch);
-            }
-            ch if ch.is_whitespace() && !in_single && !in_double && depth == 0 => {
-                if !current.trim().is_empty() {
-                    values.push(current.trim().to_string());
-                    current.clear();
-                }
-            }
-            _ => current.push(ch),
+pub(crate) fn grouped_values(raw: &str, label: &str) -> Result<Vec<Value>, String> {
+    fn nested(
+        raw: &str,
+        label: &str,
+        depth: usize,
+        remaining: &mut usize,
+    ) -> Result<Vec<Value>, String> {
+        if depth > 32 {
+            return Err(format!("{label} exceeds 32 group/unary levels"));
         }
+        l400::cl::tokenize(raw)
+            .map_err(|e| e.message)?
+            .into_iter()
+            .map(|token| {
+                *remaining = remaining
+                    .checked_sub(1)
+                    .ok_or_else(|| format!("{label} exceeds 256 tokens"))?;
+                if let Some(inner) = token.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+                    Ok(Value::List(nested(inner, label, depth + 1, remaining)?))
+                } else {
+                    Ok(parse_value_token(&token))
+                }
+            })
+            .collect()
     }
-    if !current.trim().is_empty() {
-        values.push(current.trim().to_string());
-    }
-    values
+    let mut remaining = 256;
+    nested(raw, label, 0, &mut remaining)
 }
 
-fn parse_value_token(token: &str) -> Value {
+pub(crate) fn parse_value_token(token: &str) -> Value {
     let token = token.trim();
     if token.starts_with('\'') && token.ends_with('\'') && token.len() >= 2 {
-        Value::StringLiteral(token[1..token.len() - 1].to_string())
+        Value::StringLiteral(l400::cl::decode_value(token))
+    } else if token.contains('(') {
+        Value::Identifier(token.to_string())
     } else if token.starts_with('&') {
         Value::Variable(token.trim_start_matches('&').to_uppercase())
     } else if token.starts_with('*') {
@@ -432,17 +550,10 @@ fn value_to_list(value: &Value) -> Vec<Value> {
 }
 
 fn parse_condition(command: &Command) -> Result<Condition, ParseError> {
-    let values = named_param(command, "COND")
-        .map(value_to_list)
-        .ok_or_else(|| ParseError::new("IF requires COND(...)"))?;
-    if values.len() != 3 {
-        return Err(ParseError::new("COND requires: left operator right"));
-    }
-    Ok(Condition {
-        left: values[0].clone(),
-        operator: value_to_plain(&values[1]).to_uppercase(),
-        right: values[2].clone(),
-    })
+    let value = named_param(command, "COND")
+        .ok_or_else(|| ParseError::new(format!("{} requires COND(...)", command.name)))?;
+    crate::conditions::parse(value)
+        .map_err(|message| ParseError::new(format!("{} {message}", command.name)))
 }
 
 fn command_uses_do(command: &Command, key: &str) -> bool {
@@ -451,7 +562,7 @@ fn command_uses_do(command: &Command, key: &str) -> bool {
         .is_some_and(|value| value.eq_ignore_ascii_case("DO"))
 }
 
-fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
+pub fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
     let value = value_to_plain(value);
     if value.eq_ignore_ascii_case("DO") || value.trim().is_empty() {
         Ok(None)
@@ -460,40 +571,216 @@ fn command_from_value(value: &Value) -> Result<Option<Command>, ParseError> {
     }
 }
 
-fn strip_block_comments(source: &str) -> String {
-    let mut result = String::with_capacity(source.len());
-    let chars: Vec<char> = source.chars().collect();
-    let mut index = 0;
-    let mut in_comment = false;
-
-    while index < chars.len() {
-        let current = chars[index];
-        let next = chars.get(index + 1).copied();
-
-        if !in_comment && current == '/' && next == Some('*') {
-            in_comment = true;
-            index += 2;
-            continue;
-        }
-
-        if in_comment && current == '*' && next == Some('/') {
-            in_comment = false;
-            index += 2;
-            continue;
-        }
-
-        if !in_comment {
-            result.push(current);
-        }
-        index += 1;
-    }
-
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn located_commands_preserve_blank_lines_blocks_and_inline_commands() {
+        let source = "PGM\n\nDCL VAR(&N) TYPE(*INT) LEN(4) VALUE(1)\nIF COND(&N *GT 0) THEN(CHGVAR VAR(&N) VALUE(9))\nDOWHILE COND(&N *GT 0)\nCHGVAR VAR(&N) VALUE(&N - 1)\nENDDO\nENDPGM";
+        let (program, lines) = parse_located(source).unwrap();
+        assert_eq!(program, parse_file(source).unwrap());
+        assert_eq!(program.commands.len(), lines.len());
+        assert_eq!(lines, [1, 3, 4, 4, 5, 6, 8]);
+    }
+
+    #[test]
+    fn cl_inline_recursively_validates_hidden_commands_conditions_scope_and_depth() {
+        for command in [
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *BOGUS 2) THEN(RETURN))",
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *EQ 1) THEN(RETURN 0))",
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *EQ 1) THEN(LEAVE))",
+            "MONMSG MSGID(CPF0006) EXEC(IF COND(1 *EQ 1) THEN(ITERATE))",
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *EQ 1) THEN(CHGVAR VAR('bad') VALUE(0)))",
+            "IF COND('x' *EQ 'x') THEN(IF COND(1 *EQ 1) THEN(DO))",
+            "MONMSG MSGID(CPF0006) EXEC(DOWHILE COND(1 *EQ 1))",
+        ] {
+            let error = parse_file(&format!("PGM\n{command}\nENDPGM\n")).unwrap_err();
+            assert_eq!(error.cpf(), "CPF0006");
+            assert_eq!(error.line(), Some(2));
+        }
+        for (depth, accepted) in [(32, true), (33, false)] {
+            let mut command = "SNDPGMMSG MSG('DONE')".to_string();
+            for _ in 0..depth {
+                command = format!("IF COND('x' *EQ 'x') THEN({command})");
+            }
+            let result = parse_file(&format!("PGM\n{command}\nENDPGM\n"));
+            assert_eq!(result.is_ok(), accepted, "depth={depth}: {result:?}");
+        }
+    }
+    #[test]
+    fn cl_loop_rejects_operands_and_outside_scope_with_source_location() {
+        for command in [
+            "LEAVE",
+            "ITERATE",
+            "IF COND(1 *EQ 1) THEN(LEAVE)",
+            "MONMSG MSGID(CPF0006) EXEC(ITERATE)",
+        ] {
+            let error = parse_file(&format!("PGM\n{command}\nENDPGM\n")).unwrap_err();
+            assert_eq!(error.cpf(), "CPF0006");
+            assert_eq!(error.line(), Some(2));
+        }
+        for command in [
+            "LEAVE 0",
+            "ITERATE CMDLBL(LOOP)",
+            "IF COND(1 *EQ 1) THEN(LEAVE EXTRA(1))",
+            "MONMSG MSGID(CPF0006) EXEC(ITERATE 0)",
+        ] {
+            let error = parse_file(&format!(
+                "PGM\nDOWHILE COND(1 *EQ 1)\n{command}\nENDDO\nENDPGM\n"
+            ))
+            .unwrap_err();
+            assert_eq!(error.cpf(), "CPF0006");
+            assert_eq!(error.line(), Some(3));
+        }
+        let error = parse_file("PGM\nDOWHILE COND(1 *EQ 0)\nENDDO\nLEAVE\nENDPGM\n").unwrap_err();
+        assert_eq!(error.line(), Some(4));
+    }
+    #[test]
+    fn cl_return_rejects_operands_and_rtnval_with_source_location() {
+        for command in [
+            "RETURN 1",
+            "RETURN RTNVAL(0)",
+            "RETURN VALUE(&A)",
+            "IF COND(1 *EQ 1) THEN(RETURN 0)",
+            "MONMSG MSGID(CPF0006) EXEC(RETURN RTNVAL(1))",
+        ] {
+            let error = parse_file(&format!("PGM\n{command}\nENDPGM\n")).unwrap_err();
+            assert_eq!(error.cpf(), "CPF0006");
+            assert_eq!(error.line(), Some(2));
+        }
+    }
+    #[test]
+    fn declaration_and_assignment_targets_reject_invalid_forms_with_location() {
+        for command in ["DCL", "CHGVAR"] {
+            for target in ["", "VAR(A)", "VAR('A')", "VAR(&A &B)", "VAR()", "VAR(&)"] {
+                let error =
+                    parse_file(&format!("PGM\n{command} {target} VALUE(1)\nENDPGM\n")).unwrap_err();
+                assert_eq!(
+                    (error.cpf(), error.line(), error.column()),
+                    ("CPF0006", Some(2), Some(1))
+                );
+                assert!(
+                    error
+                        .to_string()
+                        .contains(&format!("{command} requires VAR")),
+                    "{error}"
+                );
+            }
+        }
+        for (source, line) in [
+            ("PGM\nIF COND(1 *EQ 1) THEN(CHGVAR VALUE(1))\nENDPGM\n", 2),
+            (
+                "PGM\nMONMSG MSGID(CPF0006) EXEC(CHGVAR VAR('A') VALUE(1))\nENDPGM\n",
+                2,
+            ),
+            (
+                "PGM\nDOWHILE COND(1 *EQ 1)\nDCL TYPE(*CHAR)\nENDDO\nENDPGM\n",
+                3,
+            ),
+            (
+                "PGM\nDOUNTIL COND(1 *EQ 1)\nCHGVAR VAR() VALUE(1)\nENDDO\nENDPGM\n",
+                3,
+            ),
+        ] {
+            let error = parse_file(source).unwrap_err();
+            assert_eq!((error.cpf(), error.line()), ("CPF0006", Some(line)));
+        }
+    }
+
+    #[test]
+    fn valid_variable_targets_preserve_existing_value_forms() {
+        for source in [
+            "DCL VAR(&A) TYPE(*CHAR)",
+            "DCL TYPE(*DEC) VAR(&A)",
+            "DCL VAR(&A) TYPE(*CHAR) VALUE('')",
+            "CHGVAR VAR(&A) VALUE(1)",
+            "CHGVAR VAR(&A) VAL(&B)",
+            "CHGVAR VAR(&A)",
+        ] {
+            let command = parse_command_line(source).unwrap();
+            assert_eq!(
+                named_param(&command, "VAR"),
+                Some(&Value::Variable("A".into()))
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_and_dynamic_conditions_report_the_actual_source_location() {
+        for command in ["IF", "DOWHILE", "DOUNTIL"] {
+            for operator in ["*BOGUS", "*AND", "!=", "==", "&EQ", "'bogus'"] {
+                let tail = if command == "IF" { " THEN(DO)" } else { "" };
+                let source = format!(
+                    "PGM\nDCL VAR(&EQ) TYPE(*CHAR) VALUE('*NE')\n{command} COND(1 {operator} 1){tail}\nENDDO\nENDPGM\n"
+                );
+                let error = parse_file(&source).unwrap_err();
+                assert_eq!(
+                    (error.cpf(), error.line(), error.column()),
+                    ("CPF0006", Some(3), Some(1))
+                );
+                assert!(error.to_string().contains(command), "{error}");
+                assert!(error.to_string().contains("operator"), "{error}");
+            }
+        }
+        let error = parse_file("PGM\nDOWHILE COND(1 *EQ 1)\nIF COND(1 *UNKNOWN 1) THEN(SNDPGMMSG MSG('bad'))\nENDDO\nENDPGM\n").unwrap_err();
+        assert_eq!(error.line(), Some(3));
+        for command in ["IF", "DOWHILE", "DOUNTIL"] {
+            let error = parse_file(&format!("PGM\n{command}\nENDPGM\n")).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("{command} requires COND")),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn existing_relational_aliases_and_variable_operands_are_preserved() {
+        for operator in [
+            "*EQ", "EQ", "=", "*NE", "NE", "<>", "*GT", "GT", ">", "*LT", "LT", "<", "*GE", "GE",
+            ">=", "*LE", "LE", "<=", "'eq'",
+        ] {
+            let command = parse_command_line(&format!(
+                "IF COND(&A {operator} &B) THEN(SNDPGMMSG MSG('ok'))"
+            ))
+            .unwrap();
+            let condition = parse_condition(&command).unwrap();
+            let Condition::Relational {
+                left,
+                right,
+                operator,
+            } = condition
+            else {
+                panic!("expected comparison")
+            };
+            assert_eq!(left, Value::Variable("A".into()));
+            assert_eq!(right, Value::Variable("B".into()));
+            assert!(RelationalOperator::parse(&operator).is_some());
+        }
+    }
+
+    #[test]
+    fn comments_and_nested_commands_preserve_literal_case() {
+        let program = parse_file(
+            "PGM PARM(&A)\nIF COND(&A *EQ 'x') THEN(SNDPGMMSG MSG('O''Brien /* keep */'))\nENDPGM",
+        )
+        .unwrap();
+        let nested = program
+            .commands
+            .iter()
+            .find(|command| command.name == "SNDPGMMSG")
+            .unwrap();
+        assert_eq!(
+            named_param(nested, "MSG"),
+            Some(&Value::StringLiteral("O'Brien /* keep */".into()))
+        );
+        let error = parse_file("PGM\n/* multiple\nlines */\nCALL PGM(X))").unwrap_err();
+        assert_eq!(error.line(), Some(4));
+        assert!(parse_file("CALL PGM(X) PGM(Y)").is_err());
+        assert!(parse_file("PGM\n/* unfinished").is_err());
+    }
 
     #[test]
     fn parse_file_ignores_block_comments() {

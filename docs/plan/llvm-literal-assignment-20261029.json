@@ -1,0 +1,76 @@
+{
+  "date_utc": "2026-10-29T12:46:42.139785+00:00",
+  "code_commit": "a041a7ad2dd5948cef0c0b0ebe2276556853383b",
+  "base": "5c3e638794daec5c886f1d1c734bd8cd606c3517",
+  "contract": "D07I and preserved C: closed legacy CHAR literal assignment; VALUE/VAL/omitted empty; lexical order;1023 UTF8 bytes",
+  "tdd": {
+    "red_pass": 17,
+    "red_fail": 2,
+    "green_llvm": 19
+  },
+  "current_tests": {
+    "rust": 113,
+    "c_frontend": 94,
+    "llvm": 19,
+    "new_rust": 4,
+    "native_executions": 3,
+    "paired_messages": 20,
+    "unsupported_cli": 28,
+    "compact_native": true,
+    "clippy_all_targets_strict": "PASS",
+    "rustfmt": "PASS",
+    "diff_check": "PASS"
+  },
+  "preserved": {
+    "locks": 13,
+    "dependency_artifacts": 6,
+    "existing_bundles": 14,
+    "c_compiler_sha256": "9abcff982adc8a39a03e2f52db274cc755193f5d5b10466f907f7ec59ac87353",
+    "runtime_archive_sha256": "0e9eaf7b1ad26ccadd9ef3c8a61aa02a83f5c41e803cd47e770155edf060822d",
+    "qualified_llvm_compiler_sha256": "519d62e83bacbeae7cab9c77384cd4c3d6ca63355fdf721f3eaa92dc2eea511a",
+    "guards_unchanged": true,
+    "default_c_unchanged": true,
+    "no_cleanup": true
+  },
+  "resource_sessions": [
+    {
+      "scope": "TDD-suite-CLI-then-stopped-separated-consumer",
+      "state": "CAPACITY_STOP",
+      "initial_available": 5637984256,
+      "minimum_available": 5340475392,
+      "final_available": 5346881536,
+      "sampled_peak_consumption": 297508864,
+      "reserve_preserved": true
+    },
+    {
+      "scope": "Clippy-compact-consumer-format",
+      "state": "CLOSED",
+      "initial_available": 5346861056,
+      "minimum_available": 4903141376,
+      "final_available": 4903141376,
+      "sampled_peak_consumption": 443719680,
+      "reserve_preserved": true
+    }
+  ],
+  "stopped_consumer": {
+    "result": "CAPACITY_STOP, not PASS",
+    "exit": -15,
+    "filesystem": "temporary",
+    "threshold_bytes": 2147483648,
+    "observed_available_after": 2133635072,
+    "no_cleanup": true
+  },
+  "persistent_native_evidence": true,
+  "not_validated": [
+    "global regression",
+    "remote CI",
+    "LLVM23",
+    "runtime mutable storage/inputs/copies/expressions/control",
+    "CPF errors/monitors for overflow",
+    "CALL/modules",
+    "installed runtime/catalog",
+    "Db2 and durable17",
+    "kernel/BPF/VM",
+    "preliminary acceptance"
+  ]
+}

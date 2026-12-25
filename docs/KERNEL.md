@@ -167,3 +167,7 @@ Linux/400 cumple su objetivo inicial cuando una persona puede instalarlo, entrar
 8. aplicar mantenimiento/PTF con precheck y rollback;
 9. hacer backup/restore y verificar integridad;
 10. reiniciar y conservar estado persistente.
+
+## Funcionalidades futuras diferidas
+
+Por instrucción posterior de Andrés del 23/10/2026, Code for IBM i al 100% (R16) y TN5250 real TCP/IP sin winax/SNA/APPC (R17) quedan **fuera del alcance y cierre de la versión actual**. La intención futura se conserva completa, sin promesa de implementación o aceptación presente. [Backlog y trazabilidad](plan/future-client-features.md). Los modelos/terminal actuales conservan sus límites originales; SLS/TIMI y F09 excluido siguen sin autorización.
