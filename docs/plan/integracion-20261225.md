@@ -105,6 +105,65 @@ reducidos se mantienen fuera de estas dos series.
 | Revisión conjunta | `6d6b313f92f966b6f7ac0ec2f50b8a4062e872cacb43aaca49f8568384209337` |
 | Declaración local sin firma | `f6a4efd7d6d48782dd07c6f0c6efff65a78e528c1deb12aba7a43c5c04094a9e` |
 
+## H10 · Diecisiete horas sobre la instalación full anterior
+
+Se ensayó por separado la imagen full de `0073ca52aa5a` con la sonda de
+`a3d7b2be6d9d`. La medición duró 61.200,012 s, después de preparar N03.
+Hubo 3.039 confirmaciones, 1.013 reversiones y 170 trabajos completados.
+Las 204 muestras registraron un solo proceso de servicio, con un máximo
+de 16.896 KiB de memoria residente. Se conservaron los efectos al reiniciar.
+
+| Operación | Muestras | p95 global en ms | Máximo permitido en ms |
+| --- | ---: | ---: | ---: |
+| Eco 80×24 | 340 | 63,35 | 100 |
+| Eco 132×27 | 340 | 75,74 | 100 |
+| Navegación 80×24 | 340 | 53,11 | 100 |
+| Navegación 132×27 | 340 | 56,84 | 100 |
+| Consulta por clave | 306 | 2.877,41 | 1.000 |
+| Listado de salidas | 306 | 3.649,58 | 1.000 |
+
+El p95 de consulta y listado excedió el límite en las rondas 2, 4, 5,
+6, 8 y 11. En las últimas seis, el mayor p95 fue 293,29 ms para la
+consulta y 135,68 ms para el listado. Hubo 95 consultas y 69 listados
+de más de un segundo en el conjunto. La repetición offline con la
+sonda original confirmó el fallo de N04. La duración es insuficiente
+para N05 y esta medición pertenece a una revisión anterior.
+
+<details>
+<summary>Latencia por ronda con diez procesos batch y 20 sesiones</summary>
+
+Cada ronda tiene 18 consultas y 18 listados. Con 18 observaciones,
+el rango superior del percentil 95 corresponde al valor máximo.
+La cifra global se obtiene de las 306 muestras de cada operación.
+
+| Ronda | Consulta p95 en ms | Consultas > 1 s | Listado p95 en ms | Listados > 1 s |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 147,44 | 0 | 76,71 | 0 |
+| 2 | 2942,81 | 16 | 2996,55 | 12 |
+| 3 | 410,08 | 0 | 176,87 | 0 |
+| 4 | 3565,20 | 16 | 4733,92 | 13 |
+| 5 | 3225,11 | 15 | 5828,53 | 12 |
+| 6 | 2785,78 | 16 | 1892,18 | 7 |
+| 7 | 393,32 | 0 | 208,15 | 0 |
+| 8 | 1993,25 | 16 | 3486,22 | 12 |
+| 9 | 117,41 | 0 | 96,79 | 0 |
+| 10 | 163,88 | 0 | 107,89 | 0 |
+| 11 | 2858,20 | 16 | 4829,32 | 13 |
+| 12 | 140,26 | 0 | 104,93 | 0 |
+| 13 | 293,29 | 0 | 135,68 | 0 |
+| 14 | 142,88 | 0 | 85,60 | 0 |
+| 15 | 185,71 | 0 | 100,41 | 0 |
+| 16 | 287,73 | 0 | 130,69 | 0 |
+| 17 | 181,78 | 0 | 132,48 | 0 |
+
+</details>
+
+| Evidencia local de la revisión anterior | SHA-256 |
+| --- | --- |
+| RESULT.json | `3ba34a24b0bd519b751e9bf37443f0e2805a34c4e509965eab9bccecfca9d72a` |
+| Serie por hora y operación | `506c3306fff3368e05f3c9c91fb431963a055ab6234d4d52793cee4efb6dd348` |
+| Índice de la repetición offline | `d421883681dd138855b1fc77fc8c8da6419b0b701ddff6399eb04b00a218152d` |
+
 ## H10 y H11 · Criterios pendientes de este corte
 
 El informe de esta primera serie, obtenido con el revisor de `0aeccf3ae6c8`,
