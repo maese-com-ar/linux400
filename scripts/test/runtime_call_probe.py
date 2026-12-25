@@ -129,7 +129,12 @@ int main(int argc,char **argv) {
     check("nonzero native exit produces an error", "7" in failed["message"])
     check("job remains usable after program error", session.call("SESSION")["session"]["job_id"], before)
     failed = session.call("CALL", "PGM(QGPL/CALLRECUR)", succeeds=False)
-    check("recursive CALL is bounded and propagates diagnostics", "nesting depth" in failed["message"])
+    if "nesting depth" not in failed["message"]:
+        raise AssertionError(f"recursive CALL diagnostic: {failed['message'][-480:]!r}")
+    check("recursive CALL is bounded and propagates diagnostics", "16" in failed["message"])
+    resumed = session.call("CALL", "PGM(QGPL/CALLARG)", "PARM('after depth')")
+    check("recursive failure unwinds the depth of the original job",
+          resumed["session"]["job_id"] == before and "[after depth]" in resumed["message"])
     for args in [("PGM(QGPL/CALLSRC)",), ("PGM(QGPL/MISSING)",), ("PGM(QGPL/CALLARG)", "BAD(X)"), ("PGM(QGPL/CALLARG)", "PARM('" + "x" * 4097 + "')")]:
         session.call("CALL", *args, succeeds=False)
     check("CALL rejects invalid objects and arguments", True)

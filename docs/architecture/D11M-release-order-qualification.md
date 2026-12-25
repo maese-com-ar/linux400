@@ -1,5 +1,8 @@
 # D11M — Matriz nativa release de pedidos, 22/10/2026
 
+El ensayo con PostgreSQL 19, el nuevo protocolo de cortes y las pruebas
+de reapertura se documentan en [D11P](D11P-postgresql19.md).
+
 Base firmada7c50aacc33b59a22902d334459935064f621b3c2 conservada. Negocio exacto
 D11I d143528973012e5032fa7efadff608aa9574fe3c; sin cambios productivos, de ABI,
 manifests/locks, seguridad, credenciales, permisos o servicios del host. D11F

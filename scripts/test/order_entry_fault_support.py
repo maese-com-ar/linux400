@@ -1,9 +1,10 @@
 """Pure reference business oracle and evidence validation; never runs a service."""
 import copy
+import re
 from decimal import Decimal
 from order_close_observations import blocked_workers, concurrent_overlap, require_new_runtime
 
-CONTRACT="order-entry-faults-v2"
+CONTRACT="order-entry-faults-v3"
 OBJECTS="CUSTOMER ARTICLES STOCK STKMOVE ORDHDR ORDLINE ORDMOVE ORDSRC ORDPUT ORDRUN MASPUT MASTRUN RECEIVE ORDEND ENDPUT ENDRUN".split()
 QUERIES={
  "customers":"SELECT cid,name,active,rev FROM ordapp.customer ORDER BY cid",
@@ -104,6 +105,24 @@ def live(job,e,uid):
  expected={'STATE':'Running','PROCESS_OBSERVATION':'CURRENT','DATABASE_CONTEXT':'POSTGRESQL','UID':str(uid),'PID':e['native']}
  if any(job.get(k)!=v for k,v in expected.items()) or not integer(job['NUMBER']):raise ValueError("Not this live owned native job")
 
+def before_event(active,locks,uid):
+ """Bind a transaction-only marker to the exact native worker and SQL job."""
+ if (not isinstance(locks,list) or len(locks)!=1 or not isinstance(locks[0],list)
+     or len(locks[0])!=5 or not all(isinstance(field,str) for field in locks[0])):
+  raise ValueError("Missing or ambiguous private transaction marker")
+ pid,owner,backend,database,role=locks[0]
+ session=active.get('SESSION_ID') or ''
+ if (not re.fullmatch('[0-9a-f]{32}',session) or not re.fullmatch('[1-9][0-9]{0,9}',database)
+     or role!=f'l400_{database}_j_{session}'):
+  raise ValueError("Unexpected transaction marker owner")
+ result=event(f'BEFORE:{pid}:{owner}:{backend}','BEFORE',uid)
+ live(active,result,uid)
+ return result
+
+def same_worker(original,observed):
+ if any(original[k]!=observed[k] for k in ('NUMBER','UID','SESSION_ID','COMMAND','DATABASE_CONTEXT','JOBQ')):
+  raise ValueError("Worker context or identity changed")
+
 def race_effect(r,uid):
  jobs=r['overlap'];events=r['events']
  if not concurrent_overlap(jobs,uid) or len(events)!=2:raise ValueError("Distinct simultaneous jobs missing")
@@ -114,7 +133,7 @@ def race_effect(r,uid):
   live(job,by_pid[job['PID']],uid)
  if not blocked_workers(r['blocked'],[e['backend'] for e in events],r['blocker']):raise ValueError("Actual backends not blocked by owned lock")
  if r.get('numbers')!=[j['NUMBER'] for j in jobs] or r['numbers']!=[j['NUMBER'] for j in r['terminal']]:raise ValueError("Terminal jobs are not the observed workers")
- if any(j['UID']!=str(uid) or j['DATABASE_CONTEXT']!='POSTGRESQL' for j in r['terminal']):raise ValueError("Terminal identity/context changed")
+ for job,terminal in zip(jobs,r['terminal'],strict=True):same_worker(job,terminal)
  winners=[i for i,j in enumerate(r['terminal']) if j['STATE']=='Completed' and j['RESULT']=='Exit(0)']
  if len(winners)!=(2 if r['both_complete'] else 1):raise ValueError("Unexpected winners/uncertain results")
  if r['both_complete']!=(r['label'] in {'cancel-twice','close-twice'}):raise ValueError('Wrong winner count contract')
@@ -132,9 +151,15 @@ def cut_effect(r,uid):
  live(r['control_identity'],r['event'],uid)
  if r['event']['stage']!=r['phase'] or not r['control_acknowledged']:raise ValueError('Missing exact boundary/control acknowledgement')
  if r['terminal']['NUMBER']!=r['active']['NUMBER'] or r['terminal']['STATE']!='Ended' or r['terminal']['RESULT']!='Signal(9)':raise ValueError("Owned immediate termination unproved")
- if any(r['terminal'][k]!=r['active'][k] for k in ['UID','SESSION_ID','COMMAND','DATABASE_CONTEXT','JOBQ']):raise ValueError("Cut durable identity/context changed")
+ if r['active']['NUMBER']!=r['number']:raise ValueError("Wrong cut worker number")
+ same_worker(r['active'],r['control_identity'])
+ same_worker(r['active'],r['terminal'])
  if marker(r['op']) in r['log']:raise ValueError("Application already acknowledged")
  if r['phase']=='BEFORE':
+  if before_event(r['active'],r.get('before_lock'),uid)!=r['event']:
+   raise ValueError('Transaction marker and observed event disagree')
+  if r.get('before_lock_after')!=[]:
+   raise ValueError('Private transaction marker not released')
   expected=r['before']
   if r['xid_at_gate']<1:raise ValueError("Live write transaction unobserved")
  elif r['phase']=='AFTER':

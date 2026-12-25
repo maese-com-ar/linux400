@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise actual Linux/400 sessions against disposable PostgreSQL over Unix sockets."""
 import argparse
+from contextlib import closing
 import json
 import os
 import shlex
@@ -74,6 +75,26 @@ class Session:
     def write(self, file, values, *arguments, succeeds=True):
         literal = json.dumps(values).replace("'", "''")
         return self.call("WRTPFM", f"FILE({file})", f"VALUES('{literal}')", *arguments, succeeds=succeeds)
+
+
+def prepare_workers(runtime_socket, caller, subsystem, queue):
+    """Create two slots in a private queue without reusing a job bound to SQL."""
+    from order_report_probe import records
+
+    with closing(Session(runtime_socket)) as operator:
+        if operator.info["uid"] != caller.info["uid"] or operator.info["job_id"] == caller.info["job_id"]:
+            raise ValueError("Expected an independent operator job for the same UID")
+        sbs, jobq = f"SBS(QSYS/{subsystem})", f"JOBQ(QSYS/{queue})"
+        (subsystem_row,) = records(operator, "L400CRTSBSD", sbs)
+        (queue_row,) = records(operator, "L400CRTJOBQ", jobq)
+        sid, qid = subsystem_row["OBJECT_ID"], queue_row["OBJECT_ID"]
+        if not sid or not qid or sid == qid:
+            raise ValueError("Missing or ambiguous private batch identities")
+        operator.call("L400ADDSBSD", sbs, f"OBJID({sid})", "MAXACT(2)")
+        operator.call("L400ADDJOBQE", jobq, f"OBJID({qid})", sbs, f"SBSID({sid})", "MAXACT(2)")
+        operator.call("STRSBS", f"SBS({subsystem})")
+        operator.call("RLSJOBQ", f"JOBQ({queue})")
+        return sid, qid
 
 
 def main():
@@ -539,12 +560,7 @@ def main():
                 application["install"] = json.loads(install.stdout)
                 check("order-close sources compile and activate against configured fixture PostgreSQL", application["install"]["status"] == "INSTALLED" and application["install"]["database"])
                 if args.order_close_concurrency:
-                    sid = first.call("L400CRTSBSD", "SBS(QSYS/ORDTESTSBS)", structured=True)["tables"][0]["rows"][0][2]
-                    qid = first.call("L400CRTJOBQ", "JOBQ(QSYS/ORDTESTQ)", structured=True)["tables"][0]["rows"][0][2]
-                    first.call("L400ADDSBSD", "SBS(QSYS/ORDTESTSBS)", f"OBJID({sid})", "MAXACT(2)")
-                    first.call("L400ADDJOBQE", "JOBQ(QSYS/ORDTESTQ)", f"OBJID({qid})", "SBS(QSYS/ORDTESTSBS)", f"SBSID({sid})", "MAXACT(2)")
-                    first.call("STRSBS", "SBS(ORDTESTSBS)")
-                    first.call("RLSJOBQ", "JOBQ(ORDTESTQ)")
+                    sid, qid = prepare_workers(runtime_socket, first, "ORDTESTSBS", "ORDTESTQ")
                     application["private_batch_objects"] = {"subsystem": "ORDTESTSBS", "subsystem_id": sid, "jobq": "ORDTESTQ", "jobq_id": qid, "max_active": 2, "bootstrap_limits_changed": False}
                 initial_application_evidence = args.evidence.with_name(args.evidence.stem + "-order-close-initial.json")
                 def order_close_phase(label, previous=None):
@@ -626,12 +642,7 @@ def main():
                     entry_fault_manifest = args.evidence.with_name(args.evidence.stem + "-order-entry-candidate.json")
                     with entry_fault_manifest.open("x") as manifest:
                         json.dump({"commit": args.order_entry_candidate, "files": artifact_hashes}, manifest, indent=2)
-                    sid = first.call("L400CRTSBSD", "SBS(QSYS/OAPROBES)", structured=True)["tables"][0]["rows"][0][2]
-                    qid = first.call("L400CRTJOBQ", "JOBQ(QSYS/OAPROBEQ)", structured=True)["tables"][0]["rows"][0][2]
-                    first.call("L400ADDSBSD", "SBS(QSYS/OAPROBES)", f"OBJID({sid})", "MAXACT(2)")
-                    first.call("L400ADDJOBQE", "JOBQ(QSYS/OAPROBEQ)", f"OBJID({qid})", "SBS(QSYS/OAPROBES)", f"SBSID({sid})", "MAXACT(2)")
-                    first.call("STRSBS", "SBS(OAPROBES)")
-                    first.call("RLSJOBQ", "JOBQ(OAPROBEQ)")
+                    sid, qid = prepare_workers(runtime_socket, first, "OAPROBES", "OAPROBEQ")
                     entry["faults"] = {"phases": [], "candidate_manifest": str(entry_fault_manifest),
                                        "private_batch_objects": {"sbs": sid, "jobq": qid, "max_active": 2},
                                        "scope": "New logical batch objects in this disposable root; host services and execution limits unchanged"}
@@ -653,7 +664,7 @@ def main():
                         if result.returncode:
                             raise AssertionError(f"order-entry faults {label} failed; inspect {target}, no retry")
                         report = json.loads(target.read_text())
-                        check("order-entry faults " + label + " candidate evidence", report["result"] == "PASS" and report["contract"] == "order-entry-faults-v2")
+                        check("order-entry faults " + label + " candidate evidence", report["result"] == "PASS" and report["contract"] == "order-entry-faults-v3")
                         last_fault_evidence = target
                     for observer in (first, second):
                         observer.call("STRCMTCTL")

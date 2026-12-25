@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""The actual service rejects source publication after SQL resource binding."""
+"""Separate source publication and worker setup from the retained SQL job."""
 import unittest
+from unittest.mock import Mock, patch
+
+from test_runtime_database import prepare_workers
 
 from runtime_g06_cl_probe import exercise, prepare_cl
 
@@ -36,6 +39,36 @@ class FreshJob:
 
 
 class PhaseTests(unittest.TestCase):
+    def test_order_workers_are_configured_in_a_fresh_job_for_the_same_uid(self):
+        caller = Mock(info=dict(uid=10, job_id="business"))
+        with patch("test_runtime_database.Session") as connect:
+            operator = connect.return_value
+            operator.info = dict(uid=10, job_id="ops")
+            operator.call.side_effect = [
+                {"tables": [{"columns": ["OBJECT_ID"], "rows": [[identity]]}]}
+                for identity in ("S1", "Q2")
+            ] + [{}] * 4
+            self.assertEqual(prepare_workers("socket", caller, "TESTS", "TESTQ"), ("S1", "Q2"))
+            self.assertEqual([call.args for call in operator.call.call_args_list], [
+                ("L400CRTSBSD", "SBS(QSYS/TESTS)"), ("L400CRTJOBQ", "JOBQ(QSYS/TESTQ)"),
+                ("L400ADDSBSD", "SBS(QSYS/TESTS)", "OBJID(S1)", "MAXACT(2)"),
+                ("L400ADDJOBQE", "JOBQ(QSYS/TESTQ)", "OBJID(Q2)", "SBS(QSYS/TESTS)",
+                 "SBSID(S1)", "MAXACT(2)"),
+                ("STRSBS", "SBS(TESTS)"), ("RLSJOBQ", "JOBQ(TESTQ)")])
+            operator.close.assert_called_once()
+            caller.call.assert_not_called()
+
+    def test_worker_setup_rejects_caller_reuse_or_wrong_identity_before_creation(self):
+        caller = Mock(info=dict(uid=10, job_id="sql"))
+        for info in (caller.info, dict(uid=11, job_id="other")):
+            with patch("test_runtime_database.Session") as connect:
+                operator = connect.return_value
+                operator.info = info
+                with self.assertRaises(ValueError):
+                    prepare_workers("socket", caller, "TESTS", "TESTQ")
+                operator.call.assert_not_called()
+                operator.close.assert_called_once()
+
     def test_integrated_preflight_requests_explicit_job_context(self):
         first = FreshJob('one')
         original = first.call

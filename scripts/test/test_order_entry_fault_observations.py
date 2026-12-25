@@ -9,7 +9,7 @@ from order_entry_fault_sources import instrument
 def worker(number,pid,state='Running',result=None):
  return {'NUMBER':str(number),'PID':str(pid),'UID':'1000','STATE':state,'RESULT':result,
          'PROCESS_OBSERVATION':'CURRENT','DATABASE_CONTEXT':'POSTGRESQL',
-         'SESSION_ID':'s'+str(number),'COMMAND':'CALL fixed-fixture','JOBQ':'OWNQ'}
+         'SESSION_ID':f'{number:032x}','COMMAND':'CALL fixed-fixture','JOBQ':'OWNQ'}
 
 def proof():
  state={k:[] for k in QUERIES};state['ids']={n:'fake-'+n for n in OBJECTS}
@@ -47,6 +47,8 @@ def proof():
       'terminal':{**active,'STATE':'Ended','RESULT':'Signal(9)'},'log':'owned test termination',
       'control_identity':copy.deepcopy(active),'control_acknowledged':True,
       'xid_at_gate':1 if phase=='BEFORE' else 0,'xid_after':0,'result':'PASS'}
+   if phase=='BEFORE':
+    r.update(before_lock=[[str(n+500),'1000',str(n+700),'1','l400_1_j_'+active['SESSION_ID']]],before_lock_after=[])
    state=state if phase=='BEFORE' else apply(state,operation)
    r.update(after=state);p['cuts'].append(r);p['steps'].append({'kind':'cut','index':index})
    p['jobs'].append(durable(r['terminal']));p['job_logs'][str(n)]=r['log']
@@ -60,6 +62,25 @@ class FaultEvidence(unittest.TestCase):
  def verify(self,peer=None):
   reopened(self.p,peer or {'pid':101,'uid':1000,'gid':1000},self.p['snapshot'],self.p['jobs'],self.p['job_logs'])
  def test_complete_synthetic_coverage_validates_offline(self):self.verify()
+ def test_replaced_job_or_control_session_cannot_be_accepted(self):
+  for job in (self.p['cuts'][0]['control_identity'], self.p['races'][0]['terminal'][0]):
+   original=job['SESSION_ID']
+   job['SESSION_ID']='a'*32
+   with self.assertRaises(ValueError):self.verify()
+   job['SESSION_ID']=original
+ def test_foreign_or_missing_before_marker_cannot_pass_reopen(self):
+  r=self.p['cuts'][0]
+  baseline=copy.deepcopy(r['before_lock'])
+  for index in range(5):
+   r['before_lock']=copy.deepcopy(baseline)
+   r['before_lock'][0][index]='9099'
+   with self.assertRaises(ValueError):self.verify()
+  for wrong in [[],None,baseline*2]:
+   r['before_lock']=wrong
+   with self.assertRaises(ValueError):self.verify()
+  r['before_lock']=baseline
+  r['before_lock_after']=baseline
+  with self.assertRaises(ValueError):self.verify()
  def test_same_process_reconnection_cannot_be_a_reopen(self):
   with self.assertRaises(ValueError):self.verify(self.p['runtime_peer'])
  def test_repeated_newer_process_cannot_count_as_another_reopen(self):
@@ -198,6 +219,10 @@ class FaultEvidence(unittest.TestCase):
     self.assertTrue(result.startswith('#define l400_command_buffer probe_command\n'+source))
     self.assertLess(len(result.encode()),30001)
     self.assertIn('RCVDTAQ DTAQ(ORDPROBE/GO) WAIT(10)',result)
+    self.assertNotIn('probe_gate("BEFORE")',result)
+    self.assertIn('pg_try_advisory_xact_lock',result)
+    self.assertEqual(result.count('sleep(10)'),2)
+    self.assertLess(result.index('if(!strcmp(stage,"AFTER"))'),result.index('RCVDTAQ DTAQ(ORDPROBE/GO)'))
  def test_terminal_replay_does_not_add_inventory_movements(self):
   state=copy.deepcopy(self.p['snapshot'])
   for r in self.p['cuts']:

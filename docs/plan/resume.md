@@ -1,3 +1,28 @@
+## 2026-12-25 UTC · Pedidos y cierres con PostgreSQL 19
+
+El [ensayo D11P](../architecture/D11P-postgresql19.md) probó dos
+trabajadores activos, el conflicto de cierre, 11 carreras de pedidos,
+18 cortes y tres reaperturas. En la repetición se cotejaron los
+40 trabajos tras cada reinicio. Se conservó el rechazo del primer ensayo
+por una espera interrumpida dentro del servicio. El nuevo protocolo
+identifica la transacción en curso y verifica la muerte del proceso
+nativo. La prueba de recursión CL comprueba también que el trabajo puede
+seguir ejecutando programas después de alcanzar el límite.
+
+La integración local sobre `e37bd871` completó las 13 etapas.
+Los diez informes contienen 357 controles. El manifiesto de informes
+tiene SHA-256
+`acd018131a4b148cb0279b23458afce3bc94e512533880c91b2da33f1c82ee96`.
+El escenario conjunto de autoridades, catálogo, diario y DDS en
+PostgreSQL pasó 299 controles sin bloqueos. SHA-256 del informe
+`18c598ae06baafe7d515f04ac80698547b117e26ccdb4f8c062aba36c35b1c6a`.
+Pasaron 725 pruebas en Python 3.14.8 y otras tantas en 3.15.3.
+
+En la integración de compiladores pasaron las primeras dos fases y
+falló la tercera al esperar la eliminación de QTEMP. El servicio registra
+un cierre correcto y conserva el directorio. Pendiente ajustar el control
+de aislamiento según el contrato vigente y repetir la integración.
+
 ## 2026-12-25 UTC · Lectura de áreas durante una transacción
 
 `DSPDTAARA` y `RTVDTAARA` pueden consultar el valor confirmado de un

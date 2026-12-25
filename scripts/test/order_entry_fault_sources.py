@@ -17,7 +17,17 @@ static uint32_t probe_real(const char *s){
 static uint32_t probe_gate(const char *stage) {
  char text[192];unsigned char token[8];uint32_t n=0;
  int size=snprintf(text,sizeof text,"SNDDTAQ DTAQ(ORDPROBE/READY) MSG('%s:%lu:%lu:%s')",stage,(unsigned long)getpid(),(unsigned long)getuid(),probe_backend);
- if(size<0||(unsigned)size>=sizeof text||probe_real(text)||probe_real("RCVDTAQ DTAQ(ORDPROBE/GO) WAIT(10)")||
+ if(size<0||(unsigned)size>=sizeof text||probe_real(text)) {
+  l400_set_status_cpf("CPF9898");return 9898;
+ }
+ if(!strcmp(stage,"AFTER")) {
+  /* End the native worker after the COMMIT response, outside an RPC.
+     A lost controller cannot mistakenly let the business routine acknowledge. */
+  sleep(10);
+  fprintf(stderr,"PROBE_AFTER_ABORT PID(%lu)\n",(unsigned long)getpid());
+  l400_set_status_cpf("CPF9898");return 9898;
+ }
+ if(probe_real("RCVDTAQ DTAQ(ORDPROBE/GO) WAIT(10)")||
     l400_result_message(token,sizeof token,&n)||n!=1||token[0]!='G') {
   fprintf(stderr,"PROBE_GATE_NO_TOKEN STAGE(%s) PID(%lu)\n",stage,(unsigned long)getpid());
   l400_set_status_cpf("CPF9898");return 9898;
@@ -35,7 +45,17 @@ uint32_t probe_command(const unsigned char *text,uint32_t length) {
   if(!strcmp("@PHASE@","BEGIN")){uint32_t code=probe_gate("BEGIN");if(code)return code;}
  }
  if(length==6&&!memcmp(text,"COMMIT",6)&&!strcmp("@PHASE@","BEFORE")) {
-  uint32_t code=probe_gate("BEFORE");if(code)return code;
+  /* A job with pending SQL must not publish or consume a data queue entry.
+     The private marker is owned by this exact backend until transaction end. */
+  char cmd[256],held[4];uint32_t n=0;
+  int size=snprintf(cmd,sizeof cmd,
+   "RUNSQL SQL('SELECT (CASE WHEN pg_backend_pid()=%s THEN pg_try_advisory_xact_lock(%lu,%lu) ELSE false END)::int::text')",
+   probe_backend,(unsigned long)getpid(),(unsigned long)getuid());
+  if(size>0&&(unsigned)size<sizeof cmd&&!probe_real(cmd)&&
+     !l400_result_cstring(0,0,0,(unsigned char*)held,sizeof held,&n)&&n==1&&held[0]=='1')sleep(10);
+  /* On timeout, refusal or a changed backend, never forward the COMMIT. */
+  fprintf(stderr,"PROBE_BEFORE_ABORT PID(%lu)\n",(unsigned long)getpid());
+  l400_set_status_cpf("CPF9898");return 9898;
  }
  uint32_t code=l400_command_buffer(text,length);
  if(!code&&length==6&&!memcmp(text,"COMMIT",6)&&!strcmp("@PHASE@","AFTER"))return probe_gate("AFTER");

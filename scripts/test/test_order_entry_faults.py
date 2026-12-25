@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PREPARED ONLY. Explicit isolated-runtime races/worker cuts, or read-only reopen.
+"""Isolated runtime races and native process cuts, or read-only reopen.
 Never starts services or changes limits. Initial run creates NEW ORDPROBE and J*
 fixtures in a previously installed ORDAPP. Failed attempts are never retried.
 """
@@ -7,7 +7,7 @@ import argparse, hashlib, json, re, time
 from pathlib import Path
 from test_runtime_database import Session
 from order_close_observations import blocked_workers, concurrent_overlap, runtime_peer
-from order_entry_fault_support import CONTRACT, OBJECTS, QUERIES, apply, params, marker, event, live, race_effect, cut_effect, durable, reopened, race_plan, cut_plan, observe_startup
+from order_entry_fault_support import CONTRACT, OBJECTS, QUERIES, apply, params, marker, event, live, before_event, same_worker, race_effect, cut_effect, durable, reopened, race_plan, cut_plan, observe_startup
 from order_entry_fault_sources import instrument, source_manifest, artifacts
 
 END_STATES={'Completed','Failed','Ended','Interrupted','Cancelled'}
@@ -88,6 +88,21 @@ def main():
    return number
   def queue_event(stage):
    return event(call('RCVDTAQ','DTAQ(ORDPROBE/READY)')['message'],stage,uid)
+  def before_locks(pid):
+   if not isinstance(pid,str) or not re.fullmatch('[1-9][0-9]{0,9}',pid):
+    raise ValueError('Invalid native worker PID')
+   return rows("SELECT l.classid::text,l.objid::text,l.pid::text,l.database::text,a.usename "
+               "FROM pg_locks l JOIN pg_stat_activity a ON l.pid=a.pid AND a.datid=l.database "
+               "WHERE l.locktype='advisory' AND l.objsubid=2 AND l.mode='ExclusiveLock' AND l.granted "
+               "AND a.datname=current_database() "
+               f"AND l.classid={pid}::oid AND l.objid={uid}::oid")
+  def before_ready(number):
+   active=job(number)
+   if active['STATE'] in END_STATES:raise ValueError('Worker ended before the transaction marker')
+   if active['STATE']!='Running' or active['PROCESS_OBSERVATION']!='CURRENT':return None
+   locks=before_locks(active['PID'])
+   if not locks:return None
+   return active,locks,before_event(active,locks,uid)
   def xid(backend):
    return int(rows("SELECT count(*)::text FROM pg_locks WHERE pid="+backend+" AND locktype='transactionid' AND mode='ExclusiveLock' AND granted")[0][0])
   try:
@@ -199,15 +214,20 @@ def main():
      for label,operation in cut_plan(snapshot(),phase).items():
       record={'label':label,'phase':phase,'op':operation,'before':snapshot()};report['cuts'].append(record)
       number=submit(operation,phase);record['number']=number
-      wait(lambda:count('READY')==1,'known COMMIT boundary',8)
-      gate_observed=time.monotonic()
-      record['event']=queue_event(phase);record['active']=job(number)
+      if phase=='BEFORE':
+       record['active'],record['before_lock'],record['event']=wait(lambda:before_ready(number),'known BEFORE transaction marker',8)
+       gate_observed=time.monotonic()
+      else:
+       wait(lambda:count('READY')==1,'known AFTER boundary',8)
+       gate_observed=time.monotonic()
+       record['event']=queue_event(phase);record['active']=job(number)
       live(record['active'],record['event'],uid)
       record['xid_at_gate']=xid(record['event']['backend'])
       # Only this just-observed, authenticated, submitted worker may be ended.
       # No host signal, service restart, foreign PID or stale job lookup.
       record['control_identity']=job(number)
       live(record['control_identity'],record['event'],uid)
+      same_worker(record['active'],record['control_identity'])
       record['control_acknowledged']=False
       call('ENDJOB',f'JOB({number})','OPTION(*IMMED)')
       record['control_acknowledged']=True
@@ -215,6 +235,7 @@ def main():
       checkpoint()
       jobs,logs=terminal([number]);record['terminal']=jobs[0];record['log']=logs[number]
       record['xid_after']=xid(record['event']['backend']);record['after']=snapshot()
+      if phase=='BEFORE':record['before_lock_after']=before_locks(record['event']['native'])
       cut_effect(record,uid);record['result']='PASS'
       report['steps'].append({'kind':'cut','index':len(report['cuts'])-1})
       check('cut leaves both owned gate queues empty',count('READY')==0 and count('GO')==0)
