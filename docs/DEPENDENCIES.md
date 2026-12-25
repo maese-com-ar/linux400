@@ -1,3 +1,15 @@
+## 2026-12-25 UTC · Informe para el operador
+
+La consulta de las 03:37 UTC agotó el tiempo de conexión TLS a los
+registros de [mtools](https://ftp.gnu.org/gnu/mtools/) y
+[xorriso](https://ftp.gnu.org/gnu/xorriso/). El cotejo completo de
+las 03:40 UTC, con exactamente las mismas entradas, confirmó mtools
+4.0.50, xorriso 1.5.8, las otras nueve herramientas de construcción
+y entrega, los cinco insumos de Alpine y Rust 1.101.0. Se verificaron
+30 crates directos y trece locks sin cambios ni restricciones
+informadas por Cargo. La preparación de notas usa la biblioteca estándar
+de Python. El verificador transportable conserva sus dependencias.
+
 ## 2026-12-25 UTC · Pruebas de compilación e inspección de servicios
 
 A las 03:13 UTC pasaron los controles de Rust estable 1.101.0, las 30

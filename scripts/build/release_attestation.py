@@ -112,12 +112,23 @@ def check_profile(root, profile, candidate, manifest_hash, pending):
             data["rpg_manifest_sha256"], data["sdk_manifest_sha256"], alpine["image"], alpine["indexes_sha256"])
 
 
+def checked_notes(path, review_sha256):
+    notes = read(path)
+    text = notes.decode("utf-8")
+    require(text.strip() and "\0" not in text, "Empty or invalid release notes")
+    # Handwritten notes remain supported. A draft that names a review must
+    # match the actual JSON, including the current pending controls.
+    pins = [line.strip() for line in text.splitlines() if "L400-REVIEW-SHA256" in line]
+    require(not pins or pins == [f"`L400-REVIEW-SHA256 {review_sha256}`"],
+            "Operator notes name a different or ambiguous candidate review")
+    return notes
+
+
 def statement(root, candidate, manifests, pending, review_sha256):
     validate_identity(candidate, manifests, pending, review_sha256)
     inputs = [check_profile(root, profile, candidate, manifests[profile], pending) for profile in PROFILES]
     require(inputs[0] == inputs[1], "Inconsistent source, runtime, SDK or build inputs")
-    notes = read(root / NOTES)
-    require(notes.decode("utf-8").strip() and b"\0" not in notes, "Empty or invalid release notes")
+    notes = checked_notes(root / NOTES, review_sha256)
     handover = inspect_manuals(root / HANDOVER, candidate["source_commit"])
     data = dict(candidate=candidate, manifest_sha256=manifests, manuals_sha256=handover,
                 notes_sha256=hashlib.sha256(notes).hexdigest(), review_sha256=review_sha256,
@@ -139,6 +150,7 @@ def prepare(args):
     manifests = {p: review["profiles"][p]["components"]["archive_manifest_sha256"] for p in PROFILES}
     review_hash = hashlib.sha256(report).hexdigest()
     validate_identity(candidate, manifests, review["pending"], review_hash)
+    notes = checked_notes(args.notes, review_hash)
     root = args.directory
     root.mkdir(mode=0o700)  # Never merge, even on a retry. RELEASE appears last.
     for profile in PROFILES:
@@ -153,7 +165,7 @@ def prepare(args):
             with signing.regular_input(source / "artifacts" / name, 32 * 1024**3) as stream:
                 with (target / "artifacts" / name).open("xb") as output:
                     shutil.copyfileobj(stream, output, 1024 * 1024)
-    (root / NOTES).write_bytes(read(args.notes))
+    (root / NOTES).write_bytes(notes)
     manuals(root, candidate["source_commit"])
     message = statement(root, candidate, manifests, review["pending"], review_hash)
     signing.publish(root / STATEMENT, message)

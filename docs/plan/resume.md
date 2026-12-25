@@ -1,3 +1,17 @@
+## 2026-12-25 UTC · Datos técnicos para la entrega
+
+`candidate_review.py` puede generar el [informe y las notas](gates/README.md)
+para el mismo par de medios. Conserva los controles pendientes y los
+resultados por perfil. Excluye rutas, registros, participantes e
+identidades internas. La comprobación de [entrega](../ENTREGA.md)
+rechaza una referencia a otro informe o dos referencias, incluso si
+los dos medios siguen siendo los mismos.
+
+Pasaron 308 pruebas Python, el formato y el control de comandos. El ensayo
+de entrega usa archivos sintéticos y claves descartables. Las licencias,
+la jornada independiente y la autorización pública de los artefactos
+reales siguen abiertas.
+
 ## 2026-12-25 UTC · Fuentes y programas de servicio
 
 El [ensayo de herramientas](../../scripts/README.md) genera sus propios

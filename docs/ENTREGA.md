@@ -15,9 +15,15 @@ registran por separado.
    indica datos inválidos. Para una entrega pública se necesitan una
    revisión sin pendientes y las aprobaciones correspondientes a esos
    mismos artefactos.
-2. Completar una copia de la [guía del operador](plan/gates/entrega-operador.md)
-   como `$NOTES`, con los datos de la versión, las limitaciones y las
-   instrucciones vigentes. Revisar las licencias y avisos de cada componente.
+2. Generar con `candidate_review.py --operator-notes "$NOTES"` la
+   [guía del operador](plan/gates/entrega-operador.md) junto con el
+   informe de esos mismos medios. Verificar que la huella del informe
+   coincide con la de `$REVIEW`. Completar la guía con los datos de la
+   versión, las limitaciones y las instrucciones vigentes. Mantener la
+   línea `L400-REVIEW-SHA256` del borrador. El preparador y el verificador
+   rechazan una referencia duplicada o que corresponda a otra revisión.
+   Si cambia el informe, volver a generar las notas y revisar las decisiones.
+   Revisar las licencias y avisos de cada componente.
    Adjuntar los textos y referencias aprobados en ese documento. Dejar
    fuera secretos, registros de participantes, ubicaciones internas e
    identidades de las máquinas de prueba.

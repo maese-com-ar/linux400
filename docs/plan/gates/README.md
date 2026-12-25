@@ -55,8 +55,17 @@ set -- --full "$FULL" --degraded "$DEGRADED" \
   --upgrade-degraded "$UP_DEGRADED" "$OLD_DEGRADED" "$SHA_DEGRADED" "$COMMIT_DEGRADED" \
   --capacity-full "$CAP_FULL" --capacity-degraded "$CAP_DEGRADED" \
   --reference-full "$DR_FULL" --reference-degraded "$DR_DEGRADED"
-python3 -B scripts/test/candidate_review.py "$@" --template jornada.json
+python3 -B scripts/test/candidate_review.py "$@" --template jornada.json \
+  --operator-notes notas-borrador.md --report revision.json
 ```
+
+El argumento opcional `--operator-notes` crea una copia de la guía del
+operador para revisión. Incluye las huellas de los dos medios y del JSON
+exacto de salida, los resultados técnicos disponibles y la lista de
+pendientes. Preserva las decisiones que le corresponden al responsable.
+Guardar el informe sin reformatear. Usar un directorio privado y nombres
+nuevos para los tres archivos. `--report` guarda el JSON sin sobrescribir una
+revisión anterior. Si se omite, se imprime en la salida estándar.
 
 Si todavía no terminó la jornada de carga, para cada perfil se puede
 sustituir `--capacity-full "$CAP_FULL"` por
@@ -91,7 +100,8 @@ antes de incorporarlo. El índice sólo lee los nombres previstos.
 python3 -B scripts/test/workday_review.py --form jornada.json \
   --files "$FILES" --output jornada-con-huellas.json
 python3 -B scripts/test/candidate_review.py "$@" \
-  --workday jornada-con-huellas.json --workday-files "$FILES"
+  --workday jornada-con-huellas.json --workday-files "$FILES" \
+  --operator-notes notas-jornada.md --report revision-jornada.json
 ```
 
 El primer comando sólo completa las huellas inicialmente nulas y conserva el

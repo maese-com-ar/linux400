@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cross-check local RCs, load, disaster recovery and independent workday evidence."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -233,15 +234,33 @@ def main():
                           help="Full dataset for N03/N04 and 0..86399 seconds of load. Leaves N05 pending.")
         parser.add_argument(f"--reference-{profile}", type=Path, help="10 GiB disaster recovery evidence")
     parser.add_argument("--workday-files", type=Path, help="Check all 32 de-identified profile-task files offline")
+    parser.add_argument("--report", type=Path, help="Write the JSON report to a new file instead of stdout")
+    parser.add_argument("--operator-notes", type=Path,
+                        help="Write a private operator draft for this exact pair of media")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--workday", type=Path, help="Inspect an independent F12 record")
     group.add_argument("--template", type=Path, help="Create an empty F12 form specific to these media")
     os.umask(0o077)
     try:
-        result = review(parser.parse_args())
+        args = parser.parse_args()
+        destinations = [p for p in (args.report, args.operator_notes, args.template) if p is not None]
+        if (any(os.path.lexists(p) or not p.parent.is_dir() for p in destinations)
+                or len({p.resolve() for p in destinations}) != len(destinations)):
+            raise ValueError("Choose distinct new files in existing directories")
+        result = review(args)
+        report = (json.dumps(result, sort_keys=True, indent=2) + "\n").encode("utf-8")
+        if args.operator_notes:
+            from operator_notes import draft
+            notes = draft(result, hashlib.sha256(report).hexdigest())
+            with args.operator_notes.open("x", encoding="utf-8") as output:
+                output.write(notes)
+        if args.report:
+            with args.report.open("xb") as output:
+                output.write(report)
     except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
         parser.error(f"Invalid or incomplete evidence ({type(error).__name__}) {error}")
-    print(json.dumps(result, sort_keys=True, indent=2))
+    if not args.report:
+        sys.stdout.buffer.write(report)
     return int(bool(result["pending"]))
 
 

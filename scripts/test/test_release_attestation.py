@@ -151,6 +151,22 @@ class Handover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.verify(self.args)
 
+    def test_generated_notes_and_review_cannot_be_swapped_or_duplicated(self):
+        from operator_notes import draft
+        result = json.loads(self.args.review.read_bytes())
+        for item in result["profiles"].values():
+            item["components"] = None
+        digest = sha256(self.args.review.read_bytes()).hexdigest()
+        notes = draft(result, digest)
+        for invalid in [notes + notes, notes.replace(digest, "0"*64), notes.replace(digest, "missing")]:
+            self.args.notes.write_text(invalid)
+            with self.assertRaisesRegex(ValueError, "Operator notes"):
+                release.prepare(self.args)
+            self.assertFalse(self.args.directory.exists())
+        self.args.notes.write_text(notes)
+        self.assertEqual(release.prepare(self.args)["signature"], "UNSIGNED")
+        self.assertEqual((self.args.directory / release.NOTES).read_text(), notes)
+
     def test_creation_is_exclusive_and_never_uses_missing_or_extra_files(self):
         release.prepare(self.args)
         with self.assertRaises(FileExistsError):

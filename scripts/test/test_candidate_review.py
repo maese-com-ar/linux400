@@ -47,6 +47,74 @@ class TestCandidate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 review.identify(changed)
 
+    def test_operator_draft_contains_only_public_fields_and_unresolved_controls(self):
+        from operator_notes import draft
+        components = dict(counts=dict(builder=6, userspace=7, cargo=8, kernel_inputs=9),
+                          licenses_to_review=["cargo/l400@0.2.0"])
+        result = dict(candidate=self.candidate, pending=["degraded/N05", "N07"],
+                      profiles={p: {"components": components} for p in PROFILES},
+                      workday={"participants": ["PRIVATE-CODE"], "log": "/private-machine"})
+        previous = dict(iso_sha256="d"*64, source_commit="e"*40)
+        result["profiles"]["degraded"].update(upgrade=previous)
+        partial = draft(result, "f"*64)
+        self.assertIn("Falta el segundo ensayo", partial)
+        self.assertIn("degraded/N05", partial)
+        self.assertIn("N07", partial)
+        self.assertIn("d"*64, partial)
+        self.assertIn("e"*40, partial)
+        self.assertEqual(partial.count("cargo/l400@0.2.0"), 1)
+        self.assertNotIn("PRIVATE-CODE", partial)
+        self.assertNotIn("/private-machine", partial)
+        self.assertIn("pendiente de aceptación", partial)
+        self.assertNotIn("s de RPO", partial)
+        stats = dict.fromkeys(("echo80", "echo132", "navigation80", "navigation132", "indexed", "listing"), 5.001)
+        result["profiles"]["degraded"].update(application_snapshot={"disk_sha256": "x"*64}, requested_seconds=600,
+                                              load=dict(p95_ms=stats, transactions=21),
+                                              disaster=dict(rpo_us=1000001, rto_ns=60000000001))
+        measured = draft(result, "f"*64)
+        self.assertIn("5.001", measured)
+        self.assertIn("1.000001 s de RPO", measured)
+        self.assertIn("60.000000001 s de RTO", measured)
+        self.assertIn("solicitó 600 s", measured)
+        self.assertNotIn("Falta el segundo ensayo", measured)
+        self.assertNotIn("x"*64, measured)
+        components["licenses_to_review"] = ["cargo/l400@0.2.0\n| other |"]
+        with self.assertRaises(ValueError):
+            draft(result, "f"*64)
+
+    def test_operator_draft_binds_the_emitted_report_and_never_overwrites(self):
+        import io
+        import sys
+        result = dict(candidate=self.candidate, pending=["N07"],
+                      profiles={p: {"components": None} for p in PROFILES})
+        with TemporaryDirectory() as name:
+            output = Path(name, "draft.md")
+            args = ["candidate_review", "--full", "a", "--degraded", "b", "--operator-notes", str(output)]
+            stream = io.BytesIO()
+            previous = os.umask(0o077)
+            self.addCleanup(os.umask, previous)
+            with patch.object(sys, "argv", args), patch.object(review, "review", return_value=result), \
+                    patch.object(sys, "stdout", SimpleNamespace(buffer=stream)):
+                self.assertEqual(review.main(), 1)
+                self.assertEqual(json.loads(stream.getvalue()), result)
+                self.assertIn(sha256(stream.getvalue()).hexdigest(), output.read_text())
+                original = output.read_bytes()
+                with patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as error:
+                    review.main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertEqual(output.read_bytes(), original)
+                saved = Path(name, "review.json")
+                duplicate = args[:-1] + [str(saved), "--report", str(saved)]
+                with patch.object(sys, "argv", duplicate), patch.object(sys, "stderr", io.StringIO()), \
+                        self.assertRaises(SystemExit):
+                    review.main()
+                self.assertFalse(saved.exists())
+                duplicate[-3] = str(Path(name, "updated.md"))
+                with patch.object(sys, "argv", duplicate):
+                    self.assertEqual(review.main(), 1)
+                self.assertEqual(saved.read_bytes(), stream.getvalue())
+                self.assertEqual(Path(duplicate[-3]).read_bytes(), original)
+
     def test_duplicate_json_field_not_accepted(self):
         with TemporaryDirectory() as name:
             path = Path(name, "invalid.json")
