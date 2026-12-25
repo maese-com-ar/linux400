@@ -198,10 +198,9 @@ y verificador reales. Se ejecuta con
 ## Distribución SERVICE
 
 La estación de mantenimiento posee dos herramientas de confianza.
-`l400-ptf-create` valida el staging y `l400-ptf-server` realiza una entrega
-local o una sola transferencia autenticada. El ensamblado de userspace
-genera las dos juntas. El prototipo HTTP se retiró. El nombre de la
-segunda herramienta corresponde ahora a una aplicación Python aislada,
+`l400-ptf-create` valida el staging y `l400-ptf-server` distribuye PTF por
+GitHub Releases, copia local o TLS mutuo. El ensamblado de userspace
+genera las dos juntas. La segunda es una aplicación Python aislada,
 sin servicio de red en el sistema instalado. La estación necesita Linux
 con `renameat2`, Python 3.11 o posterior con TLS 1.3 y `/usr/bin/openssl`.
 Para armarla por separado, en un directorio de trabajo de confianza.
@@ -224,6 +223,64 @@ previamente verificadas.
 service=(target/release/l400-ptf-server)
 expected=(--id PTF001 --origin 0.2.0 --profile full --arch x86_64
           --sha256 "$SHA256_PTF" --trust-policy "$POLITICA")
+```
+
+### GitHub Releases
+
+Usar la estación conectada y el repositorio privado `maese-com-ar/linux400`.
+Obtener también la versión de destino por un canal independiente. La etiqueta
+es `ptf-ID-origen-destino-perfil-arquitectura`. Para el ejemplo corresponde
+`ptf-PTF001-0.2.0-0.2.1-full-x86_64`. No se consulta `latest`.
+
+Guardar cada token en un archivo propio de modo `0600`, en una sola línea.
+Limitarlo a este repositorio y al permiso **Contents** necesario para la
+[lectura de archivos](https://docs.github.com/en/rest/releases/assets) o la
+[publicación](https://docs.github.com/en/rest/releases/releases).
+Las variables de los comandos contienen rutas, nunca tokens. Mantener
+esas credenciales fuera de la ISO, del volumen de rescate y del código.
+
+Para recibir el paquete en un directorio nuevo con padre privado, ejecutar
+
+```bash
+"${service[@]}" github-fetch "${expected[@]}" --target 0.2.1 \
+  --token-file "$ARCHIVO_LECTURA" --output "$RECEPCION"
+```
+
+Sólo con autorización expresa para crear la etiqueta y publicar la release,
+usar el SHA completo de 40 caracteres del commit aprobado en GitHub.
+
+```bash
+"${service[@]}" github-publish "${expected[@]}" --target 0.2.1 \
+  --token-file "$ARCHIVO_PUBLICACION" --commit "$COMMIT" --source "$FUENTE"
+```
+
+Se rechazan etiquetas, borradores y releases existentes. La estación valida
+el PTF, crea un borrador, sube y vuelve a leer los tres archivos, comprueba
+la vigencia del firmante y publica sin marcar la versión como última.
+Comprueba después el commit de la etiqueta. Si falla, revisar el estado
+remoto por la etiqueta y el identificador antes de reintentar. Puede quedar
+un borrador o una publicación sin confirmar. Nunca se borran ni reemplazan
+archivos remotos automáticamente.
+
+El máximo absoluto por archivo es **2.000.000.000 bytes**. Se conservan
+los límites más estrictos del formato instalable. `package.tar.gz` admite
+64 MiB comprimidos y hasta 64 MiB de contenido total, `signature` mide
+64 bytes y `public.pem` admite 8192 bytes. Se comprueban los tamaños
+declarados y los bytes recibidos. Si se supera un límite, preparar PTF
+independientes con versiones encadenadas y firmar cada uno por separado.
+
+Verificar el recibo, que incluye la etiqueta, la release, los identificadores
+de los archivos, el SHA-256 y el firmante. El estado `NOT_AUTHORIZED`
+mantiene separadas la distribución y la aplicación. Trasladar sólo los tres
+archivos a `L400PTF` y continuar en rescate con `LODPTF` y `DSPPTF`.
+Las pruebas `test_github_http.py` y `test_ptf_github.py` simulan GitHub
+sin credenciales reales, incluida la aplicación y reversión en un árbol local.
+
+### Copia local y TLS mutuo
+
+Para una entrega sin conexión usar los mismos datos independientes.
+
+```bash
 "${service[@]}" copy "${expected[@]}" --source "$FUENTE" --output "$RECEPCION"
 ```
 

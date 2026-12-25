@@ -1,3 +1,26 @@
+## 2026-12-25 UTC · Distribución firmada de PTF
+
+La [estación de mantenimiento](../PTF_FORMAT.md#github-releases) incorpora
+`github-fetch` y `github-publish` para `maese-com-ar/linux400`. Exige
+identidad, versión, SHA-256 y política de confianza independientes. El tope
+absoluto por archivo es 2.000.000.000 bytes. Se conservan los límites de
+rescate. La instalación requiere únicamente credenciales locales y SAVF
+rechaza destinos externos antes de escribir.
+
+En el laboratorio se verificaron 180 pruebas Python, 26 controles de firma,
+9 pruebas Rust del creador, 66 de respaldo y 446 de la TUI. Se usaron
+paquetes firmados de prueba y una API simulada, sin publicar. La
+[auditoría](../DEPENDENCIES.md#2026-12-25-utc--distribución-de-ptf)
+mantiene N08 abierto por las restricciones transitivas. La aceptación
+humana y la resolución de las licencias locales siguen pendientes.
+
+Terminar la cola aislada de RC18 antes de usar otra VM. El candidato nuevo
+requiere reconstruir ambas ISO desde el mismo commit y repetir instalación,
+recuperación, actualización y carga. Las evidencias de RC18 sólo califican
+sus propias imágenes. En este equipo el trabajo separado está en
+`target/l400-dec24/ptf.R6OcEju2/`. Revisar `run.log`, `build.exit` y
+`qualification/queue.log` antes de retomar. No se autorizó publicación.
+
 ## 2026-12-25 UTC · Ensayo privado y continuación de N05
 
 El [ensayo sin conexión](calificacion-rc18.md#preparación-de-la-jornada-y-ensayo-privado-sin-conexión)
@@ -9277,9 +9300,9 @@ apply/rollback: no existía. Fuente/auditoría original conservadas; no baseline
 inseguro ejecutado. No deps/lock/protocolo/metadata nueva. UID Docker NO EJECUTADO.
 
 Cuotas: inventario local verifica uso GitHub Actions/cache/artifacts, Docker Hub,
-Oracle runner y fuentes Alpine/kernel/Rust; MEGA y Drive no consumidos en esta
-fase. Cero consultas remotas bajo restricción vigente, cuotas actuales DESCONOCIDAS
-y no suficientes por presunción. Ref origin/* es sólo caché: develop9d4bc153...,
+Oracle runner y fuentes Alpine/kernel/Rust. No se consumió almacenamiento
+externo en esta fase. Cero consultas remotas bajo restricción vigente.
+Cuotas actuales DESCONOCIDAS y no suficientes por presunción. Ref origin/* es sólo caché: develop9d4bc153...,
 PR176611f903..., testingac330e02..., main07226f97...; falta fetch y conciliación
 actual contra develop. PR17 draft/permanentes intactos, sin push/main/tag/release.
 

@@ -348,7 +348,7 @@ class Guest:
             raise RuntimeError('Guest failed; see preserved serial log')
         if any(failure in self.serial for failure in (
                 'Kernel panic - not syncing:', 'La instalacion fallo. Presione Enter',
-                'Usuario mega.io:', 'Ingrese sus credenciales de mega.io')):
+                'Ingrese sus credenciales de ')):
             raise RuntimeError('Guest failed; see preserved serial log')
         return data
 

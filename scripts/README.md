@@ -297,9 +297,9 @@ requieren sus propias verificaciones.
 --source-commit <SHA40>` verifica el asistente actual sobre un qcow2 nuevo y
 descartable de 16 GiB, y el arranque posterior sin ISO, con TCG/UEFI y sin red.
 Nunca recibe un disco del host. No equivale al gate RC completo ni demuestra
-recuperación de datos de usuario. La configuración opcional de una cuenta
-externa está desactivada por defecto (`SETUP_MEGA_IO=0`); requiere opt-in
-explícito y no forma parte de la instalación offline comprobada.
+recuperación de datos de usuario. La instalación sólo solicita
+credenciales locales. Para transferir copias cifradas de `SAVSYS` entre
+estaciones, usá `l400-savsys-transfer` por separado.
 
 ### Imagen de ejecución Docker, distinta de la ISO
 

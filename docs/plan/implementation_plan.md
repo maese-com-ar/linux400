@@ -1052,7 +1052,7 @@ siguen pendientes originales. Ensayo F09 excluido/cinco archivos intactos.
 - Implementar restore selectivo y de sistema, preflight, staging, detección de corrupción, conflictos/destinos, remapeo controlado de identidad y validación posterior. No sustituir datos válidos con una restauración inválida.
 - Completar PTF create/server/runtime y `LODPTF`, `APYPTF`, `RMVPTF`, `DSPPTF`: firma/verificación, destinos permitidos, versiones, dependencias, espacio y mantenimiento inmediato/diferido al IPL.
 - Implementar recuperación de aplicación interrumpida, reversión de archivos/metadata/kernel-eBPF y política de migraciones de datos. Una migración irreversible exige backup restaurable y explicación previa; no prometer rollback de binarios sobre datos incompatibles.
-- Integrar respaldo local y transferencia remota opcional, menús, auditoría, soporte y procedimientos. Cloud y mega.io no son dependencias obligatorias.
+- Integrar respaldo local y transferencia remota opcional, menús, auditoría, soporte y procedimientos. El respaldo local debe funcionar sin conexión.
 
 **Entregables:** comandos/pantallas de backup y mantenimiento, formatos publicados, migraciones y pruebas de recuperación lógica sobre instalación de laboratorio.
 

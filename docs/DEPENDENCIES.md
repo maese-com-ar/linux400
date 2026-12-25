@@ -1,3 +1,22 @@
+## 2026-12-25 UTC · Distribución de PTF
+
+La auditoría de las 23:51 UTC tiene SHA-256
+`fee05409dbf6e4e5a57954c8a2b124a0a30fb17b699529fdb8317194123918cf`.
+Se actualizó `proc-macro2` de 1.0.107 a 1.0.108 en nueve locks.
+Se comprobaron las 61 entradas, 31 dependencias directas y 231 versiones
+del registro, Berkeley DB, Alpine, insumos nativos y herramientas de medios.
+Rust estable sigue en 1.101.0. El nuevo transporte usa la biblioteca
+estándar de Python y el verificador de firma existente.
+
+La resolución de los 13 locks usó una copia privada del índice de Cargo y
+la auditoría cotejó las versiones con los registros en línea. En la segunda
+comprobación en línea expiraron dos consultas. Al repetir `cargo update
+--dry-run --verbose` para la raíz y `rpg_frontend/native_example` ambas
+resolvieron cero cambios. Se mantienen las 81 restricciones de las
+[29 transitivas pendientes](#restricciones-transitivas). N08 sigue abierto.
+Los 25 ensayos de GitHub pasaron con Python 3.14.8 y OpenSSL 4.0.3 del
+equipo, y con el SDK aislado de Python 3.15.3 y OpenSSL 4.1.1.
+
 ## 2026-12-25 UTC · Revisión para la aceptación de RC18
 
 La consulta de las 20:56 UTC, con los 13 locks, Berkeley DB, el caché

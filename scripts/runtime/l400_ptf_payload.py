@@ -19,7 +19,8 @@ KERNEL_PAIR = {LOADER, HOOKS}
 TOOLS = {'/opt/l400/bin/' + name: 0o755 for name in (
     'os400-tui', 'l400-runtime', 'l400cmd', 'l400-session', 'sbmjob', 'l400-dds',
     'c400c', 'cob400c', 'clc', 'l400-order-entry-demo', 'l400-order-close-demo')}
-LIMIT = 64 * 1024 * 1024
+LIMIT = min(signature.MAX_ARCHIVE, 64 * 1024 * 1024)
+LIMITS = {"package.tar.gz": LIMIT, "signature": 64, "public.pem": 8192}
 VALIDATOR = Path('/opt/l400/bin/l400-ptf-create')
 
 
@@ -148,5 +149,4 @@ def review(inputs, trust, profile, machine, validator=VALIDATOR):
 
 
 def from_volume(root):
-    return {name: regular(root / name, limit) for name, limit in
-            (('package.tar.gz', LIMIT), ('signature', 64), ('public.pem', 8192))}
+    return {name: regular(root / name, limit) for name, limit in LIMITS.items()}

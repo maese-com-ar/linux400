@@ -1,3 +1,11 @@
+## 2026-12-25 · PTF en la estación de mantenimiento
+
+La estación publica y recibe PTF firmados por
+[GitHub Releases](PTF_FORMAT.md#github-releases). La instalación sigue
+siendo autónoma. La copia local y el envío por TLS mutuo siguen disponibles.
+Se probó el recorrido con un repositorio simulado, firma real y reversión
+en un árbol instalado de prueba. Las ISO de RC18 son anteriores al cambio.
+
 ## 2026-12-25 · Recuperación de referencia de RC18
 
 Full y Degraded recuperaron 10 GiB después de perder el medio y verificaron

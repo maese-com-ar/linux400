@@ -28,6 +28,7 @@ GUIDES = ("docs/OPERACION.md", "docs/CONSOLE.md", "docs/BACKUP_RESTORE.md",
 STATION = ("scripts/build/build_ptf_server.py", "scripts/runtime/l400_ptf_signature.py",
            "scripts/runtime/l400_ptf_payload.py", "scripts/runtime/l400_system_image.py",
            "l400-ptf-server/l400_transfer.py", "l400-ptf-server/l400_ptf_service.py",
+           "l400-ptf-server/l400_ptf_github.py", "l400-ptf-server/l400_github_http.py",
            "l400-ptf-server/l400_savsys_transfer.py")
 DIRECTORIES = ("examples/order_close", "examples/order_entry", "docs/architecture")
 CORE = (*GUIDES, *STATION, "examples/order_close/close.cob", "examples/order_entry/amount.rpgle",

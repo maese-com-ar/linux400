@@ -12,7 +12,8 @@ import sys
 import tempfile
 
 DOMAIN = b"Linux/400 PTF staging\x00Ed25519\x00v1\x00"
-MAX_ARCHIVE = 513 * 1024 * 1024  # l400-ptf-create/src/metadata.rs
+MAX_PTF_FILE = 2_000_000_000  # Decimal bytes per distribution asset.
+MAX_ARCHIVE = min(MAX_PTF_FILE, 513 * 1024 * 1024)  # l400-ptf-create/src/metadata.rs
 OPENSSL = "/usr/bin/openssl"
 ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")  # RFC 8410, 32-byte public key
 

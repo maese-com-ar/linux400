@@ -11,7 +11,8 @@ RUNTIME = ROOT / "scripts/runtime"
 STATION = ROOT / "l400-ptf-server"
 COMMON = (STATION / "l400_transfer.py", RUNTIME / "l400_ptf_signature.py", RUNTIME / "l400_system_image.py")
 TOOLS = {
-    "ptf": (STATION / "l400_ptf_service.py", RUNTIME / "l400_ptf_payload.py"),
+    "ptf": (STATION / "l400_ptf_service.py", RUNTIME / "l400_ptf_payload.py",
+            STATION / "l400_ptf_github.py", STATION / "l400_github_http.py"),
     "savsys": (STATION / "l400_savsys_transfer.py",),
 }
 

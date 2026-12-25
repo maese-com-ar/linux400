@@ -113,7 +113,9 @@ python3 -I -B scripts/build/build_ptf_server.py --tool savsys ./l400-savsys-tran
 Para PTF en una estación x86_64 copiar junto al primer ejecutable el
 validador estático `/opt/l400/bin/l400-ptf-create` del medio verificado,
 con el nombre `l400-ptf-create`. Seguir la [guía de distribución](PTF_FORMAT.md#distribución-service)
-usando `service=(./l400-ptf-server.pyz)`. La
+usando `service=(./l400-ptf-server.pyz)`. El intercambio con
+[GitHub Releases](PTF_FORMAT.md#github-releases) requiere conexión y un
+token privado sólo en la estación que publica o descarga. La
 [transferencia cifrada de SAVSYS](BACKUP_RESTORE.md#transferencia-opcional-de-una-copia-cifrada)
 sólo requiere la segunda herramienta. Cargar las políticas, certificados
 e identidades de cada estación mediante el procedimiento independiente
