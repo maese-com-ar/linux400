@@ -16,29 +16,25 @@ def configure(argv, private_dir=None):
     """Use four virtual CPUs and eight GiB on every reference boot."""
     if argv[argv.index('-accel') + 1] != 'kvm':
         raise ValueError('Reference recovery requires KVM')
+    if os.environ.get('L400_TEST_FILE_RAM') == '1':
+        raise ValueError('File-backed guest RAM was retired. Unset L400_TEST_FILE_RAM and reserve 8 GiB of RAM.')
     for flag, value in (('-smp', '4'), ('-m', '8192')):
         argv[argv.index(flag) + 1] = value
     if '-append' in argv:
         argv[argv.index('-append') + 1] += ' l400.dr=reference'
-    # On small test hosts allow the kernel to reclaim guest pages without
-    # changing global swap. QEMU creates an unlinked file in the private
-    # directory. This option is only for disposable synthetic installations.
-    if private_dir and os.environ.get('L400_TEST_FILE_RAM') == '1':
+    # Avoid two caches for the PF, its journal and the WAL. Anonymous
+    # guest RAM avoids writing the active working set to an SSD on reclaim.
+    # Only private synthetic data disks get direct I/O. Keep flushes enabled.
+    if private_dir is not None:
         if (not private_dir.is_dir() or private_dir.is_symlink() or ',' in str(private_dir)
                 or private_dir.stat().st_mode & 0o077 or private_dir.stat().st_uid != os.geteuid()):
-            raise ValueError('Expected a private test directory for the guest memory')
-        # The PF, journal and WAL can exceed guest memory. Keep a single
-        # filesystem page cache for those disks in the guest. Preserve disk
-        # flushes and never apply this to the firmware or optical drive.
+            raise ValueError('Expected a private reference test directory')
         for index, token in enumerate(argv[:-1]):
             if (token == '-drive' and argv[index + 1].startswith('if=none,id=')
                     and 'format=qcow2' in argv[index + 1].split(',')):
-                if 'cache=' in argv[index + 1]:
+                if any(arg.startswith(('cache=', 'cache.')) for arg in argv[index + 1].split(',')):
                     raise ValueError('Unexpected test disk caching policy')
                 argv[index + 1] += ',cache=none'
-        argv[argv.index('-machine') + 1] += ',memory-backend=drmem'
-        argv.extend(['-object', 'memory-backend-file,id=drmem,size=8G,share=on,dump=off,'
-                     f'mem-path={private_dir}'])
 
 
 def mark(logs, event, source):

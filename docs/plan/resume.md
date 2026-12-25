@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Recursos de recuperación
+
+Se detuvo un ensayo de desarrollo de N06 después de 6 GiB confirmados.
+La memoria de la VM respaldada por un archivo llegó a generar más de
+1 TB de escrituras contabilizadas por Linux en el proceso QEMU. Se retiró
+la opción del ensayo y se conservaron los límites de 10 GiB, 900 s y
+3.600 s. Usar [memoria anónima y discos de prueba con E/S directa](../BACKUP_RESTORE.md#ensayo-de-pérdida-del-medio-con-10-gib).
+Pasaron 39 pruebas de protocolo, imagen y actualización. No hay una
+medición de RPO o RTO de esa ejecución parcial.
+
 ## 2026-12-24 · Continuación de la integración
 
 Usar el [informe de integración](integracion-20261224.md) y la

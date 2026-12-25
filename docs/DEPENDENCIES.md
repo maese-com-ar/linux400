@@ -1,3 +1,15 @@
+## 2026-12-25 UTC · Recuperación y herramientas de laboratorio
+
+Para el ensayo de recuperación se repitió la auditoría de Rust, Cargo y
+los cinco controles de Alpine a las 00:01 UTC. La prueba usa módulos de
+la biblioteca estándar de Python y QEMU con KVM. El emulador del host es
+11.0.3. Se verificó la firma de [QEMU 11.2.0](https://www.qemu.org/download/)
+en un directorio privado con la huella
+`CEACC9E15534EBABB82D3FA03353C9CEF108B584`. El SHA-256 del archivo es
+`baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5`.
+La firma identifica el archivo fuente. La ejecución de ese binario se
+verifica por separado.
+
 ## 2026-12-24 · Auditoría de componentes
 
 A las 23:36 UTC se cotejaron 41 entradas locales, 30 crates directos,

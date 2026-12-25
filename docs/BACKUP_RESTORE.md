@@ -188,10 +188,13 @@ de la EFI. Las particiones de equipos ya instalados se conservan.
 
 El siguiente ensayo usa sólo discos privados creados por QEMU con una ISO
 generada a partir del commit indicado. Ejecutar como usuario sin privilegios
-con KVM y al menos 40 GiB libres. Reservar espacio adicional para la memoria
-del invitado si se usa `L400_TEST_FILE_RAM=1` en un equipo de laboratorio.
-Esa opción usa archivos temporales privados para la memoria sintética.
-En ese modo los discos qcow2 de la prueba usan `cache=none`. Se conserva
+con KVM, al menos 40 GiB libres en disco y memoria disponible para los 8 GiB
+del invitado además de la que necesita el anfitrión. Ejecutar un perfil
+por vez y separar el ensayo de las compilaciones intensivas. Se retiró
+`L400_TEST_FILE_RAM=1` tras observar una amplificación de escrituras
+al recuperar páginas de memoria de la VM bajo presión. Dejar esa variable
+sin definir. QEMU utiliza RAM anónima y los discos privados de datos
+usan `cache=none` sobre almacenamiento compatible con E/S directa. Se conserva
 el vaciado solicitado por el invitado y se evita duplicar las páginas de
 datos en la caché del anfitrión. El soporte de instalación, la EFI y el
 canal de identidad en memoria conservan su configuración original.

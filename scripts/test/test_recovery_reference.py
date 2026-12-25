@@ -175,8 +175,8 @@ class ReferenceRecovery(unittest.TestCase):
         self.assertEqual(argv[3:9], ['-m', '8192', '-smp', '4', '-nic', 'none'])
         self.assertEqual(argv[-1].split(), ['console=ttyS0', 'rdinit=/probe/init', 'l400.dr=reference'])
 
-    def test_file_ram_never_disables_flush_or_reconfigures_the_iso(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', L400_TEST_FILE_RAM='1'):
+    def test_direct_io_preserves_flush_and_never_reconfigures_iso_or_memory(self):
+        with tempfile.TemporaryDirectory() as tmp:
             args = ['qemu-system-x86_64','-machine','q35','-accel','kvm','-m','2048','-smp','2',
                     '-drive','if=none,id=orders,format=qcow2,file=synthetic',
                     '-drive','if=none,id=transfer,format=raw,file=/proc/self/fd/9',
@@ -188,13 +188,19 @@ class ReferenceRecovery(unittest.TestCase):
             with self.assertRaises(ValueError):
                 configure(args,Path(tmp))
 
-    def test_lab_ram_rejects_a_shared_directory(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', L400_TEST_FILE_RAM='1'):
+    def test_reference_disks_require_private_directory_and_anonymous_ram(self):
+        with tempfile.TemporaryDirectory() as tmp:
             argv = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm', '-m', '2048', '-smp', '2']
             valid = argv.copy()
             configure(valid, Path(tmp))
-            self.assertIn('q35,memory-backend=drmem', valid)
-            self.assertTrue(valid[-1].endswith('mem-path=' + tmp))
+            self.assertIn('q35', valid)
+            self.assertFalse(any('memory-backend' in item or 'mem-path' in item for item in valid))
+            with patch.dict('os.environ', L400_TEST_FILE_RAM='1'), self.assertRaisesRegex(ValueError, 'retired'):
+                configure(argv.copy(), Path(tmp))
+            for override in ('cache=unsafe', 'cache.no-flush=on'):
+                bad = argv + ['-drive', f'if=none,id=orders,format=qcow2,file=test,{override}']
+                with self.assertRaisesRegex(ValueError, 'caching'):
+                    configure(bad, Path(tmp))
             Path(tmp).chmod(0o750)
             with self.assertRaises(ValueError):
                 configure(argv, Path(tmp))
