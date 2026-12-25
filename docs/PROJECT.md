@@ -3,7 +3,8 @@
 Los perfiles full y degraded de `eed3e8e666fa` completaron instalación,
 actualización, retorno, mantenimiento y recuperación funcional. Los dos
 alcanzaron el volumen y la concurrencia de N03. La consulta indexada
-superó un segundo en ambos en la primera ronda. Consultá las
+superó un segundo en ambos en la primera ronda. En la repetición se
+cumplieron los seis límites de latencia de cada perfil. Consultá las
 [mediciones y criterios abiertos](plan/integracion-20261225.md) antes
 de usar estos medios. La aceptación del producto sigue pendiente.
 

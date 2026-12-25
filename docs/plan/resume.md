@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Segunda serie de capacidad y latencia
+
+La [comparación de las dos series](integracion-20261225.md) conserva los
+rechazos iniciales y los valores de repetición. Las mismas dos instalaciones
+de `eed3e8e666fa` superaron N03 y los seis límites N04 en la segunda serie
+de 600 segundos. La revisión conjunta continúa marcando N05 y N06 en los
+dos perfiles, N07 y las declaraciones de licencia pendientes. El paquete
+carece de firma y autorización de publicación. No se trasladan los valores
+al código posterior.
+
 ## 2026-12-25 UTC · Integración nativa de lenguajes
 
 El [verificador de lenguajes](../../scripts/README.md) obtuvo 198 resultados

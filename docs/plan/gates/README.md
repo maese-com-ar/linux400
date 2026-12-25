@@ -13,7 +13,7 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
 | G00–G03 | [Requisitos](../requirements.md), [trabajo](../work_packages.md), matriz R01–R15 y N01–N08, arquitectura D01–D10 y registros técnicos del repositorio. | Ratificar requisitos, presupuestos y decisiones con producto, seguridad, operación y QA. |
 | G04–G08 | Pruebas de servicio y de terminal, usuarios locales, CL, C, COBOL, RPG, ORDAPP, cola, spool y revocación. | Revisar por perfil el alcance de los lenguajes, edición y depuración, autorizaciones, errores y recuperación de trabajos. |
 | G09–G10 | Los dos medios de `eed3e8e666fa` completaron UEFI, dos IPL, SSH, recuperación funcional, PTF interrumpida, actualización desde `0073ca52aa5a` y retorno. | Verificar N06 en ambas instalaciones. Recalificar los cambios posteriores. |
-| G11 | [Primera medición conjunta](../integracion-20261225.md) con N03 en ambos perfiles. Las dos pruebas de 600 segundos excedieron los límites de N04. | Resolver la latencia, completar N05 y N06 en ambos perfiles y revisar incidentes críticos. |
+| G11 | [Dos series por instalación](../integracion-20261225.md) con N03. La primera excedió N04. La repetición de 600 segundos cumplió los seis límites en cada perfil. | Comprobar la variabilidad de la latencia en N05, completar N06 y revisar incidentes críticos. |
 | G12 | Guion y formulario reproducibles. | Jornadas con usuarios experimentados que no implementaron los recorridos, evidencia original y aceptación expresa. |
 | G13 | Inventarios y verificador offline de los dos medios. | Resolver las 15 declaraciones de licencia comunes, obtener aprobaciones y firma, autorizar la publicación y probar la entrega con un operador independiente. |
 

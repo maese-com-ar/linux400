@@ -4,7 +4,8 @@ El par de medios de laboratorio 0.2.0 procede del commit
 `eed3e8e666fae2bd61eac7f74a4466db947e3758`. Ambos superaron la
 instalación, el mantenimiento con interrupción, la restauración funcional
 y el retorno a una instalación anterior. En la primera prueba de volumen
-ambos excedieron el presupuesto de latencia. **La entrega sigue abierta.**
+ambos excedieron el presupuesto de latencia. Ambos cumplieron los seis
+límites en la repetición. **La entrega sigue abierta.**
 
 Este registro continúa los [hitos H0–H11](integracion-20261223.md) y
 el [informe anterior](integracion-20261224.md). La aceptación se rige por
@@ -71,10 +72,44 @@ y 22,83 ms en degraded.
 | RESULT.json de degraded | `72e79e821155448ab284988b0e5209cee9d4c6893fe86790cfd717e28d846bfd` |
 | Revisión conjunta con ambos ensayos | `7b3c04501d61366ae18fd0feeccd8b4e8047a8b9935fc505a1c40c23182849b9` |
 
+## H10 · Segunda medición sobre los mismos discos
+
+Se repitió la prueba de 600 segundos con la misma sonda de
+`1085c7f29ee0`, la misma carga y los mismos límites. Durante el intervalo
+de medición de latencia se evitaron compilaciones en el host. El otro
+ensayo prolongado continuó en una VM aparte. Se registraron la frecuencia
+de CPU y la memoria del host en ese intervalo. Esas observaciones no
+permiten asignar el cambio de latencia a una causa única.
+
+| p95 local en ms | Máximo | full | degraded |
+| --- | ---: | ---: | ---: |
+| Eco 80×24 | 100 | 4,75 | 15,23 |
+| Eco 132×27 | 100 | 3,72 | 31,71 |
+| Navegación 80×24 | 100 | 5,67 | 16,41 |
+| Navegación 132×27 | 100 | 3,22 | 15,02 |
+| Consulta por clave | 1.000 | 87,57 | 771,85 |
+| Listado de salidas | 1.000 | 53,83 | 380,79 |
+
+Se confirmaron 30 transacciones y se revirtieron nueve por perfil.
+Cada instalación mantuvo la identidad de diez procesos batch y las 20
+sesiones durante las mediciones. La revisión sin arranque reprodujo las
+dos salidas y el revisor conjunto reconoció N03 y N04 en esta repetición.
+La variación respecto del primer ensayo exige conservar ambas series y
+comprobar los picos horarios durante N05. Los ensayos de diagnóstico
+reducidos se mantienen fuera de estas dos series.
+
+| Evidencia de repetición | SHA-256 |
+| --- | --- |
+| RESULT.json de full | `d38fd6f54902a1a15890a67c3cb7be85688a4426a3186cc281b0d79ff09c9ef8` |
+| RESULT.json de degraded | `1454840a40a80fd156ba6dcdf1c29a0c09f29aee0f847f0727d8b4065063d59e` |
+| Revisión conjunta | `6d6b313f92f966b6f7ac0ec2f50b8a4062e872cacb43aaca49f8568384209337` |
+| Declaración local sin firma | `f6a4efd7d6d48782dd07c6f0c6efff65a78e528c1deb12aba7a43c5c04094a9e` |
+
 ## H10 y H11 · Criterios pendientes de este corte
 
 El informe de esta primera serie, obtenido con el revisor de `0aeccf3ae6c8`,
-reconoce N03 en los dos perfiles. Quedan N04, N05 y N06 en ambos.
+reconoce N03 en los dos perfiles. El segundo, obtenido con el revisor de
+`75ba07138fef`, añade N04. Quedan N05 y N06 en ambos.
 N05 exige 86.400 segundos tras la preparación y N06 exige la pérdida
 del disco con 10 GiB lógicos y cotejo del diario. Los ensayos de otra
 revisión permanecen identificados por separado.
