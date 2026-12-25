@@ -193,7 +193,7 @@ def main():
                 check('real outer C CALL receives CPF9898 only when C explicitly finishes with it', response['code'] == 'CPF9898' and 'UNREACHABLE' not in response['message'])
                 native_module = runtime.root / 'QGPL/CLMOD'; result = compile(source, native_module, selected=direct)
                 rejected = runtime.call('CALL', 'PGM(QGPL/CLMOD)', success=False)
-                check('actual runtime rejects calling native CL module directly by object type', result.returncode == 0 and 'native *PGM' in rejected['message'])
+                check('actual runtime rejects calling native CL module directly by object type', result.returncode == 0 and rejected['code'] == 'CPF0001' and rejected['message'] == 'Not Found: QGPL/CLMOD *PGM')
                 # Constructor attrs from standalone CLI cannot replace authenticated catalog provenance.
                 runtime.compile_member('MAIN', 'int main(void){return 0;}\n', 'C')
                 rejected = runtime.call('CRTPGM', 'PGM(QGPL/BADBOUND)', 'SRCFILE(QGPL/CTXSRC)', 'SRCMBR(MAIN)', 'MODULE(QGPL/CLMOD)', success=False)

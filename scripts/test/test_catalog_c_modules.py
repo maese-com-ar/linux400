@@ -82,7 +82,7 @@ def main():
             p = runtime.root / 'QGPL/BOUND'; pm = manifest(p)
             check('actual prompted static C program executes both modules and records logical IDs/bytes/main', value('BOUND', 42) and pm.get('module_count') == '2' and pm.get('binding_mode') == 'static' and pm.get('module_0_object') == 'QGPL/ANSWER' and pm.get('module_0_id') == os.getxattr(a, 'user.l400.id').decode() and pm.get('module_0_sha256') == digest(a) and pm.get('module_1_id') == os.getxattr(b, 'user.l400.id').decode() and pm.get('module_1_sha256') == digest(b) and pm.get('input_count') == '1' and pm.get('input_0_sha256') == hashlib.sha256(MAIN.encode()).hexdigest() and '/tmp/' not in str(pm))
             rejected = call('CALL', 'PGM(QGPL/ANSWER)', success=False)
-            check('catalog module cannot be called as a program', 'native *PGM' in rejected['message'] and a.stat().st_mode & 0o111 == 0)
+            check('catalog module cannot be called as a program', rejected['code'] == 'CPF0001' and rejected['message'] == 'Not Found: QGPL/ANSWER *PGM' and a.stat().st_mode & 0o111 == 0)
             source('BROKEN', 'int invalid( {\n'); before = a.read_bytes(); old_attrs = attributes(a)
             module('ANSWER', 'BROKEN', 'REPLACE(*YES)', success=False)
             check('actual failed module rebuild preserves old ELF identity owner grants manifest', a.read_bytes() == before and attributes(a) == old_attrs and value('BOUND', 42))

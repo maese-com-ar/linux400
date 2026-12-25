@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Contratos de módulos C y CL
+
+En el catálogo 115 pasaron 29 pruebas de módulos C, 34 de catálogo C,
+41 de módulos CL y 39 de catálogo CL. La llamada directa a un módulo
+debe rechazar la búsqueda de `*PGM` con CPF0001. La biblioteca sin optimizar
+superó el límite de 20 segundos de una prueba CL en un equipo cargado.
+Se repitieron las cuatro suites con los binarios optimizados y los mismos
+límites. El SDK pasó cinco controles con GCC 16.2.0 y GnuCOBOL 3.2.
+Conservar por separado los [compiladores de servicio y distribución](../DEPENDENCIES.md).
+
 ## 2026-12-25 UTC · Carga y latencia
 
 La revisión de candidatos acepta [mediciones de capacidad](../architecture/installed-capacity.md)

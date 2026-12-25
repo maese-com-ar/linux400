@@ -158,7 +158,7 @@ def main():
                 result = compile(source, module, module=True, selected=direct_env)
                 response = runtime.call('DSPOBJD', 'OBJ(QGPL/NATMOD)')
                 rejected = runtime.call('CALL', 'PGM(QGPL/NATMOD)', success=False)
-                check('actual own-UID runtime describes native MODULE and rejects CALL by object type', result.returncode == 0 and '*MODULE' in json.dumps(response) and rejected['code'] != 'CPF0000' and 'native *PGM' in rejected['message'])
+                check('actual own-UID runtime describes native MODULE and rejects CALL by object type', result.returncode == 0 and '*MODULE' in json.dumps(response) and rejected['code'] == 'CPF0001' and rejected['message'] == 'Not Found: QGPL/NATMOD *PGM')
             report['result'] = 'PASS'
     finally:
         if runtime:

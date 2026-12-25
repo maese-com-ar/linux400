@@ -1,3 +1,16 @@
+## 2026-12-25 UTC · Módulos nativos de C y CL
+
+Se comprobó la cadena del SDK con [GCC 16.2.0](https://gcc.gnu.org/releases.html)
+y [GnuCOBOL 3.2](https://gnucobol.sourceforge.io/) en directorios privados,
+con los binarios de producción local de Rust 1.101.0. Las cinco pruebas
+de compiladores, ABI y E/S decimal indexada pasaron también en el catálogo
+115. La evidencia registra el ejecutable GCC 16.2.0 y su SHA-256.
+Las cuatro suites de módulos pasaron 143 controles adicionales. Los
+trabajadores que restablecen su PATH utilizan el compilador del sistema
+de ensayo, GCC 15.3. La imagen conserva el [GCC 15.2.0-r9 de Alpine 3.25](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/gcc).
+Verificar la actualización de esa rama con sus bibliotecas y repetir las
+pruebas de enlace nativo antes de cambiar el compilador de la distribución.
+
 ## 2026-12-25 UTC · Mediciones de capacidad
 
 Revisión de las 00:31 UTC. Rust, crates, locks y Alpine se mantuvieron

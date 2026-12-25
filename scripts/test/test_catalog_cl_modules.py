@@ -98,7 +98,7 @@ def main():
             escaped = call('CALL', 'PGM(QGPL/BOUND)', "PARM('propagate')", success=False)
             check('authenticated mixed program propagates CPF9898 only when outer C explicitly finishes', escaped['code'] == 'CPF9898' and 'MIXED-VALUE=' not in escaped['message'])
             rejected = call('CALL', 'PGM(QGPL/FIRST)', success=False)
-            check('catalog CL module cannot be called as executable program', 'native *PGM' in rejected['message'])
+            check('catalog CL module cannot be called as executable program', rejected['code'] == 'CPF0001' and rejected['message'] == 'Not Found: QGPL/FIRST *PGM')
             source('BROKEN', 'PGM\nCHGVAR VAR(NOAMP) VALUE(1)\nENDPGM\n')
             old = first.read_bytes(); old_attrs = attrs(first)
             clmodule('FIRST', 'BROKEN', 'L400CL_FIRST', 'REPLACE(*YES)', success=False)
