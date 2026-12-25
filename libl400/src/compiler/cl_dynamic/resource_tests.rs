@@ -6,6 +6,7 @@ struct Port {
     depth: usize,
     entered: usize,
     rejected: bool,
+    unobserved: usize,
 }
 impl resource::JobPort for Port {
     type Error = ();
@@ -16,6 +17,16 @@ impl resource::JobPort for Port {
         self.entered += 1;
         self.depth += 1;
         Ok(())
+    }
+    fn boundary(&mut self) -> Result<resource::Boundary, ()> {
+        if self.depth != 0 && crate::execution_witness::current_checkpoint().is_none() {
+            self.unobserved += 1;
+        }
+        Ok(resource::Boundary::untracked())
+    }
+    fn requested_stop(&mut self) -> Option<resource::Stop> {
+        assert!(crate::execution_witness::current_checkpoint().is_some());
+        None
     }
     fn leave(&mut self) {
         self.depth -= 1;
@@ -40,10 +51,12 @@ impl Authority {
 impl Host for Authority {
     type Error = &'static str;
     fn run_sql(&mut self, _: &str) -> Result<(), Self::Error> {
+        assert_eq!(crate::execution_witness::current_checkpoint(), None);
         self.effects += 1;
         Ok(())
     }
     fn send_message(&mut self, _: &str) -> Result<(), Self::Error> {
+        assert_eq!(crate::execution_witness::current_checkpoint(), None);
         self.effects += 1;
         Ok(())
     }
@@ -58,11 +71,13 @@ fn selected_authority_is_checked_before_alias_writes_and_prior_writes_survive_re
     let mut observed_partial_write = false;
     let mut observed_success = false;
     for remaining in 0..32 {
+        assert_eq!(crate::execution_witness::current_checkpoint(), None);
         let mut port = Port {
             scope: Scope::new(),
             depth: 0,
             entered: 0,
             rejected: false,
+            unobserved: 0,
         };
         let mut frame = CallerFrame::new(port.scope.clone());
         frame.define("&X", Width::Int4, 7).unwrap();
@@ -106,6 +121,9 @@ fn selected_authority_is_checked_before_alias_writes_and_prior_writes_survive_re
         }
         assert_eq!(port.depth, 0);
         assert_eq!(port.rejected, result.is_err());
+        // After a prior authorization failure, the retirement boundary
+        // must not attribute a later cancellation to the engine result.
+        assert_eq!(port.unobserved, usize::from(result.is_err()));
     }
     assert!(observed_partial_write);
     assert!(observed_success);
@@ -115,11 +133,13 @@ fn selected_authority_is_checked_before_alias_writes_and_prior_writes_survive_re
 fn authorized_aliases_share_storage_and_an_unbound_frame_never_enters() {
     let template = Template::parse("PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nCHGVAR VAR(&A) VALUE(1)\nCHGVAR VAR(&B) VALUE(&A + 1)\nENDPGM").unwrap();
     for foreign in [false, true] {
+        assert_eq!(crate::execution_witness::current_checkpoint(), None);
         let mut port = Port {
             scope: Scope::new(),
             depth: 0,
             entered: 0,
             rejected: false,
+            unobserved: 0,
         };
         let scope = if foreign {
             Scope::new()

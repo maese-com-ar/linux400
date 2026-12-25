@@ -1,3 +1,24 @@
+## 2026-12-25 UTC · Control nativo privado de CL
+
+El [ensayo aislado](../architecture/cl-native-control.md) pasó 23 controles
+unitarios y cinco escenarios nativos. En la ejecución con inventario de
+huellas `94c38c3881006016120bcf32ac3aa35d270df358d8e45b0ba9302c50782cb14c`
+la terminación inmediata registró la cancelación explícita dentro del
+motor, la devolución del recurso, la recolección del PID registrado y
+`Interrupted`. En los cierres controlado y de demora cero se observaron
+113 y 152 rechazos previos a la intención respectivamente, sin repetir
+ningún efecto. Sólo el primero reclamó la limpieza. Ambos conservaron el
+directorio de la sesión y requirieron recuperación.
+
+Se conservan los fallos previos. Las 30 iteraciones por llamada excedían
+en algunas ejecuciones la alarma del proceso. Con diez iteraciones se
+verifican las 64 sentencias y dos respuestas en cada finalización normal.
+También se observaron rechazos de admisión y errores genéricos sin
+constancia de cancelación del motor. Esos resultados no se aceptaron
+como evidencia. El éxito de una ejecución no garantiza el orden de las
+carreras futuras. Quedan aparte el canal público y la aceptación de cierre
+definitivo y recuperación tras reinicio.
+
 ## 2026-12-25 UTC · Cancelación de un proveedor ya asociado
 
 Una cancelación anterior a la entrada en COBOL rechazaba el primer intento

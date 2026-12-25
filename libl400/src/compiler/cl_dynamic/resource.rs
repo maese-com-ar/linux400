@@ -39,7 +39,23 @@ struct Caller<'a, P, H: Host> {
     authorize: fn(&mut H) -> Result<(), H::Error>,
 }
 impl<P: JobPort, H: Host> Caller<'_, P, H> {
+    fn effect_boundary(&mut self) -> Result<Boundary, Error<P::Error, H::Error>> {
+        // The observed check ends before an effect can reach the provider,
+        // even when the caller keeps its lease across the whole operation.
+        #[cfg(test)]
+        let _entry = crate::execution_witness::current_checkpoint()
+            .is_none()
+            .then(|| crate::execution_witness::checkpoint(Step::Statement));
+        self.port.boundary().map_err(Error::Resource)
+    }
     fn check(&mut self) -> Result<(), Error<P::Error, H::Error>> {
+        // The alias write and the two checks around each host effect are
+        // engine checkpoints too. Scope the observer to the check itself,
+        // never to provider code. Preserve the more precise pulse if present.
+        #[cfg(test)]
+        let _statement = crate::execution_witness::current_checkpoint()
+            .is_none()
+            .then(|| crate::execution_witness::checkpoint(Step::Statement));
         let _boundary = self.port.boundary().map_err(Error::Resource)?;
         if let Some(stop) = self.port.requested_stop() {
             return Err(Error::Stopped(stop));
@@ -54,13 +70,13 @@ impl<P: JobPort, H: Host> Caller<'_, P, H> {
 impl<P: JobPort, H: Host> Host for Caller<'_, P, H> {
     type Error = Error<P::Error, H::Error>;
     fn run_sql(&mut self, sql: &str) -> Result<(), Self::Error> {
-        let _effect = self.port.boundary().map_err(Error::Resource)?;
+        let _effect = self.effect_boundary()?;
         self.check()?;
         self.host.run_sql(sql).map_err(Error::Effect)?;
         self.check()
     }
     fn send_message(&mut self, message: &str) -> Result<(), Self::Error> {
-        let _effect = self.port.boundary().map_err(Error::Resource)?;
+        let _effect = self.effect_boundary()?;
         self.check()?;
         self.host.send_message(message).map_err(Error::Effect)?;
         self.check()
@@ -74,7 +90,7 @@ impl<P: JobPort, H: Host> DynamicHost for Caller<'_, P, H> {
         self.check()
     }
     fn mutation_boundary(&mut self) -> Result<Boundary, Self::Error> {
-        let boundary = self.port.boundary().map_err(Error::Resource)?;
+        let boundary = self.effect_boundary()?;
         self.check()?;
         Ok(boundary)
     }
@@ -148,8 +164,17 @@ pub fn execute_checked<P: JobPort, H: Host>(
     // Keep admission excluded through the final observation and local-frame
     // retirement. Only a previously successful body may become a typed stop;
     // an identity/authority/effect failure is never relabelled afterwards.
-    let final_boundary = match port.boundary() {
+    let final_check = {
+        #[cfg(test)]
+        let _entry = result
+            .is_ok()
+            .then(|| crate::execution_witness::checkpoint(Step::Exit));
+        port.boundary()
+    };
+    let final_boundary = match final_check {
         Ok(boundary) => {
+            #[cfg(test)]
+            let _exit = crate::execution_witness::checkpoint(Step::Exit);
             if result.is_ok()
                 && let Some(stop) = port.requested_stop()
             {

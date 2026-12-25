@@ -1,3 +1,16 @@
+## 2026-12-25 UTC · Runtime y control nativo CL
+
+La auditoría de las 05:35 UTC comprobó Rust estable 1.101.0, los 30
+crates directos, las 13 resoluciones Cargo y los insumos de ambos medios.
+No quedaron cambios ni versiones restringidas en esos locks. SHA-256
+del informe local `40c92dc99242ceb2f4ced5950954e577ed1177e7c41d2cf368bae820172933da`.
+
+El [control privado CL](architecture/cl-native-control.md) usó el target
+`x86_64-unknown-linux-musl`, el enlazador musl con GCC 16.2.0 y la imagen
+local Alpine 3.25.1 `sha256:390b8816895e4aee924df1263666a78e97a6c7ff84e05557b93199f29ada8157`.
+Los cinco procesos registraron GCC 15.2.0, versión de la rama de Alpine.
+Se conserva la diferencia con el compilador del SDK de desarrollo.
+
 ## 2026-12-25 UTC · Herramientas de CI en Oracle
 
 El canal estable de Rust es 1.101.0 para compilador, Cargo y componentes.

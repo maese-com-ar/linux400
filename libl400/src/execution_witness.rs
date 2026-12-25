@@ -41,6 +41,7 @@ pub(crate) enum Kind {
     ProcessReleaseAcknowledged,
     EngineExitClass,
     BrokerStopState,
+    EngineAmbientRefusal,
 }
 impl Kind {
     fn decode(raw: u64) -> Option<Self> {
@@ -66,6 +67,7 @@ impl Kind {
             19 => Self::ProcessReleaseAcknowledged,
             20 => Self::EngineExitClass,
             21 => Self::BrokerStopState,
+            22 => Self::EngineAmbientRefusal,
             _ => return None,
         })
     }
@@ -278,7 +280,16 @@ pub(crate) fn verify_interruption_after_join(
         rows.iter()
             .copied()
             .find(|e| e.kind == kind && e.sequence > after)
-            .ok_or("missing ordered event")
+            .ok_or(match kind {
+                Kind::RpcEntered => "no RPC entry",
+                Kind::EngineStatement => "no live engine statement",
+                Kind::EndIntentImmediate => "no durable immediate intent after statement",
+                Kind::CancelFlagSet => "no job flag publication after intent",
+                Kind::EngineObservedExplicit => "no explicit cancellation at an engine checkpoint",
+                Kind::EngineReturnedErr => "no engine error after cancellation",
+                Kind::TerminalCommitted => "no terminal state after reap",
+                _ => "missing ordered event",
+            })
     };
     let entered = first(Kind::RpcEntered, 0)?;
     let body = first(Kind::EngineStatement, entered.sequence)?;
@@ -382,6 +393,29 @@ mod tests {
         trace.record(1, Kind::EngineStatement, 0);
         trace.record(1, Kind::EngineStatement, 0);
         assert_eq!(trace.snapshot().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn neither_a_job_flag_nor_a_generic_error_proves_the_engine_observed_cancellation() {
+        let root = tempfile::tempdir().unwrap();
+        let trace = Trace::new(root.path()).unwrap();
+        for (kind, detail) in [
+            (Kind::RpcEntered, 1),
+            (Kind::EngineStatement, 0),
+            (Kind::EndIntentImmediate, 0),
+            (Kind::CancelFlagSet, 0),
+            (Kind::EngineAmbientRefusal, 1),
+            (Kind::EngineReturnedErr, 0),
+            (Kind::RpcReleased, 0),
+            (Kind::ChildReaped, 321),
+            (Kind::TerminalCommitted, 2),
+        ] {
+            trace.record(1, kind, detail);
+        }
+        assert_eq!(
+            verify_interruption_after_join(&trace.snapshot().unwrap(), 1, 321),
+            Err("no explicit cancellation at an engine checkpoint")
+        );
     }
 
     #[test]

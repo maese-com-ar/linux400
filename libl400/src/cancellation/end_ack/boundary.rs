@@ -104,6 +104,13 @@ impl Gate {
             // The job flag is deliberately not an ambient cause. It remains
             // visible to the following actual Context typed-stop check.
             if super::super::ambient_requested() {
+                #[cfg(test)]
+                if crate::execution_witness::current_checkpoint().is_some() {
+                    crate::execution_witness::current(
+                        crate::execution_witness::Kind::EngineAmbientRefusal,
+                        u64::from(super::super::job_requested()),
+                    );
+                }
                 return Err(unavailable());
             }
             if let Some(lease) = self.probe()? {
@@ -286,6 +293,34 @@ mod tests {
     fn admit(gate: &Arc<Gate>, deadline: Instant) -> io::Result<Admission> {
         gate.admit(deadline, &AtomicBool::new(false))
     }
+    #[test]
+    fn ambient_failure_inside_the_engine_does_not_prove_owned_cancellation() {
+        use crate::execution_witness::{Kind, Trace, bind, checkpoint};
+        let root = tempfile::tempdir().unwrap();
+        let trace = Trace::new(root.path()).unwrap();
+        let _identity = bind(trace.clone(), 1);
+        let gate = Gate::new();
+        let requested = Arc::new(AtomicBool::new(false));
+        crate::cancellation::job_scope(requested.clone(), || {
+            crate::cancellation::deadline(Duration::ZERO, || {
+                assert!(gate.enter().is_err());
+                assert!(trace.snapshot().unwrap().is_empty());
+                let _checkpoint = checkpoint(crate::compiler::cl_dynamic::Step::Statement);
+                assert!(gate.enter().is_err());
+                requested.store(true, Ordering::Release);
+                assert!(gate.enter().is_err());
+            });
+        });
+        let events = trace.snapshot().unwrap();
+        assert_eq!(events.len(), 2);
+        for (index, event) in events.iter().enumerate() {
+            assert_eq!(event.job, 1);
+            assert_eq!(event.kind, Kind::EngineAmbientRefusal);
+            assert_eq!(event.detail, index as u64);
+        }
+        assert!(gate.enter().is_ok());
+    }
+
     #[test]
     fn validation_or_effect_first_rejects_before_intent_and_does_not_poison_retry() {
         let (gate, engine) = active();

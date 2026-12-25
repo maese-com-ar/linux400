@@ -549,12 +549,16 @@ fn native_scheduled_caller_reaches_reviewed_cl_producer_without_batch_direct_opt
 
 /// Future explicit gate only. No callbacks, sleeps or waits are inserted in the
 /// engine. The controller waits outside catalog/Control locks for its eventfd.
+// Two real CALLs share the native launcher's eight-second alarm. Limit
+// redundant iterations, then require every statement and both successful
+// replies on each natural completion. The control must still race a live body.
+const CONTROL_SOURCE: &str = "PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nCHGVAR VAR(&A) VALUE(10)\nDOWHILE COND(&A GT 0)\nSNDPGMMSG MSG('bounded')\nCHGVAR VAR(&A) VALUE(&A - 1)\nENDDO\nENDPGM";
+
 fn run_actual_control_witness(action: Option<bool>) {
     use crate::execution_witness::{Kind, Trace};
     use std::sync::atomic::{AtomicBool, Ordering};
     assert_ne!(unsafe { libc::geteuid() }, 0);
-    let source = "PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nCHGVAR VAR(&A) VALUE(30)\nDOWHILE COND(&A GT 0)\nSNDPGMMSG MSG('bounded')\nCHGVAR VAR(&A) VALUE(&A - 1)\nENDDO\nENDPGM";
-    let (f, mut unused, lock, program) = setup(source, false);
+    let (f, mut unused, lock, program) = setup(CONTROL_SOURCE, false);
     let target = f.root.path().join("APP/RUN");
     fs::write(&target, program.bytes().unwrap()).unwrap();
     object::catalog_object(&target, "*PGM", Some(own_services::ATTRIBUTE), None).unwrap();
@@ -707,6 +711,24 @@ fn run_actual_control_witness(action: Option<bool>) {
             );
         }
     }
+    if action != Some(true) {
+        let count = |kind| {
+            events
+                .iter()
+                .filter(|event| event.job == number && event.kind == kind)
+                .count()
+        };
+        assert_eq!(count(Kind::EngineStatement), 2 * (2 + 3 * 10));
+        for kind in [
+            Kind::RpcEntered,
+            Kind::EngineReturnedOk,
+            Kind::ReplyWrittenSuccess,
+            Kind::RpcReleased,
+        ] {
+            assert_eq!(count(kind), 2, "{kind:?}");
+        }
+        assert_eq!(count(Kind::RpcUncertain), 0);
+    }
     match action {
         Some(true) => {
             crate::execution_witness::verify_interruption_after_join(&events, number, primary.pid)
@@ -745,8 +767,7 @@ fn run_actual_controlled_cleanup_witness(
     use crate::execution_witness::{Kind, Trace};
     use std::sync::atomic::{AtomicBool, Ordering};
     assert_ne!(unsafe { libc::geteuid() }, 0);
-    let source = "PGM PARM(&A &B)\nDCL VAR(&A) TYPE(*INT)\nDCL VAR(&B) TYPE(*INT)\nCHGVAR VAR(&A) VALUE(30)\nDOWHILE COND(&A GT 0)\nSNDPGMMSG MSG('bounded')\nCHGVAR VAR(&A) VALUE(&A - 1)\nENDDO\nENDPGM";
-    let (f, mut unused, lock, program) = setup(source, false);
+    let (f, mut unused, lock, program) = setup(CONTROL_SOURCE, false);
     let target = f.root.path().join("APP/RUN");
     fs::write(&target, program.bytes().unwrap()).unwrap();
     object::catalog_object(&target, "*PGM", Some(own_services::ATTRIBUTE), None).unwrap();
