@@ -139,6 +139,10 @@ run_userspace() {
     fi
 
     l400_prepare_test_artifacts
+    echo "=== Native host terminal and fragmented keys ==="
+    python3 -B "${L400_SRC_DIR}/scripts/test/test_native_terminal.py" \
+        --binary "${L400_TEST_BIN_DIR}/os400-tui" \
+        --evidence "${L400_RC_EVIDENCE_DIR:-$(mktemp -d)}/native-terminal.json"
     echo "=== DDS compiler contract ==="
     python3 "${L400_SRC_DIR}/scripts/test/test_dds_compiler.py" --compiler "${L400_TEST_BIN_DIR}/l400-dds"
     echo "=== Runtime smoke scripts ==="

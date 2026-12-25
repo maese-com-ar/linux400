@@ -16,6 +16,7 @@ use unicode_width::UnicodeWidthStr;
 /// Order help is local. CA03 and CA12 reach the authenticated exchange.
 pub(crate) fn drive<T>(
     terminal: &mut ratatui::Terminal<T>,
+    reader: &mut crate::keyboard::Reader,
     image: &Image,
     mut help: Option<&str>,
     order: bool,
@@ -31,7 +32,7 @@ where
             .draw(|frame| painted = render(frame, image, help, notice))
             .map_err(io::Error::other)?;
         let usable = painted?;
-        let crossterm::event::Event::Key(key) = crossterm::event::read()? else {
+        let crossterm::event::Event::Key(key) = reader.read()? else {
             continue;
         };
         let Some(mapped) = input(key) else { continue };
@@ -67,13 +68,18 @@ where
 
 pub(crate) struct OrderDialog<'a, T: ratatui::backend::Backend> {
     terminal: &'a mut ratatui::Terminal<T>,
+    reader: &'a mut crate::keyboard::Reader,
     pending: Option<Input>,
 }
 
 impl<'a, T: ratatui::backend::Backend> OrderDialog<'a, T> {
-    pub(crate) fn new(terminal: &'a mut ratatui::Terminal<T>) -> Self {
+    pub(crate) fn new(
+        terminal: &'a mut ratatui::Terminal<T>,
+        reader: &'a mut crate::keyboard::Reader,
+    ) -> Self {
         Self {
             terminal,
+            reader,
             pending: None,
         }
     }
@@ -85,7 +91,8 @@ where
     T::Error: std::error::Error + Send + Sync + 'static,
 {
     fn present(&mut self, frame: &Image, help: Option<&str>) -> Result<(), String> {
-        self.pending = Some(drive(self.terminal, frame, help, true).map_err(|e| e.to_string())?);
+        self.pending =
+            Some(drive(self.terminal, self.reader, frame, help, true).map_err(|e| e.to_string())?);
         Ok(())
     }
     fn read(&mut self) -> Result<Input, String> {

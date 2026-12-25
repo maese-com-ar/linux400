@@ -157,6 +157,19 @@ impl SignOnScreen {
 }
 
 impl Screen for SignOnScreen {
+    fn contextual_help(&self) -> Vec<String> {
+        [
+            "Use your assigned user profile and password to sign on.",
+            "Tab or Down moves to the next field. Shift+Tab or Up goes back.",
+            "Leave *NONE to start at the selected menu without calling a program.",
+            "Enter signs on. F3 exits from the sign-on display.",
+            "Use the function keys listed on the current display.",
+            "Shift+F1 through Shift+F12 sends F13 through F24.",
+        ]
+        .map(str::to_owned)
+        .into()
+    }
+
     fn render(&mut self, frame: &mut Frame) {
         use crate::screens::classic;
         let area = crate::screens::screen_area(frame);

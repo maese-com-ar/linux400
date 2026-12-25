@@ -82,6 +82,7 @@ pub struct App {
     /// Each entry records the screen we came from and the data it was created with.
     nav_stack: Vec<NavEntry>,
     session: SessionContext,
+    reader: crate::keyboard::Reader,
 }
 
 impl App {
@@ -109,6 +110,7 @@ impl App {
             help_visible: false,
             nav_stack: Vec::new(),
             session: SessionContext::new(std::process::id() as u64),
+            reader: crate::keyboard::Reader::default(),
         }
     }
 
@@ -171,7 +173,13 @@ impl App {
                 let result = self
                     .session
                     .call_runtime_display(&arguments, &mut |image, help| {
-                        crate::runtime_display::drive(terminal, image, help, false)
+                        crate::runtime_display::drive(
+                            terminal,
+                            &mut self.reader,
+                            image,
+                            help,
+                            false,
+                        )
                     });
                 self.current_screen.finish_runtime_call(result);
             }
@@ -179,7 +187,8 @@ impl App {
                 terminal.draw(|frame| self.render(frame))?;
                 let size = terminal.size()?;
                 let wide = size.width >= 132 && size.height >= 27;
-                let mut dialog = crate::runtime_display::OrderDialog::new(terminal);
+                let mut dialog =
+                    crate::runtime_display::OrderDialog::new(terminal, &mut self.reader);
                 let result = self.session.order_action(action, wide, &mut dialog);
                 self.current_screen.finish_order_action(result);
             }
@@ -210,7 +219,9 @@ impl App {
                         })
                         .map_err(|error| format!("Local debugger display: {error}"))?;
                     loop {
-                        match crossterm::event::read()
+                        match self
+                            .reader
+                            .read()
                             .map_err(|error| format!("Local debugger input: {error}"))?
                         {
                             crossterm::event::Event::Key(key) => {
@@ -253,9 +264,6 @@ impl App {
             return;
         };
         let content = Rect::new(area.x, area.y, area.width, area.height - 1);
-        with_screen_area_override(content, || self.current_screen.render(frame));
-        StatusBar::new(self.session.clone())
-            .render(frame, Rect::new(area.x, area.bottom() - 1, area.width, 1));
         if self.help_visible {
             classic::title(frame, content, "", "Help");
             let mut lines = self.current_screen.contextual_help();
@@ -263,14 +271,18 @@ impl App {
             for (index, text) in lines.iter().enumerate() {
                 classic::line(frame, content, 4 + index as u16, 2, text, STYLE_NORMAL);
             }
+        } else {
+            with_screen_area_override(content, || self.current_screen.render(frame));
         }
+        StatusBar::new(self.session.clone())
+            .render(frame, Rect::new(area.x, area.bottom() - 1, area.width, 1));
     }
 
     fn handle_events(&mut self) -> Result<()> {
-        use crossterm::event::{Event, poll, read};
+        use crossterm::event::Event;
 
-        if poll(std::time::Duration::from_millis(100))? {
-            match read()? {
+        if let Some(event) = self.reader.poll(std::time::Duration::from_millis(100))? {
+            match event {
                 Event::Key(key) => {
                     self.handle_key(key);
                 }
@@ -693,6 +705,39 @@ fn parse_member_spec(spec: Option<&str>, session: &SessionContext) -> (String, S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_replaces_the_form_and_restores_pending_input_at_both_sizes() {
+        use super::*;
+        use crossterm::event::KeyCode;
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut app = App::new();
+            app.current_screen = Box::new(SignOnScreen::new());
+            let mut terminal =
+                Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            let mut draw = |app: &mut App| -> String {
+                terminal.draw(|frame| app.render(frame)).unwrap();
+                terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect()
+            };
+            for c in "SYNTHTEST".chars() {
+                app.handle_key(KeyEvent::from(KeyCode::Char(c)));
+            }
+            let form = draw(&mut app);
+            assert!(form.contains("SYNTHTEST"));
+            app.handle_key(KeyEvent::from(KeyCode::F(1)));
+            let help = draw(&mut app);
+            assert!(help.contains(" Help ") && help.contains(" F12=Return "));
+            assert!(!help.contains("SYNTHTEST") && !help.contains("Program/procedure"));
+            app.handle_key(KeyEvent::from(KeyCode::F(12)));
+            assert_eq!(draw(&mut app), form);
+        }
+    }
+
     #[test]
     fn local_debug_keys_reject_execution_when_window_is_too_small() {
         use super::*;

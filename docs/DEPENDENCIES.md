@@ -1,3 +1,18 @@
+## 2026-12-25 UTC · Teclado de la consola y ayuda
+
+Los cotejos iniciados a las 10:10 y 10:20 UTC incluyeron Rust 1.101.0,
+los 23 manifiestos, los 13 archivos de bloqueo y las herramientas de
+construcción. SHA-256 de los informes
+`da7b6e5c907982b985ba02fad3adf99df9c4cbe93b521b77827c11b89208d0d2`
+y `e48e574b460725dd5df3930a3559f9aee55242db9fb26561b7b7dae25618fb27`.
+Se comprobaron las mismas 61 entradas. Los 30 requisitos directos ya
+usaban las últimas versiones estables compatibles. Se reprodujo la
+recepción de una flecha en entregas separadas de la terminal con
+Crossterm 0.29.0 y se ensayó la TUI con Ratatui 0.30.2. Siguen
+pendientes las 29 versiones transitivas que Cargo rechazó en 81
+resoluciones exactas. Incluyen las restricciones de Crossterm sobre
+`parking_lot`, `signal-hook` y `signal-hook-mio`.
+
 ## 2026-12-25 UTC · Comprobación del proceso de la demo
 
 Se volvió a contrastar el conjunto completo de 61 entradas a las

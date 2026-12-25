@@ -1,3 +1,34 @@
+## 2026-12-25 UTC · Entrada de ORDAPP en la consola serie
+
+El ensayo integrado de la ISO degraded de `06f9d6fe9e3f` verificó el
+arranque normal y la demo con el PID 933. Después de instalarla y de
+dos IPL se comprobó la lectura SQL del registro guardado y el acceso
+SSH en ambos tamaños. La consola canceló el pedido al bajar a la
+segunda cantidad. La línea de comandos recibió `[B7`. SHA-256 del
+registro de pedidos
+`aac3fb01045b8f093e8b9589a3699998a7a999997354f2f5cc3eee1e59901062`.
+El ensayo se detuvo antes de la confirmación.
+
+Se reprodujo con el ejecutable anterior en una pseudoterminal.
+Una lectura que termina en ESC y la siguiente con `[B` daban tres
+teclas distintas. La TUI conserva un único lector para los menús,
+el depurador y los formularios. Dispone de hasta 100 ms en total
+para completar una secuencia tras ESC. La tecla aislada conserva
+su función. Ante un inicio fragmentado de pegado delimitado que ya
+no se puede distinguir de órdenes, se interrumpe la entrada y hay
+que volver a iniciar sesión. Los eventos completos de pegado se
+mantienen separados de las teclas.
+
+La prueba del ejecutable también detectó texto del formulario debajo
+de la ayuda. F1 ahora muestra una pantalla propia y F12 conserva los
+valores pendientes. Se verificaron las dos geometrías y las 432 pruebas
+de la TUI. Diez procesos nuevos pasaron el recorrido con flecha, F1 y
+F12 fragmentadas y ESC independiente. SHA-256 del inventario con el
+primer fallo y las repeticiones
+`307fe2919a4e27f358fc9798ef21e2e8ad6ffe8382289925f8be573d7322fba4`.
+El control del ejecutable anfitrión se ejecuta en `userspace` y `all`
+antes de la prueba instalada. Queda repetir ORDAPP con los dos medios.
+
 ## 2026-12-25 UTC · Identidad del trabajo en la demo live
 
 En la ISO degraded de `06f9d6fe9e3f`, SHA-256
