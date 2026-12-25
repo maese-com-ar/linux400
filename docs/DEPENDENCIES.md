@@ -1,3 +1,42 @@
+## 2026-12-25 UTC · Calificación de los dos perfiles y del compilador CL
+
+El inventario `754490d1e79a6ccf199a307abbf846e104b5ecdf7708bf444781c21638483080`
+corresponde a la segunda consulta para `0885105e38a4`. Salvo las horas
+de inicio y fin, coincide con el informe usado para construir los medios
+(`d6d1513df9278ce7d490b408f738e1f12c1602af0ec8a5e27568e2c04ea8b6e9`).
+Se cotejaron las 61 entradas con el commit, los 23 manifiestos y los
+13 locks con Cargo. Las 31 dependencias directas estaban en sus versiones
+estables. Entre las 231 combinaciones de paquete y versión del registro
+persisten 29 excepciones por límites de sus consumidores, con 81 rechazos
+al pedirle a Cargo la versión estable superior. Se mantiene el criterio
+de actualizar en cuanto se disponga de una resolución compatible y repetir
+las pruebas del componente afectado.
+
+El GCC privado de desarrollo en Linux x86_64 incluía los archivos de C.
+Al enlazar `clc` con LLVM faltaba el nombre de enlace `libstdc++.so`.
+Se extrajeron [libstdc++-16-dev](https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-16/libstdc++-16-dev_16.2.0-3ubuntu1_amd64.deb)
+y [libstdc++6](https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-16/libstdc++6_16.2.0-3ubuntu1_amd64.deb)
+de Ubuntu amd64, revisión `16.2.0-3ubuntu1`. Se cotejaron las dos
+sumas SHA-512 con el índice de APT. El archivo compartido del paquete
+coincidió byte por byte con el instalado. Se mantuvo aislado el directorio
+de desarrollo. Para repetir con ese SDK, en un proceso con `gcc` y `cc`
+de GCC 16.2, definir `SDK_CXX` como la raíz de extracción de ambos paquetes
+y `LLVM_SYS_231_PREFIX` como la raíz de LLVM.
+
+```sh
+export LIBRARY_PATH="$SDK_CXX/usr/lib/gcc/x86_64-linux-gnu/16"
+export LD_LIBRARY_PATH="$LLVM_SYS_231_PREFIX/lib:$SDK_CXX/usr/lib/x86_64-linux-gnu"
+test "$(realpath -e "$(cc -print-file-name=libstdc++.so)")" = \
+  "$SDK_CXX/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.36"
+cargo test --locked -p clc --features llvm-backend -- --test-threads=1
+cargo build --locked -p clc --features llvm-backend
+cargo clippy --locked -p clc --features llvm-backend --all-targets -- -D warnings
+```
+
+Se verificaron 158 pruebas, la construcción y Clippy. El registro
+inicial conserva el fallo del enlazador. Los medios usan sus propias
+bibliotecas de Alpine.
+
 ## 2026-12-25 UTC · Entrega de respuestas CL por socket Unix
 
 A las 12:35 UTC se cotejaron las 61 entradas de `ec216c4e4eb4`,

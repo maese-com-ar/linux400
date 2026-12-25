@@ -1,3 +1,12 @@
+## 2026-12-25 · Actualización y recuperación de los dos perfiles
+
+Las imágenes de laboratorio de `0885105e38a4` superaron la instalación
+en disco vacío, la operación con dos sesiones, la recuperación funcional,
+la actualización y el retorno a la versión anterior. El registro de
+[calificación](plan/calificacion-0885105e.md) incluye el origen, las
+pruebas del runtime y los lenguajes, las huellas y los
+[criterios de aceptación pendientes](plan/gates/README.md).
+
 ## 2026-12-25 · Dos instalaciones desde la misma revisión
 
 Los perfiles full y degraded de `eed3e8e666fa` completaron instalación,

@@ -12,10 +12,10 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
 | --- | --- | --- |
 | G00–G03 | [Requisitos](../requirements.md), [trabajo](../work_packages.md), matriz R01–R15 y N01–N08, arquitectura D01–D10 y registros técnicos del repositorio. | Ratificar requisitos, presupuestos y decisiones con producto, seguridad, operación y QA. |
 | G04–G08 | Pruebas de servicio y de terminal, usuarios locales, CL, C, COBOL, RPG, ORDAPP, cola, spool y revocación. | Revisar por perfil el alcance de los lenguajes, edición y depuración, autorizaciones, errores y recuperación de trabajos. |
-| G09–G10 | Los dos medios de `eed3e8e666fa` completaron UEFI, dos IPL, SSH, recuperación funcional, PTF interrumpida, actualización desde `0073ca52aa5a` y retorno. | Verificar N06 y recalificar ambas instalaciones tras corregir el menú de full y el detalle de WRKJOB. |
-| G11 | [Dos series por instalación](../integracion-20261225.md) con N03. La primera excedió N04. La repetición de 600 segundos cumplió los seis límites en cada perfil. El ensayo independiente de 17 horas en `0073ca52aa5a` falló N04 en consultas y listados. | Comprobar la variabilidad de la latencia en N05, completar N06 y revisar incidentes críticos. |
-| G12 | Guion y formulario reproducibles. | Jornadas con usuarios experimentados que no implementaron los recorridos, evidencia original y aceptación expresa. |
-| G13 | Inventarios y verificador offline de los dos medios. | Resolver las 15 declaraciones de licencia comunes, obtener aprobaciones y firma, autorizar la publicación y probar la entrega con un operador independiente. |
+| G09–G10 | [Ambos medios de `0885105e38a4`](../calificacion-0885105e.md) superaron UEFI, los dos IPL, SSH, restauración funcional, PTF interrumpida, actualización desde `0073ca52aa5a` y retorno. Se verificaron el perfil del menú y el historial de WRKJOB. | Comprobar N06 y revisar con los responsables las evidencias de cada perfil. |
+| G11 | Se conserva la [variabilidad de latencia de las series anteriores](../integracion-20261225.md), incluido el fallo de N04 en 17 horas de `0073ca52aa5a`. | Completar N03–N06 en las dos instalaciones de `0885105e38a4` y revisar los incidentes. |
+| G12 | Planilla identificada por commit y dos huellas de ISO, con 32 observaciones vacías. | Jornadas con usuarios independientes y experimentados, registros originales y aceptación expresa. |
+| G13 | Dos inventarios coincidentes en los 248 paquetes de Cargo y verificador offline. | Resolver las 16 declaraciones de licencia comunes y revisar las 29 restricciones transitivas. Obtener aprobaciones, firma y autorización de publicación. Verificar la entrega con un operador independiente. |
 
 ## Procedimiento de verificación técnica
 

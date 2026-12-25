@@ -1,3 +1,40 @@
+## 2026-12-25 UTC · Calificación en disco de `0885105e38a4`
+
+Las dos imágenes del [corte de integración](calificacion-0885105e.md)
+superaron las pruebas de instalación con KVM, carga desde disco,
+operación de ORDAPP, restauración y PTF con interrupción. Se verificaron
+las migraciones de 103/7 a 116/8 y la vuelta a 103/7 sin variación
+del estado de la aplicación. Los dos medios usaron el mismo commit.
+El inventario de licencias incluye 16 componentes locales por resolver.
+
+El control de desarrollo pasó 3.373 pruebas de Rust y 776 de Python.
+Se cotejaron las 62 pruebas especiales con sus ejecuciones separadas
+y las de los medios. Pasaron los cinco controles nativos de CL en Alpine,
+incluidos los dos con preservación de la sesión. Los resultados previos
+de otros commits se mantienen en sus respectivas entradas.
+
+El primer enlace del compilador CL con LLVM falló al buscar
+`-lstdc++` con el GCC privado. El SDK de C++ de la misma revisión resolvió
+el enlace. Ver [paquetes y comandos](../DEPENDENCIES.md). Las 29 entradas
+transitivas pendientes mantuvieron los mismos 81 rechazos de Cargo.
+La segunda auditoría de las 13:56 UTC sólo difirió en la hora de ejecución.
+Conservar el criterio de comprobar el consumidor afectado y repetir los
+locks y la prueba del componente cuando admita la nueva versión.
+
+| Evidencia | SHA-256 |
+| --- | --- |
+| Binario de prueba del núcleo con PostgreSQL | `80460944ce90e1cf72a71136d53e25e3c7dcfa6a103bb29b5a25702e08761cf9` |
+| Registro de las 48 pruebas con PostgreSQL 19 | `24c38ed482a7c796ac944d007b6a253128249f69e56a70410de3bdb4629c906d` |
+| Binario musl de pruebas de CL | `2325287e7b75f69c09ed809e620fb044403cb8067d8dcb6bab41d69b3b404e1d` |
+| Primer enlace de LLVM | `c97c2501b0e4db4ffbe21b8d97e8dd2b21e5c96eed2ae3c39c7af70195c189f9` |
+| Pruebas, enlace y Clippy de CL con LLVM | `900f073c7ba8020380d4a930ebeb953ddd0b40febb8cb1ccc0d2bd4ab4ae24e5` |
+| Pruebas de Berkeley DB y sled | `133111044e06fc3048914496186d40085f8814276c809a970b06e5b982f541a1` |
+
+Continuar con los ensayos de pérdida de medio y carga indicados en el
+[registro de controles](gates/README.md). Las métricas del corte anterior
+se conservan por separado. Faltan las jornadas con usuarios, las decisiones
+de los responsables y la firma de entrega. Sin publicación ni promoción.
+
 ## 2026-12-25 UTC · Cierre de la respuesta CL y pruebas de integración
 
 Durante el control general de `ec216c4e4eb4` fallaron dos pruebas del
