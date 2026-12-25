@@ -12,6 +12,7 @@ import tempfile
 
 from qualify_service_tools import digest
 import test_workspace as workspace
+from test_workspace import copy_tool
 
 ROOT = workspace.ROOT
 FEATURES = (
@@ -105,20 +106,6 @@ def run_native_cases(binary, selected, output, env, start):
     return complete
 
 
-def copy_tool(directory, source):
-    # A later Cargo integration-test build may replace target/debug/<bin>
-    # with the variant built with other features. Use the SDK variant for
-    # every fixture and verify its bytes independently of the Cargo alias.
-    path = directory / source.name
-    before = digest(source)
-    with source.open("rb") as original, path.open("xb") as duplicate:
-        shutil.copyfileobj(original, duplicate)
-    path.chmod(0o500)
-    if before != digest(path) or before != digest(source):
-        raise ValueError(f"Compiler changed during staging: {source.name}")
-    return path
-
-
 def verify_inputs(tools, hashes):
     changed = {name for name, path in tools.items()
                if not path.is_file() or digest(path) != hashes.get(name)}
@@ -133,10 +120,6 @@ def prepare(stage):
     resident = (directory / "libcob.so.4").resolve(strict=True)
     if not directory.is_absolute() or (directory / "libcob.so").resolve(strict=True) != resident:
         raise ValueError("The compile and runtime libcob libraries must match")
-    compilers = stage / "compilers"
-    compilers.mkdir()
-    for var in ("L400_PRTF_C400C", "L400_PRTF_COB400C", "L400_PRTF_RPG400C"):
-        env[var] = str(copy_tool(compilers, Path(env[var])))
     # Use the SDK that the caller explicitly selected, including for cc-rs.
     env.update(L400_SQL_TEST_RUNTIME_RLIB=env["L400_PRTF_RUNTIME_RLIB"],
                L400_SQL_TEST_RUNTIME_DEPS=str(stage / "dependencies"),

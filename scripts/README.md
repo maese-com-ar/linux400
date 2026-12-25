@@ -66,9 +66,12 @@ Los reportes nativos de la suite requieren `cc`, binutils, GnuCOBOL y el
 paquete de desarrollo de libcob. Si están extraídos fuera del sistema, usar
 `L400_COBOL_ROOT="$COBOL_ROOT"` con la raíz que contiene `usr/bin/cobc`.
 `test_workspace.py` obtiene las bibliotecas y los compiladores de los recibos
-de Cargo. Comprueba la identidad del tipo compartido entre el runtime y el
-frontend RPG antes de ejecutar los reportes. La validación instalada con
-musl se ejecuta por separado.
+de Cargo. Copia cada entrada a un directorio privado, compara su SHA-256
+antes y después de copiar y rechaza nombres ambiguos. Así una compilación
+posterior puede reemplazar los archivos de Cargo mientras el ensayo sigue
+usando su propia selección. Comprueba la identidad del tipo compartido entre
+el runtime y el frontend RPG antes de ejecutar los reportes. La validación
+instalada con musl se ejecuta por separado.
 
 Para integrar permisos, trabajos, PTF, restauración y pedidos con un UID local,
 usar PostgreSQL 19 (también se prueba la restauración con 18) y GnuCOBOL con estructura de paquetes Debian x86_64. Los

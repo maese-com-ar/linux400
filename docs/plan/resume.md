@@ -1,3 +1,19 @@
+## 2026-12-25 UTC · Entradas aisladas para los reportes nativos
+
+La primera ejecución del workspace tuvo un fallo en el reporte RPG. Se
+reprodujo en el mismo binario de prueba tras una compilación que cambió
+`libl400.a`, `libl400.rlib`, `c400c` y `cob400c`. Se repitió la secuencia
+con las [copias privadas](../../scripts/README.md) y se verificaron las
+huellas antes y después. El mismo reporte pasó en ambas ejecuciones.
+
+Pasaron 714 pruebas con Python 3.14.8 y otras 714 con 3.15.3, incluidos
+el reemplazo por escritura, el reemplazo atómico y la detección de nombres
+ambiguos. La ejecución conjunta de Rust en el árbol de desarrollo pasó
+2.613 pruebas con 62 omitidas. Se registran por separado los ensayos
+nativos optativos y las modificaciones posteriores al historial batch.
+SHA-256 de la traza de Rust
+`7ded59cbd839c6a0896e4cfed619e60f71d74948b9cd1c834a242fac89d20488`.
+
 ## 2026-12-25 UTC · Almacenamiento opcional de desarrollo
 
 La [serie nativa](../../scripts/README.md#berkeley-db-opcional) de

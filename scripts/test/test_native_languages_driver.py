@@ -36,6 +36,39 @@ class NativeLanguages(unittest.TestCase):
                 self.assertEqual("--ignored" in command, case in runner.RUN_ALONE)
                 self.assertEqual(command[command.index("--exact") + 1], case)
 
+    def test_dependency_snapshot_survives_in_place_and_atomic_cargo_replacement(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = root / "libl400.rlib"
+            original.write_bytes(b"original")
+            alias = root / "elsewhere"
+            alias.mkdir()
+            (alias / original.name).hardlink_to(original)
+            entries = [dict(filenames=[str(original), str(alias / original.name)])]
+            deps = runner.workspace.expose(root, entries)
+            saved = deps / original.name
+            self.assertFalse(saved.is_symlink())
+            self.assertFalse(saved.samefile(original))
+            original.write_bytes(b"in place")
+            self.assertEqual(saved.read_bytes(), b"original")
+            replacement = root / "next"
+            replacement.write_bytes(b"other")
+            replacement.replace(original)
+            self.assertEqual(saved.read_bytes(), b"original")
+            self.assertEqual(saved.stat().st_mode & 0o777, 0o400)
+
+    def test_dependency_discovery_rejects_distinct_origins_with_the_same_name(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdk = []
+            for folder in ("first", "second"):
+                library = root / folder / "libduplicate.so"
+                library.parent.mkdir()
+                library.write_bytes(b"same contents")
+                sdk.append(dict(filenames=[str(library)]))
+            with self.assertRaisesRegex(ValueError, "Ambiguous Cargo dependency libduplicate"):
+                runner.workspace.expose(root, sdk)
+
     def test_feature_build_can_replace_cargo_alias_but_never_the_staged_compiler(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

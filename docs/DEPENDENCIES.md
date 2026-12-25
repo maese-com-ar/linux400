@@ -1,3 +1,16 @@
+## 2026-12-25 UTC · Trabajos, consola y verificación de lenguajes
+
+El informe de las 06:43 UTC tiene SHA-256
+`d99614422168bc4cd23d46c4a0f708cba8c4002b28704e9c42af14a31cea8ef3`.
+Se cotejaron sus 55 entradas y las versiones estables de las 30
+dependencias directas. Los 13 locks quedaron sin cambios ni versiones
+retenidas por restricciones. Rust 1.101.0, GCC 16.2.0 y Python 3.15.3
+se usaron en el entorno de desarrollo. En Docker se verificaron los
+digests de PostgreSQL 19 para Alpine 3.25 y Debian trixie con el registro.
+La auditoría incluye los índices de Alpine, los útiles del medio y
+Berkeley DB. Se conservan las diferencias de plataforma documentadas
+más abajo.
+
 ## 2026-12-25 UTC · Berkeley DB de desarrollo
 
 El SDK opcional usa el [código 18.1.40](https://download.oracle.com/berkeley-db/db-18.1.40.tar.gz)

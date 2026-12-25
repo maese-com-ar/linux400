@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run workspace Rust tests with freshly built host C, COBOL and RPG report inputs."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -82,20 +83,43 @@ def matching_frontend(deps, runtime, rustc):
     return matches[0]
 
 
+def copy_input(directory, source, *, tool=False):
+    # Hardlinks cannot protect an SDK against an in-place overwrite. Cargo
+    # also replaces top-level names when a later build selects other features.
+    def digest(path):
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").digest()
+
+    path = directory / source.name
+    before = digest(source)
+    with source.open("rb") as original, path.open("xb") as duplicate:
+        shutil.copyfileobj(original, duplicate)
+    path.chmod(0o500 if tool else 0o400)
+    if before != digest(path) or before != digest(source):
+        kind = "Compiler" if tool else "Dependency"
+        raise ValueError(f"{kind} changed during staging: {source.name}")
+    return path
+
+
+def copy_tool(directory, source):
+    return copy_input(directory, source, tool=True)
+
+
 def expose(directory, sdk):
     deps = directory / "dependencies"
     deps.mkdir()
-    # Newer Cargo layouts place dependencies in per-crate directories. Expose
-    # exactly this build's artifacts to rustc, never a glob across stale builds.
+    # Accept duplicate reports of the same artifact, never a stale namesake.
+    origins = {}
     for entry in sdk:
         for name in entry["filenames"]:
             path = Path(name)
-            if path.suffix in (".rlib", ".so"):
-                link = deps / path.name
-                if not link.exists():
-                    link.symlink_to(path.resolve(strict=True))
-                elif not link.samefile(path):
-                    raise ValueError(f"Ambiguous Cargo dependency {path.name}")
+            if path.suffix not in (".rlib", ".so"):
+                continue
+            if path.name not in origins:
+                origins[path.name] = path.stat()
+                copy_input(deps, path)
+            elif not os.path.samestat(origins[path.name], path.stat()):
+                raise ValueError(f"Ambiguous Cargo dependency {path.name}")
     return deps
 
 
@@ -108,12 +132,15 @@ def prepare(directory):
     sysroot = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
     rustc = str(Path(sysroot) / "bin/rustc")
     runtime = deps / artifact(sdk, "l400", ".rlib").name
+    compilers = directory / "compilers"
+    compilers.mkdir()
+    archive = copy_input(directory, artifact(sdk, "l400", ".a"))
     env.update(RUSTC=rustc,
                L400_NATIVE_BUILD_DIR=str(directory),
-               L400_PRTF_RUNTIME_LIB=str(artifact(sdk, "l400", ".a")),
-               L400_PRTF_C400C=str(artifact(sdk, "c400c")),
-               L400_PRTF_COB400C=str(artifact(sdk, "cob400c")),
-               L400_PRTF_RPG400C=str(artifact(tools, "rpg400c")),
+               L400_PRTF_RUNTIME_LIB=str(archive),
+               L400_PRTF_C400C=str(copy_tool(compilers, artifact(sdk, "c400c"))),
+               L400_PRTF_COB400C=str(copy_tool(compilers, artifact(sdk, "cob400c"))),
+               L400_PRTF_RPG400C=str(copy_tool(compilers, artifact(tools, "rpg400c"))),
                L400_PRTF_RPG_RLIB=str(matching_frontend(deps, runtime, rustc)),
                L400_PRTF_RUNTIME_RLIB=str(runtime))
     return env
