@@ -17,6 +17,40 @@ SPEC.loader.exec_module(AUDIT)
 
 
 class DependencyVersionAuditTests(unittest.TestCase):
+    def test_native_berkeley_release_and_archive_must_both_match(self):
+        bdb = AUDIT.berkeleydb_sdk
+        source = bdb.source("18.1.40")
+        def check(versions=("18_1_40",), formula="18.1.40", url=source, sha=bdb.ARCHIVE_SHA256):
+            page = "".join("https://download.oracle.com/otndocs/products/berkeleydb/html/"
+                           f'changelog_{v}.html"' for v in versions)
+            info = {"versions": {"stable": formula}, "urls": {"stable": {"url": url, "checksum": sha}}}
+            return bdb.audit({bdb.DOWNLOADS: page.encode(), bdb.FORMULA: json.dumps(info).encode()}.__getitem__)
+
+        self.assertTrue(check(("18_1_9", "18_1_40", "19_0_1_preview"))["current"])
+        for result in (check(()), check(("18_1_41", "18_1_40")), check(formula="18.1.39"),
+                       check(sha="0" * 64), check(url="https://example.invalid/db.tar.gz")):
+            self.assertFalse(result["current"])
+        with mock.patch.object(bdb, "audit", return_value={"current": False}):
+            code, report = self.audit(extra=("--berkeleydb",))
+            self.assertEqual(code, 1)
+            self.assertIn("berkeleydb", report["unresolved"])
+
+    def test_berkeley_builder_refuses_unknown_bytes_or_existing_output_before_build(self):
+        bdb = AUDIT.berkeleydb_sdk
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(bdb.subprocess, "run") as run:
+            root = Path(temp)
+            archive, output = root / "source", root / "sdk"
+            archive.write_bytes(b"wrong archive")
+            with self.assertRaisesRegex(ValueError, "source SHA-256"):
+                bdb.prepare(archive, output, 1)
+            self.assertFalse(output.exists())
+            with self.assertRaises(ValueError):
+                bdb.prepare(archive, output, 0)
+            output.symlink_to(root / "absent")
+            with self.assertRaises(FileExistsError):
+                bdb.prepare(archive, output, 1)
+            run.assert_not_called()
+
     def test_release_sdk_ignores_previews_and_reports_missing_indexes(self):
         sources = {value[1]: name for name, value in AUDIT.RELEASE_TOOLS.items()}
 

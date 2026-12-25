@@ -34,6 +34,7 @@ fn gate(identity: Identity) -> Result<Arc<Gate>, DbError> {
 
 struct Operation {
     db: Option<Db>,
+    _native: Option<BdbHandle>,
     file: File,
     path: PathBuf,
     backend_attribute: Option<StorageBackend>,
@@ -77,7 +78,13 @@ impl Operation {
         } else {
             None
         };
+        // The native tree lock also belongs to the original Service. Keep
+        // its admission live through metadata publication and fsync.
+        let native = (backend == StorageBackend::BerkeleyDb)
+            .then(|| BdbHandle::open(&path, false))
+            .transpose()?;
         let operation = Self {
+            _native: native,
             gate: gate((metadata.dev(), metadata.ino()))?,
             db,
             file,
@@ -173,6 +180,9 @@ pub(super) fn add_member(path: &Path, member: &str) -> Result<bool, DbError> {
     operation.check()?;
     #[cfg(test)]
     observe("locked");
+    if operation.db.is_none() && member != DEFAULT_PF_MEMBER {
+        return Err(unsupported_native_member());
+    }
     // Read and update under the same gate. Descriptor reads preserve identity.
     let raw = operation
         .file

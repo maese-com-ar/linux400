@@ -4,9 +4,6 @@ use crate::{
     db::{LogicalFile, PhysicalFile},
     storage::with_runtime_lifetime,
 };
-#[cfg(feature = "berkeleydb")]
-use std::rc::Rc as Shared;
-#[cfg(not(feature = "berkeleydb"))]
 use std::sync::Arc as Shared;
 
 struct Fixture {
@@ -223,9 +220,10 @@ fn public_lf_metadata_cannot_redirect_real_origin_or_filter_lookup() {
     lf.name = "OTHER".into();
     assert!(lf.read_all_idx().is_err());
     lf.name = name;
-    lf.backend = crate::storage::StorageBackend::BerkeleyDb;
+    let backend = lf.backend;
+    lf.backend = backend.conflicting();
     assert!(lf.read_all_idx().is_err());
-    lf.backend = crate::storage::StorageBackend::Sled;
+    lf.backend = backend;
     assert!(lf.read_all_idx().unwrap().is_empty());
 }
 
@@ -288,10 +286,9 @@ fn changed_source_backend_metadata_is_not_reinterpreted_or_repaired() {
     let f = Fixture::new();
     let pf = f.pf();
     let lf = f.lf(&pf);
-    crate::storage::write_storage_backend(&pf.path, crate::storage::StorageBackend::BerkeleyDb)
-        .unwrap();
+    crate::storage::write_storage_backend(&pf.path, pf.backend.conflicting()).unwrap();
     assert!(lf.read_all_idx().is_err());
-    crate::storage::write_storage_backend(&pf.path, crate::storage::StorageBackend::Sled).unwrap();
+    crate::storage::write_storage_backend(&pf.path, pf.backend).unwrap();
     assert!(lf.read_all_idx().is_err());
 }
 
@@ -435,7 +432,6 @@ fn unwind_keeps_original_lock_until_last_actual_lf_reference_drops() {
 }
 
 #[test]
-#[cfg(not(feature = "berkeleydb"))]
 fn transferred_lf_observes_original_owner_closure_before_later_io() {
     let mut f = Fixture::new();
     let pf = f.pf();
@@ -562,8 +558,7 @@ fn contradictory_pf_backend_is_refused_before_lf_directory_or_tree_creation() {
     let path = f.library().join("NOIDX");
     let raw = f.scope(|| crate::storage::open_sled_db(&pf.path)).unwrap();
     let before = raw.tree_names().unwrap();
-    crate::storage::write_storage_backend(&pf.path, crate::storage::StorageBackend::BerkeleyDb)
-        .unwrap();
+    crate::storage::write_storage_backend(&pf.path, pf.backend.conflicting()).unwrap();
     assert!(
         f.scope(|| crate::db::create_lf(&f.library(), "NOIDX", &pf))
             .is_err()

@@ -4,9 +4,6 @@ use crate::{
     dtaq::{DataQueue, KeyOrder, crtdtaq, crtdtaq_keyed},
     storage::with_runtime_lifetime,
 };
-#[cfg(feature = "berkeleydb")]
-use std::rc::Rc as Shared;
-#[cfg(not(feature = "berkeleydb"))]
 use std::sync::Arc as Shared;
 use std::sync::{
     Arc,
@@ -225,9 +222,10 @@ fn queue_cannot_redirect_via_public_backend_or_persisted_type() {
     let f = Fixture::new();
     let mut q = f.queue();
     let path = f.library().join("FIFO");
-    q.backend = crate::storage::StorageBackend::BerkeleyDb;
+    let backend = q.backend;
+    q.backend = backend.conflicting();
     assert!(q.snddtaq(b"bad").is_err());
-    q.backend = crate::storage::StorageBackend::Sled;
+    q.backend = backend;
     xattr::set(&path, "user.l400.objtype", b"*FILE").unwrap();
     assert!(q.snddtaq(b"bad").is_err());
     xattr::set(&path, "user.l400.objtype", b"*DTAQ").unwrap();
@@ -247,7 +245,6 @@ fn canonical_alias_uses_same_queue_and_no_duplicate_health_identity() {
     assert!(DataQueue::open(&alias).is_err());
 }
 
-#[cfg(not(feature = "berkeleydb"))]
 #[test]
 fn real_wait_observes_original_closure_in_another_thread() {
     let mut f = Fixture::new();
@@ -272,7 +269,6 @@ fn real_wait_observes_original_closure_in_another_thread() {
     assert!(start.elapsed() < Duration::from_secs(2));
 }
 
-#[cfg(not(feature = "berkeleydb"))]
 #[test]
 fn keyed_wait_cancellation_preserves_entry_for_live_owner() {
     let f = Fixture::new();
@@ -356,7 +352,6 @@ fn original_health_preserves_actual_partial_receive_across_last_handle_drop() {
     ));
 }
 
-#[cfg(not(feature = "berkeleydb"))]
 #[test]
 fn constructing_handle_excludes_cache_close_before_backend_open() {
     let f = Fixture::new();

@@ -408,22 +408,56 @@ impl NativeService for Linked {{
         return;
     }
 
-    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let local_db_include = manifest_dir
-        .parent()
-        .unwrap()
-        .join("scratch/libdb/extracted53/usr/include");
-
-    let mut build = cc::Build::new();
-    build.file("src/bdb_shim.c");
-    if local_db_include.exists() {
-        build.include(local_db_include);
-    } else {
-        build.include("/usr/include");
+    // Keep the optional BDB ABI self-contained. Mixing the old headers and
+    // a host library can change both the layout of DB and return codes.
+    println!("cargo:rerun-if-env-changed=L400_BDB_ROOT");
+    println!("cargo:rerun-if-changed=berkeleydb.version");
+    let version = include_str!("berkeleydb.version").trim();
+    let mut parts = version.split('.');
+    let (Some(major), Some(minor), Some(patch), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        panic!("Expected the Berkeley DB major.minor.patch release");
+    };
+    assert!(
+        [major, minor, patch]
+            .iter()
+            .all(|v| v.parse::<u32>().is_ok())
+    );
+    let root = std::env::var_os("L400_BDB_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .join(format!("target/berkeleydb-{version}"))
+        });
+    assert!(root.is_absolute(), "Use an absolute L400_BDB_ROOT");
+    let archive = format!("db-{major}.{minor}");
+    let header = root.join("include/db.h");
+    let library = root.join(format!("lib/lib{archive}.a"));
+    for path in [&header, &library] {
+        assert!(
+            path.is_file() && !path.is_symlink(),
+            "Expected Berkeley DB {version} at {}. Run scripts/build/berkeleydb_sdk.py and set L400_BDB_ROOT",
+            path.display(),
+        );
+        println!("cargo:rerun-if-changed={}", path.display());
     }
-    build.compile("l400_bdb_shim");
 
-    println!("cargo:rustc-link-lib=db-5.3");
+    cc::Build::new()
+        .file("src/bdb_shim.c")
+        .include(root.join("include"))
+        .define("L400_DB_MAJOR", major)
+        .define("L400_DB_MINOR", minor)
+        .define("L400_DB_PATCH", patch)
+        .warnings_into_errors(true)
+        .compile("l400_bdb_shim");
+    println!(
+        "cargo:rustc-link-search=native={}",
+        root.join("lib").display()
+    );
+    println!("cargo:rustc-link-lib=static={archive}");
 }
 
 // Test build only: explicitly supplied own compiler output, never catalog code.

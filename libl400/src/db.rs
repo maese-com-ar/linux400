@@ -158,6 +158,12 @@ fn open_sled_pf_member(path: &Path, member: &str) -> Result<PhysicalFileStorage,
     Ok(PhysicalFileStorage::Sled { db, tree })
 }
 
+fn unsupported_native_member() -> DbError {
+    DbError::Storage(StorageError::UnsupportedBackend(
+        "Berkeley DB files contain only PF_MEMBER. Additional members require sled".into(),
+    ))
+}
+
 fn open_bdb_pf(path: &Path, create: bool) -> Result<PhysicalFileStorage, DbError> {
     let db = BdbHandle::open(path, create)?;
     Ok(PhysicalFileStorage::BerkeleyDb { db })
@@ -365,6 +371,11 @@ impl PhysicalFile {
             .transpose()?;
         let storage = match backend {
             StorageBackend::Sled => open_sled_pf_member(path, member)?,
+            // Historic member attributes can contain extra names without a
+            // separate tree. Never redirect their reads or writes to PF_MEMBER.
+            StorageBackend::BerkeleyDb if !member.eq_ignore_ascii_case(DEFAULT_PF_MEMBER) => {
+                return Err(unsupported_native_member());
+            }
             StorageBackend::BerkeleyDb => open_bdb_pf(path, false)?,
         };
 
@@ -1901,12 +1912,30 @@ mod tests {
             schema
         );
 
-        add_pf_member(&pf.path, "JAN2026").expect("add_pf_member falló");
-        assert!(
-            list_pf_members(&pf.path)
-                .expect("list_pf_members falló")
-                .contains(&"JAN2026".to_string())
-        );
+        match pf.backend {
+            StorageBackend::Sled => {
+                add_pf_member(&pf.path, "JAN2026").expect("add_pf_member falló");
+                assert!(
+                    list_pf_members(&pf.path)
+                        .unwrap()
+                        .contains(&"JAN2026".to_string())
+                );
+            }
+            StorageBackend::BerkeleyDb => {
+                assert!(matches!(
+                    add_pf_member(&pf.path, "JAN2026"),
+                    Err(DbError::Storage(StorageError::UnsupportedBackend(_)))
+                ));
+                assert_eq!(list_pf_members(&pf.path).unwrap(), vec![DEFAULT_PF_MEMBER]);
+                // Simulate metadata written by the older single-tree adapter.
+                write_string_attr(&pf.path, L400_PF_MEMBERS_ATTR, "PF_MEMBER,JAN2026").unwrap();
+                assert!(matches!(
+                    PhysicalFile::open_member(&pf.path, "jan2026"),
+                    Err(DbError::Storage(StorageError::UnsupportedBackend(_)))
+                ));
+                assert!(pf.read_all().unwrap().is_empty());
+            }
+        }
 
         let lf = create_lf(&lib_path, "CUSTBYNAME", &pf).expect("create_lf falló");
         pf.write_rcd(b"C001", b"ALICE").expect("write_rcd falló");

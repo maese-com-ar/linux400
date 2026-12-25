@@ -330,7 +330,6 @@ fn unwind_after_real_write_preserves_partial_metadata_and_restores_observer_scop
     );
 }
 
-#[cfg(not(feature = "berkeleydb"))]
 #[test]
 fn concurrent_member_writers_keep_both_updates_under_one_resource_gate() {
     use std::time::Duration;
@@ -373,7 +372,6 @@ fn concurrent_member_writers_keep_both_updates_under_one_resource_gate() {
     assert_eq!(members, vec!["FIRST", "PF_MEMBER", "SECOND"]);
 }
 
-#[cfg(not(feature = "berkeleydb"))]
 #[test]
 fn cancellation_while_waiting_for_schema_writer_refuses_member_effect() {
     use std::time::Duration;
@@ -425,7 +423,6 @@ fn cancellation_while_waiting_for_schema_writer_refuses_member_effect() {
     );
 }
 
-#[cfg(not(feature = "berkeleydb"))]
 #[test]
 fn command_presence_decision_is_serialized_for_same_member() {
     use std::time::Duration;

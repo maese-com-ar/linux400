@@ -79,6 +79,14 @@ pub enum StorageBackend {
 }
 
 impl StorageBackend {
+    #[cfg(test)]
+    pub(crate) fn conflicting(self) -> Self {
+        match self {
+            Self::Sled => Self::BerkeleyDb,
+            Self::BerkeleyDb => Self::Sled,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             StorageBackend::Sled => "sled",

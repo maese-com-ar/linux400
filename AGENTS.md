@@ -61,6 +61,8 @@ When starting work on a component, run
 from the root. Check its external tools, images and OS packages against their
 stable upstreams too. Review Cargo's constrained versions even when the audit
 passes. Record dated evidence and outstanding exceptions in `docs/DEPENDENCIES.md`.
+For the optional Berkeley DB backend, include `--berkeleydb`. Use the
+[private SDK and opt-in test](scripts/README.md#berkeley-db-opcional).
 For a media, installer or native Alpine component, include
 `--alpine-cache <cache-dir> --media-tools` to check both minirootfs targets,
 the two builder pins, both x86_64 repository indexes, firmware and the

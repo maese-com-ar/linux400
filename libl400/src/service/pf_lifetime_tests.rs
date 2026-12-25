@@ -1,9 +1,6 @@
 //! Actual PF constructors and surviving product handles, with original Service.
 use super::*;
 use crate::{db::PhysicalFile, storage::with_runtime_lifetime};
-#[cfg(feature = "berkeleydb")]
-use std::rc::Rc as Shared;
-#[cfg(not(feature = "berkeleydb"))]
 use std::sync::Arc as Shared;
 
 struct Fixture {
@@ -222,7 +219,6 @@ fn failed_open_drops_reservation_without_leaking_root_authority() {
 }
 
 #[test]
-#[cfg(not(feature = "berkeleydb"))]
 fn thread_borrows_real_handle_and_owner_loss_refuses_later_work() {
     let mut f = Fixture::new();
     let pf = Arc::new(f.file());

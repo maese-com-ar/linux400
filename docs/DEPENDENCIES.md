@@ -1,3 +1,24 @@
+## 2026-12-25 UTC · Berkeley DB de desarrollo
+
+El SDK opcional usa el [código 18.1.40](https://download.oracle.com/berkeley-db/db-18.1.40.tar.gz)
+con SHA-256 `0cecb2ef0c67b166de93732769abdeba0555086d51de1090df325e18ee8da9c8`.
+La auditoría contrasta la versión de [Oracle](https://www.oracle.com/database/technologies/related/berkeleydb-downloads.html)
+con la URL y la suma del tarball en la [fórmula de Homebrew](https://formulae.brew.sh/api/formula/berkeley-db.json).
+La ejecución de las 06:21 UTC verificó las 55 entradas de la auditoría,
+las 30 dependencias directas y 13 locks sin cambios ni versiones
+restringidas. SHA-256 del informe local
+`0b086f163fea34f1a1ae056b366dd1839a314805f3157cab05f7355339c48faf`.
+
+Se compiló con GCC 16.2.0 en modo GNU17, biblioteca estática PIC y sin
+replicación. El [uso multihilo](https://docs.oracle.com/database/bdb181/html/programmer_reference/program_mt.html)
+emplea `DB_THREAD`, buffers propios y cursores locales bajo exclusión.
+Se cotejan tanto el encabezado como la versión devuelta por la biblioteca.
+La versión 5.3.28 se usa sólo como testigo de compatibilidad histórica.
+El SDK conserva el archivo LICENSE de la fuente (AGPLv3) y las huellas
+del encabezado, la biblioteca y la licencia. [Preparación y pruebas](../scripts/README.md#berkeley-db-opcional).
+La variante nativa permanece fuera de los medios y de los binarios
+predeterminados. Su prueba privada no autoriza redistribución.
+
 ## 2026-12-25 UTC · Compilación nativa de lenguajes
 
 Con Rust 1.101.0 se comprobó el enlace de C, COBOL y RPG en el SDK de

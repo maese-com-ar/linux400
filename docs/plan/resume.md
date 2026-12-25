@@ -1,3 +1,19 @@
+## 2026-12-25 UTC · Almacenamiento opcional de desarrollo
+
+La [serie nativa](../../scripts/README.md#berkeley-db-opcional) de
+Berkeley DB 18.1.40 pasó 8 casos del adaptador y 33 de archivos, SQL,
+colas y autoridad. Con la función compilada y sled seleccionado pasaron
+101 de recursos y concurrencia. La lectura cruzada de 100 registros con
+5.3.28 usó una copia sintética y comprobó la integridad del original.
+
+El primer ensayo amplio con el motor forzado produjo 21 fallos. Incluía
+pruebas específicas de sled y expuso un índice obsoleto tras UPDATE y una
+creación tras revocar el servicio. Se corrigieron ambos casos, el acceso
+al esquema por otro propietario y el uso de un miembro adicional como
+alias de PF_MEMBER. Las pruebas específicas de sled siguen ejecutándose
+sobre sled. El resultado se limita a los casos seleccionados. No certifica migración
+general de bases ni la recuperación de la instalación.
+
 ## 2026-12-25 UTC · Segunda serie de capacidad y latencia
 
 La [comparación de las dos series](integracion-20261225.md) conserva los

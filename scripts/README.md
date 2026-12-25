@@ -12,6 +12,34 @@ Los scripts funcionales comparten los artefactos de `target/debug`. Para utiliza
 
 `build/build_userspace.sh` construye y empaqueta todos los componentes en una invocación Cargo. El target predeterminado es `x86_64-unknown-linux-musl`. `ARTIFACT_PROFILE` admite `dev`, `degraded` y `full`; el último exige el bytecode eBPF.
 
+## Berkeley DB opcional
+
+La variante nativa de desarrollo requiere un SDK privado. Se conserva
+sled como motor directo predeterminado y PostgreSQL en la instalación.
+El archivo fuente debe coincidir con la [versión y el SHA-256](../docs/DEPENDENCIES.md).
+Usar una ruta nueva para el SDK y ejecutar desde la raíz.
+
+```sh
+python3 -B scripts/dev/audit_dependency_versions.py --check-locks --berkeleydb --output target/dependencies.json
+export L400_BDB_ROOT="$PWD/target/berkeleydb-$(cat libl400/berkeleydb.version)"
+python3 -B scripts/build/berkeleydb_sdk.py --archive "$BDB_SOURCE" --destination "$L400_BDB_ROOT"
+python3 -B scripts/test/qualify_berkeleydb.py
+cargo clippy --locked -p l400 --features berkeleydb --all-targets -- -D warnings
+```
+
+Para repetir la lectura cruzada se agregan al verificador
+`--legacy-include "$BDB53_INCLUDE" --legacy-library "$BDB53_LIBRARY"`
+con la carpeta de db.h y el archivo de biblioteca 5.3.28. Se crea un
+Btree temporal, se modifica una copia con el adaptador actual y se vuelve
+a leer la copia con 5.3.28. No se requiere una base de usuario.
+
+La prueba selecciona el motor por proceso. El Btree nativo admite
+`PF_MEMBER`, índices y FIFO simple. La adición de otro miembro, la
+recepción binaria con límite y las colas con clave requieren sled.
+Una base abierta mantiene un bloqueo de archivo y comparte el árbol
+entre accesos del mismo propietario. Exige Linux con `/proc/self/fd`.
+No se admite que otro programa modifique el archivo en paralelo.
+
 ## Validación técnica
 
 ```sh

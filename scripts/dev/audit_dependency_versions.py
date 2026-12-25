@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
 import media_tools
+import berkeleydb_sdk
 
 
 def fetch(url):
@@ -182,13 +183,17 @@ def release_tools(fetch):
     return result
 
 
-def inputs(manifests, alpine, media=False):
+def inputs(manifests, alpine, media=False, berkeleydb=False):
     paths = set(manifests)
     paths.update(path.with_name("Cargo.lock") for path in manifests)
     paths.add(Path("rust-toolchain.toml"))
     paths.add(Path("scripts/ci/rust.version"))
     if alpine:
         paths.update([ALPINE_BASE, *ALPINE_BUILDERS])
+    if berkeleydb:
+        paths.update((berkeleydb_sdk.PIN, Path("scripts/build/berkeleydb_sdk.py"),
+                      Path("scripts/dev/audit_dependency_versions.py"),
+                      Path("libl400/build.rs"), Path("libl400/src/bdb_shim.c")))
     if media:
         paths.update(Path("scripts/build") / name for name in
                      ("media_tools.py", "media_inventory.py", "build_iso.sh", "build_release_rc.sh",
@@ -208,10 +213,12 @@ def main():
                         help="Check latest stable minirootfs pins, builder digests and x86_64 APK indexes in DIR")
     parser.add_argument("--media-tools", action="store_true",
                         help="Check stable UEFI, ISO, storage, emulator and offline handover tools")
+    parser.add_argument("--berkeleydb", action="store_true",
+                        help="Check the optional native Berkeley DB release and source archive pin")
     args = parser.parse_args()
     started = datetime.now(UTC).isoformat()
     manifests = list(cargo_files())
-    initial = inputs(manifests, args.alpine_cache, args.media_tools)
+    initial = inputs(manifests, args.alpine_cache, args.media_tools, args.berkeleydb)
     declarations = {}
     locks = {}
     for path in manifests:
@@ -269,13 +276,16 @@ def main():
         errors.extend(f"alpine/{name}" for name, result in alpine.items() if not result["current"])
     media = media_tools.audit(fetch) if args.media_tools else {}
     errors.extend(f"media/{name}" for name, item in media.items() if not item["current"])
+    bdb = berkeleydb_sdk.audit(fetch) if args.berkeleydb else {}
+    if args.berkeleydb and not bdb["current"]:
+        errors.append("berkeleydb")
     sdk = release_tools(fetch) if args.media_tools else {}
     errors.extend(f"release/{name}" for name, item in sdk.items() if not item["current"])
-    if inputs(list(cargo_files()), args.alpine_cache, args.media_tools) != initial:
+    if inputs(list(cargo_files()), args.alpine_cache, args.media_tools, args.berkeleydb) != initial:
         errors.append("inputs changed during audit")
     report = {"started_at": started, "finished_at": datetime.now(UTC).isoformat(), "inputs_sha256": initial,
               "rust": rust, "crates": crates, "unresolved": errors, "lock_checks": checks, "alpine": alpine, "media_tools": media,
-              "release_tools": sdk,
+              "release_tools": sdk, "berkeleydb": bdb,
               "limits": "Direct stable releases. Cargo checks compatible resolutions only when requested. Alpine metadata does not verify package signatures. Review constrained versions, build and test optional features separately."}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
