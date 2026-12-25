@@ -46,14 +46,6 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def executable(entries, name):
-    paths = {Path(row["executable"]) for row in entries if row["target"]["name"] == name
-             and row["profile"]["test"] and row.get("executable")}
-    if len(paths) != 1:
-        raise ValueError(f"Expected one current libtest for {name}")
-    return paths.pop().resolve(strict=True)
-
-
 def prepare_sources(root, executables, env):
     root.mkdir()
     # The CLI generators and resource header generator create their own directory.
@@ -137,7 +129,7 @@ def qualify(output, work):
     workspace.configure_cobol(env)
     tests = workspace.artifacts("test", "--no-run", "--workspace", "--exclude", "l400-ebpf",
                                 "--lib", "--bins", "--tests")
-    executables = {name: executable(tests, name) for name in GENERATORS}
+    executables = {name: workspace.libtest(tests, name) for name in GENERATORS}
     service = workspace.artifact(workspace.build("-p", "l400", "--bin", "srv400c"), "srv400c")
     env.update(L400_SRV400C=str(service), L400_RESOURCE_CLI_EVIDENCE=str(output / "resource.json"),
                L400_RESOURCE_IMAGE_EVIDENCE=str(output / "image.json"),

@@ -36,6 +36,14 @@ def artifact(entries, name, extension=None):
     return found.pop().resolve(strict=True)
 
 
+def libtest(entries, name):
+    paths = {Path(row["executable"]) for row in entries if row["target"]["name"] == name
+             and row["profile"]["test"] and row.get("executable")}
+    if len(paths) != 1:
+        raise ValueError(f"Expected one current libtest for {name}")
+    return paths.pop().resolve(strict=True)
+
+
 def configure_cobol(env):
     prefix = Path(env.get("L400_COBOL_ROOT", "/")).resolve() / "usr"
     multiarch = subprocess.check_output(["cc", "-print-multiarch"], text=True).strip()

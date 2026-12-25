@@ -1,3 +1,14 @@
+## 2026-12-25 UTC · PostgreSQL en un laboratorio descartable
+
+Pasaron los 48 casos de ciclo de vida del servicio y los 67 restantes
+del módulo SQL con `postgres-libpq`. El nuevo
+[ensayo independiente](../../scripts/README.md) confirmó la versión
+de libpq y ejecutó los dos casos contra PostgreSQL 19 real con SCRAM.
+Incluyen cursor y sesión, parámetros, NULL, ausencia de datos, SQLSTATE
+y recuperación tras fallar la confirmación. Se comprueban los binarios
+que Cargo acaba de seleccionar y el hash del cliente dentro del contenedor.
+No se usaron bases de trabajo ni montajes del host.
+
 ## 2026-12-25 UTC · Datos técnicos para la entrega
 
 `candidate_review.py` puede generar el [informe y las notas](gates/README.md)

@@ -81,6 +81,14 @@ print(path)')
 scripts/test/test_private_pg_lifetime.sh "$libtest"
 ```
 
+En Linux x86_64 con Docker, Rust estable y Python 3.11 o posterior,
+`scripts/test/test_private_pg_lifetime.sh --libpq` compila las pruebas
+de `sql_session` con `postgres-libpq` y la biblioteca del mismo PostgreSQL
+19 que las ejecuta. Requiere tener en caché la imagen Debian fijada
+en el script y los crates del lock. Comprueba el cliente y los ejecutables
+por SHA-256. El servidor privado usa sólo un socket interno. La ejecución
+no instala libpq en el host ni lee un DSN de trabajo.
+
 La integración requiere Docker, toolchain C, GnuCOBOL y artefactos preconstruidos. Las pruebas entre UID usan copias ejecutables descartables: no cambian los permisos del output de Cargo aunque el umask sea 077. La integración de autoridades PostgreSQL necesita que el proceso del servicio pueda distinguir por SO_PEERCRED los UID de los clientes Docker. Un sandbox que sólo mapea un UID no permite acreditar ese escenario; ejecutar esa prueba en el laboratorio cloud autorizado fuera de ese namespace, sin modificar sus mapas ni relajar autoridades. `--toolchain-bin-dir` permite utilizar una biblioteca nativa distinta de los binarios instrumentados; `--cobol-toolchain-root` selecciona una instalación local de GnuCOBOL. Los informes y logs se guardan en `output/validation/`.
 
 Para medir cobertura, ejecutar las pruebas Rust mediante `cargo llvm-cov --no-report` con los mismos paquetes y compilar los ejemplos TUI bajo el entorno de `cargo llvm-cov show-env`. Después:

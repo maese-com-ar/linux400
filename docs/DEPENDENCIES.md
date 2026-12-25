@@ -1,3 +1,15 @@
+## 2026-12-25 UTC · Pruebas del cliente nativo SQL
+
+El cotejo de las 03:46 UTC confirmó Rust 1.101.0, los 30 crates
+directos y los trece locks sin restricciones, además de las cinco
+entradas Alpine y las once herramientas de medios. Las etiquetas
+[oficiales](https://hub.docker.com/_/postgres) `19-trixie` y
+`19-alpine3.25` coinciden con los dos digests fijados. El ensayo
+`--libpq` usó [PostgreSQL 19.0](https://www.postgresql.org/support/versioning/)
+en ambos extremos. El cliente devolvió 190000 con SHA-256
+`44167a345720d9bf03279f41cab89f0b5a58d7d675c07402f1ba936faffc8755`.
+El host conserva su biblioteca original.
+
 ## 2026-12-25 UTC · Informe para el operador
 
 La consulta de las 03:37 UTC agotó el tiempo de conexión TLS a los

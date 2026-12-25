@@ -22,11 +22,11 @@ class ServiceTools(unittest.TestCase):
 
         regular = entry(self.root / "unused", False)
         with self.assertRaises(ValueError):
-            runner.executable([regular], "srv400c")
+            runner.workspace.libtest([regular], "srv400c")
         chosen = entry(self.current)
-        self.assertEqual(runner.executable([regular, chosen], "srv400c"), self.current)
+        self.assertEqual(runner.workspace.libtest([regular, chosen], "srv400c"), self.current)
         with self.assertRaises(ValueError):
-            runner.executable([chosen, entry(self.root / "stale")], "srv400c")
+            runner.workspace.libtest([chosen, entry(self.root / "stale")], "srv400c")
 
     def test_rejects_stale_dependencies_with_same_name(self):
         other = self.root / "old"
