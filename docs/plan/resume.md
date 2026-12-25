@@ -1,3 +1,18 @@
+## 2026-12-25 UTC · Revisión de arranques live
+
+El revisor de los candidatos compara los arranques live con la instalación
+de cada perfil y reconstruye las pantallas del registro de consola.
+El procedimiento y el criterio `A01-live` se describen en el
+[registro de controles](gates/README.md). Se verificaron las dos
+pantallas del ensayo independiente de `84c7dd564fab` y se comprobó el
+rechazo de evidencias sintéticas incompletas o alteradas. Ese ensayo
+independiente se conserva aparte del directorio original de la entrega.
+
+Pasaron 758 pruebas en Python 3.14.8 y las mismas 758 en 3.15.3.
+La revisión de CL de `4463925f8f8f` pasó el formato y Clippy estricto
+de todos los objetivos del workspace de usuario. La compilación eBPF
+requiere su propio control.
+
 ## 2026-12-25 UTC · Cancelación de CL al entregar el comprobante
 
 Una prueba con el contexto real de CL reprodujo una doble lectura.

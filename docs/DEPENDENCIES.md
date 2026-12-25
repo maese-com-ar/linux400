@@ -1,3 +1,12 @@
+## 2026-12-25 UTC · Revisión de registros de arranque
+
+Se usó la biblioteca estándar de Python 3.14.8 y 3.15.3. La auditoría
+completa iniciada a las 09:18 UTC comprobó las mismas 61 entradas, con
+SHA-256 `6a3ae2cb384a4093560786bb1d389bc575b10891b36fdb56331899f08a904852`.
+Las 29 versiones transitivas siguen requiriendo cambios en los consumidores.
+El revisor compara el inventario de herramientas de cada medio con las
+huellas de QEMU y de los dos archivos de firmware, incluso sin red.
+
 ## 2026-12-25 UTC · Cancelación de CL
 
 El primer sondeo de las 09:12 UTC agotó el tiempo de lectura de

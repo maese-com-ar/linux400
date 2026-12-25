@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 
+import candidate_live
 from test_ci_iso_install import verify_digest, verify_receipt
 from test_installed_capacity import percentile, stability, verify as verify_capacity
 from test_installed_kernel import digest, verify as verify_kernel
@@ -80,6 +81,7 @@ def receipt(directory, profile):
     if components is not None and data["schema"] == media_inventory.SCHEMA:
         verify_platform(data["host_tools"], report)
         info["host_tools"] = data["host_tools"]
+    info["live"] = candidate_live.review(directory, profile, iso, info, report)
     info["application_snapshot"] = None
     if profile == "full":
         policy = verify_kernel(directory / "installed-kernel", report, install / "guest.qcow2")
@@ -179,6 +181,10 @@ def review(args):
         info, iso, ssh, components = receipt(directory, profile)
         records[profile] = info
         outcome = result["profiles"][profile] = {"ssh_p95_ms": ssh, "components": components}
+        if info.get("live"):
+            outcome["live"] = info["live"]
+        else:
+            result["pending"].append(f"{profile}/A01-live")
         if info.get("application_snapshot"):
             outcome["application_snapshot"] = info["application_snapshot"]
         if components is None:

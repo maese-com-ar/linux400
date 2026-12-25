@@ -361,6 +361,13 @@ python3 -B scripts/test/test_ci_iso_boot.py --iso "$ISO" --iso-sha256 "$SHA256" 
   --source-commit "$COMMIT" --work-dir "$EVIDENCIA/live-postgres" --postgres-demo
 ```
 
+Para la [revisión del candidato](../docs/plan/gates/README.md) conservá
+las carpetas `live` y, en degraded, `live-postgres` dentro del directorio
+original de evidencias. Cada comprobación relee el registro de la sesión y
+reconstruye las capturas sin arrancar una VM. El informe identifica las
+huellas de los resúmenes y los registros. Las huellas permiten comparar
+copias. Las comprobaciones de procedencia y las firmas se hacen aparte.
+
 Para revisar sólo una carpeta ya preparada se usa
 `scripts/test/test_console_login_flow.sh --rootfs "$ROOTFS_DIR"`.
 Sin argumentos se usa `ROOTFS_DIR` o el directorio `rootfs-build` de

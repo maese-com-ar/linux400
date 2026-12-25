@@ -108,7 +108,7 @@ run_dev_fast() (
             test_installed_runtime test_installed_storage test_installed_access test_operations test_profiles test_system_image test_upgrade_catalog test_upgrade_system test_ssh_terminal_entry test_console_login_flow \
             test_alpine_build_inputs test_distribution_toolchain test_container_package_inputs \
             test_live_demo test_ptf_maintenance test_ptf_service test_savsys_transfer \
-            test_ci_iso_boot_protocol test_ci_iso_install_protocol test_capacity_protocol test_candidate_review test_candidate_dependencies test_recovery_reference \
+            test_ci_iso_boot_protocol test_ci_iso_install_protocol test_capacity_protocol test_candidate_review test_candidate_live test_candidate_dependencies test_recovery_reference \
             test_rpg_release_gate test_rpg_toolchain_package test_service_tools_driver test_workday_sheet \
             test_artifact_checkpoint test_buildscript_variant_gate test_ci_image_cache test_container_preflight \
             test_initramfs_runtime test_llvm_native_oracle test_llvm_native_retention test_rpg_variant_gate \

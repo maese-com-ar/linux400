@@ -30,7 +30,13 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
    inventario sin las herramientas, firmware distinto del previsto o una
    versión desactualizada. La identidad de QEMU y los hashes de ambas
    imágenes de OVMF deben coincidir con la instalación, la migración y la
-   recuperación de referencia. El ensayo de capacidad arranca el kernel
+   recuperación de referencia. Conservar también `live` en ambos perfiles y
+   `live-postgres` en degraded. El revisor reconstruye las pantallas a
+   partir de los registros serie, vincula los identificadores del trabajo y
+   coteja la ISO, el commit, QEMU, OVMF y los argumentos de arranque con la
+   instalación. Si los registros live faltan por completo, informa
+   `A01-live` pendiente. Un conjunto incompleto, modificado o una demo en
+   full interrumpen la revisión. El ensayo de capacidad arranca el kernel
    directamente y compara el emulador con el de la instalación. Conservar
    cada directorio completo y su `rc-evidence/<versión>`. Para dev archivar
    la ejecución de `L400_RELEASE_GATE=dev-fast` y los ensayos de componentes.

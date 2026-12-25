@@ -156,7 +156,7 @@ class TestCandidate(unittest.TestCase):
             result = review.review(args)
             self.assertEqual(set(result["pending"]),
                              {"N07", "N08-dependencies", *(f"{p}/{gate}" for p in PROFILES
-                                      for gate in ("N03-N05", "N06", "A10-upgrade", "N08-inventory"))})
+                                      for gate in ("A01-live", "N03-N05", "N06", "A10-upgrade", "N08-inventory"))})
             self.assertEqual(read(path), template(self.candidate))
             with self.assertRaises(ValueError):
                 assess(read(path), self.candidate)
