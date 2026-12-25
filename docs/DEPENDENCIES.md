@@ -1,3 +1,10 @@
+## 2026-12-25 UTC · Demostración de trabajos
+
+El cotejo de las 03:53 UTC verificó Rust 1.101.0, los 30 crates
+directos, los trece locks y las herramientas de medios. El ejemplo
+usa la biblioteca estándar y `/bin/sh` del entorno POSIX. Ya no lee
+un shell de inicio ni necesita `sleep`. No agregó dependencias.
+
 ## 2026-12-25 UTC · Pruebas del cliente nativo SQL
 
 El cotejo de las 03:46 UTC confirmó Rust 1.101.0, los 30 crates

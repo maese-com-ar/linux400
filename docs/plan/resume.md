@@ -1,3 +1,19 @@
+## 2026-12-25 UTC · Estado real de los trabajos de demostración
+
+El ensayo de desarrollo de `eed3e8e6` mostraba BATCHDEMO fallido sin
+delegación de cgroups y aceptaba por error la línea activa de QINTER.
+La nueva prueba exige dos trabajos activos, la asignación o el motivo
+de degradación por subsistema, la salida real, ambos estados finales
+y el registro limpio. El hijo espera por una tubería hasta la captura.
+Un fallo de registro cierra el canal y recoge al hijo.
+
+Pasaron el caso de salida 17 tras imprimir el mensaje correcto,
+diez ejecuciones seguidas de `test_workload_demo.sh`, formato y Clippy
+estricto del ejemplo. En este host ambos cgroups indicaron falta de
+permiso. La prueba de límites instalados se realiza por separado.
+El cambio afecta al ejemplo local y su control, sin modificar el
+planificador ni las imágenes existentes.
+
 ## 2026-12-25 UTC · PostgreSQL en un laboratorio descartable
 
 Pasaron los 48 casos de ciclo de vida del servicio y los 67 restantes
