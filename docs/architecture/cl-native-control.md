@@ -86,6 +86,21 @@ En los registros anteriores, 0 y 1 sólo indican la bandera. No permiten
 atribuir la causa a una desconexión. Ninguno de estos valores satisface
 el requisito de observar la cancelación explícita en el motor.
 
+### Cancelación durante la autorización
+
+Comprobar la identidad, el manifiesto y los permisos puede llevar tiempo.
+Al terminar la validación del programa y otra vez después de autorizar el
+comando, se comprueba si sigue vigente el pedido. Comparten este control
+CLJOB1 y las llamadas del contexto autenticado, incluidos los cambios de
+variables por referencia, SQL y mensajes. Si la validación falla, se
+conserva su error. Una cancelación detectada después de una validación
+exitosa impide continuar y devuelve `Interrupted` al llamador.
+
+La comprobación es cooperativa. Una orden posterior puede coincidir con
+un efecto ya iniciado. Antes de decidir si corresponde reintentar hay que
+verificar la transacción, la salida y el estado del trabajo. El error de
+autorización o interrupción por sí solo no acredita la limpieza.
+
 ### Ejecuciones del 25 de diciembre
 
 El mismo binario de pruebas anterior a la corrección, con SHA-256
@@ -104,3 +119,13 @@ Ambos informes se mantienen separados del ensayo anterior que aprobó
 los cinco casos. Las huellas de los inventarios de estas dos ejecuciones
 son `1b9801cd3ba90cfef9f7f9a63aae1f58046a562fe805024c1cc6024251918b84`
 y `aa0b56f32d5a23d2cc99199a2b2cf82d05fbce85641dac881734175ef45cba4d`.
+
+En `4463925f8f8f` se identificó la causa del rechazo en el caso inmediato.
+Después de la intención y la activación de la bandera, el motor registró
+`EngineAmbientRefusal(9)` por desconexión simultánea. Devolvió un error
+de recursos, se recolectó el proceso y el estado final fue `Interrupted`.
+Faltó la observación explícita del motor. Pasaron cuatro de cinco casos.
+SHA-256 del binario de pruebas
+`e00b6ed862181999b30d919b376cbf3adec27cf5dab4abd7a6eb0d9e4bae1435`
+y del inventario
+`7a6359e4ca50b63b2b0a3f8def8bed0b5c946029ea89a36dc5d0528dad67715d`.

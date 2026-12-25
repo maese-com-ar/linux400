@@ -58,11 +58,11 @@ impl Authorization for Borrowed<'_> {
         Ok(selected)
     }
     fn check(&self, selected: &Selected, command: &str) -> io::Result<()> {
-        selected.check(
+        selected.authorize(
             self.session,
             self.catalog,
             self.session.kernel_guard.as_ref(),
-        )?;
-        service::command_catalog::authorize_compiled(self.session, command)
+            command,
+        )
     }
 }

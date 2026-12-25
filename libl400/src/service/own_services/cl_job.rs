@@ -57,14 +57,44 @@ impl Selected {
             ));
         }
         crate::storage::verify_toolchain_manifest(&self.path).map_err(invalid)?;
-        service::service_program::allowed(
-            session,
-            &self.path,
-            L400Authority::Use,
-            Operation::Execute,
-        )
+        complete_authorization(|| {
+            service::service_program::allowed(
+                session,
+                &self.path,
+                L400Authority::Use,
+                Operation::Execute,
+            )
+        })
+    }
+
+    fn authorize(
+        &self,
+        session: &Session,
+        catalog: &RwLock<()>,
+        guard: Option<&KernelGuard>,
+        command: &str,
+    ) -> io::Result<()> {
+        self.check(session, catalog, guard)?;
+        complete_authorization(|| service::command_catalog::authorize_compiled(session, command))
     }
 }
+
+fn complete_authorization(validate: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    // Identity, manifest and authority checks can block. Respect a stop
+    // received since check_caller, without masking a validation failure or
+    // manufacturing an owned stop acknowledgement after the fact.
+    validate()?;
+    if crate::cancellation::requested() {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "CL job cancelled during authorization; inspect effects before retry",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod authorization_tests;
 
 struct Caller<'a> {
     selected: &'a Selected,
@@ -77,11 +107,10 @@ struct Caller<'a> {
 impl Host for Caller<'_> {
     type Error = io::Error;
     fn run_sql(&mut self, sql: &str) -> io::Result<()> {
-        self.selected
-            .check(self.session, self.catalog, self.guard)?;
         // RUNSQL in CL lowers to the existing STRSQL ingress. RUNSQL is also
         // a private wire operation, not a compiled *CMD catalog definition.
-        service::command_catalog::authorize_compiled(self.session, "STRSQL")?;
+        self.selected
+            .authorize(self.session, self.catalog, self.guard, "STRSQL")?;
         let request = Request {
             version: service::PROTOCOL_VERSION,
             command: "STRSQL".into(),
@@ -99,8 +128,7 @@ impl Host for Caller<'_> {
     }
     fn send_message(&mut self, text: &str) -> io::Result<()> {
         self.selected
-            .check(self.session, self.catalog, self.guard)?;
-        service::command_catalog::authorize_compiled(self.session, "SNDPGMMSG")?;
+            .authorize(self.session, self.catalog, self.guard, "SNDPGMMSG")?;
         // Same immediate compiled CL output as l400_sndpgmmsg, not TOMSGQ or
         // a fabricated durable message delivery. Keep the existing output cap.
         append_output(&mut self.output, text);

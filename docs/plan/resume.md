@@ -1,3 +1,22 @@
+## 2026-12-25 UTC · Cancelación durante la autorización de CL
+
+El control de CLJOB1 y el del contexto autenticado comprueban la
+cancelación después de validar el programa y de autorizar el comando.
+Se preservan los rechazos de permisos. Los dos casos de regresión
+que antes admitían un paso después de la cancelación o el vencimiento
+pasaron con el cambio. SHA-256 del registro previo
+`85a8dfeeb6223e72e9cd992f68572c080b0f4412772acd10cbe78dc6470f7b93`.
+
+Se verificaron el formato y 411 pruebas de CL, cancelación, observación y
+planificación de trabajos. El inventario de los siete registros y las
+fuentes probadas tiene SHA-256
+`37c297a332134a49bdf4fbeec54fd9e4db6cfd270b850f0cb73e2a83aae09507`.
+Los cinco ensayos optativos de procesos se conservan aparte. En
+`4463925f8f8f` pasaron cuatro. La [traza del caso inmediato](../architecture/cl-native-control.md)
+identificó la desconexión junto con la bandera activa. Ese resultado
+sigue abierto. La segunda comprobación de permisos no cambia el envío
+de señales, la recolección del proceso ni las condiciones de aceptación.
+
 ## 2026-12-25 UTC · Preparación de los flujos de construcción
 
 Las dos referencias de Docker Login se actualizaron a 4.8.0 con el SHA

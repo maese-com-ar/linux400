@@ -1,3 +1,14 @@
+## 2026-12-25 UTC · Validación de permisos antes de ejecutar CL
+
+El primer sondeo no completó la conexión TLS a GNU para GRUB, Mtools
+y xorriso. La repetición de las 09:34 UTC contrastó las 61 entradas con
+las fuentes y el registro, las herramientas de medios, los dos destinos
+de Alpine y Berkeley DB. Se verificaron Rust 1.101.0, los 30 requisitos
+directos y los 13 archivos de bloqueo. Siguen pendientes las mismas
+[29 versiones transitivas](#2026-12-25-utc--versiones-transitivas-y-rangos-de-terceros)
+con 81 rechazos de Cargo. SHA-256 del informe completo
+`ee26aa9b4d676d2b6bcaff2734c15ddcf1f63bf5f472e66818627bf100253d83`.
+
 ## 2026-12-25 UTC · Acciones de integración
 
 Se actualizó [Docker Login](https://github.com/docker/login-action/releases/tag/v4.8.0)
