@@ -1,3 +1,15 @@
+## 2026-12-25 UTC · Distribución de mantenimiento
+
+A las 02:04 y 02:09 UTC se cotejaron 30 dependencias directas, 13 locks,
+Rust 1.101.0, los cinco insumos de Alpine y las once herramientas
+de medios y entrega. Ambos controles pasaron. El segundo incluye
+la baja del prototipo HTTP sin dependencias externas. La herramienta
+SERVICE se empaqueta con la biblioteca estándar de Python para reutilizar
+el mismo validador de rescate. Las diez pruebas se ejecutaron también
+en un espacio de red aislado con Python 3.15.3 y OpenSSL 4.1.1.
+Se conserva la declaración MIT OR Apache-2.0 del componente de distribución
+en el código fuente. Esta declaración no cubre otros componentes.
+
 ## 2026-12-25 UTC · Reconstrucción del ensayo de carga
 
 A las 01:56 UTC se comprobó también [GNU cpio 2.15](https://ftp.gnu.org/gnu/cpio/)

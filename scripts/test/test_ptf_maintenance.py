@@ -26,7 +26,7 @@ def ticket():
     return str(uuid.uuid4())
 
 
-class PtfLifecycle(unittest.TestCase):
+class SignedPackageFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not hasattr(cls, 'validator'):
@@ -64,6 +64,8 @@ class PtfLifecycle(unittest.TestCase):
             signed = invoke(signature.OPENSSL, 'pkeyutl', '-sign', '-rawin', '-inkey', self.private, '-in', message)
             return {'package.tar.gz': archive.read_bytes(), 'public.pem': self.public.read_bytes(), 'signature': signed}
 
+
+class PtfLifecycle(SignedPackageFixture):
     def setUp(self):
         tree = tempfile.TemporaryDirectory(dir=self.work)
         self.addCleanup(tree.cleanup)

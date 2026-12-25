@@ -103,8 +103,11 @@ def authorize(inputs, trust, validator=VALIDATOR):
         message.write_bytes(signature.DOMAIN + inputs['package.tar.gz'])
         digest = sha(inputs['package.tar.gz'])
         key, fingerprint = signature.load_key(root / 'public.pem', False)
-        policy = 'L400-PTF-TRUST-V1\n' + ''.join(f'{value} {key}\n' for key, value in sorted(trust.items()))
-        signature.authorize(policy.encode('ascii'), fingerprint)
+        if isinstance(trust, Path):  # The distribution station has its own offline policy.
+            signature.check_policy(trust, fingerprint)
+        else:
+            policy = 'L400-PTF-TRUST-V1\n' + ''.join(f'{value} {key}\n' for key, value in sorted(trust.items()))
+            signature.authorize(policy.encode('ascii'), fingerprint)
         signature.authenticate(validator, archive, message, digest, root / 'signature', key)
         return fingerprint
 

@@ -195,13 +195,95 @@ La prueba genera claves sintéticas en un directorio temporal y usa el creador
 y verificador reales. Se ejecuta con
 `python3 -B scripts/test/test_ptf_signature.py --validator "$PTF_CREATE"`.
 
+## Distribución SERVICE
+
+La estación de mantenimiento posee dos herramientas de confianza.
+`l400-ptf-create` valida el staging y `l400-ptf-server` realiza una entrega
+local o una sola transferencia autenticada. El ensamblado de userspace
+genera las dos juntas. El prototipo HTTP se retiró. El nombre de la
+segunda herramienta corresponde ahora a una aplicación Python aislada,
+sin servicio de red en el sistema instalado. La estación necesita Linux
+con `renameat2`, Python 3.11 o posterior con TLS 1.3 y `/usr/bin/openssl`.
+Para armarla por separado, en un directorio de trabajo de confianza.
+
+```bash
+umask 077
+cargo build --locked --release -p l400-ptf-create
+python3 -I -B scripts/build/build_ptf_server.py target/release/l400-ptf-server
+```
+
+Entregar por vía independiente el identificador, versión de origen, perfil,
+arquitectura y SHA-256 del archivo comprimido firmado. La política de
+firmantes descrita arriba se administra por separado en cada estación.
+Conservar en `$FUENTE` los tres archivos del paquete. Usar un directorio
+padre privado y un nombre nuevo en cada recepción. Por ejemplo, para
+un paquete de origen 0.2.0 en x86_64, ejecutar con Bash y las variables
+previamente verificadas.
+
+```bash
+service=(target/release/l400-ptf-server)
+expected=(--id PTF001 --origin 0.2.0 --profile full --arch x86_64
+          --sha256 "$SHA256_PTF" --trust-policy "$POLITICA")
+"${service[@]}" copy "${expected[@]}" --source "$FUENTE" --output "$RECEPCION"
+```
+
+Para la entrega remota usar una CA dedicada y certificados individuales
+con uso de servidor o cliente según corresponda. El certificado del
+servidor debe incluir su IP literal como SAN. Verificar los dos certificados
+por otra vía y acordar el SHA-256 de cada certificado en DER. Este valor
+es diferente de la huella SPKI de la clave de firma de PTF. Mantener
+las claves TLS privadas, sin contraseña, modo 0600 y separadas de la
+estación de firma. Ningún extremo necesita la clave privada de firma.
+
+Definir `service` y `expected` como arriba en ambos equipos. La dirección
+corresponde a la interfaz del emisor. En el emisor ejecutar una vez.
+
+```bash
+"${service[@]}" serve "${expected[@]}" --source "$FUENTE" \
+  --address "$IP" --port 9443 --ca "$CA" --cert "$CERT_SERVIDOR" \
+  --key "$CLAVE_SERVIDOR" --peer-sha256 "$SHA256_CERT_CLIENTE"
+```
+
+Al recibir `SERVICE READY`, ejecutar en el receptor.
+
+```bash
+"${service[@]}" fetch "${expected[@]}" --output "$RECEPCION" \
+  --address "$IP" --port 9443 --ca "$CA" --cert "$CERT_CLIENTE" \
+  --key "$CLAVE_CLIENTE" --peer-sha256 "$SHA256_CERT_SERVIDOR"
+```
+
+La oferta espera hasta 120 segundos una conexión. El protocolo
+`l400-ptf/1` usa [TLS mutuo](https://docs.python.org/3/library/ssl.html)
+con ALPN. La solicitud tiene 32 bytes de identificador ASCII rellenado
+a la derecha con ceros y 32 bytes del hash binario. La respuesta contiene
+tres enteros de 32 bits en orden de red y los tres valores en el mismo
+orden. Son el archivo (hasta 64 MiB), firma (64 bytes) y clave pública
+(hasta 8192 bytes). Se requiere cierre TLS completo. No hay listado,
+nombres de rutas en la solicitud, ni operaciones de escritura remota.
+
+Ambos extremos validan las firmas, el contenido y la correspondencia del
+paquete con el pedido. La oferta vuelve a consultar la revocación antes
+de enviar. El receptor lo hace antes de publicar el directorio completo.
+Durante un fallo puede quedar un directorio privado `.l400-ptf-*` sin
+publicar. Ignorarlo. Si existe el destino tras un error de sincronización,
+comprobarlo y repetir en un nombre nuevo. Guardar los recibos de ambos
+extremos. El recibo del emisor acredita el envío, el del receptor acredita
+la verificación y publicación local. Los dos indican `NOT_AUTHORIZED`.
+Trasladar únicamente los tres archivos verificados al volumen `L400PTF`
+y continuar desde el paso 3 de la operación de rescate. La confianza del
+disco y su estado instalado se vuelven a comprobar con `LODPTF`.
+
+La prueba `python3 -B scripts/test/test_ptf_service.py --validator
+target/release/l400-ptf-create` usa loopback, una CA temporal y dos
+procesos. Cubre revocación durante la oferta, credenciales de terceros,
+rechazo de destino, transferencia incompleta y lectura con el validador
+de rescate.
+
 ## Contratos que siguen abiertos
 
 - Distribución central de claves y administración delegada en línea.
 - Migraciones entre versiones mayores o menores, dependencias ajenas a la
   cadena lineal de parches y cambios de núcleo o datos.
-- SERVICE local/remoto con transporte y validación apropiados. El servidor HTTP
-  prototipo no valida firmas/checksums ni acredita distribución de confianza.
 - Aceptación independiente de mantenimiento con operadores humanos.
 
 Estos requisitos son originales y no se trasladan a v2. Tapes permanecen fuera

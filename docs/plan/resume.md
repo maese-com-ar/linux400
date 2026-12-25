@@ -1,3 +1,19 @@
+## 2026-12-25 UTC · Transferencia de mantenimiento F09
+
+[SERVICE local y remoto](../PTF_FORMAT.md#distribución-service) reemplaza
+el prototipo HTTP por una herramienta de estación que termina al finalizar
+una sola operación. Comprueba firma, política, versión de origen, hash,
+destinos y plataforma. Para la red valida las dos identidades TLS. El equipo
+instalado sigue sin abrir un puerto de mantenimiento. La copia en el
+volumen y la autorización de rescate son pasos independientes.
+
+Pasaron las 288 pruebas Python del control local y las diez de transferencia
+con el SDK actualizado. Se usaron exclusivamente certificados de prueba
+y loopback. La nueva herramienta no se atribuye al medio de `5aee5e4e`.
+Quedan pendientes las pruebas con operadores, las claves de entrega
+y la administración delegada. La política de migraciones de versión
+sigue requiriendo UPDSYS y una copia comprobada para volver atrás.
+
 ## 2026-12-25 UTC · Reconstrucción y primer diagnóstico de latencia
 
 La verificación de capacidad reconstruye el arranque desde la ISO y la

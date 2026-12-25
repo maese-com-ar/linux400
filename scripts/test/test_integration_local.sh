@@ -29,6 +29,7 @@ run_check() {
     python3 -B "scripts/test/test_$check.py" "$@" 2>&1 | tee "$out/$log.log"
 }
 run_check ptf_signature --validator "$bins/l400-ptf-create"
+run_check ptf_service --validator "$bins/l400-ptf-create"
 for check in source_command_policy named_user_jobs batch_history_pages batch_quota_isolation; do
     run_check "$check" --bin-dir "$bins" --evidence "$out/$check.json"
 done

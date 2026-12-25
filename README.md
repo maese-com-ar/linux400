@@ -47,7 +47,7 @@ La [guía de consola](docs/CONSOLE.md) describe los formatos de pantalla y el te
 | `l400-ebpf-common`, `l400-ebpf`, `l400-loader` | Contrato, política kernel y carga supervisada. |
 | `cl_compiler/clc`, `c400_compiler`, `cob400_compiler` | Compilación CL, C y COBOL; publicación de programas. |
 | `os400-tui` | Sesión, consola, administración y desarrollo interactivo. |
-| `l400-ptf-create`, `l400-ptf-server` | Componentes de mantenimiento. |
+| `l400-ptf-create`, `l400-ptf-server` | Creación y [entrega de mantenimiento firmado](docs/PTF_FORMAT.md#distribución-service). |
 | `scripts` | Construcción, instalación, soporte y pruebas. |
 
 ## Perfiles
