@@ -109,12 +109,16 @@ run_dev_fast() (
             test_alpine_build_inputs test_distribution_toolchain test_container_package_inputs \
             test_live_demo test_ptf_maintenance test_ptf_service test_savsys_transfer \
             test_ci_iso_boot_protocol test_ci_iso_install_protocol test_capacity_protocol test_candidate_review test_recovery_reference \
-            test_rpg_release_gate test_rpg_toolchain_package
+            test_rpg_release_gate test_rpg_toolchain_package test_service_tools_driver
     )
     echo "=== Cargo test gate ==="
     # Select test targets explicitly: Cargo's default selection also rebuilds
     # runnable examples, invalidating probes already used by native checks.
     python3 -B scripts/test/test_workspace.py
+    if [[ "$L400_RELEASE_GATE" == userspace || "$L400_RELEASE_GATE" == all ]]; then
+        echo "=== Service tool source generation and artifact contracts ==="
+        python3 -B scripts/test/qualify_service_tools.py
+    fi
     cargo test --locked --workspace --exclude l400-ebpf --doc --no-fail-fast -- --test-threads=1
     bash "${L400_SRC_DIR}/scripts/test/test_standalone.sh"
 )

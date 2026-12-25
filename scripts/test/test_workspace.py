@@ -11,10 +11,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def build(*args):
-    raw = subprocess.check_output(["cargo", "build", "--locked", "--message-format=json-render-diagnostics",
-                                   *args], cwd=ROOT)
+def artifacts(command, *args, env=None):
+    raw = subprocess.check_output(["cargo", command, "--locked", "--message-format=json-render-diagnostics",
+                                   *args], cwd=ROOT, env=env)
     return [entry for entry in map(json.loads, raw.splitlines()) if entry["reason"] == "compiler-artifact"]
+
+
+def build(*args):
+    return artifacts("build", *args)
 
 
 def artifact(entries, name, extension=None):
@@ -70,11 +74,7 @@ def matching_frontend(deps, runtime, rustc):
     return matches[0]
 
 
-def prepare(directory):
-    env = os.environ.copy()
-    configure_cobol(env)
-    tools = build("--manifest-path", "source_tools/Cargo.toml", "--bin", "rpg400c")
-    sdk = build("-p", "l400", "-p", "c400c", "-p", "cob400c", "--lib", "--bin", "c400c", "--bin", "cob400c")
+def expose(directory, sdk):
     deps = directory / "dependencies"
     deps.mkdir()
     # Newer Cargo layouts place dependencies in per-crate directories. Expose
@@ -88,6 +88,15 @@ def prepare(directory):
                     link.symlink_to(path.resolve(strict=True))
                 elif not link.samefile(path):
                     raise ValueError(f"Ambiguous Cargo dependency {path.name}")
+    return deps
+
+
+def prepare(directory):
+    env = os.environ.copy()
+    configure_cobol(env)
+    tools = build("--manifest-path", "source_tools/Cargo.toml", "--bin", "rpg400c")
+    sdk = build("-p", "l400", "-p", "c400c", "-p", "cob400c", "--lib", "--bin", "c400c", "--bin", "cob400c")
+    deps = expose(directory, sdk)
     sysroot = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
     rustc = str(Path(sysroot) / "bin/rustc")
     runtime = deps / artifact(sdk, "l400", ".rlib").name

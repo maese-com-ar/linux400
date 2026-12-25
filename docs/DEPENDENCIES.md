@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Pruebas de compilación e inspección de servicios
+
+A las 03:13 UTC pasaron los controles de Rust estable 1.101.0, las 30
+dependencias directas y los 13 locks. La misma consulta cotejó los
+cinco insumos de Alpine y las once herramientas de medios y entrega.
+El ensayo local usó [GCC 16.2.0](https://gcc.gnu.org/releases.html),
+[GnuCOBOL 3.2](https://gnucobol.sourceforge.io/) y Cargo sin red.
+El cambio de estrategia de pánico se limita a la biblioteca RPG auxiliar.
+Los perfiles de compilación de la distribución se conservan.
+
 ## 2026-12-25 UTC · Verificación de aplicaciones e inventario de pruebas
 
 El control de las 03:01 UTC pasó para 30 dependencias directas,

@@ -49,6 +49,22 @@ cargo build --locked --release -p l400 -p clc -p c400c -p cob400c -p l400-ptf-cr
 scripts/test/test_integration_local.sh target/release "$PG_BIN" "$COBOL_ROOT" "$NEW_EVIDENCE"
 ```
 
+Las verificaciones `userspace` y `all` ejecutan además los nueve
+generadores de prueba y comprueban con `srv400c` los paquetes e imágenes
+de C, COBOL, RPG y Rust. Para retener los cinco informes de una ejecución
+independiente usá un directorio nuevo. Requiere el mismo entorno C y
+GnuCOBOL que `test_workspace.py` y los locks del repositorio.
+
+```sh
+python3 -B scripts/test/qualify_service_tools.py --evidence-dir "$NEW_EVIDENCE"
+```
+
+El proceso elige los binarios identificados por Cargo en esta ejecución
+y compila la biblioteca RPG para puentes con `panic=unwind`. Comprueba
+las huellas de las herramientas y las 76 fuentes y cabeceras generadas.
+Este ensayo de compilación e inspección termina antes de la activación.
+Se prueba la ejecución de programas por separado con el servicio instalado.
+
 Para ejercer además las pruebas de ciclo de vida SQL marcadas como
 `ignored`, construir el binario de pruebas de la biblioteca y pasarlo al
 contenedor descartable. Debe estar disponible localmente la imagen de

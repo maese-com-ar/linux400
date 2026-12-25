@@ -1,3 +1,20 @@
+## 2026-12-25 UTC · Fuentes y programas de servicio
+
+El [ensayo de herramientas](../../scripts/README.md) genera sus propios
+insumos desde nueve pruebas Rust y comprueba los paquetes e imágenes de
+servicio en C, COBOL, RPG y Rust. La primera ejecución manual pasó los
+13 casos C y falló en dos preparaciones por mezclar una biblioteca RPG
+con `panic=abort` con puentes que requieren `unwind`. Se selecciona ahora
+la biblioteca de la compilación específica mediante la salida de Cargo.
+
+Se repitieron los 30 casos sin saltos con 76 archivos generados. SHA-256
+de `inputs.json` de esta ejecución
+`8d54c607e1dcd4d81127c7ae5bd73ed4a8411e5acb9dea987b8050a9cb35000c`.
+Pasaron también 305 pruebas Python, formato y control de comandos.
+Los cinco informes acreditan generación e inspección. El arranque de
+las imágenes y la activación se ensayan por separado. La incorporación
+a `userspace` y `all` es posterior a los medios de `eed3e8e6`.
+
 ## 2026-12-25 UTC · Segunda comprobación del perfil degradado
 
 El recorrido en el [disco instalado](gates/README.md#aplicación-en-el-disco-degradado)
