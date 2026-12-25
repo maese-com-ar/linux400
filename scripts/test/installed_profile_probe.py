@@ -10,9 +10,13 @@ import threading
 from unittest.mock import patch
 
 
-def role_matrix(admin, worker, peer, target, uid, check):
+def role_matrix(admin, worker, peer, target, uid, check, *, prior_review):
+    # The UEFI console reviewed NEWOPER twice. The revision covers the
+    # whole register, while CHANGE and ACTIVE refer to this profile.
+    base = 2 if prior_review else 0
+
     def assignment(roles, revision):
-        return [target, uid, f'SPCAUT({roles})', f'REVISION({revision})', 'CONFIRM(*YES)']
+        return [target, uid, f'SPCAUT({roles})', f'REVISION({base + revision})', 'CONFIRM(*YES)']
 
     def current():
         entry, = admin.call('DSPUSRPRF', target)['tables'][1]['rows']
@@ -63,8 +67,13 @@ def role_matrix(admin, worker, peer, target, uid, check):
             raise AssertionError('Unexpected network details')
 
     denied()
-    if current()[:3] != ['*NONE', '*NO', '0']:
-        raise AssertionError('Unexpected preassigned operator authorities')
+    if current() != ['*NONE', '*NO', str(base), '', '', '', '']:
+        raise AssertionError('Unexpected initial operator assignment or register revision')
+    if prior_review:
+        previous, = admin.call('DSPUSRPRF', 'USRPRF(NEWOPER)')['tables'][1]['rows']
+        if (previous[:5] != ['*NONE', '*NO', '2', '2', 'QSECOFR']
+                or not previous[5] or not previous[6].isdigit()):
+            raise AssertionError('Missing prior console revocation for NEWOPER')
     for requested in ['*ALLOBJ', '*NONE *AUDIT', '*AUDIT *AUDIT', '*PUBLIC']:
         admin.call('CHGUSRPRF', *assignment(requested, 0), succeeds=False)
     worker.call('CHGUSRPRF', *change, succeeds=False)
@@ -75,7 +84,7 @@ def role_matrix(admin, worker, peer, target, uid, check):
     admin.call('CHGUSRPRF', *assignment('*NONE', 0), succeeds=False)
     assignment_row = current()
     check('only an idle administrator can replace special authorities at the reviewed revision',
-          assignment_row[:6] == [roles, '*YES', '1', '1', 'QSECOFR', admin.info['job_id']])
+          assignment_row[:6] == [roles, '*YES', str(base + 1), str(base + 1), 'QSECOFR', admin.info['job_id']])
     worker.call('DSPAUD', *audit)
     worker.call('DSPUSRPRF', 'USRPRF(TEMPTWO)')
     worker.call('DSPUSRPRF', 'USRPRF(QSECOFR)', succeeds=False)
@@ -114,11 +123,12 @@ def role_matrix(admin, worker, peer, target, uid, check):
     for spec in [job, out]:
         admin.call('RVKOBJAUT', *spec, 'AUT(*ALL)')
     check('replacement and revocation apply to the already connected job without inheriting other privileges',
-          current()[:4] == ['*NONE', '*NO', '3', '3'])
+          current()[:4] == ['*NONE', '*NO', str(base + 3), str(base + 3)])
     admin.call('CHGUSRPRF', *assignment('*AUDIT', 3))
+    return base + 4
 
 
-def retry_enrollment(runtime, terminal, check):
+def retry_enrollment(runtime, terminal, check, *, prior_review=False):
     if (os.geteuid() != 0 or set(os.listdir('/sys/class/net')) != {'lo'}
             or not (os.environ.get('L400_DISPOSABLE') == 'installed-orders'
                     or os.getppid() == 1 and 'rdinit=/probe/init' in Path('/proc/cmdline').read_text().split())):
@@ -216,12 +226,12 @@ def retry_enrollment(runtime, terminal, check):
         admin.call('ROLLBACK')
         check('profile changes need the right admin, current UID, terminal, state and idle job',
               not profiles.locked('tempone'))
-        role_matrix(admin, worker, peer, target, uid, check)
+        revision = role_matrix(admin, worker, peer, target, uid, check, prior_review=prior_review)
         admin.call('CHGUSRPRF', *disable)
         worker.call('SESSION')
         worker.call('DSPAUD', 'SCOPE(*CATALOG)', 'USER(*ALL)', succeeds=False)
-        admin.call('CHGUSRPRF', target, uid, 'SPCAUT(*SERVICE)', 'REVISION(4)', confirm, succeeds=False)
-        admin.call('CHGUSRPRF', target, uid, 'SPCAUT(*NONE)', 'REVISION(4)', confirm)
+        admin.call('CHGUSRPRF', target, uid, 'SPCAUT(*SERVICE)', f'REVISION({revision})', confirm, succeeds=False)
+        admin.call('CHGUSRPRF', target, uid, 'SPCAUT(*NONE)', f'REVISION({revision})', confirm)
         check('blocking sign-on denies even a new service socket but preserves established jobs',
               profiles.locked('tempone') and rejected('tempone'))
         admin.call('CHGUSRPRF', target, uid, 'STATUS(*ENABLED)', confirm)
@@ -236,7 +246,7 @@ def retry_enrollment(runtime, terminal, check):
         display, decisions = admin.call('DSPUSRPRF', target)['tables']
         entry, = display['rows']
         check('an inactive operator loses all assigned powers and revocation survives restart',
-              decisions['rows'][0][:4] == ['*NONE', '*NO', '5', '5'])
+              decisions['rows'][0][:4] == ['*NONE', '*NO', str(revision + 1), str(revision + 1)])
         check('retirement survives restart without UID reuse or a reversible sign-on credential',
               entry == ['TEMPONE', str(intent['uid']), 'RETIRED', 'LOCAL', 'CLERKS']
               and profiles.shadow('tempone') == profiles.RETIRED and rejected('tempone'))

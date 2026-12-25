@@ -192,7 +192,7 @@ def main():
         membership()
         pause_supervisor(supervisor)
         verify_direct_authority()
-    exercise()
+    exercise(prior_review=Path('/run/probe/console-review').is_file())
     check("final shutdown exports ZFS and leaves no worker group", not CATALOG.is_mount() and not list(BASE.glob("job-*")))
     print("L400-TEST-PASS " + json.dumps({"environment": identifier, "pool": pool, "checks": CHECKS}))
 

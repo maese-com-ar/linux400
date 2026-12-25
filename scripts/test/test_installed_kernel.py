@@ -54,9 +54,11 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def layer(directory, identifier, pool, scenario=None, *, capacity=None):
+def layer(directory, identifier, pool, scenario=None, *, capacity=None, prior_review=False):
     probe = directory / "probe"
     probe.mkdir()
+    if prior_review:
+        (probe / "console-review").touch()
     files = FILES + (["installed_backup_probe.py", "installed_disaster_probe.py"] if scenario else [])
     for name in files:
         shutil.copyfile(TESTS / name, probe / name)
@@ -186,7 +188,7 @@ def run(iso, install, output, accel):
         if "bpf" not in lsm[4:].split(","):
             raise ValueError("Missing BPF LSM configuration")
         separate = policy(stage, output, accel)
-        payload = layer(stage, identifier, pool)
+        payload = layer(stage, identifier, pool, prior_review=bool(report.get("operator_controls")))
         initrd = stage / "initrd"
         initrd.chmod(0o600)
         with initrd.open("ab") as stream:

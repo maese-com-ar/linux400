@@ -1,3 +1,17 @@
+## 2026-12-25 UTC · Revocación entre el primer IPL y las pruebas
+
+En full de `5aee5e4e` la prueba de consola asignó y retiró `*AUDIT` a
+NEWOPER. El registro de permisos ya estaba en revisión 2 al comprobar
+TEMPONE. El ensayo siguiente suponía un registro vacío y falló. Ahora
+verifica tanto la revocación anterior por QSECOFR como la ausencia de
+permisos de TEMPONE y cada revisión posterior. El servicio no cambió.
+
+Repitiendo sólo las sondas corregidas sobre el mismo disco y medio en
+KVM pasaron 174 comprobaciones de instalación y 180 sin disco. El caso
+independiente, con registro vacío en Alpine, pasó 13 controles. Pasaron
+las 288 pruebas Python. El primer fallo sigue registrado en ese candidato.
+Se requiere repetir el flujo integrado en los dos perfiles.
+
 ## 2026-12-25 UTC · Bibliotecas mixtas F09 y catálogo 116
 
 [SAVLIB y RSTLIB](../BACKUP_RESTORE.md#archivos-y-bibliotecas-de-datos)

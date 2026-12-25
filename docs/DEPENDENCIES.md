@@ -1,3 +1,10 @@
+## 2026-12-25 UTC · Prueba de administración instalada
+
+El control de las 02:38 UTC confirmó 30 dependencias directas de Rust,
+13 locks, Rust estable 1.101.0, cinco insumos de Alpine y once herramientas.
+Se conserva la misma imagen de instalación y los mismos binarios para
+repetir el diagnóstico con la revisión de permisos que registró la consola.
+
 ## 2026-12-25 UTC · Recuperación de bibliotecas de datos
 
 A las 02:15 UTC se cotejaron de nuevo Rust 1.101.0, 30 dependencias

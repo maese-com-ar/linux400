@@ -241,10 +241,10 @@ def concurrent_orders():
               rows(owner, query) == [["88"]] and rows(owner, "SELECT count(*) FROM ordapp.ordhdr") == [["2"]])
 
 
-def exercise():
+def exercise(*, prior_review=False):
     from installed_operations_probe import exercise_values
     from installed_profile_probe import retry_enrollment
-    retry_enrollment(runtime, Terminal, check)
+    retry_enrollment(runtime, Terminal, check, prior_review=prior_review)
     selective_save(runtime, Terminal, check)
     queue_saves(runtime, Terminal, check)
     file_saves(runtime, Terminal, check)
