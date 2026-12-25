@@ -1,3 +1,18 @@
+## 2026-12-25 UTC · Ensayo privado y continuación de N05
+
+El [ensayo sin conexión](calificacion-rc18.md#preparación-de-la-jornada-y-ensayo-privado-sin-conexión)
+corresponde al informe de 600 segundos. La planilla tiene 32 observaciones
+vacías. El titular conserva la decisión sobre las 16 licencias. No hay
+firma ni autorización de publicación.
+
+En el laboratorio local, consultar `target/l400-dec24/accept18.8HDfhsyA/estado.md`
+y `queue.log` antes de iniciar otra VM. La cola ejecuta primero Full y
+después Degraded. Comprobar `RESULT.json`, el log del invitado, la
+verificación independiente y el desglose por ronda para cada perfil.
+El informe intermedio `after-full` cubre únicamente la primera serie
+larga. Revisar `final/revision.json` y `final/incidents.json` al terminar.
+Una interrupción exige una nueva serie continua del perfil afectado.
+
 ## 2026-12-25 UTC · Recuperación y aceptación de RC18
 
 La [revisión de RC18](calificacion-rc18.md) usa los medios de

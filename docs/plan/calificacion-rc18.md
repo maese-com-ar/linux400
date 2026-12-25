@@ -106,6 +106,27 @@ confirmó N03 y N04 para estas mediciones. N05 exige otra ejecución por
 perfil. La evaluación de 24 horas vuelve a medir N03 y N04 con su propia
 serie completa.
 
+## Preparación de la jornada y ensayo privado sin conexión
+
+La revisión de 600 segundos permitió [preparar la entrega de laboratorio](../ENTREGA.md)
+con ambos medios, los manuales y las fuentes de ORDAPP. Se volvieron a
+comprobar los diez archivos de los dos inventarios y las huellas de
+los manuales, las notas y el informe. Dos construcciones del verificador
+portátil produjeron archivos idénticos. Pasaron 22 pruebas de inventario,
+preparación y planilla, incluidas cinco ya contadas entre las 91 de protocolos.
+
+| Archivo | SHA-256 |
+| --- | --- |
+| Declaración privada `RELEASE` | `5656c6b1d842117bd64a5802731fbf4805ba6296aeb4a537c2576b98ad6bfeaf` |
+| Verificador portátil | `94f71734ab1f3583fb41bff3430ef6dca93131831160a471c3701ef4c85896b9` |
+| Planilla HTML en blanco | `e1ec7b6b56773621e8b67a73abf73cab3f8a355d185bacfa96070afbe2156598` |
+
+La declaración conserva los seis pendientes del informe, el estado
+`UNSIGNED` y la publicación `NOT_AUTHORIZED` en el comprobante de
+preparación. Al incorporar las series de 24 horas o la jornada real,
+volver a generar el informe, las notas y la entrega en destinos nuevos.
+No reutilizar esta declaración para una revisión posterior.
+
 ## Condiciones de cierre
 
 - Para [N03–N05](../architecture/installed-capacity.md) conservar por separado
