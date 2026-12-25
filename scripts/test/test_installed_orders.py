@@ -15,6 +15,9 @@ import subprocess
 import tempfile
 import uuid
 
+from installed_evidence import application
+from workday_review import read
+
 
 def digest(path):
     with path.open("rb") as source:
@@ -48,17 +51,13 @@ def extract(iso, work, log):
 
 def verify(evidence, expected):
     """Re-read the exact guest transcript, including the scenario and ordered checks."""
-    result = json.loads((evidence / "RESULT.json").read_text())
+    result = read(evidence / "RESULT.json")
     log = evidence / "orders.log"
     lines = log.read_text().splitlines()
-    witness, = [json.loads(line) for line in lines if line.startswith('{"checks":')]
+    witness = application(lines)
     if (result["iso_sha256"] != expected or digest(log) != result["logs_sha256"]
             or not re.fullmatch("sha256:[0-9a-f]{64}", result["image"])
-            or result["scope"] != "isolated installed userland with real local accounts"
-            or result["result"] != "PASS" or not result["checks"]
-            or result["checks"] != [line[5:] for line in lines if line.startswith("PASS ")]
-            or witness != {key: result[key] for key in ("result", "checks", "scope")}
-            or "Traceback (most recent call last):" in lines):
+            or witness != {key: result[key] for key in witness}):
         raise ValueError("Missing or changed application evidence")
     return result
 
@@ -104,10 +103,7 @@ def run(iso, expected, evidence):
                     subprocess.run(["docker", "rm", "-f", tag.replace(":", "-")], timeout=20)
                     raise
             lines = (evidence / "orders.log").read_text().splitlines()
-            result, = [json.loads(line) for line in lines if line.startswith('{"checks":')]
-            if (result["result"] != "PASS" or not result["checks"]
-                    or result["checks"] != [line[5:] for line in lines if line.startswith("PASS ")]):
-                raise ValueError("Inconsistent application checks")
+            result = application(lines)
             result.update(iso_sha256=expected, image=image, logs_sha256=digest(evidence / "orders.log"))
             (evidence / "RESULT.json").write_text(json.dumps(result, indent=2) + "\n")
             print(f"PASS {len(result['checks'])} installed userland checks ({expected})")

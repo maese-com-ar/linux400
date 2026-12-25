@@ -6,9 +6,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+import uuid
 from unittest.mock import patch
 
 import candidate_review as review
+from installed_evidence import expected
+from test_installed_kernel import TESTS, digest, verify as verify_kernel
 from test_installed_orders import verify as verify_orders
 from workday_review import PROFILES, TASKS, assess, read, template
 
@@ -160,16 +163,78 @@ class TestCandidate(unittest.TestCase):
         with TemporaryDirectory() as name:
             root = Path(name)
             log, receipt = root / "orders.log", root / "RESULT.json"
-            row = dict(checks=["sample"], result="PASS", scope="isolated installed userland with real local accounts")
-            raw = "PASS sample\n" + json.dumps(row) + "\n"
-            log.write_text(raw)
-            entry = dict(row, logs_sha256=sha256(raw.encode()).hexdigest(), image="sha256:"+"c"*64, iso_sha256="b"*64)
-            receipt.write_text(json.dumps(entry))
+
+            def record(checks, edit=lambda s: s):
+                row = dict(checks=checks, result="PASS", scope="isolated installed userland with real local accounts")
+                raw = edit("".join("PASS " + label + "\n" for label in checks) + json.dumps(row) + "\n")
+                log.write_text(raw)
+                entry = dict(row, logs_sha256=sha256(raw.encode()).hexdigest(),
+                             image="sha256:"+"c"*64, iso_sha256="b"*64)
+                receipt.write_text(json.dumps(entry))
+
+            checks = expected("application")
+            record(checks)
             verify_orders(root, "b"*64)
             with self.assertRaises(ValueError):
                 verify_orders(root, "a"*64)
-            for text in [raw*2, raw.replace("PASS sample", "PASS renamed"), raw + "Traceback (most recent call last):\n"]:
-                log.write_text(text)
-                receipt.write_text(json.dumps(dict(entry, logs_sha256=sha256(text.encode()).hexdigest())))
+            for changed in (checks[:1], checks[1:], checks[::-1], checks + checks[-1:], checks[:17] + checks[18:]):
+                record(changed)
                 with self.assertRaises(ValueError):
                     verify_orders(root, "b"*64)
+            for edit in (lambda s: s*2, lambda s: s.replace("PASS ", "PASS renamed ", 1),
+                         lambda s: s + "Traceback (most recent call last):\n",
+                         lambda s: s.replace('"result": ', '"result": "FAIL", "result": ')):
+                record(checks, edit)
+                with self.assertRaises(ValueError):
+                    verify_orders(root, "b"*64)
+
+    def test_kernel_replay_binds_both_guests_and_original_disk(self):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            policy = root / "policy"
+            policy.mkdir()
+            disk = root / "guest.qcow2"
+            disk.write_bytes(b"fixture")
+            log = root / "guest.log"
+            console = policy / "console.log"
+            checks = expected("snapshot", "application", "shutdown")
+            other = expected("diskless")
+            identifier = str(uuid.uuid4())
+            report = dict(iso_sha256="d"*64, source_commit="a"*40, catalog_pool_guid="123")
+            witness = dict(pool="123", checks=checks, environment=identifier)
+            separate = dict(passed=True, scope="real-kernel-authorities-exec-metadata-namespace-and-loader-lifecycle",
+                            checks=len(other), harness_sha256=digest(TESTS / "test_kernel_policy_vm.py"),
+                            probe_sha256=digest(TESTS / "fixtures/kernel_policy_probe.c"))
+
+            def record(snapshot=checks, observed=other, machine=identifier):
+                def lines(entries):
+                    return "".join("PASS " + label + "\n" for label in entries)
+                log.write_text(lines(snapshot) + "L400-TEST-PASS " + json.dumps(
+                    dict(witness, environment=machine, checks=snapshot)) + "\n")
+                console.write_text(lines(observed) + "L400_KERNEL_VM_PASS\n")
+                receipt = dict(separate, checks=len(observed))
+                (policy / "result.json").write_text(json.dumps(receipt))
+                result = dict(witness, checks=snapshot, status="passed", source_commit=report["source_commit"],
+                              iso_sha256=report["iso_sha256"], policy=receipt, policy_log_sha256=digest(console),
+                              disk_sha256=digest(disk), log_sha256=digest(log), argv=["-uuid", identifier, "-nic", "none", "-drive",
+                                  f"if=virtio,format=qcow2,snapshot=on,file={disk}"],
+                              scope="instrumented offline disk snapshot after two UEFI boots")
+                (root / "RESULT.json").write_text(json.dumps(result))
+
+            record()
+            verify_kernel(root, report, disk)
+            for changed in (dict(snapshot=checks[1:]), dict(machine=str(uuid.uuid4())),
+                            dict(observed=other[:1]), dict(observed=other[::-1])):
+                record(**changed)
+                with self.assertRaises(ValueError):
+                    verify_kernel(root, report, disk)
+            record()
+            entry = read(root / "RESULT.json")
+            entry["argv"][-1] = entry["argv"][-1].replace("snapshot=on", "snapshot=off")
+            (root / "RESULT.json").write_text(json.dumps(entry))
+            with self.assertRaises(ValueError):
+                verify_kernel(root, report, disk)
+            record()
+            disk.write_bytes(b"other disk")
+            with self.assertRaises(ValueError):
+                verify_kernel(root, report, disk)

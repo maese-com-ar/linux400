@@ -18,13 +18,15 @@ import sys
 import tempfile
 import uuid
 
+from installed_evidence import transcript
 from test_ci_iso_install import verify_digest, verify_receipt
+from workday_review import read, unique_keys
 
 TESTS = Path(__file__).resolve().parent
 FILES = ["installed_kernel_probe.py", "installed_order_probe.py", "installed_toolchain_probe.py", "installed_jobs_probe.py",
          "installed_messages_probe.py", "installed_authority_probe.py", "installed_editor_probe.py", "installed_operations_probe.py",
          "installed_profile_probe.py", "installed_catalog_probe.py", "installed_save_probe.py",
-         "installed_file_save_probe.py", "installed_uid_probe.py",
+         "installed_file_save_probe.py", "installed_uid_probe.py", "installed_writer_probe.py",
          "installed_order_display.py", "installed_order_faults.py", "installed_daily_probe.py", "installed_export_probe.py",
          "terminal_client.py", "test_ci_iso_boot.py",
          "order_report_probe.py", "test_runtime_database.py", "fixture_images.py", "runtime_g06_readiness.py"]
@@ -98,25 +100,56 @@ def policy(stage, output, accel):
     return result
 
 
-def verify(output, report):
-    result = json.loads((output / "RESULT.json").read_text())
+def verify(output, report, disk):
+    """Replay both guests against the original disk and this revision's test inventory."""
+    result = read(output / "RESULT.json")
     log = output / "guest.log"
-    serial = log.read_text(errors="replace").replace("\r", "")
-    separate = json.loads((output / "policy/result.json").read_text())
+    serial = log.read_text(errors="replace")
+    marker = "L400-TEST-PASS "
+    line, checks = transcript(serial.splitlines(), marker, "snapshot", "application", "shutdown")
+    witness = json.loads(line.removeprefix(marker), object_pairs_hook=unique_keys)
+    identifier = result["environment"]
+    pool = report["catalog_pool_guid"]
+    argv = result["argv"]
+    if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
+        raise ValueError("Invalid snapshot arguments")
+
+    def argument(option):
+        if argv.count(option) != 1 or argv[-1] == option:
+            raise ValueError(f"Expected one value for {option}")
+        return argv[argv.index(option) + 1]
+
     if (result["status"] != "passed" or result["iso_sha256"] != report["iso_sha256"]
-            or result["source_commit"] != report["source_commit"] or result["pool"] != report["catalog_pool_guid"]
+            or result["source_commit"] != report["source_commit"] or result["pool"] != pool
+            or not re.fullmatch(r"[1-9][0-9]{0,19}", pool)
+            or result["scope"] != "instrumented offline disk snapshot after two UEFI boots"
             or result["log_sha256"] != digest(log) or "L400-TEST-FAILED" in serial
-            or serial.count("L400-TEST-PASS ") != 1 or not result["checks"]
-            or result["checks"] != [line[5:] for line in serial.splitlines() if line.startswith("PASS ")]
-            or not separate["passed"] or not separate["checks"] or result["policy"] != separate
-            or result["policy_log_sha256"] != digest(output / "policy/console.log")):
+            or serial.count(marker) != 1 or result["checks"] != checks
+            or witness != {"environment": identifier, "pool": pool, "checks": checks}
+            or not isinstance(identifier, str) or str(uuid.UUID(identifier, version=4)) != identifier
+            or argument("-uuid") != identifier or argument("-nic") != "none"
+            or argument("-drive") != f"if=virtio,format=qcow2,snapshot=on,file={disk}"
+            or disk.is_symlink() or not disk.is_file() or result["disk_sha256"] != digest(disk)):
         raise ValueError("Missing or mismatched kernel qualification evidence")
+    policy_dir = output / "policy"
+    separate = read(policy_dir / "result.json")
+    console = policy_dir / "console.log"
+    raw = console.read_text()
+    end, checks = transcript(raw.splitlines(), "L400_KERNEL_VM_PASS", "diskless")
+    if (end != "L400_KERNEL_VM_PASS" or "L400_KERNEL_VM_FAIL" in raw
+            or separate["passed"] is not True or separate["checks"] != len(checks)
+            or separate["scope"] != "real-kernel-authorities-exec-metadata-namespace-and-loader-lifecycle"
+            or separate["harness_sha256"] != digest(TESTS / "test_kernel_policy_vm.py")
+            or separate["probe_sha256"] != digest(TESTS / "fixtures/kernel_policy_probe.c")
+            or result["policy"] != separate or result["policy_log_sha256"] != digest(console)):
+        raise ValueError("Missing or mismatched diskless policy evidence")
+    return separate
 
 
 def run(iso, install, output, accel):
     if os.geteuid() == 0:
         raise ValueError("Use a non-root account and an isolated QEMU installation")
-    report = json.loads((install / "summary.json").read_text())
+    report = read(install / "summary.json")
     verify_digest(iso, report["iso_sha256"])
     verify_receipt(install, iso, report["iso_sha256"], report["source_commit"], require_kernel=True)
     disk = install / "guest.qcow2"
@@ -173,7 +206,7 @@ def run(iso, install, output, accel):
                   disk_sha256=disk_hash, layer_sha256=hashlib.sha256(payload).hexdigest(),
                   log_sha256=digest(log), argv=args, scope="instrumented offline disk snapshot after two UEFI boots")
     (output / "RESULT.json").write_text(json.dumps(result, indent=2) + "\n")
-    verify(output, report)
+    verify(output, report, disk)
     print(f"PASS {len(result['checks'])} checks in guest snapshot, {separate['checks']} in diskless guest")
 
 
@@ -186,9 +219,9 @@ if __name__ == "__main__":
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     if args.verify_only:
-        receipt = json.loads((args.install / "summary.json").read_text())
+        receipt = read(args.install / "summary.json")
         verify_digest(args.iso, receipt["iso_sha256"])
         verify_receipt(args.install, args.iso.resolve(), receipt["iso_sha256"], receipt["source_commit"], True)
-        verify(args.evidence_dir, receipt)
+        verify(args.evidence_dir, receipt, args.install.resolve() / "guest.qcow2")
     else:
         run(args.iso.resolve(), args.install.resolve(), args.evidence_dir.resolve(), args.accel)

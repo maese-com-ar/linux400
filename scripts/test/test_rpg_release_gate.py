@@ -228,8 +228,12 @@ echo """ + "a" * 40 + "\n")
         git.chmod(0o755)
         for script in ("test_ci_iso_install.py", "test_ci_iso_boot.py", "test_installed_kernel.py",
                        "system_image_probe.py", "installed_ptf_probe.py", "installed_console_probe.py",
-                       "installed_services_probe.py", "test_installed_orders.py"):
+                       "installed_services_probe.py", "test_installed_orders.py", "installed_evidence.py",
+                       "workday_review.py"):
             shutil.copyfile(Path(__file__).with_name(script), source / "scripts/test" / script)
+        inventory = Path("fixtures/installed_checks.json")
+        (source / "scripts/test" / inventory.parent).mkdir(exist_ok=True)
+        shutil.copyfile(Path(__file__).parent / inventory, source / "scripts/test" / inventory)
         gate = source / "scripts/test/test_release_rc.sh"
         gate.write_text(r'''#!/bin/bash
 set -eu
@@ -354,10 +358,12 @@ receipt.write_text(json.dumps(report, separators=(',', ':')) + '\n')
 orders = directory.parent / 'installed-orders'
 if os.environ.get('FAKE_DEFECT') != 'missing-orders':
     orders.mkdir()
-    result = dict(checks=['synthetic order'], result='PASS',
+    from installed_evidence import expected
+    result = dict(checks=expected("application"), result='PASS',
                   scope='isolated installed userland with real local accounts')
     log = orders / 'orders.log'
-    log.write_text('PASS synthetic order\n' + json.dumps(result, sort_keys=True) + '\n')
+    log.write_text(''.join('PASS ' + label + '\n' for label in result['checks'])
+                   + json.dumps(result, sort_keys=True) + '\n')
     result.update(iso_sha256=report['iso_sha256'], image='sha256:' + '8' * 64,
                   logs_sha256=hashlib.sha256(log.read_bytes()).hexdigest())
     (orders / 'RESULT.json').write_text(json.dumps(result))

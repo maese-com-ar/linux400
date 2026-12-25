@@ -26,6 +26,7 @@ from installed_catalog_probe import exercise_catalog
 from installed_save_probe import queue_saves, selective_save
 from installed_file_save_probe import file_saves
 from installed_export_probe import export
+from installed_writer_probe import exercise as writer
 
 BIN = Path("/opt/l400/bin")
 STAGE = Path("/mnt/l400-test")
@@ -274,6 +275,7 @@ def exercise():
             check("revocation survives database and service restart", True)
     from installed_uid_probe import exercise as uid_transfer
     uid_transfer(runtime, Terminal, check)
+    writer(runtime, Terminal, check, USERS[1], receipt)
 
 
 if __name__ == "__main__":

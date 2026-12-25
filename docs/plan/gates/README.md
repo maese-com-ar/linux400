@@ -48,6 +48,14 @@ set -- --full "$FULL" --degraded "$DEGRADED" \
 python3 -B scripts/test/candidate_review.py "$@" --template jornada.json
 ```
 
+Para repetir la revisión usar las pruebas del mismo commit y conservar
+`install-qemu/guest.qcow2` en la ruta original. El [inventario de pasos](../../../scripts/test/fixtures/installed_checks.json)
+enumera los controles exigidos al invitado en su orden de ejecución.
+Si cambia un recorrido, revisar el inventario junto con la prueba.
+No derivarlo de una ejecución que se pretende aprobar. El verificador
+compara por separado los registros de sesión, los del kernel y el disco
+original. Una huella actualizada sobre un registro parcial es insuficiente.
+
 El primer comando de revisión devuelve 1 con N07 pendiente. También se puede
 generar la plantilla sólo con ambos directorios de RC. El verificador explicita
 qué mediciones faltan y marca A10 pendiente en cada perfil sin migración

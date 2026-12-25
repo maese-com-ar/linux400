@@ -55,7 +55,9 @@ def receipt(directory, profile):
                    require_recovery=True, require_maintenance=True, require_console=True)
     report = read(install / "summary.json")
     if profile == "full":
-        verify_kernel(directory / "installed-kernel", report)
+        policy = verify_kernel(directory / "installed-kernel", report, install / "guest.qcow2")
+        if policy["kernel_sha256"] != digest(directory / "artifacts/vmlinuz"):
+            raise ValueError("Diskless policy test used a different kernel")
     else:
         if report.get("catalog_pool_guid"):
             raise ValueError("Kernel profile mismatch")

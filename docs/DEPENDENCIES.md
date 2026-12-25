@@ -1,3 +1,15 @@
+## 2026-12-25 UTC · Verificación del medio y de la salida
+
+A las 00:21 UTC se cotejaron las dependencias Rust y los índices de
+Alpine, sin cambios respecto del control de las 00:12 UTC. La revisión
+de transcripciones y la prueba del writer usan la biblioteca estándar
+de Python. Se compiló el [QEMU 11.2.0](https://www.qemu.org/download/)
+verificado abajo, con KVM en x86_64 y sin TCG, en un directorio privado.
+Se comprobaron QMP, la apertura de un disco qcow2 y `qemu-img check`.
+El ensayo sin disco pasó los 180 controles con el kernel del medio
+`0073ca52` y los binarios de `d9920dda`. Esta combinación es una prueba
+de compatibilidad de las herramientas.
+
 ## 2026-12-25 UTC · Catálogo 115 y colas
 
 La revisión de las 00:12 UTC verificó Rust 1.101.0, 30 crates directos,

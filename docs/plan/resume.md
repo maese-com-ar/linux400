@@ -1,3 +1,17 @@
+## 2026-12-25 UTC · Revisión de la salida y del medio ensayado
+
+El [inventario de controles](../../scripts/test/fixtures/installed_checks.json)
+especifica 153 pasos de aplicación, 174 en la máquina full que incluye
+la aplicación, y 180 en la prueba independiente del kernel. Se coteja la
+secuencia completa con el registro y el resultado del invitado. Se requiere
+el mismo disco de ensayo y el kernel archivado para la revisión full.
+
+Pasaron los siete controles del writer con una salida sintética en un
+contenedor de desarrollo. Se interrumpió la entrega ante un recibo ajeno y
+se conservó la retención tras la conciliación y el reinicio. El recorrido
+instalado usa el reporte diario de ORDAPP. El destino se crea sólo durante
+la prueba aislada. No se habilitan impresoras ni servicios de red.
+
 ## 2026-12-25 UTC · Recuperación de colas en el catálogo 115
 
 Referencia actual para 0.2.0 y 190 comandos, con catálogo PostgreSQL 8.

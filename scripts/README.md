@@ -315,6 +315,10 @@ precios, saldos, duplicados y revocación en plena transacción. Retiene la cola
 reinicia PostgreSQL y el servicio, ejecuta el cierre batch, simula la pérdida
 del número de spool en la tabla de recibos y comprueba la recuperación sin
 otra salida. Repite el arranque de ambos servicios. No conecta impresoras.
+El último paso usa el reporte paginado de ORDAPP con el writer sintético.
+La prueba comprueba identidad, contenido, permisos y retención frente a una
+entrega incierta. El marcador se crea de forma exclusiva dentro del invitado
+de ensayo y se retira al finalizar. El ensayo requiere una raíz limpia.
 El contenedor usa el kernel anfitrión. La instalación, el arranque del disco
 y la persistencia en la VM se comprueban con `test_ci_iso_install.py`.
 
