@@ -1,3 +1,14 @@
+## 2026-12-25 UTC · Control de trabajos CL
+
+La auditoría de las 17:33 UTC produjo
+`33f46118af1c53c3b3865b15ca00f871d5693a206b2ed411d4e601213f598063`.
+Cambian sólo los horarios respecto de la consulta de la terminal de las
+16:47 UTC. El arbitraje de admisión usa la biblioteca estándar de
+Rust 1.101.0. Se verificaron 61 entradas, 23 manifiestos y 13 locks,
+incluidos los insumos de los medios y Berkeley DB. Las 31 dependencias
+directas siguen vigentes. Se conservaron los 81 rechazos de Cargo para
+las 29 [versiones restringidas](#restricciones-transitivas).
+
 ## 2026-12-25 UTC · Terminal y medios de recuperación
 
 Al revisar la terminal apareció `kasuari 0.4.14` en el índice oficial.

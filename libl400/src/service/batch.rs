@@ -324,8 +324,12 @@ impl Control {
                 "Actual controlled worker/Session association differs",
             ));
         }
-        let prepared = store.prepare_controlled_end(self.number, &binding.session, delay)?;
         let mut grace_slot = locked(&self.controlled_grace)?;
+        // All locks are held. Give this controller a turn only during bounded
+        // in-memory preparation and admission, never over file I/O. Failure
+        // releases the turn without publishing a request or preservation.
+        let turn = self.stop_signal.preparing_controlled()?;
+        let prepared = store.prepare_controlled_end(self.number, &binding.session, delay)?;
         // The actual engine must be between its validation/effect leases. Busy
         // admission rejects before intent/preservation/cancellation. Once reserved,
         // a checkpoint waits only under the original finite deadlines, never under
@@ -333,6 +337,7 @@ impl Control {
         let admission = self
             .stop_signal
             .try_admit_controlled(prepared.deadline(), &self.controlled_requested)?;
+        drop(turn);
         // All fallible latch locks are acquired before committing the intent.
         // Admission already armed metadata-only Drop protection atomically with
         // publishing-phase visibility, including DELAY0 and uncertain writes.

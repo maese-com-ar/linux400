@@ -1,3 +1,23 @@
+## 2026-12-25 UTC · Cierre controlado bajo carga de CL
+
+En dos ensayos independientes de `fe925f2ab5bf` pasaron tres y cuatro de
+los cinco casos nativos. El programa terminó antes de la admisión en los
+demás. La prueba de demora cero tampoco pasó al consultar repetidamente
+el contador de lectores. Se conservan los [resultados y la solución](../architecture/cl-native-control.md#admisión-entre-validaciones-de-cl).
+
+Con la corrección pasaron 341 casos musl de cancelación, CL, planificación
+y recuperación. Los cinco casos específicos de procesos se ejecutaron
+doce veces por separado en Alpine. Las 60 ejecuciones pasaron, con
+recogida del proceso original. El modo privado conserva la sesión en
+`Interrupted` y exige reconciliación. La política del servicio normal no
+cambió. Calificar nuevamente la integración y los dos medios antes de
+evaluar la entrega.
+
+La [consulta de dependencias](../DEPENDENCIES.md) de las 17:33 UTC no
+encontró cambios compatibles. Para actualizar las 29 versiones transitivas
+siguen siendo necesarios consumidores con rangos compatibles. Verificar
+sus locks, pruebas y binarios cuando se publiquen.
+
 ## 2026-12-25 UTC · Persistencia en consola y kasuari 0.4.14
 
 El ensayo de 10 GiB con la sonda `8f2dff88d656` y las dos ISO de

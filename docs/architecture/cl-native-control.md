@@ -129,3 +129,55 @@ SHA-256 del binario de pruebas
 `e00b6ed862181999b30d919b376cbf3adec27cf5dab4abd7a6eb0d9e4bae1435`
 y del inventario
 `7a6359e4ca50b63b2b0a3f8def8bed0b5c946029ea89a36dc5d0528dad67715d`.
+
+## Admisión entre validaciones de CL
+
+El modo privado de cierre controlado comparte la señal del trabajo con
+el motor de la llamada. La primera instrucción observada habilita el
+ensayo. El procesamiento no se pausa en esa observación. Cuando dos
+validaciones se suceden muy rápido, el controlador puede dedicar todo el
+intervalo a preparar estados nuevos y encontrar otra validación activa en
+cada intento. Se conservan las dos ejecuciones de `fe925f2ab5bf` en Alpine.
+En la primera pasaron tres casos. El cierre controlado y el de demora cero
+tuvieron 286 y 295 rechazos por ocupación. En la segunda pasaron cuatro.
+El cierre controlado tuvo 222 rechazos. En los tres fallos terminaron las
+dos llamadas CL, se liberaron los recursos y el trabajo quedó en
+`Completed`, sin intención de parada ni cancelación. El experimento que
+sólo consultaba 128 veces el contador de lectores también falló con demora
+cero. Quedaron 52 rechazos y venció el plazo de la prueba.
+
+La [admisión del cierre](../../libl400/src/service/batch.rs) ahora
+anuncia la preparación del controlador mientras valida y serializa en
+memoria el estado candidato. Ya tiene los bloqueos del trabajo, el almacén
+y la gracia. Entre validaciones, el motor con plazo finito utiliza su
+comprobación habitual de desconexión, cancelación y vencimiento. Una
+validación en curso conserva su turno completo, incluidos los controles
+anidados antes y después de un efecto. Si sigue activa al comprobar la
+admisión bajo el bloqueo de metadatos, se devuelve `BoundaryBusy`.
+
+El aviso de preparación se retira tanto al fallar como al salir por
+desenrollado de pila y antes de escribir en disco. No habilita la limpieza.
+La admisión vuelve a verificar el motor, los lectores y la fase activa.
+La conservación de la sesión precede a la publicación de la intención,
+incluso con demora cero. Se mantienen el plazo de 500 ms del controlador
+de prueba y la gracia original. Sólo se reintenta tras una negativa
+tipada anterior a la intención y después de verificar el estado del
+planificador, las banderas y la identidad del proceso. El servicio normal
+mantiene desactivada esta ruta privada.
+
+En el nuevo binario pasaron los 20 casos de cancelación y comprobantes y
+12 series completas en Alpine. Cada serie usó cinco procesos aislados con
+su propio planificador. Los 24 cierres controlados observaron entre 0 y
+53 negativas previas. En todos los casos se verificaron el PID del proceso
+recolectado y la secuencia de eventos después de la unión. Las repeticiones
+miden la variabilidad de los mismos cinco casos. No establecen un máximo
+de reintentos ni una garantía de progreso ante cualquier carga.
+
+| Evidencia del 25 de diciembre | SHA-256 |
+| --- | --- |
+| Informe original de tres casos aprobados | `aed128b4dd7593ae7b320b30cc39e827d65dbff388c0a4b438612ce7d810f538` |
+| Segundo informe con cuatro casos aprobados | `80554d3192da1ab6d4384bb95c8bd5f1865de63c229dd373a877c584cc9a3e33` |
+| Variante descartada de sondeo | `5ba0d1a84ce721b7a95f9f60be68d89b83115130bbeb217afc648e4bebd3aa9f` |
+| Binario musl de la corrección | `3de6ae9d43b26f1c4dc89aad0320cc5b6e5f3a692ab312bf90af9505a81615b2` |
+| Índice de las 12 series | `cba7bf9957af4a4c7a12d447fd3f7cf9ab9a36e9eb915bc16194c87742a40ca0` |
+| Revisión separada de secuencias de las 15 series, incluidos los fallos | `13fc1f762c43a6d0dc60f39bf009ff527dd18859060faa80080f2940a3bee2d4` |

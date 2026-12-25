@@ -74,6 +74,9 @@ impl Signal {
             && Arc::ptr_eq(&intent.control, &self.identity)
             && current.is_some_and(|current| Arc::ptr_eq(current, intent))
     }
+    pub(crate) fn preparing_controlled(&self) -> std::io::Result<boundary::Preparation<'_>> {
+        self.boundary.prepare()
+    }
     pub(crate) fn try_admit_controlled(
         &self,
         deadline: std::time::Instant,

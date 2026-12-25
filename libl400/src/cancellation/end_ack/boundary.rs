@@ -18,6 +18,7 @@ enum Phase {
 }
 pub(super) struct Gate {
     phase: Mutex<Phase>,
+    preparing: AtomicBool,
     readers: AtomicUsize,
     engines: AtomicUsize,
     failed: AtomicBool,
@@ -31,6 +32,7 @@ impl Gate {
     pub(super) fn new() -> Arc<Self> {
         Arc::new(Self {
             phase: Mutex::new(Phase::Open),
+            preparing: AtomicBool::new(false),
             readers: AtomicUsize::new(0),
             engines: AtomicUsize::new(0),
             failed: AtomicBool::new(false),
@@ -49,6 +51,20 @@ impl Gate {
             && self.readers.load(Ordering::Acquire) == 0
             && self.engines.load(Ordering::Acquire) == 0
             && !self.failed()
+    }
+    // Give one controller a turn during in-memory snapshot preparation. It
+    // cannot block an existing lease, create a request or authorize an effect.
+    pub(super) fn prepare(&self) -> io::Result<Preparation<'_>> {
+        if self.failed()
+            || self.admission_deadline.get().is_some()
+            || self
+                .preparing
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+        {
+            return Err(unavailable());
+        }
+        Ok(Preparation(&self.preparing))
     }
     fn pending_expired(&self) -> bool {
         !self.published.load(Ordering::Acquire)
@@ -69,6 +85,19 @@ impl Gate {
                 io::ErrorKind::TimedOut,
                 "Controlled publication grace expired",
             ));
+        }
+        // A tight sequence of CL checks can otherwise reacquire every
+        // gap while the controller serializes the next snapshot. Only a
+        // live, bounded worker *between* leases yields its turn. In
+        // particular a nested pre/post check must still finish. This is
+        // advisory: if entry races this load, admit still sees the reader.
+        if self.preparing.load(Ordering::Acquire)
+            && self.readers.load(Ordering::Acquire) == 0
+            && self.engines.load(Ordering::Acquire) != 0
+            && self.admission_deadline.get().is_none()
+            && super::super::bound_deadline().is_some()
+        {
+            return Ok(None);
         }
         let phase = match self.phase.try_lock() {
             Ok(phase) => phase,
@@ -261,6 +290,14 @@ impl Drop for EngineBoundary {
         }
     }
 }
+/// Clears even on failed validation or unwind, before persistence starts.
+#[must_use]
+pub(crate) struct Preparation<'a>(&'a AtomicBool);
+impl Drop for Preparation<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 pub(crate) struct Admission {
     gate: Arc<Gate>,
     published: bool,
@@ -382,6 +419,68 @@ mod tests {
         intent.published();
         assert!(gate.probe().unwrap().is_some());
         engine.retire();
+    }
+    #[test]
+    fn controller_turn_defers_only_between_leases_and_never_admits_a_reader() {
+        let (gate, engine) = active();
+        let preserve = AtomicBool::new(false);
+        let outer = gate.enter().unwrap();
+        let turn = gate.prepare().unwrap();
+        assert!(gate.prepare().is_err());
+        crate::cancellation::deadline(Duration::from_secs(1), || {
+            let inner = gate.probe().unwrap().expect("nested lease");
+            let busy = gate.admit(Instant::now(), &preserve).err().unwrap();
+            assert!(busy.get_ref().unwrap().is::<super::super::BoundaryBusy>());
+            drop(inner);
+            assert!(gate.probe().unwrap().is_some());
+            drop(outer);
+            assert!(gate.probe().unwrap().is_none());
+            assert!(!preserve.load(Ordering::Acquire));
+            assert!(gate.admission_deadline.get().is_none());
+        });
+        // An unbounded caller never waits on a speculative request.
+        assert!(gate.probe().unwrap().is_some());
+        drop(turn);
+        crate::cancellation::deadline(Duration::from_secs(1), || {
+            assert!(gate.probe().unwrap().is_some());
+        });
+        engine.retire();
+    }
+    #[test]
+    fn preparation_unwind_cannot_delay_a_worker_or_replace_publication() {
+        let (gate, engine) = active();
+        let aborted = std::panic::catch_unwind(|| {
+            let _turn = gate.prepare().unwrap();
+            panic!("snapshot rejected");
+        });
+        assert!(aborted.is_err());
+        crate::cancellation::deadline(Duration::from_secs(1), || {
+            assert!(gate.probe().unwrap().is_some());
+            let turn = gate.prepare().unwrap();
+            assert!(gate.probe().unwrap().is_none());
+            let intent = admit(&gate, Instant::now() + Duration::from_secs(1)).unwrap();
+            drop(turn);
+            assert!(gate.prepare().is_err());
+            assert!(gate.probe().unwrap().is_none());
+            intent.published();
+            assert!(gate.probe().unwrap().is_some());
+        });
+        engine.retire();
+    }
+    #[test]
+    fn preparation_does_not_hide_a_worker_deadline_or_engine_retirement() {
+        let (gate, engine) = active();
+        let final_lease = gate.enter().unwrap();
+        let _turn = gate.prepare().unwrap();
+        crate::cancellation::deadline(Duration::ZERO, || {
+            assert!(gate.enter().is_err());
+        });
+        engine.retire();
+        drop(final_lease);
+        let preserve = AtomicBool::new(false);
+        assert!(gate.admit(Instant::now(), &preserve).is_err());
+        assert!(!preserve.load(Ordering::Acquire));
+        assert!(gate.admission_deadline.get().is_none());
     }
     #[test]
     fn intent_first_cannot_enter_validation_before_publication_and_never_replays() {
