@@ -99,6 +99,32 @@ class InstalledStorage(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 storage.sample(self.pool, '123')
 
+    def test_export_rechecks_the_original_pool_and_stops_on_a_busy_mount(self):
+        with patch.object(storage, 'target_disk', return_value=(Path('/fixture'), self.uuid)), \
+                patch.object(storage, 'read_record', return_value=(self.pool, '123', self.uuid)), \
+                patch.object(storage, 'validate') as checked, patch.object(storage, 'run') as run:
+            with self.assertRaisesRegex(RuntimeError, 'unrelated'):
+                storage.export(Path('/'), expected_guid='456')
+            run.assert_not_called()
+            run.side_effect = [self.pool, OSError('busy')]
+            with self.assertRaisesRegex(OSError, 'busy'):
+                storage.export(Path('/'), expected_guid='123')
+            self.assertEqual(run.call_count, 2)
+            run.assert_called_with('umount', Path('/l400'))
+            checked.assert_called_once_with(self.pool, '123', Path('/fixture'))
+            run.side_effect = [self.pool, '', '']
+            storage.export(Path('/'), expected_guid='123')
+            run.assert_called_with('zpool', 'export', self.pool)
+
+    def test_serial_requires_one_matching_export_after_startup(self):
+        start = "Linux/400 ZFS 456 xattr=sa /l400 | BPF LSM 25 | BTF | cgroup2 cpu memory pids\r\n"
+        end = "Linux/400 ZFS 456 exported /l400\r\n"
+        self.assertEqual(catalog_guid(start + end, require_export=True), "456")
+        for bad in [start, end + start, start + end * 2, start + end.replace('456', '123'),
+                    start + end.strip(), start + end + "Linux/400 IPL failed"]:
+            with self.assertRaises(ValueError):
+                catalog_guid(bad, require_export=True)
+
     def test_serial_requires_single_complete_boot(self):
         good = "Linux/400 ZFS 456 xattr=sa /l400 | BPF LSM 25 | BTF | cgroup2 cpu memory pids\r\n"
         self.assertEqual(catalog_guid(good), "456")

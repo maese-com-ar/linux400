@@ -358,10 +358,10 @@ impl App {
     fn switch_screen(&mut self, next: ScreenId, data: Option<String>) {
         let origin = self.current_screen_id;
 
-        if next == ScreenId::SignOn {
+        if matches!(next, ScreenId::SignOn | ScreenId::Exit) {
             self.session.sign_off();
             self.nav_stack.clear();
-            if self.account_terminal {
+            if self.account_terminal || next == ScreenId::Exit {
                 self.should_exit = true;
                 return;
             }
@@ -414,7 +414,7 @@ impl App {
         }
         let new_screen = self.create_screen(target, target_data.clone(), Some(origin));
         let previous_screen = std::mem::replace(&mut self.current_screen, new_screen);
-        if next != ScreenId::SignOn && next != ScreenId::Exit && !signing_on {
+        if next != ScreenId::SignOn && !signing_on {
             self.nav_stack.push(NavEntry {
                 screen: previous_screen,
                 screen_id: origin,
@@ -430,11 +430,6 @@ impl App {
         let initial = self.current_screen.activate();
         if let Some(next) = initial.next {
             self.switch_screen(next, initial.data);
-        }
-
-        if next == ScreenId::Exit {
-            self.should_exit = true;
-            self.session.sign_off();
         }
     }
 
@@ -947,6 +942,22 @@ mod tests {
             assert_eq!(fields["MSGKEY"], "1");
             assert_eq!(fields["ATTENDED"], "*NO");
         }
+    }
+
+    #[test]
+    fn terminal_exit_releases_navigation_without_reopening_the_menu() {
+        let mut app = App::new();
+        app.session = SessionContext::with_runtime(931, "/invalid/unused".into());
+        app.switch_screen(ScreenId::PowerDown, None);
+        assert_eq!(app.nav_depth(), 1);
+        app.switch_screen(ScreenId::Exit, None);
+        assert!(app.should_exit);
+        assert_eq!(app.nav_depth(), 0);
+        assert_eq!(app.current_screen_id, ScreenId::PowerDown);
+        assert_eq!(
+            app.session.snapshot().last_message.as_deref(),
+            Some("Signed off")
+        );
     }
 
     #[test]

@@ -28,10 +28,15 @@ def verify_digest(iso, expected):
         raise ValueError(f'ISO SHA-256 mismatch: expected {expected}, observed {actual}')
 
 
-def catalog_guid(serial):
+def catalog_guid(serial, *, require_export=False):
     guids = re.findall(r"Linux/400 ZFS ([1-9][0-9]{0,19}) xattr=sa /l400 \| BPF LSM 25 \| BTF \| cgroup2 cpu memory pids", serial)
     if len(guids) != 1 or int(guids[0]) >= 2**64 or "Linux/400 IPL failed" in serial:
         raise ValueError("Expected one verified ZFS, BPF LSM and cgroup v2 startup")
+    exports = re.findall(r"Linux/400 ZFS ([1-9][0-9]{0,19}) exported /l400(?=\r?\n)", serial)
+    if require_export or exports:
+        if (exports != guids or serial.count(" exported /l400") != 1
+                or serial.index(" exported /l400") <= serial.index(" xattr=sa /l400")):
+            raise ValueError("Missing, mismatched or repeated ZFS export")
     return guids[0]
 
 
@@ -125,7 +130,8 @@ def verify_recovery(work, report, require_reference=False):
             raise ValueError('Missing or changed rescue evidence')
         if name == 'recovered-boot.log':
             if (report['dtaara_marker'] not in text or report['sql_marker'] not in text
-                    or (report.get('catalog_pool_guid') and catalog_guid(text) != report['catalog_pool_guid'])):
+                    or (report.get('catalog_pool_guid') and catalog_guid(
+                        text, require_export=require_reference or 'console' in report) != report['catalog_pool_guid'])):
                 raise ValueError('Missing recovered object, SQL row or catalog')
             continue
         phase = name.split('.')[0]
@@ -194,7 +200,8 @@ def verify_maintenance(work, report):
         if phase != 'verify':
             serial = read(phase + '-boot.log')
             if (report['dtaara_marker'] not in serial or report['sql_marker'] not in serial
-                    or (report.get('catalog_pool_guid') and catalog_guid(serial) != report['catalog_pool_guid'])):
+                    or (report.get('catalog_pool_guid') and catalog_guid(
+                        serial, require_export='console' in report) != report['catalog_pool_guid'])):
                 raise ValueError('Missing original system data after maintenance')
             first, staging, second = receipt['screens'][phase]
             active = phase == 'schedule'
@@ -226,7 +233,8 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
                 or report.get('serial_sha256', {}).get(name) != hashlib.sha256((work / name).read_bytes()).hexdigest()):
             raise ValueError(f'Missing guest serial evidence: {name}')
         if name != 'install.log' and (require_kernel or report.get('catalog_pool_guid')):
-            if catalog_guid((work / name).read_text()) != report.get('catalog_pool_guid'):
+            closed = require_console or require_reference or 'console' in report
+            if catalog_guid((work / name).read_text(), require_export=closed) != report.get('catalog_pool_guid'):
                 raise ValueError("Installed ZFS pool identity changed")
     if require_terminals or 'terminal_sessions' in report:
         verify_terminals(work, report)
@@ -577,7 +585,7 @@ def main():
                 installed_session(guest, marker, sql_marker, stage == 'create', observed, exercise if pair else None,
                                   'FULL' if args.require_kernel else 'DEGRADED')
                 if args.require_kernel:
-                    guid = catalog_guid(guest.serial)
+                    guid = catalog_guid(guest.serial, require_export=args.order_console or args.recovery_reference)
                     if evidence.setdefault('catalog_pool_guid', guid) != guid:
                         raise ValueError("ZFS pool changed across installed boots")
                     observed('Bound ZFS catalog, xattr=sa, 25 LSM hooks, BTF and cgroup2 controllers')

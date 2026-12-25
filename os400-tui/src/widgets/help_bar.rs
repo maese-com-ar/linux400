@@ -3,8 +3,6 @@ use ratatui::{
     layout::Rect,
     widgets::{Paragraph, Widget},
 };
-use std::collections::HashSet;
-use std::sync::{Mutex, OnceLock};
 
 use crate::style::*;
 use crate::widgets::{ellipsize, sanitize_runtime_message};
@@ -92,25 +90,22 @@ pub struct CpfMessage {
     pub error: bool,
 }
 
+// Display text is not an audit event. The authenticated job records the
+// command and result. In particular, never open QHST or QEZJOBLOG from a
+// terminal, which would retain the catalog after the service shuts down.
 impl CpfMessage {
     pub fn info(id: impl Into<String>, text: impl Into<String>) -> Self {
-        let text = text.into();
-        let id = id.into();
-        log_cpf_once(&id, &text);
         Self {
-            id,
-            text,
+            id: id.into(),
+            text: text.into(),
             error: false,
         }
     }
 
     pub fn error(id: impl Into<String>, text: impl Into<String>) -> Self {
-        let text = text.into();
-        let id = id.into();
-        log_cpf_once(&id, &text);
         Self {
-            id,
-            text,
+            id: id.into(),
+            text: text.into(),
             error: true,
         }
     }
@@ -151,20 +146,35 @@ impl CpfMessage {
     }
 }
 
-fn log_cpf_once(id: &str, text: &str) {
-    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    let key = format!("{id}:{}", sanitize_runtime_message(text));
-    let seen = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
-    if let Ok(mut seen) = seen.lock()
-        && seen.insert(key)
-    {
-        let _ = l400::audit_event("TUI_CPF", "TUI", "os400-tui", &format!("{id} {text}"));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpf_display_does_not_write_status_text_to_the_catalog() {
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::cpf_display_does_not_write_status_text_to_the_catalog"
+            ),
+            || {
+                let root = tempfile::tempdir().unwrap();
+                // Only this test runs in the child process.
+                unsafe { std::env::set_var("L400_ROOT", root.path()) };
+                let history = root.path().join("QSYS/QHST");
+                assert_eq!(l400::qhst_path(), history);
+                std::fs::create_dir(history.parent().unwrap()).unwrap();
+                std::fs::write(&history, "prior event\n").unwrap();
+                for code in ["CPF0000", "CPF9898"] {
+                    let message = CpfMessage::from_status(format!("{code} Private terminal data"));
+                    assert_eq!(message.id, code);
+                    assert_eq!(message.text, "Private terminal data");
+                }
+                assert_eq!(std::fs::read_to_string(history).unwrap(), "prior event\n");
+                assert!(!root.path().join("QUSRSYS").exists());
+            },
+        );
+    }
 
     #[test]
     fn runtime_status_preserves_failure_code_and_severity() {

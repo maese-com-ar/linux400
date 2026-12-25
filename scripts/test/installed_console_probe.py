@@ -61,6 +61,9 @@ def exercise(disk_only, work, password, report, observed):
             positions.append(len(console.serial))
         console.send(b'\r')
         console.poweroff()
+        if (report.get('catalog_pool_guid')
+                and catalog_guid(console.serial, require_export=True) != report['catalog_pool_guid']):
+            raise RuntimeError('Console did not export its original ZFS pool')
     if original != digest(disk):
         raise RuntimeError('The console overlay changed its original disk')
     report['console'] = dict(oid=oid, positions=positions, original_disk=original, argv=args, operations=True)
@@ -74,9 +77,12 @@ def matches(text, label, value):
 
 
 def verify(work, report):
+    from test_ci_iso_install import catalog_guid
     item = report['console']
     trace = (Path(work) / LOG).read_bytes()
     raw = trace.decode()
+    if report.get('catalog_pool_guid') and catalog_guid(raw, require_export=True) != report['catalog_pool_guid']:
+        raise ValueError('Missing console catalog shutdown')
     oid = 'QA' + report['sql_marker'][:8]
     original = report['disk_only_argv']
     argv = item['argv']

@@ -1,3 +1,11 @@
+## 2026-12-25 UTC · Cierre de la consola
+
+La auditoría de las 01:03 UTC comprobó Rust 1.101.0, 30 crates directos,
+13 locks sin cambios ni versiones restringidas y las cinco referencias de
+Alpine. El cierre de la terminal y la eliminación de la escritura de CPF
+desde la pantalla usan las mismas dependencias. Se probó el binario
+x86_64 musl con QEMU 11.2.0 y KVM en un disco de prueba.
+
 ## 2026-12-25 UTC · Inventario de distribución
 
 La consulta de las 00:49 UTC comprobó [Rust estable](https://static.rust-lang.org/dist/channel-rust-stable.toml)

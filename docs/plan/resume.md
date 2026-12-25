@@ -1,3 +1,26 @@
+## 2026-12-25 UTC · Cierre de la terminal y exportación del catálogo
+
+La traza sobre un disco descartable confirmó EBUSY y encontró el
+descriptor 8 de `os400-tui` sobre `/l400/QUSRSYS/QEZJOBLOG/db` incluso
+doce segundos después de la orden de apagado. Construir un mensaje CPF
+desde una pantalla abría la cola local de auditoría. Se retiraron esa
+escritura y la colección de textos retenida en memoria. Se conserva el
+registro de comandos y resultados del trabajo autenticado. Tras aceptar
+el apagado o reinicio, la consola cierra el trabajo y libera la navegación.
+En caso de error sigue disponible.
+
+Pasaron 424 pruebas de TUI, Clippy estricto y 255 controles Python.
+Se rearmó la imagen anterior con el binario de diagnóstico y la
+comprobación de exportación, SHA-256
+`299a97064434620772e21c85430c4a8acbc3a9c9ba14ffe57b549c3d0a02d946`.
+En KVM pasaron los dos IPL con SSH y el recorrido de consola de ORDAPP
+que fallaba. Los tres apagados exportaron el mismo pool. El verificador
+automático contrastó de nuevo los registros. Se exige una sola exportación
+tras el arranque en los ensayos completos full. Se conserva el fallo
+original. Esta prueba del catálogo 114 con cambios locales sirve para
+diagnosticar el defecto. La calificación requiere recompilar desde el
+nuevo commit con el catálogo 115.
+
 ## 2026-12-25 UTC · Fallo reproducido al apagar el perfil full
 
 En `d9920dda95c2` pasaron 3.296 pruebas Rust, 233 controles Python y los

@@ -150,10 +150,11 @@ def create(root):
         raise
 
 
-def export(root):
+def export(root, *, expected_guid=None):
     device, uuid = target_disk(root)
     pool, guid, saved = read_record(root / POOL_RECORD)
-    require(saved == uuid and run("findmnt", "-n", "-o", "SOURCE", "-M", root / "l400") == pool,
+    require(saved == uuid and (expected_guid is None or guid == expected_guid)
+            and run("findmnt", "-n", "-o", "SOURCE", "-M", root / "l400") == pool,
             "Refusing to export an unrelated pool")
     validate(pool, guid, device)
     run("umount", root / "l400")
@@ -278,7 +279,8 @@ def installed():
                 loader.send_signal(signal.SIGTERM)
                 loader.wait(timeout=20)
     finally:
-        export(ROOT)
+        export(ROOT, expected_guid=guid)
+    console(f"ZFS {guid} exported /l400")
 
 
 if __name__ == "__main__":

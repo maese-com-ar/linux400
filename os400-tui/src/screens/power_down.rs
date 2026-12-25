@@ -96,49 +96,54 @@ impl PowerDownSystem {
             .is_ok_and(|response| authorized(&response, job))
     }
 
-    fn execute(&mut self) {
+    fn execute(&mut self) -> ScreenResult {
         let state = self.session.snapshot();
         if state.user_profile != "QSECOFR" {
             self.message =
                 "CPF2204 Use the QSECOFR console and check PWRDWNSYS authority.".to_string();
             self.session.set_last_message(&self.message);
-            return;
+            return ScreenResult::none();
         }
 
         if std::env::var("L400_PWRDWNSYS_DRY_RUN").as_deref() == Ok("1") {
             self.message = "CPF0000: PWRDWNSYS dry-run completed.".to_string();
             self.session.set_last_message(&self.message);
-            return;
+            return ScreenResult::none();
         }
 
         let Some(system_command) = power_command(&self.option) else {
             self.message = "CPF0006 Use OPTION(*CNTRLD) or OPTION(*RESTART).".to_string();
             self.session.set_last_message(&self.message);
-            return;
+            return ScreenResult::none();
         };
         if !self.check_shutdown(state.runtime_job_id.as_deref()) {
             self.message =
                 "CPF2204 Verify the installed QSECOFR job and PWRDWNSYS authority.".to_string();
             self.session.set_last_message(&self.message);
-            return;
+            return ScreenResult::none();
         }
 
-        match Command::new(system_command).env_clear().output() {
-            Ok(output) if output.status.success() => {
-                self.message = format!("CPF0000: {} completed.", system_command);
-            }
-            Ok(output) => {
-                self.message = format!(
-                    "CPF9999: {} failed with status {}.",
-                    system_command,
-                    output.status.code().unwrap_or_default()
-                );
-            }
-            Err(error) => {
-                self.message = format!("CPF9999: {} unavailable: {}", system_command, error);
-            }
-        }
+        let result = Command::new(system_command)
+            .env_clear()
+            .output()
+            .map(|output| output.status);
+        self.finish(system_command, result)
+    }
+
+    fn finish(
+        &mut self,
+        command: &str,
+        result: std::io::Result<std::process::ExitStatus>,
+    ) -> ScreenResult {
+        // BusyBox only signals init. Release this terminal and its job before
+        // the shutdown hook checkpoints PostgreSQL and exports the catalog.
+        self.message = match result {
+            Ok(status) if status.success() => return ScreenResult::exit(),
+            Ok(status) => format!("CPF9999: {command} failed ({status})."),
+            Err(error) => format!("CPF9999: {command} unavailable: {error}"),
+        };
         self.session.set_last_message(&self.message);
+        ScreenResult::none()
     }
 }
 
@@ -188,8 +193,7 @@ impl Screen for PowerDownSystem {
             match confirm.result() {
                 Some(true) => {
                     self.confirm = None;
-                    self.execute();
-                    return ScreenResult::none();
+                    return self.execute();
                 }
                 Some(false) => return ScreenResult::back(),
                 None => return ScreenResult::none(),
@@ -197,10 +201,7 @@ impl Screen for PowerDownSystem {
         }
 
         match key.code {
-            KeyCode::Enter => {
-                self.execute();
-                ScreenResult::none()
-            }
+            KeyCode::Enter => self.execute(),
             KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => ScreenResult::back(),
             _ => ScreenResult::none(),
         }
@@ -283,6 +284,28 @@ mod tests {
         reply.tables[0].rows[0][1] = Some("*YES".into());
         reply.code = "CPF0001".into();
         assert!(!authorized(&reply, "THISJOB"));
+    }
+
+    #[test]
+    fn only_an_accepted_power_request_closes_the_terminal() {
+        use std::os::unix::process::ExitStatusExt;
+        use std::process::ExitStatus;
+
+        for command in ["/sbin/poweroff", "/sbin/reboot"] {
+            let mut screen = PowerDownSystem::new(SessionContext::new(919));
+            for failure in [
+                Ok(ExitStatus::from_raw(256)),
+                Ok(ExitStatus::from_raw(libc::SIGTERM)),
+                Err(std::io::ErrorKind::NotFound.into()),
+            ] {
+                assert_eq!(screen.finish(command, failure).next, None);
+                assert!(screen.message.starts_with("CPF9999:"));
+            }
+            assert_eq!(
+                screen.finish(command, Ok(ExitStatus::from_raw(0))).next,
+                Some(crate::screens::ScreenId::Exit)
+            );
+        }
     }
 
     #[test]
