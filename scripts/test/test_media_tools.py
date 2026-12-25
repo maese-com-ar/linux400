@@ -5,7 +5,8 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 import candidate_review
 from test_ci_iso_install import platform_inputs
@@ -52,6 +53,45 @@ class MediaTools(unittest.TestCase):
         self.assertEqual({name for name, row in current.items() if not row["current"]},
                          {"grub", "xorriso", "ovmf", "util-linux"})
         self.assertEqual(current["util-linux"]["latest_stable"], "100.0.1")
+
+    def test_transient_gateway_failure_uses_only_official_stable_redirect(self):
+        metadata = releases()
+        for name, repo in tools.RELEASES.items():
+            def fetch(url):
+                if url == tools.upstream(name):
+                    raise HTTPError(url, code, "error", {}, None)
+                return metadata[url]
+
+            base = f"https://github.com/{repo}/releases"
+            tag = json.loads(metadata[tools.upstream(name)])["tag_name"]
+            url = f"{base}/tag/{tag}"
+            for code in (502, 503, 504):
+                redirect = Mock(return_value=url)
+                item = tools.audit(fetch, redirect)[name]
+                self.assertTrue(item["current"])
+                self.assertEqual((item["fallback"], item["api_status"], item["release"]),
+                                 (base + "/latest", code, url))
+                redirect.assert_called_once_with(repo)
+            for invalid in (url.replace(repo, "other/repo"), url.replace("https", "http"),
+                            url + "?query", url + "/extra", url + "-rc1", url + "#fragment"):
+                self.assertFalse(tools.audit(fetch, Mock(return_value=invalid))[name]["current"])
+            future = "edk2-stable209901" if name == "ovmf" else "99.0.0"
+            item = tools.audit(fetch, Mock(return_value=f"{base}/tag/{future}"))[name]
+            self.assertFalse(item["current"])
+            self.assertIn("latest_stable", item)
+            for code in (401, 403, 404, 429):
+                redirect = Mock(return_value=url)
+                self.assertFalse(tools.audit(fetch, redirect)[name]["current"])
+                redirect.assert_not_called()
+
+    def test_invalid_release_metadata_never_falls_back(self):
+        metadata = releases()
+        redirect = Mock()
+        for payload in (b"{", b'{"draft":true,"prerelease":false}',
+                        b'{"prerelease":true}', b'{"draft":false,"prerelease":false,"tag_name":"edk2-stable209913"}'):
+            metadata[tools.upstream("ovmf")] = payload
+            self.assertFalse(tools.audit(metadata.__getitem__, redirect)["ovmf"]["current"])
+            redirect.assert_not_called()
 
     def test_private_build_rejects_unverified_inputs_before_extraction(self):
         with tempfile.TemporaryDirectory() as folder:

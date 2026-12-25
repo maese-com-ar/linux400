@@ -9,6 +9,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 import hashlib
+from http.client import HTTPSConnection
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,21 @@ def fetch(url):
     request = Request(url, headers={"User-Agent": "linux400-stable-dependency-audit"})
     with urlopen(request, timeout=30) as response:
         return response.read()
+
+
+def release_redirect(repo):
+    """Read the redirect from the known publisher without following it."""
+    connection = HTTPSConnection("github.com", timeout=30)
+    try:
+        connection.request("GET", f"/{repo}/releases/latest",
+                           headers={"User-Agent": "linux400-stable-dependency-audit"})
+        response = connection.getresponse()
+        locations = response.headers.get_all("Location", [])
+        if response.status != 302 or len(locations) != 1:
+            raise ValueError(f"Expected one latest release redirect, status {response.status}")
+        return locations[0]
+    finally:
+        connection.close()
 
 
 def declaration_version(value):
@@ -274,7 +290,7 @@ def main():
         except (ValueError, OSError) as error:
             alpine = {"inputs": {"current": False, "error": str(error)}}
         errors.extend(f"alpine/{name}" for name, result in alpine.items() if not result["current"])
-    media = media_tools.audit(fetch) if args.media_tools else {}
+    media = media_tools.audit(fetch, release_redirect) if args.media_tools else {}
     errors.extend(f"media/{name}" for name, item in media.items() if not item["current"])
     bdb = berkeleydb_sdk.audit(fetch) if args.berkeleydb else {}
     if args.berkeleydb and not bdb["current"]:

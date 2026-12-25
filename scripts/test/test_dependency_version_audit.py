@@ -17,6 +17,26 @@ SPEC.loader.exec_module(AUDIT)
 
 
 class DependencyVersionAuditTests(unittest.TestCase):
+    def test_latest_redirect_must_be_a_single_location_and_is_never_followed(self):
+        with mock.patch.object(AUDIT, "HTTPSConnection") as client:
+            conn = client.return_value
+            response = conn.getresponse.return_value
+            response.status = 302
+            release = "https://github.com/tianocore/edk2/releases/tag/edk2-stable202611"
+            response.headers.get_all.return_value = [release]
+            self.assertEqual(AUDIT.release_redirect("tianocore/edk2"), release)
+            client.assert_called_once_with("github.com", timeout=30)
+            conn.request.assert_called_once_with("GET", "/tianocore/edk2/releases/latest",
+                                                 headers=mock.ANY)
+            conn.close.assert_called_once()
+            for code, values in ((302, []), (302, [release, release]), (200, [release]), (403, [])):
+                conn.reset_mock()
+                response.status = code
+                response.headers.get_all.return_value = values
+                with self.assertRaises(ValueError):
+                    AUDIT.release_redirect("tianocore/edk2")
+                conn.close.assert_called_once()
+
     def test_native_berkeley_release_and_archive_must_both_match(self):
         bdb = AUDIT.berkeleydb_sdk
         source = bdb.source("18.1.40")

@@ -1,3 +1,20 @@
+## 2026-12-25 UTC · Auditoría del medio y pruebas PostgreSQL
+
+Dos sondeos anteriores recibieron HTTP 504 al consultar las publicaciones
+de SquashFS y EDK II. Se verificaron de forma independiente los destinos
+oficiales de [SquashFS 4.7.5](https://github.com/plougher/squashfs-tools/releases/tag/4.7.5)
+y [EDK II estable de noviembre](https://github.com/tianocore/edk2/releases/tag/edk2-stable202611).
+Si la API responde 502, 503 o 504, el auditor ahora registra ese código y
+consulta `releases/latest` por HTTPS. Exige una respuesta 302 con una única
+etiqueta estable del mismo repositorio. Los errores de permisos, cuota o
+metadatos inválidos siguen bloqueando la verificación.
+
+A las 07:20 UTC la API respondió directamente. Se cotejaron las 55 entradas
+del informe `ef475446bcb3707171790421169766f632108b0464cadafe65a4158447d8fb42`.
+Las 30 dependencias directas, los 13 locks sin cambios ni restricciones,
+Rust 1.101.0, Berkeley DB 18.1.40, los SDK, los índices de Alpine, las
+herramientas del medio y el firmware coincidieron con las fuentes previstas.
+
 ## 2026-12-25 UTC · Trabajos, consola y verificación de lenguajes
 
 El informe de las 06:43 UTC tiene SHA-256

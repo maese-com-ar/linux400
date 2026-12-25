@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from urllib.error import HTTPError
 
 VERSIONS = {"grub": "2.14", "mtools": "4.0.50", "xorriso": "1.5.8",
             "squashfs-tools": "4.7.5", "ovmf": "2026.11", "qemu": "11.2.0", "util-linux": "2.42.4"}
@@ -44,31 +45,58 @@ def upstream(name):
 def latest(name, body):
     if name in RELEASES:
         data = json.loads(body)
-        tag = data["tag_name"]
         if data["prerelease"] is False and data["draft"] is False:
-            if name == "ovmf" and (match := re.fullmatch(r"edk2-stable([0-9]{4})([0-9]{2})", tag)):
-                return f"{match[1]}.{match[2]}"
-            if name == "squashfs-tools" and re.fullmatch(r"\d+\.\d+\.\d+", tag):
-                return tag
+            return stable_tag(name, data["tag_name"])
         raise ValueError("No stable release tag")
     candidates = re.findall(fr'href="/?{re.escape(name)}-([0-9]+(?:\.[0-9]+)+)\.tar\.(?:gz|xz)"',
                             body.decode("utf-8"))
     return max(candidates, key=lambda text: tuple(int(field) for field in text.split(".")))
 
 
-def audit(fetch):
+def stable_tag(name, tag):
+    if name == "ovmf" and (match := re.fullmatch(r"edk2-stable([0-9]{4})(0[1-9]|1[0-2])", tag)):
+        return f"{match[1]}.{match[2]}"
+    if name == "squashfs-tools" and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", tag):
+        return tag
+    raise ValueError("No stable release tag")
+
+
+def github_release(name, fetch, redirect, item):
+    try:
+        body = fetch(item["source"])
+    except HTTPError as error:
+        if redirect is None or error.code not in (502, 503, 504):
+            raise
+        # GitHub designates this release as latest. Never infer it from Git tags.
+        repo = RELEASES[name]
+        base = f"https://github.com/{repo}/releases"
+        item.update(api_status=error.code, fallback=base + "/latest")
+        destination = redirect(repo)
+        prefix = base + "/tag/"
+        if not destination.startswith(prefix):
+            raise ValueError("Unexpected latest release destination")
+        version = stable_tag(name, destination[len(prefix):])
+        item["release"] = destination
+        return version
+    return latest(name, body)
+
+
+def audit(fetch, redirect=None):
     results = {}
     for name, pin in VERSIONS.items():
         source = upstream(name)
         item = results[name] = dict(source=source, pin=pin, current=False)
         try:
-            body = fetch(source)
-            if name == "util-linux":
-                releases = re.findall(r'href="v(\d+\.\d+)/"', body.decode("utf-8"))
-                series = max(releases, key=lambda text: tuple(map(int, text.split("."))))
-                item["series"] = source + f"v{series}/"
-                body = fetch(item["series"])
-            version = latest(name, body)
+            if name in RELEASES:
+                version = github_release(name, fetch, redirect, item)
+            else:
+                body = fetch(source)
+                if name == "util-linux":
+                    releases = re.findall(r'href="v(\d+\.\d+)/"', body.decode("utf-8"))
+                    series = max(releases, key=lambda text: tuple(map(int, text.split("."))))
+                    item["series"] = source + f"v{series}/"
+                    body = fetch(item["series"])
+                version = latest(name, body)
             item.update(latest_stable=version, current=version == pin)
         except Exception as error:
             item["error"] = str(error)
