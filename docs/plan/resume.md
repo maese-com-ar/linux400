@@ -1,3 +1,19 @@
+## 2026-12-25 UTC · Actualización y componentes
+
+Con la ISO full de `d9920dda95c2`, SHA-256
+`cb1376698d2254132aa4ceb3cbeb0ac41c3466e2eb652904e2b8ad8cd6614a08`,
+se comprobó UPDSYS desde `0073ca52aa5a` en KVM. El catálogo de comandos
+pasó de 103 a 114 y la base de 7 a 8. Tras dos IPL independientes la
+actualización quedó confirmada. RSTSYS recuperó 103 y 7 en otro disco.
+Las tres lecturas del estado de ORDAPP coincidieron. Falta repetir el
+ensayo con el catálogo 115 y en el perfil degraded.
+
+La construcción Alpine sin red actualiza también las dependencias del
+árbol del kernel. La revisión del candidato contrasta su [inventario de
+componentes](../DEPENDENCIES.md) con el perfil, versión, commit y SHA-256
+del medio y deja pendientes las licencias sin declarar. No se atribuye
+este registro a los medios anteriores.
+
 ## 2026-12-25 UTC · Contratos de módulos C y CL
 
 En el catálogo 115 pasaron 29 pruebas de módulos C, 34 de catálogo C,

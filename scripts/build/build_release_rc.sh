@@ -80,7 +80,15 @@ if [[ ! -f "${ISO_PATH}" || ! -s "${ISO_PATH}" || -L "${ISO_PATH}" ]]; then
 fi
 iso_hash="$(sha256sum < "${ISO_PATH}")"
 iso_hash="${iso_hash%% *}"
+inventory=""
 if [[ "${RUN_RC_GATE}" == "1" ]]; then
+    if [[ -n "${L400_APK_CACHE:-}" ]]; then
+        inventory="$EVIDENCE_DIR/components.json"
+        python3 -B "$L400_SRC_DIR/scripts/build/media_inventory.py" \
+            --build "$OUTPUT_DIR" --output "$inventory" --profile "$ARTIFACT_PROFILE" \
+            --version "$VERSION" --source-commit "$source_commit" --iso-sha256 "$iso_hash"
+        inventory_hash=$(sha256sum < "$inventory")
+    fi
     L400_RC_VERSION="${VERSION}" L400_RC_EVIDENCE_DIR="${EVIDENCE_DIR}" \
         L400_RC_ISO_PATH="${ISO_PATH}" L400_RC_ISO_SHA256="${iso_hash}" \
         L400_RC_SOURCE_COMMIT="${source_commit}" \
@@ -110,6 +118,10 @@ fi
 artifact_dir="${EVIDENCE_DIR}/artifacts"
 mkdir -p "${artifact_dir}"
 cp -- "${ISO_PATH}" "${artifact_dir}/"
+if [[ -n "$inventory" ]]; then
+    cp -- "$inventory" "$artifact_dir/"
+    [[ "$(sha256sum < "$artifact_dir/components.json")" == "$inventory_hash" ]] || exit 1
+fi
 for artifact in \
     "${OUTPUT_DIR}/vmlinuz" \
     "${OUTPUT_DIR}/BOOTX64.EFI" \

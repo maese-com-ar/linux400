@@ -5,12 +5,16 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 
 from test_ci_iso_install import verify_digest, verify_receipt
 from test_installed_capacity import percentile, stability, verify as verify_capacity
 from test_installed_kernel import digest, verify as verify_kernel
 from test_installed_orders import verify as verify_orders
 from workday_review import PROFILES, assess, read, template, unique_keys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
+import media_inventory
 
 
 def archive(evidence, name, sha256):
@@ -65,6 +69,11 @@ def receipt(directory, profile):
         raise ValueError("Expected original media")
     verify_digest(iso, info["iso_sha256"])
     archive(directory, iso.name, info["iso_sha256"])
+    inventory = directory / "artifacts/components.json"
+    components = None
+    if inventory.exists():
+        components = media_inventory.review(read(inventory), profile, info["version"],
+                                            info["source_commit"], info["iso_sha256"])
     install = directory / "install-qemu"
     verify_receipt(install, iso, info["iso_sha256"], info["source_commit"],
                    require_kernel=profile == "full", require_terminals=True,
@@ -78,7 +87,7 @@ def receipt(directory, profile):
         if report.get("catalog_pool_guid"):
             raise ValueError("Kernel profile mismatch")
         verify_orders(directory / "installed-orders", info["iso_sha256"])
-    return info, iso, ssh_timings(report)
+    return info, iso, ssh_timings(report), components
 
 
 def identify(records):
@@ -152,9 +161,13 @@ def review(args):
     records = {}
     for profile in PROFILES:
         directory = getattr(args, profile)
-        info, iso, ssh = receipt(directory, profile)
+        info, iso, ssh, components = receipt(directory, profile)
         records[profile] = info
-        outcome = result["profiles"][profile] = {"ssh_p95_ms": ssh}
+        outcome = result["profiles"][profile] = {"ssh_p95_ms": ssh, "components": components}
+        if components is None:
+            result["pending"].append(f"{profile}/N08-inventory")
+        elif components["licenses_to_review"]:
+            result["pending"].append(f"{profile}/F13-licenses")
         upgrade = getattr(args, f"upgrade_{profile}")
         if upgrade:
             outcome["upgrade"] = transition(upgrade, profile, info)

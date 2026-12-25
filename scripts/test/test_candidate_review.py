@@ -54,7 +54,7 @@ class TestCandidate(unittest.TestCase):
                 read(path)
 
     def test_omitted_tests_never_imply_acceptance_and_template_is_create_only(self):
-        with TemporaryDirectory() as name, patch.object(review, "receipt", side_effect=lambda root, p: (metadata()[p], None, {})):
+        with TemporaryDirectory() as name, patch.object(review, "receipt", side_effect=lambda root, p: (metadata()[p], None, {}, None)):
             path = Path(name, "workday.json")
             args = SimpleNamespace(full=None, degraded=None, capacity_full=None, capacity_degraded=None,
                                    reference_full=None, reference_degraded=None, upgrade_full=None,
@@ -62,12 +62,23 @@ class TestCandidate(unittest.TestCase):
             result = review.review(args)
             self.assertEqual(set(result["pending"]),
                              {"N07", *(f"{p}/{gate}" for p in PROFILES
-                                      for gate in ("N03-N05", "N06", "A10-upgrade"))})
+                                      for gate in ("N03-N05", "N06", "A10-upgrade", "N08-inventory"))})
             self.assertEqual(read(path), template(self.candidate))
             with self.assertRaises(ValueError):
                 assess(read(path), self.candidate)
             with self.assertRaises(FileExistsError):
                 review.review(args)
+
+    def test_inventory_does_not_grant_distribution_rights(self):
+        components = dict(licenses_to_review=["cargo/l400@0.2.0"])
+        args = SimpleNamespace(full=None, degraded=None, capacity_full=None, capacity_degraded=None,
+                               reference_full=None, reference_degraded=None, upgrade_full=None,
+                               upgrade_degraded=None, workday=None, template=None)
+        with patch.object(review, "receipt", side_effect=lambda root, p: (metadata()[p], None, {}, components)):
+            result = review.review(args)
+        for profile in PROFILES:
+            self.assertIn(f"{profile}/F13-licenses", result["pending"])
+            self.assertNotIn(f"{profile}/N08-inventory", result["pending"])
 
     def test_separate_ssh_echo_and_navigation_on_both_boots_and_geometries(self):
         def session(echo, navigation):

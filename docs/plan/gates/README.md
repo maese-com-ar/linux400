@@ -21,7 +21,10 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
 
 1. Auditar [dependencias](../../DEPENDENCIES.md) y construir en limpio los
    perfiles `full` y `degraded` del mismo commit, con `RUN_E2E_INSTALL=1`,
-   `L400_RELEASE_GATE=all` y los insumos nativos y RPG fijados. Conservar
+   `L400_RELEASE_GATE=all`, `L400_APK_CACHE` y los insumos nativos y RPG
+   fijados. Comprobar `artifacts/components.json` en `SHA256SUMS`. El revisor
+   deja `N08-inventory` abierto en un medio anterior sin inventario y
+   `F13-licenses` si quedan declaraciones de licencia pendientes. Conservar
    cada directorio completo y su `rc-evidence/<versión>`. Para dev archivar
    la ejecución de `L400_RELEASE_GATE=dev-fast` y los ensayos de componentes.
 2. En cada perfil ejecutar el [ensayo de carga de 24 horas](../../architecture/installed-capacity.md)

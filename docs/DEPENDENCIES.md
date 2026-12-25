@@ -1,3 +1,31 @@
+## 2026-12-25 UTC · Inventario de distribución
+
+La consulta de las 00:49 UTC comprobó [Rust estable](https://static.rust-lang.org/dist/channel-rust-stable.toml)
+1.101.0, 30 crates directos y 13 locks sin actualizaciones ni restricciones
+pendientes. Coincidieron las dos bases de [Alpine](https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/),
+el constructor fijado por hash y los índices firmados de main y community.
+La extracción de la base secundaria del kernel volvía a introducir
+apk-tools y libapk 3.0.12, busybox, busybox-binsh y ssl_client 1.38.0-r9.
+Se actualizan por separado a 3.0.15 y 1.38.0-r13 respectivamente antes de
+añadir los módulos, sin red ni ejecución de scripts de instalación del kernel.
+
+El [inventario](../scripts/build/media_inventory.py) de cada RC construido
+con `L400_APK_CACHE` registra por separado los paquetes realmente presentes
+en el sistema, los insumos del kernel y el constructor. En una prueba de
+lectura de las bases había 145 paquetes de usuario, 33 de kernel full,
+31 de kernel degraded y 42 del constructor. También se contrastaron 248
+entradas del Cargo.lock raíz con los metadatos locales de Cargo. Incluye
+dependencias opcionales, de pruebas, de construcción y de otras plataformas.
+El SHA-256 de cada paquete local corresponde a su Cargo.toml y el del registro
+al archivo de la crate. Se conservan la revisión del árbol, las huellas de
+los manifiestos RPG y SDK y la del compilador. Ningún registro declara que
+todas las bibliotecas del lock estén enlazadas en cada ejecutable.
+
+De 17 componentes locales sólo los dos proyectos de PTF declaran licencia
+en su manifiesto. Los otros 15 quedan abiertos para que el titular aclare
+sus términos antes de publicar. Revisar también las obligaciones de las
+licencias declaradas y los avisos que deben acompañar a la distribución.
+
 ## 2026-12-25 UTC · Módulos nativos de C y CL
 
 Se comprobó la cadena del SDK con [GCC 16.2.0](https://gcc.gnu.org/releases.html)

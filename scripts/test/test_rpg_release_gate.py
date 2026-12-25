@@ -396,6 +396,7 @@ exit "${FAKE_GATE_STATUS:-0}"
                    PATH=str(root) + os.pathsep + os.environ["PATH"], ISO_NAME="candidate.iso", ARTIFACT_PROFILE="degraded",
                    L400_RC_EVIDENCE_DIR=str(root / "evidence"), RUN_RC_GATE="1", RUN_E2E_INSTALL="1", L400_RELEASE_GATE="all",
                    RPG_TOOLCHAIN_PACKAGE="/fixture/package", RPG_RUSTC_PATH="/fixture/rustc", L400_RPG_BUILD_RECEIPT="/fixture/receipt")
+        env.pop("L400_APK_CACHE", None)  # Synthetic ISOs have no Alpine layers.
         env.update(overrides)
         return env
 
@@ -450,6 +451,16 @@ exit "${FAKE_GATE_STATUS:-0}"
             self.assertEqual(result.returncode, 2)
             self.assertEqual(marker.read_text(), "previous evidence")
             self.assertFalse((root / "calls").exists())
+
+    def test_alpine_media_cannot_skip_inventory_or_use_previous_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            env = self.environment(root, L400_APK_CACHE=str(root / "cache"))
+            shutil.copyfile(SCRIPT.with_name("media_inventory.py"), root / "source/scripts/build/media_inventory.py")
+            result = self.run_wrapper(env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("rootfs-build", result.stderr)
+            self.assertFalse((root / "evidence/rc-manifest.env").exists())
 
     def test_full_wrapper_requires_component_then_full_gate_contract(self):
         with tempfile.TemporaryDirectory() as temporary:

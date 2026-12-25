@@ -14,10 +14,13 @@ if [[ "$ARCH" != x86_64 || "$ALPINE_RELEASE" != 3.25.1 || "$(uname -m)" != x86_6
     echo 'The offline media builder requires x86_64 and Alpine 3.25.1.' >&2
     exit 2
 fi
-if [[ -e "$ROOTFS_DIR" || -e "$OUTPUT_DIR/kernel" || "$ROOTFS_DIR" != "$OUTPUT_DIR/rootfs-build" ]]; then
-    echo 'Use a fresh staging area without a root filesystem or kernel.' >&2
-    exit 2
-fi
+[[ "$ROOTFS_DIR" == "$OUTPUT_DIR/rootfs-build" ]] || exit 2
+for input in rootfs-build kernel alpine-builder.packages alpine-builder.txt alpine-indexes.sha256; do
+    if [[ -e "$OUTPUT_DIR/$input" || -L "$OUTPUT_DIR/$input" ]]; then
+        echo 'Use a fresh staging area without a root filesystem, kernel or previous Alpine records.' >&2
+        exit 2
+    fi
+done
 userspace_inputs_available
 verify_minrootfs "$OUTPUT_DIR/$MINIROOT"
 image=alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
@@ -55,10 +58,14 @@ apk --no-network add bash python3 tar coreutils >&2
 older=$(apk --no-network -q version -l '<')
 if [ -n "$older" ]; then echo "Outdated Alpine builder packages $older" >&2; exit 1; fi
 cd /build
+cp /lib/apk/db/installed alpine-builder.packages
 bash /src/scripts/build/build_alpine_base.sh >&2
 mkdir kernel
 tar xf alpine-minirootfs-*.tar.gz -C kernel
 cp /etc/apk/repositories kernel/etc/apk/repositories
+# This tree starts from the original minirootfs, even after the outer
+# builder was upgraded. Update it independently without running triggers.
+apk --root /build/kernel --no-network --no-scripts upgrade >&2
 if grep -qx 'artifact_profile=full' /build/userspace/profile; then
     # virt lacks the dynamic ftrace call sites required by the LSM trampoline.
     # Only the VM storage/network drivers in the initramfs are qualified here.
@@ -66,7 +73,10 @@ if grep -qx 'artifact_profile=full' /build/userspace/profile; then
 else
     apk --root /build/kernel --no-network --no-scripts add linux-virt busybox-static >&2
 fi
-tar --exclude='rootfs-build/dev/*' -cf - rootfs-build kernel/boot kernel/lib/modules kernel/bin/busybox.static
+older=$(apk --root /build/kernel --no-network -q version -l '<')
+if [ -n "$older" ]; then echo "Outdated kernel package inputs $older" >&2; exit 1; fi
+tar --exclude='rootfs-build/dev/*' -cf - rootfs-build kernel/boot kernel/lib/modules kernel/bin/busybox.static \
+    kernel/lib/apk/db/installed alpine-builder.packages
 INSIDE
 
 export KERNEL_MODULE_ROOT="$OUTPUT_DIR/kernel"
