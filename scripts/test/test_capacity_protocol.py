@@ -39,6 +39,50 @@ def full_witness():
 
 
 class TestCapacityProtocol(unittest.TestCase):
+    def test_degraded_application_has_an_independent_serial_and_rebuilt_probe(self):
+        import test_installed_capacity as capacity
+        from unittest.mock import patch
+
+        def overlay(**options):
+            with TemporaryDirectory() as stage:
+                return capacity.layer(Path(stage), "case", options.pop("pool", "-"), degraded_orders=True,
+                                      prior_review=options.pop("review", True), **options)
+
+        self.assertEqual(overlay(), overlay())
+        for change in ({"pool": "42"}, {"capacity": {}}, {"review": False}, {"scenario": "prepare"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                overlay(**change)
+        boot = capacity.guest_command("disk", "case", orders=True)
+        self.assertIn("virtio-blk-pci,drive=test,serial=d03case", boot)
+        self.assertNotEqual(boot, capacity.guest_command("disk", "case"))
+        for pool, report in (("42", {"operator_controls": True, "console": True}),
+                             ("-", {"console": True}), ("-", {"operator_controls": True})):
+            with patch.object(capacity, "installation", return_value=("disk", report, pool)):
+                with self.assertRaises(ValueError):
+                    capacity.snapshot_source(None, None, None)
+
+    def test_degraded_snapshot_requires_all_checks_and_cannot_count_as_load(self):
+        from installed_evidence import expected
+        from test_installed_capacity import orders_receipt
+        labels = expected("degraded_snapshot", "application", "degraded_shutdown")
+        marker = "L400-DEGRADED-PASS "
+        raw = "".join("PASS " + name + "\n" for name in labels)
+        raw += marker + json.dumps(dict(id="case", pool="-", checks=labels)) + "\n"
+        result = orders_receipt(raw, "case", "-")
+        self.assertEqual(result["assessment"], dict(profile="degraded", application_checks=len(labels)))
+        for altered in (raw.replace(labels[1], "changed", 1), raw + raw, raw + "L400-TEST-FAILED",
+                        raw + "L400-CAPACITY fake", raw.replace('"case"', '"another"')):
+            with self.assertRaises(ValueError):
+                orders_receipt(altered, "case", "-")
+        with self.assertRaises(ValueError):
+            orders_receipt(raw, "case", "42")
+        with TemporaryDirectory() as tmp:
+            log = Path(tmp) / "guest.log"
+            log.write_text(raw)
+            self.assertEqual(replay(log, "case", "-", None), result)
+            with self.assertRaises(RuntimeError):
+                replay(log, "case", "-", fixture()["plan"])
+
     def test_recreated_boot_layer_covers_the_entire_plan_and_catalog(self):
         import test_installed_capacity as capacity
         plan = {"seconds": 600, "spool": 1000, "records": 1_000_000}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""N03–N05 witness on a private 4 vCPU, 8 GiB snapshot of an installed candidate."""
+"""Measure N03–N05 or verify the degraded application on a separate installed snapshot."""
 import argparse
 import hashlib
 import json
@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import uuid
 
+from installed_evidence import transcript
 from test_ci_iso_install import verify_digest, verify_receipt
 from test_installed_kernel import digest, layer
 from workday_review import read, unique_keys
@@ -138,9 +139,22 @@ def stability(result):
             "review": problems, "eligible_for_independent_review": not problems}
 
 
+def orders_receipt(raw, ticket, pool):
+    marker = "L400-DEGRADED-PASS "
+    if pool != "-" or "L400-TEST-FAILED" in raw or "L400-CAPACITY " in raw:
+        raise ValueError("Expected only a degraded application snapshot")
+    line, checks = transcript(raw.splitlines(), marker, "degraded_snapshot", "application", "degraded_shutdown")
+    witness = json.loads(line.removeprefix(marker), object_pairs_hook=unique_keys)
+    if witness != {"id": ticket, "pool": pool, "checks": checks}:
+        raise ValueError("Degraded snapshot does not match the guest checks")
+    return {"assessment": {"profile": "degraded", "application_checks": len(checks)}, "witness": witness}
+
+
 def replay(log, ticket, pool, plan):
     raw = log.read_text(errors="replace").replace("\r", "")
-    if "L400-TEST-FAILED" in raw or raw.count("L400-CAPACITY ") != 1:
+    if plan is None:
+        return orders_receipt(raw, ticket, pool)
+    if "L400-TEST-FAILED" in raw or "L400-DEGRADED-PASS " in raw or raw.count("L400-CAPACITY ") != 1:
         raise RuntimeError(f"Missing capacity result. Inspect {log}")
     witness = json.loads(raw.split("L400-CAPACITY ")[1].splitlines()[0], object_pairs_hook=unique_keys)
     return {"assessment": assess(witness, plan, ticket, pool), "witness": witness}
@@ -171,10 +185,11 @@ def storage_info(path):
     return {"filesystem": fields[-1] if fields else None, "rotational": rotational}
 
 
-def check_platform(result, disk, output):
-    """Require the original local disk and snapshot locations when replaying a capacity run."""
+def check_platform(result, disk, output, *, orders=False):
+    """Require the original disk and snapshot locations and the selected probe."""
+    probe = "installed_degraded_probe.py" if orders else "installed_capacity_probe.py"
     if (result["network"] != "none" or result["virtual_disk"] != "16 GiB qcow2, virtio, disposable snapshot"
-            or result["probe_sha256"] != digest(Path(__file__).with_name("installed_capacity_probe.py"))
+            or result["probe_sha256"] != digest(Path(__file__).with_name(probe))
             or not re.fullmatch(r"[a-f0-9]{64}", result["layer_sha256"])
             or result["storage"] != storage_info(output) or result["base_storage"] != storage_info(disk)):
         raise ValueError("Changed guest probe or local storage")
@@ -182,7 +197,7 @@ def check_platform(result, disk, output):
     ticket = result["witness"]["id"]
     if not isinstance(ticket, str) or str(uuid.UUID(ticket, version=4)) != ticket:
         raise ValueError("Invalid capacity run identifier")
-    prefix = guest_command(disk, ticket)
+    prefix = guest_command(disk, ticket, orders=orders)
     if (not isinstance(invocation, list) or invocation[:len(prefix)] != prefix
             or len(invocation) != len(prefix) + 6 or invocation[len(prefix)::2] != ["-kernel", "-initrd", "-append"]
             or not all(isinstance(x, str) and x for x in invocation)):
@@ -195,11 +210,12 @@ def check_platform(result, disk, output):
         raise ValueError("Unexpected capacity boot parameters")
 
 
-def guest_command(disk, ticket):
+def guest_command(disk, ticket, *, orders=False):
+    serial = "d03" if orders else "n03"
     return ["qemu-system-x86_64", "-accel", "kvm", "-cpu", "host", "-m", "8192", "-smp", "4",
             "-machine", "q35", "-nic", "none", "-monitor", "none", "-display", "none", "-no-reboot",
             "-serial", "stdio", "-uuid", ticket, "-drive", f"if=none,id=test,format=qcow2,snapshot=on,file={disk}",
-            "-device", f"virtio-blk-pci,drive=test,serial=n03{ticket[:10]}"]
+            "-device", f"virtio-blk-pci,drive=test,serial={serial}{ticket[:10]}"]
 
 
 def emulator(report):
@@ -225,7 +241,12 @@ def boot_inputs(iso, stage, ticket, pool, plan, *, log=subprocess.DEVNULL):
     flags = set(re.findall(r"\blsm=[a-z0-9_,]+", (stage / "grub.cfg").read_text()))
     if len(flags) > 1 or (pool != "-" and (not flags or "bpf" not in next(iter(flags))[4:].split(","))):
         raise ValueError("Ambiguous or missing LSM configuration")
-    payload = layer(stage, ticket, pool, capacity=plan)
+    if plan is None:
+        probe = "installed_degraded_probe.py"
+        payload = layer(stage, ticket, pool, prior_review=True, degraded_orders=True)
+    else:
+        probe = "installed_capacity_probe.py"
+        payload = layer(stage, ticket, pool, capacity=plan)
     initrd = stage / "initrd"
     original = digest(initrd)
     initrd.chmod(0o600)
@@ -233,7 +254,7 @@ def boot_inputs(iso, stage, ticket, pool, plan, *, log=subprocess.DEVNULL):
         stream.write(payload)
     return dict(kernel_sha256=digest(stage / "kernel"), original_initrd_sha256=original, initrd_sha256=digest(initrd),
                 layer_sha256=hashlib.sha256(payload).hexdigest(), boot_flags=BOOT + next(iter(flags), ""),
-                probe_sha256=digest(stage / "probe/installed_capacity_probe.py"))
+                probe_sha256=digest(stage / "probe" / probe))
 
 
 def check_inputs(result, report, inputs):
@@ -244,10 +265,17 @@ def check_inputs(result, report, inputs):
         raise ValueError("QEMU differs from the installation record")
 
 
-def verify(iso, install, output, plan):
+def snapshot_source(iso, install, plan):
     disk, report, pool = installation(iso, install)
+    if plan is None and (pool != "-" or not report.get("operator_controls") or not report.get("console")):
+        raise ValueError("Degraded orders require previous terminal and console checks")
+    return disk, report, pool
+
+
+def verify(iso, install, output, plan):
+    disk, report, pool = snapshot_source(iso, install, plan)
     result = read(output / "RESULT.json")
-    check_platform(result, disk, output)
+    check_platform(result, disk, output, orders=plan is None)
     log = output / "guest.log"
     if (result["iso_sha256"] != report["iso_sha256"] or result["source_commit"] != report["source_commit"]
             or digest(disk) != result["disk_sha256"] or digest(log) != result["log_sha256"]):
@@ -264,7 +292,7 @@ def verify(iso, install, output, plan):
 def run(iso, install, output, plan):
     if os.geteuid() == 0 or not os.access("/dev/kvm", os.R_OK | os.W_OK):
         raise ValueError("Use an unprivileged account with KVM access")
-    disk, report, pool = installation(iso, install)
+    disk, report, pool = snapshot_source(iso, install, plan)
     qemu = emulator(report)
     output.mkdir(parents=True)
     if shutil.disk_usage(output).free < 10 * 1024**3:
@@ -278,13 +306,13 @@ def run(iso, install, output, plan):
         stage = Path(td)
         with (output / "extract.log").open("xb") as out:
             inputs = boot_inputs(iso, stage, ticket, pool, plan, log=out)
-        args = guest_command(disk, ticket) + [
+        args = guest_command(disk, ticket, orders=plan is None) + [
             "-kernel", str(stage / "kernel"), "-initrd", str(stage / "initrd"),
             "-append", inputs["boot_flags"],
         ]
         with log.open("xb") as out:
             subprocess.run(args, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                           timeout=plan["seconds"] + 3600, check=True, env=dict(os.environ, TMPDIR=str(stage)))
+                           timeout=1800 if plan is None else plan["seconds"] + 3600, check=True, env=dict(os.environ, TMPDIR=str(stage)))
     if emulator(report) != qemu:
         raise RuntimeError("QEMU changed during the observation")
     if digest(disk) != original:
@@ -296,7 +324,7 @@ def run(iso, install, output, plan):
                   virtual_disk="16 GiB qcow2, virtio, disposable snapshot", network="none",
                   **qemu)
     check_inputs(result, report, inputs)
-    check_platform(result, disk, output)
+    check_platform(result, disk, output, orders=plan is None)
     (output / "RESULT.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return result
 
@@ -306,6 +334,8 @@ def main():
     parser.add_argument("--iso", required=True, type=Path)
     parser.add_argument("--install", required=True, type=Path)
     parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--degraded-orders", action="store_true",
+                        help="Test the installed degraded application separately from load measurements")
     parser.add_argument("--quick", action="store_true", help="Exercise the same paths at reduced scale")
     parser.add_argument("--verify-only", action="store_true", help="Recompute results from saved serial output")
     parser.add_argument("--seconds", default=0, type=int, help="Minimum mixed load time after preparation, 86400 for N05")
@@ -314,9 +344,15 @@ def main():
         parser.error("Expected 0..86400 seconds")
     os.umask(0o077)
     plan = {"records": 4000 if args.quick else 1_000_000, "spool": 20 if args.quick else 1000, "seconds": args.seconds}
+    if args.degraded_orders:
+        if args.quick or args.seconds:
+            parser.error("Do not combine application checks with load measurements")
+        plan = None
     operation = verify if args.verify_only else run
     result = operation(args.iso.resolve(strict=True), args.install.resolve(strict=True), args.evidence_dir.resolve(), plan)
     print(json.dumps(result["assessment"], sort_keys=True))
+    if plan is None:
+        return
     review = stability(result)
     print(json.dumps(review, sort_keys=True))
     if result["assessment"]["exceeded"]:

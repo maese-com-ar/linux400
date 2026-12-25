@@ -54,7 +54,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def layer(directory, identifier, pool, scenario=None, *, capacity=None, prior_review=False):
+def layer(directory, identifier, pool, scenario=None, *, capacity=None, prior_review=False, degraded_orders=False):
     probe = directory / "probe"
     probe.mkdir()
     if prior_review:
@@ -63,6 +63,12 @@ def layer(directory, identifier, pool, scenario=None, *, capacity=None, prior_re
     for name in files:
         shutil.copyfile(TESTS / name, probe / name)
     launch = LAUNCH.replace("installed_kernel_probe.py", "installed_backup_probe.py") if scenario else LAUNCH
+    if degraded_orders:
+        if capacity is not None or scenario or pool != "-" or not prior_review:
+            raise ValueError("Expected a separate degraded snapshot after console review")
+        launch = LAUNCH.replace("installed_kernel_probe.py", "installed_degraded_probe.py")
+        name = "installed_degraded_probe.py"
+        shutil.copyfile(TESTS / name, probe / name)
     if capacity is not None:
         if scenario:
             raise ValueError("Choose a single installed test scenario")
@@ -77,7 +83,7 @@ def layer(directory, identifier, pool, scenario=None, *, capacity=None, prior_re
     (probe / "environment").write_text(f"{identifier} {pool} {scenario or ''}".rstrip() + "\n")
     names = ["probe", *sorted(str(p.relative_to(directory)) for p in probe.iterdir())]
     options = ["cpio", "--quiet", "-o", "-H", "newc", "--owner", "0:0"]
-    if capacity is not None:
+    if capacity is not None or degraded_orders:
         # Rebuild the exact private layer at review time, across temporary
         # directories, filesystem inode allocation, umasks and wall clocks.
         for name in names:
@@ -87,7 +93,9 @@ def layer(directory, identifier, pool, scenario=None, *, capacity=None, prior_re
         options.append("--reproducible")
     archive = subprocess.check_output(options,
                                       input=("\n".join(names) + "\n").encode(), cwd=directory)
-    return gzip.compress(archive, compresslevel=9, mtime=0) if capacity is not None else gzip.compress(archive, mtime=0)
+    if capacity is not None or degraded_orders:
+        return gzip.compress(archive, compresslevel=9, mtime=0)
+    return gzip.compress(archive, mtime=0)
 
 
 def policy(stage, output, accel):

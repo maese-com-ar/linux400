@@ -1,3 +1,18 @@
+## 2026-12-25 UTC · Verificación de aplicaciones e inventario de pruebas
+
+El control de las 03:01 UTC pasó para 30 dependencias directas,
+13 locks, Rust 1.101.0, cinco insumos de Alpine y las once herramientas
+de medios y entrega. En el registro de las
+[imágenes de PostgreSQL](https://hub.docker.com/_/postgres) las etiquetas
+`19-trixie` y `19-alpine3.25` resolvieron a los SHA-256 ya fijados
+en `test_private_pg_lifetime.sh` y `fixture_images.py`. Se cotejó la
+[versión 19.0](https://www.postgresql.org/support/versioning/).
+
+La sonda del disco degradado usa la misma versión de QEMU y los mismos
+insumos de arranque que la prueba de carga. Con cada uno de Python 3.14.8
+y 3.15.3 se reconstruyeron las tres capas privadas con permisos iniciales
+022 y 077. Para un mismo caso los hashes resultaron idénticos.
+
 ## 2026-12-25 UTC · Estaciones de transferencia y armado
 
 A las 02:48 y 02:57 UTC se repitió el cotejo de Rust estable 1.101.0,

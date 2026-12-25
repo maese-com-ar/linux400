@@ -1,3 +1,20 @@
+## 2026-12-25 UTC · Segunda comprobación del perfil degradado
+
+El recorrido en el [disco instalado](gates/README.md#aplicación-en-el-disco-degradado)
+exige los 162 controles de aplicación y cinco de instalación, perfil y
+apagado. El resultado se contrasta con la serie de consola y una
+reconstrucción de la imagen de prueba. Este cambio sólo afecta al equipo
+de pruebas. Pasaron 300 pruebas Python y la repetición de las huellas de
+arranque. Queda por verificar el recorrido con el medio de `eed3e8e6`.
+
+En el workspace, la ejecución Rust en serie con los insumos de
+`test_workspace.py` dio 2.607 casos aprobados, cero fallos y 62 de
+activación explícita. Incluye los 20 que habían fallado en la invocación
+directa. Fuera de esa ejecución pasaron las 48 pruebas aisladas de
+PostgreSQL y los nueve generadores de fuentes o cabeceras. La revisión
+de GitHub a las 03:00 UTC confirmó que los cuatro extremos remotos
+seguían contenidos en la rama local.
+
 ## 2026-12-25 UTC · Copia externa de SAVSYS y entrega de herramientas
 
 [Transferencia de SAVSYS](../BACKUP_RESTORE.md#transferencia-opcional-de-una-copia-cifrada)

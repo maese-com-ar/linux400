@@ -116,6 +116,35 @@ cada perfil identifica el archivo exacto de sumas del medio revisado.
 Cambiar las copias archivadas sin repetir la revisión impide preparar el
 mismo paquete.
 
+### Aplicación en el disco degradado
+
+Con KVM, tras el control de usuarios de la ISO en contenedor, la prueba
+de aplicación se repite en un snapshot privado del disco de instalación.
+La consola ya debió registrar la asignación y revocación de permisos de
+NEWOPER. Se comprueban la lectura del registro original antes y después,
+el diagnóstico del servicio sin loader ni cgroup por trabajo, el modo de
+soporte, la persistencia en ext4 y la salida final. También se exigen todos
+los controles de aplicación del inventario compartido con full.
+
+Para repetirlo sobre una instalación anterior que ya tenga los controles
+de consola, fijar `DEGRADED` al directorio de evidencias de la versión,
+`ISO` al medio correspondiente e iniciar la prueba con un destino nuevo.
+Conservar el commit de los scripts si se usa una versión posterior a la de
+la ISO. La segunda invocación reconstruye la capa de prueba y comprueba el
+registro de la sesión, el binario de QEMU y el disco original.
+
+```sh
+set -- --degraded-orders --iso "$ISO" --install "$DEGRADED/install-qemu" \
+  --evidence-dir "$DEGRADED/installed-degraded"
+python3 -B scripts/test/test_installed_capacity.py "$@"
+python3 -B scripts/test/test_installed_capacity.py "$@" --verify-only
+```
+
+El revisor incluye `application_snapshot` si encuentra este directorio.
+El resultado de una instalación anterior sin esta serie conserva el alcance
+del contenedor y las pruebas UEFI originales. Los arranques de aplicación
+no aportan duración ni muestras a N03–N05.
+
 ## Jornada A01–A11 y cinco incidentes
 
 El responsable de QA reserva equipos de laboratorio, dos geometrías de terminal

@@ -175,6 +175,12 @@ run_install_qemu() {
             python3 -B "${L400_SRC_DIR}/scripts/test/test_installed_orders.py" \
                 --iso "$L400_RC_ISO_PATH" --iso-sha256 "$L400_RC_ISO_SHA256" \
                 --evidence-dir "$L400_RC_EVIDENCE_DIR/installed-orders"
+            if [[ "$accel" == kvm ]]; then
+                echo "=== Degraded application on the installed KVM snapshot ==="
+                python3 -B "${L400_SRC_DIR}/scripts/test/test_installed_capacity.py" --degraded-orders \
+                    --iso "$L400_RC_ISO_PATH" --install "$L400_RC_EVIDENCE_DIR/install-qemu" \
+                    --evidence-dir "$L400_RC_EVIDENCE_DIR/installed-degraded"
+            fi
         fi
     else
         echo "Skipping QEMU install smoke test. RC NOT QUALIFIED."

@@ -77,6 +77,7 @@ def receipt(directory, profile):
     if components is not None and data["schema"] == media_inventory.SCHEMA:
         verify_platform(data["host_tools"], report)
         info["host_tools"] = data["host_tools"]
+    info["application_snapshot"] = None
     if profile == "full":
         policy = verify_kernel(directory / "installed-kernel", report, install / "guest.qcow2")
         if policy["kernel_sha256"] != digest(directory / "artifacts/vmlinuz"):
@@ -85,6 +86,14 @@ def receipt(directory, profile):
         if report.get("catalog_pool_guid"):
             raise ValueError("Kernel profile mismatch")
         verify_orders(directory / "installed-orders", info["iso_sha256"])
+        installed = directory / "installed-degraded"
+        if os.path.lexists(installed):
+            if installed.is_symlink() or not installed.is_dir():
+                raise ValueError("Expected the original degraded application evidence")
+            observation = verify_capacity(iso, install, installed, None)
+            info["application_snapshot"] = dict(observation["assessment"])
+            for key in ("disk_sha256", "layer_sha256", "log_sha256"):
+                info["application_snapshot"][key] = observation[key]
     return info, iso, ssh_timings(report), components
 
 
@@ -167,6 +176,8 @@ def review(args):
         info, iso, ssh, components = receipt(directory, profile)
         records[profile] = info
         outcome = result["profiles"][profile] = {"ssh_p95_ms": ssh, "components": components}
+        if info.get("application_snapshot"):
+            outcome["application_snapshot"] = info["application_snapshot"]
         if components is None:
             result["pending"].append(f"{profile}/N08-inventory")
         elif components["licenses_to_review"]:

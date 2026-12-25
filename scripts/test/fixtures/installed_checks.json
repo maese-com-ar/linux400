@@ -1,4 +1,13 @@
 {
+  "degraded_snapshot": [
+    "degraded snapshot reads the original installed PostgreSQL record",
+    "degraded jobs report no bound loader or worker cgroup",
+    "degraded support reports persistent ext4 without full enforcement"
+  ],
+  "degraded_shutdown": [
+    "degraded restart preserves the original installed record",
+    "degraded shutdown leaves no socket or loader"
+  ],
   "snapshot": [
     "prior IPL data visible on the snapshot",
     "lost loader stops protected runtime and exports the catalog",
