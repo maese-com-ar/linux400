@@ -1,3 +1,15 @@
+## 2026-12-25 UTC · Teclado compartido con DSPF y navegador de fuentes
+
+El registro agotó el tiempo de consulta de tres dependencias. Se repitió
+la auditoría completa a las 10:50 UTC. SHA-256 del informe válido
+`1076a8840cfb0bd34eb910a4accf668819fb7db7c29db1a0f590337f08bf6ef3`.
+Se cotejaron las 61 entradas, los 13 locks y 231 pares de crate y versión.
+Rust 1.101.0 y las 30 dependencias directas están al día. Persisten las
+29 versiones transitivas con restricciones en 81 resoluciones.
+La TUI usa el lector de eventos de Crossterm 0.29.0. DSPF y el navegador
+reutilizan la traducción de teclas con la opción `events` sin activar
+la lectura de terminal ni cambiar sus dependencias.
+
 ## 2026-12-25 UTC · Teclado de la consola y ayuda
 
 Los cotejos iniciados a las 10:10 y 10:20 UTC incluyeron Rust 1.101.0,

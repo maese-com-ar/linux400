@@ -16,7 +16,7 @@ use unicode_width::UnicodeWidthStr;
 /// Order help is local. CA03 and CA12 reach the authenticated exchange.
 pub(crate) fn drive<T>(
     terminal: &mut ratatui::Terminal<T>,
-    reader: &mut crate::keyboard::Reader,
+    reader: &mut crate::terminal_input::Reader,
     image: &Image,
     mut help: Option<&str>,
     order: bool,
@@ -68,14 +68,14 @@ where
 
 pub(crate) struct OrderDialog<'a, T: ratatui::backend::Backend> {
     terminal: &'a mut ratatui::Terminal<T>,
-    reader: &'a mut crate::keyboard::Reader,
+    reader: &'a mut crate::terminal_input::Reader,
     pending: Option<Input>,
 }
 
 impl<'a, T: ratatui::backend::Backend> OrderDialog<'a, T> {
     pub(crate) fn new(
         terminal: &'a mut ratatui::Terminal<T>,
-        reader: &'a mut crate::keyboard::Reader,
+        reader: &'a mut crate::terminal_input::Reader,
     ) -> Self {
         Self {
             terminal,

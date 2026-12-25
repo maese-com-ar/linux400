@@ -6,6 +6,7 @@ mod runtime_display;
 pub mod screens;
 pub mod session;
 pub mod style;
+mod terminal_input;
 pub mod widgets;
 
 pub use app::{App, AppResult};

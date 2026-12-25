@@ -1,3 +1,24 @@
+## 2026-12-25 UTC · Independencia de DSPF y referencias
+
+La prueba `dev-fast` de `9c23fb2ae737` falló al compilar el navegador
+de fuentes después de 3.191 pruebas de Rust. SHA-256 del registro
+`bec2807452c1825f798d67dae50b35174ae66b89bf03eb4c992819220851f632`.
+Se reprodujo el mismo error en el adaptador DSPF. Ambos incluían por ruta
+el archivo de traducción que ahora también contenía pruebas del lector.
+Crossterm con `events` no declara `Event::Paste`. Activar esa opción
+solo en pruebas del navegador lo hizo compilar y mostró que también
+estaba incorporando código de terminal sin uso.
+
+El lector con su estado y seis pruebas pasó al módulo privado
+`terminal_input`. La traducción compartida y sus dos pruebas conservan
+el contenido de `ba53016fb594`. La aplicación usa un mismo lector
+en los diálogos, la depuración y los menús. Se verificaron 432 pruebas
+de la TUI, Clippy estricto, formato y cinco ejecuciones consecutivas
+sobre una pseudoterminal. SHA-256 del inventario
+`14750e281e87e38445c5284bbb77eb573120254f4c7e8b1aa9fd75bb0733872f`.
+Las pruebas independientes del adaptador y del navegador volvieron
+a compilar. Se requiere repetir el control integrado en ambos medios.
+
 ## 2026-12-25 UTC · Entrada de ORDAPP en la consola serie
 
 El ensayo integrado de la ISO degraded de `06f9d6fe9e3f` verificó el

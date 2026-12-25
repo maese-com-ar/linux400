@@ -82,7 +82,7 @@ pub struct App {
     /// Each entry records the screen we came from and the data it was created with.
     nav_stack: Vec<NavEntry>,
     session: SessionContext,
-    reader: crate::keyboard::Reader,
+    reader: crate::terminal_input::Reader,
 }
 
 impl App {
@@ -110,7 +110,7 @@ impl App {
             help_visible: false,
             nav_stack: Vec::new(),
             session: SessionContext::new(std::process::id() as u64),
-            reader: crate::keyboard::Reader::default(),
+            reader: crate::terminal_input::Reader::default(),
         }
     }
 
