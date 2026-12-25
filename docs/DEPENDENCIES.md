@@ -1,3 +1,14 @@
+## 2026-12-25 UTC · Mediciones de capacidad
+
+Revisión de las 00:31 UTC. Rust, crates, locks y Alpine se mantuvieron
+al día. Para las pruebas de almacenamiento se compilaron en un directorio
+privado `findmnt` y `lsblk` de [util-linux 2.42.4](https://www.kernel.org/pub/linux/utils/util-linux/v2.42/).
+El SHA-256 del archivo fuente coincidió con la
+[lista de kernel.org](https://www.kernel.org/pub/linux/utils/util-linux/v2.42/sha256sums.asc)
+y vale `fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec`.
+El ensayo de lectura identificó ext4 y almacenamiento no rotativo en
+ambas rutas. La instalación original del anfitrión sigue en 2.42.2.
+
 ## 2026-12-25 UTC · Verificación del medio y de la salida
 
 A las 00:21 UTC se cotejaron las dependencias Rust y los índices de

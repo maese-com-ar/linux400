@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 from test_ci_iso_install import verify_digest, verify_receipt
-from test_installed_capacity import stability, verify as verify_capacity
+from test_installed_capacity import percentile, stability, verify as verify_capacity
 from test_installed_kernel import digest, verify as verify_kernel
 from test_installed_orders import verify as verify_orders
 from workday_review import PROFILES, assess, read, template, unique_keys
@@ -30,6 +30,22 @@ def archive(evidence, name, sha256):
         path = artifacts / leaf
         if path.is_symlink() or not path.is_file() or not path.stat().st_size or digest(path) != expected:
             raise ValueError(f"Changed boot artifact {leaf}")
+
+
+def ssh_timings(report):
+    """The verified terminal pairing runs without N03 load, on a separate private link."""
+    result = {}
+    for stage in ("create", "retrieve"):
+        metrics = report["terminal_sessions"][stage].get("latency_ns")
+        if not isinstance(metrics, dict) or set(metrics) != {"operone", "opertwo"}:
+            raise ValueError("Missing remote terminal measurements")
+        result[stage] = {}
+        for operator, geometry in [("operone", "80x24"), ("opertwo", "132x27")]:
+            series = metrics[operator]
+            if set(series) != {"echo", "navigation"} or any(len(values) != 20 for values in series.values()):
+                raise ValueError("Incomplete remote terminal measurements")
+            result[stage][geometry] = {metric: percentile(samples) for metric, samples in series.items()}
+    return result
 
 
 def receipt(directory, profile):
@@ -62,7 +78,7 @@ def receipt(directory, profile):
         if report.get("catalog_pool_guid"):
             raise ValueError("Kernel profile mismatch")
         verify_orders(directory / "installed-orders", info["iso_sha256"])
-    return info, iso
+    return info, iso, ssh_timings(report)
 
 
 def identify(records):
@@ -103,30 +119,52 @@ def transition(supplied, profile, candidate):
             "rollback": transfer["compare"]["levels"], "application": transfer["prepare"]["digest"]}
 
 
+def load_evidence(directory, iso, capacity, baseline):
+    """A partial load can supply N03/N04 observations, never the N05 duration."""
+    if capacity is not None and baseline is not None:
+        raise ValueError("Use only one capacity measurement for this profile")
+    duration = 86400
+    location = capacity
+    if baseline is not None:
+        location, seconds = baseline
+        if not re.fullmatch(r"0|[1-9][0-9]{0,4}", seconds) or int(seconds) >= 86400:
+            raise ValueError("A baseline requires 0..86399 seconds")
+        duration = int(seconds)
+    if location is None:
+        return {}, ["N03-N05"]
+    plan = {"records": 1_000_000, "spool": 1000, "seconds": duration}
+    verified = verify_capacity(iso, directory / "install-qemu", Path(location), plan)
+    load = verified["assessment"]
+    status = stability(verified)
+    issues = status["review"]
+    pending = []
+    if not load["reference_dataset"] or "ssd-unconfirmed" in issues:
+        pending.append("N03")
+    if pending or load["exceeded"]:
+        pending.append("N04")
+    if baseline is not None or issues or pending or not load["full_duration"]:
+        pending.append("N05")
+    return {"load": load, "stability": status, "requested_seconds": duration}, pending
+
+
 def review(args):
     result = {"pending": [], "profiles": {}}
     records = {}
     for profile in PROFILES:
         directory = getattr(args, profile)
-        info, iso = receipt(directory, profile)
+        info, iso, ssh = receipt(directory, profile)
         records[profile] = info
-        outcome = result["profiles"][profile] = {}
+        outcome = result["profiles"][profile] = {"ssh_p95_ms": ssh}
         upgrade = getattr(args, f"upgrade_{profile}")
         if upgrade:
             outcome["upgrade"] = transition(upgrade, profile, info)
         else:
             result["pending"].append(f"{profile}/A10-upgrade")
-        capacity = getattr(args, f"capacity_{profile}")
+        load, pending = load_evidence(directory, iso, getattr(args, f"capacity_{profile}"),
+                                      getattr(args, f"baseline_{profile}", None))
+        outcome.update(load)
+        result["pending"].extend(f"{profile}/{item}" for item in pending)
         reference = getattr(args, f"reference_{profile}")
-        if capacity:
-            plan = {"records": 1_000_000, "spool": 1000, "seconds": 86400}
-            verified = verify_capacity(iso, directory / "install-qemu", capacity, plan)
-            outcome["load"] = verified["assessment"]
-            outcome["stability"] = stability(verified)
-            if outcome["stability"]["review"]:
-                result["pending"].append(f"{profile}/N03-N05")
-        else:
-            result["pending"].append(f"{profile}/N03-N05")
         if reference:
             verify_receipt(reference, iso, info["iso_sha256"], info["source_commit"],
                            require_kernel=profile == "full", require_reference=True)
@@ -158,7 +196,10 @@ def main():
         parser.add_argument(f"--upgrade-{profile}", nargs=4,
                             metavar=("WORK", "PREVIOUS_ISO", "PREVIOUS_SHA256", "PREVIOUS_COMMIT"),
                             help="Evidence of a catalog upgrade on a spare and an independent rollback")
-        parser.add_argument(f"--capacity-{profile}", type=Path, help="Reference capacity evidence with 86400 seconds")
+        load = parser.add_mutually_exclusive_group()
+        load.add_argument(f"--capacity-{profile}", type=Path, help="Reference capacity evidence with 86400 seconds")
+        load.add_argument(f"--baseline-{profile}", nargs=2, metavar=("DIRECTORY", "SECONDS"),
+                          help="Full dataset for N03/N04 and 0..86399 seconds of load. Leaves N05 pending.")
         parser.add_argument(f"--reference-{profile}", type=Path, help="10 GiB disaster recovery evidence")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--workday", type=Path, help="Inspect an independent F12 record")

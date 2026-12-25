@@ -48,6 +48,16 @@ set -- --full "$FULL" --degraded "$DEGRADED" \
 python3 -B scripts/test/candidate_review.py "$@" --template jornada.json
 ```
 
+Si todavía no terminó la jornada de carga, para cada perfil se puede
+sustituir `--capacity-full "$CAP_FULL"` por
+`--baseline-full "$CAP_FULL" 600` y análogamente para `degraded`.
+El último argumento debe ser la duración solicitada en el ensayo de ese
+perfil entre 0 y 86.399 segundos. Se exigen el millón de registros,
+las mil salidas y los mismos controles de concurrencia y latencia.
+Las mediciones abreviadas dejan N05 pendiente. Una ejecución con `--quick`
+sólo comprueba el protocolo. La revisión muestra por separado el p95
+de SSH en los dos arranques y las dos geometrías.
+
 Para repetir la revisión usar las pruebas del mismo commit y conservar
 `install-qemu/guest.qcow2` en la ruta original. El [inventario de pasos](../../../scripts/test/fixtures/installed_checks.json)
 enumera los controles exigidos al invitado en su orden de ejecución.

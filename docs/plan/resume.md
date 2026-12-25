@@ -1,3 +1,18 @@
+## 2026-12-25 UTC · Carga y latencia
+
+La revisión de candidatos acepta [mediciones de capacidad](../architecture/installed-capacity.md)
+con la escala de N03 y una duración inferior a 86.400 segundos mediante
+`--baseline-full` o `--baseline-degraded`. En ese caso N05 permanece
+abierto. Repetir con el mismo disco y ubicación del ensayo. La revisión
+contrasta el modo de arranque, parámetros de la VM, script de carga,
+serie original, disco base y soporte que alberga el snapshot.
+
+Pasaron 31 pruebas de los protocolos de carga, instalación y revisión.
+En el ensayo SSH de `0073ca52aa5a` se cotejaron las dos series seriales
+y el registro de sesión. El p95 de eco y navegación varió entre 18,2 y
+21,7 ms en el enlace privado sin carga de referencia. Conservar por
+separado las métricas locales de N04.
+
 ## 2026-12-25 UTC · Revisión de la salida y del medio ensayado
 
 El [inventario de controles](../../scripts/test/fixtures/installed_checks.json)

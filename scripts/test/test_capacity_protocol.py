@@ -35,10 +35,56 @@ def full_witness():
                  for i in range(h*12, (h+1)*12)]
         sample["rounds"].append(dict(template, sessions=[f"{20*h+i:08x}" for i in range(20)], batch=batch,
                                      completed=batch, last=(h+1)*240, trace=trace))
-    return {"witness": sample, "storage": {"rotational": False}}
+    return {"witness": sample, "storage": {"rotational": False}, "base_storage": {"rotational": False}}
 
 
 class TestCapacityProtocol(unittest.TestCase):
+    def test_capacity_replay_requires_both_local_disks_and_exact_virtual_machine(self):
+        from unittest.mock import patch
+        import uuid
+        import test_installed_capacity as capacity
+
+        disk = Path("/test/guest.qcow2")
+        output = Path("/test/evidence")
+        ticket = str(uuid.uuid4())
+        storage = dict(filesystem="ext4", rotational=False)
+        record = dict(network="none", witness=dict(id=ticket, pool='1234'),
+                      virtual_disk="16 GiB qcow2, virtio, disposable snapshot",
+                      layer_sha256="f"*64, storage=storage, base_storage=storage,
+                      probe_sha256=capacity.digest(Path(__file__).with_name("installed_capacity_probe.py")),
+                      argv=capacity.guest_command(disk, ticket) +
+                      ["-kernel", "/test/evidence/tmp/kernel", "-initrd", "/test/evidence/tmp/initrd",
+                       "-append", capacity.BOOT + "lsm=landlock,lockdown,bpf"])
+        with patch.object(capacity, "storage_info", return_value=storage):
+            capacity.check_platform(record, disk, output)
+            for changed in (dict(network="on"), dict(probe_sha256="a"*64),
+                            dict(base_storage=dict(storage, rotational=True)),
+                            dict(argv=record["argv"] + ["-smp", "4"]),
+                            dict(argv=record["argv"][:-1] + [capacity.BOOT + "lsm=landlock"]),
+                            dict(argv=[word.replace("8192", "4096") for word in record["argv"]]),
+                            dict(argv=[word.replace("snapshot=on", "snapshot=off") for word in record["argv"]])):
+                with self.assertRaises(ValueError):
+                    capacity.check_platform(dict(record, **changed), disk, output)
+            with self.assertRaises(ValueError):
+                capacity.check_platform(record, disk.with_name("other.qcow2"), output)
+        invalid = full_witness()
+        invalid["base_storage"]["rotational"] = True
+        self.assertEqual(stability(invalid)["review"], ["ssd-unconfirmed"])
+
+    def test_plan_and_times_must_be_exact_integers(self):
+        for key in ("records", "spool", "elapsed_ns", "committed", "memory_kib", "cpu"):
+            sample = fixture()
+            sample[key] = float(sample[key])
+            with self.assertRaises(ValueError):
+                assess(sample, sample["plan"], "unit", "1234")
+        with TemporaryDirectory() as name:
+            sample = fixture()
+            log = Path(name) / "guest.log"
+            duplicate = json.dumps(sample).replace('"cpu": 4', '"cpu": 1, "cpu": 4')
+            log.write_text("L400-CAPACITY " + duplicate + "\n")
+            with self.assertRaises(ValueError):
+                replay(log, "unit", "1234", sample["plan"])
+
     def test_stability_requires_full_trace_physical_storage_and_capacity(self):
         sample = full_witness()
         original = deepcopy(sample)
@@ -63,7 +109,7 @@ class TestCapacityProtocol(unittest.TestCase):
             for point in wave["trace"]:
                 point["runtime_kib"] += i * 4096
         self.assertEqual(stability(sample)["review"], ["rss-growth"])
-        partial = {"witness": fixture(), "storage": {"rotational": False}}
+        partial = {"witness": fixture(), "storage": {"rotational": False}, "base_storage": {"rotational": False}}
         self.assertIn("partial-duration", stability(partial)["review"])
         self.assertIn("reduced-dataset", stability(partial)["review"])
 

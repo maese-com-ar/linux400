@@ -52,6 +52,8 @@ def verify_terminals(work, report):
             raise ValueError('Missing or changed SSH client trace')
         summary = json.loads(text.split('L400-SSH-OK ')[1].splitlines()[0])
         jobs = summary['jobs']
+        if ('latency_ns' in summary) != ('latency_ns' in sessions[stage]):
+            raise ValueError('SSH measurements do not match the original terminal trace')
         if 'latency_ns' in summary:
             ssh = summary['latency_ns']
             if (set(ssh) != {'operone', 'opertwo'}

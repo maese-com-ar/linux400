@@ -9,7 +9,13 @@ dispositivos del host. Comprueba el SHA-256 del disco antes y después.
 El agente y su catálogo son exclusivos de esa ejecución. El medio distribuible
 queda intacto. Usar una cuenta sin privilegios y un directorio nuevo sobre SSD
 con al menos 10 GiB libres. Revisar `storage.rotational` y verificar el soporte
-físico si la plataforma oculta el tipo de disco.
+físico si la plataforma oculta el tipo de disco. Desde el catálogo 115
+se conservan las observaciones de `findmnt` y `lsblk` para el disco base
+y para la ruta que contiene el snapshot temporal. Repetir la verificación
+en las ubicaciones originales. Se comprueban también el identificador del
+invitado, los parámetros de KVM, la sonda de carga, el modo de arranque
+y el aislamiento del disco. Las mediciones anteriores se revisan con los
+scripts de su propia revisión.
 
 Desde la raíz, después de la instalación UEFI de `test_release_rc.sh`, ajustar
 las rutas al candidato y al directorio de evidencias.
@@ -48,7 +54,9 @@ preparación. Una ejecución reducida o abreviada se identifica en `RESULT.json`
 - Las pruebas con `--terminal-pair` guardan por separado las series de las
   dos pantallas en `terminal_sessions.<etapa>.latency_ns` de `summary.json`.
   Incluyen OpenSSH entre dos huéspedes aislados, sin la carga de N03.
-  No se suman a los tiempos locales ni representan una WAN.
+  `candidate_review.py` muestra el p95 de cada serie en `ssh_p95_ms` por
+  arranque y geometría, aparte de las mediciones locales de N04. La medición
+  remota corresponde a ese enlace privado.
 - En las ejecuciones prolongadas se mantiene activo el servicio, se renuevan
   las sesiones y el lote cada hora y se registran recursos cada cinco minutos.
   Un escritor realiza una transacción aproximadamente cada 15 segundos y

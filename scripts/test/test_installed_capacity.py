@@ -15,10 +15,12 @@ import uuid
 
 from test_ci_iso_install import verify_digest, verify_receipt
 from test_installed_kernel import digest, layer
+from workday_review import read, unique_keys
 
 BUDGET_MS = {"echo80": 100, "echo132": 100, "navigation80": 100, "navigation132": 100,
              "indexed": 1000, "listing": 1000}
 RESOURCES = ("runtime_kib", "runtime_processes", "data_free", "available_kib", "catalog_free")
+BOOT = "console=ttyS0,115200 quiet l400.installed=1 root=/dev/vda2 rw rdinit=/probe/init "
 
 
 def percentile(values):
@@ -29,8 +31,10 @@ def percentile(values):
 
 def assess(witness, plan, ticket, pool):
     """Compute the result from raw timings and observations, never a guest PASS flag."""
-    if ((plan["records"], plan["spool"]) not in ((4000,20), (1_000_000,1000))
-            or type(plan["seconds"]) is not int or not 0 <= plan["seconds"] <= 86400
+    if (set(plan) != {"records", "spool", "seconds"} or any(type(n) is not int for n in plan.values())
+            or any(type(witness[k]) is not int for k in ("cpu", "memory_kib", "records", "spool", "elapsed_ns", "committed"))
+            or (plan["records"], plan["spool"]) not in ((4000,20), (1_000_000,1000))
+            or not 0 <= plan["seconds"] <= 86400
             or witness["id"] != ticket or witness["pool"] != pool or witness["plan"] != plan
             or witness["cpu"] != 4 or not 7 * 1024**2 <= witness["memory_kib"] <= 8 * 1024**2
             or not witness["postgres"].startswith("19.") or not witness["kernel"]
@@ -102,7 +106,8 @@ def stability(result):
         problems.append("reduced-dataset")
     if not summary["full_duration"]:
         problems.append("partial-duration")
-    if result["storage"]["rotational"] is not False:
+    if (result["storage"]["rotational"] is not False
+            or result["base_storage"]["rotational"] is not False):
         problems.append("ssd-unconfirmed")
     if summary["exceeded"]:
         problems.append("latency")
@@ -137,12 +142,12 @@ def replay(log, ticket, pool, plan):
     raw = log.read_text(errors="replace").replace("\r", "")
     if "L400-TEST-FAILED" in raw or raw.count("L400-CAPACITY ") != 1:
         raise RuntimeError(f"Missing capacity result. Inspect {log}")
-    witness = json.loads(raw.split("L400-CAPACITY ")[1].splitlines()[0])
+    witness = json.loads(raw.split("L400-CAPACITY ")[1].splitlines()[0], object_pairs_hook=unique_keys)
     return {"assessment": assess(witness, plan, ticket, pool), "witness": witness}
 
 
 def installation(iso, install):
-    report = json.loads((install / "summary.json").read_text())
+    report = read(install / "summary.json")
     verify_digest(iso, report["iso_sha256"])
     pool = report["catalog_pool_guid"] or "-"
     verify_receipt(install, iso, report["iso_sha256"], report["source_commit"], require_kernel=pool != "-")
@@ -156,9 +161,51 @@ def installation(iso, install):
     return disk, report, pool
 
 
+def storage_info(path):
+    fields = subprocess.check_output(["findmnt", "-n", "-o", "SOURCE,FSTYPE", "-T", path], text=True).split()
+    rotational = None
+    if len(fields) == 2 and fields[0].startswith("/dev/"):
+        flag = subprocess.run(["lsblk", "-ndo", "ROTA", fields[0]], capture_output=True, text=True)
+        if flag.returncode == 0 and flag.stdout.strip() in ("0", "1"):
+            rotational = flag.stdout.strip() == "1"
+    return {"filesystem": fields[-1] if fields else None, "rotational": rotational}
+
+
+def check_platform(result, disk, output):
+    """Require the original local disk and snapshot locations when replaying a capacity run."""
+    if (result["network"] != "none" or result["virtual_disk"] != "16 GiB qcow2, virtio, disposable snapshot"
+            or result["probe_sha256"] != digest(Path(__file__).with_name("installed_capacity_probe.py"))
+            or not re.fullmatch(r"[a-f0-9]{64}", result["layer_sha256"])
+            or result["storage"] != storage_info(output) or result["base_storage"] != storage_info(disk)):
+        raise ValueError("Changed guest probe or local storage")
+    invocation = result["argv"]
+    ticket = result["witness"]["id"]
+    if not isinstance(ticket, str) or str(uuid.UUID(ticket, version=4)) != ticket:
+        raise ValueError("Invalid capacity run identifier")
+    prefix = guest_command(disk, ticket)
+    if (not isinstance(invocation, list) or invocation[:len(prefix)] != prefix
+            or len(invocation) != len(prefix) + 6 or invocation[len(prefix)::2] != ["-kernel", "-initrd", "-append"]
+            or not all(isinstance(x, str) and x for x in invocation)):
+        raise ValueError("Changed capacity machine or disk")
+    kernel, initrd, flags = invocation[-5::2]
+    stage = Path(kernel).parent
+    if (stage.parent != output or Path(kernel) != stage / "kernel" or Path(initrd) != stage / "initrd"
+            or not flags.startswith(BOOT) or not re.fullmatch(r"(?:lsm=[a-z0-9_,]+)?", flags[len(BOOT):])
+            or (result["witness"]["pool"] != "-" and "bpf" not in flags[len(BOOT):].removeprefix("lsm=").split(","))):
+        raise ValueError("Unexpected capacity boot parameters")
+
+
+def guest_command(disk, ticket):
+    return ["qemu-system-x86_64", "-accel", "kvm", "-cpu", "host", "-m", "8192", "-smp", "4",
+            "-machine", "q35", "-nic", "none", "-monitor", "none", "-display", "none", "-no-reboot",
+            "-serial", "stdio", "-uuid", ticket, "-drive", f"if=none,id=test,format=qcow2,snapshot=on,file={disk}",
+            "-device", f"virtio-blk-pci,drive=test,serial=n03{ticket[:10]}"]
+
+
 def verify(iso, install, output, plan):
     disk, report, pool = installation(iso, install)
-    result = json.loads((output / "RESULT.json").read_text())
+    result = read(output / "RESULT.json")
+    check_platform(result, disk, output)
     log = output / "guest.log"
     if (result["iso_sha256"] != report["iso_sha256"] or result["source_commit"] != report["source_commit"]
             or digest(disk) != result["disk_sha256"] or digest(log) != result["log_sha256"]):
@@ -177,12 +224,8 @@ def run(iso, install, output, plan):
     if shutil.disk_usage(output).free < 10 * 1024**3:
         raise ValueError("Insufficient snapshot space")
     log = output / "guest.log"
-    storage = subprocess.check_output(["findmnt", "-n", "-o", "SOURCE,FSTYPE", "-T", output], text=True).split()
-    rotational = None
-    if len(storage) == 2 and storage[0].startswith("/dev/"):
-        flag = subprocess.run(["lsblk", "-ndo", "ROTA", storage[0]], capture_output=True, text=True)
-        if flag.returncode == 0 and flag.stdout.strip() in ("0", "1"):
-            rotational = flag.stdout.strip() == "1"
+    storage = storage_info(output)
+    base_storage = storage_info(disk)
     ticket = str(uuid.uuid4())
     original = digest(disk)
     with tempfile.TemporaryDirectory(dir=output) as td:
@@ -202,12 +245,10 @@ def run(iso, install, output, plan):
         initrd.chmod(0o600)
         with initrd.open("ab") as stream:
             stream.write(payload)
-        args = ["qemu-system-x86_64", "-accel", "kvm", "-cpu", "host", "-m", "8192", "-smp", "4",
-                "-machine", "q35", "-nic", "none", "-monitor", "none", "-display", "none", "-no-reboot",
-                "-serial", "stdio", "-uuid", ticket, "-drive", f"if=none,id=test,format=qcow2,snapshot=on,file={disk}",
-                "-device", f"virtio-blk-pci,drive=test,serial=n03{ticket[:10]}",
-                "-kernel", str(stage / "kernel"), "-initrd", str(initrd),
-                "-append", "console=ttyS0,115200 quiet l400.installed=1 root=/dev/vda2 rw rdinit=/probe/init " + next(iter(flags), "")]
+        args = guest_command(disk, ticket) + [
+            "-kernel", str(stage / "kernel"), "-initrd", str(initrd),
+            "-append", BOOT + next(iter(flags), ""),
+        ]
         with log.open("xb") as out:
             subprocess.run(args, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                            timeout=plan["seconds"] + 3600, check=True, env=dict(os.environ, TMPDIR=str(stage)))
@@ -216,9 +257,10 @@ def run(iso, install, output, plan):
     result = replay(log, ticket, pool, plan)
     result.update(source_commit=report["source_commit"], iso_sha256=report["iso_sha256"], disk_sha256=original,
                   log_sha256=digest(log), probe_sha256=source_hash, layer_sha256=hashlib.sha256(payload).hexdigest(),
-                  storage=dict(filesystem=storage[-1], rotational=rotational),
+                  storage=storage, base_storage=base_storage, argv=args,
                   virtual_disk="16 GiB qcow2, virtio, disposable snapshot", network="none",
                   hypervisor=subprocess.check_output(["qemu-system-x86_64", "--version"], text=True).splitlines()[0])
+    check_platform(result, disk, output)
     (output / "RESULT.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return result
 

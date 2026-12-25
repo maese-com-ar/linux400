@@ -54,7 +54,7 @@ class TestCandidate(unittest.TestCase):
                 read(path)
 
     def test_omitted_tests_never_imply_acceptance_and_template_is_create_only(self):
-        with TemporaryDirectory() as name, patch.object(review, "receipt", side_effect=lambda root, p: (metadata()[p], None)):
+        with TemporaryDirectory() as name, patch.object(review, "receipt", side_effect=lambda root, p: (metadata()[p], None, {})):
             path = Path(name, "workday.json")
             args = SimpleNamespace(full=None, degraded=None, capacity_full=None, capacity_degraded=None,
                                    reference_full=None, reference_degraded=None, upgrade_full=None,
@@ -68,6 +68,48 @@ class TestCandidate(unittest.TestCase):
                 assess(read(path), self.candidate)
             with self.assertRaises(FileExistsError):
                 review.review(args)
+
+    def test_separate_ssh_echo_and_navigation_on_both_boots_and_geometries(self):
+        def session(echo, navigation):
+            return dict(echo=[echo * 1_000_000]*20, navigation=[navigation * 1_000_000]*20)
+        report = dict(terminal_sessions={stage: dict(latency_ns=dict(
+            operone=session(i, i+1), opertwo=session(i+2, i+3))) for stage, i in [("create", 101), ("retrieve", 205)]})
+        self.assertEqual(review.ssh_timings(report), {
+            "create": {"80x24": dict(echo=101, navigation=102), "132x27": dict(echo=103, navigation=104)},
+            "retrieve": {"80x24": dict(echo=205, navigation=206), "132x27": dict(echo=207, navigation=208)}})
+        report["terminal_sessions"]["create"]["latency_ns"]["operone"]["echo"].pop()
+        with self.assertRaises(ValueError):
+            review.ssh_timings(report)
+        del report["terminal_sessions"]["create"]["latency_ns"]
+        with self.assertRaises(ValueError):
+            review.ssh_timings(report)
+
+    def test_full_dataset_baseline_can_never_satisfy_the_day(self):
+        from test_capacity_protocol import full_witness
+        from test_installed_capacity import assess
+        folder = Path("/test")
+        guest = full_witness()
+        witness = guest["witness"]
+        witness["plan"]["seconds"] = 86399
+        guest["assessment"] = assess(witness, witness["plan"], witness["id"], witness["pool"])
+        with patch.object(review, "verify_capacity", return_value=guest) as verify:
+            result, pending = review.load_evidence(folder, "iso", None, ["trial", "86399"])
+            verify.assert_called_once_with("iso", folder / "install-qemu", Path("trial"),
+                                           {"records": 1_000_000, "spool": 1000, "seconds": 86399})
+            self.assertEqual(result["requested_seconds"], 86399)
+            self.assertEqual(pending, ["N05"])
+            guest["base_storage"]["rotational"] = None
+            self.assertEqual(review.load_evidence(folder, "iso", None, ["trial", "86399"])[1],
+                             ["N03", "N04", "N05"])
+            guest["base_storage"]["rotational"] = False
+            witness["plan"]["seconds"] = 86400
+            guest["assessment"] = assess(witness, witness["plan"], witness["id"], witness["pool"])
+            self.assertEqual(review.load_evidence(folder, "iso", folder, None)[1], [])
+        for seconds in ("86400", "86401", "-1", "00", "3.5"):
+            with self.assertRaises(ValueError):
+                review.load_evidence(folder, "iso", None, ["trial", seconds])
+        with self.assertRaises(ValueError):
+            review.load_evidence(folder, "iso", folder, ["trial", "300"])
 
     def test_upgrade_requires_external_pins_and_binds_both_systems_to_this_candidate(self):
         current = metadata()["full"]
