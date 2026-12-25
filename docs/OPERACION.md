@@ -32,6 +32,38 @@ entorno de recuperación, descripto en la [guía de respaldo](BACKUP_RESTORE.md)
    F12 vuelve a la pantalla anterior. Usá F1 para consultar ayuda y F4 en la
    línea de comandos para completar los parámetros de una operación.
 
+### Consultar un trabajo interrumpido
+
+1. En `WRKUSRJOB`, seleccioná el trabajo por su número y usá la opción
+   8. Con el número conocido podés abrirlo directamente. Por ejemplo,
+   `WRKJOB JOB(77)`. Verificá el número, usuario, cola y comando. El PID
+   corresponde al proceso nativo y puede cambiar de dueño tras su salida.
+2. F11 avanza de pestaña y F12 retrocede. Consultá `Log` para ver
+   mensajes y comandos, `Spool` para las salidas y `Lifecycle` para las
+   observaciones de ejecución. F5 comprueba de nuevo el acceso.
+   Usá las flechas, `PgUp` y `PgDn` para leer. `Home` y `End` saltan a la
+   primera y a la última fila. F1 muestra la ayuda del trabajo. Cerrá la
+   ayuda con F12 y el detalle con F3.
+3. Si el registro indica que hay más comandos, tomá el número que
+   sigue a `FROM`. Para el trabajo 77 y una página que empieza en 1025
+   se usa `DSPJOBLOG JOB(77) FROM(1025) MAXENT(128)`. En la línea de
+   comandos `PgUp` y `PgDn` desplazan la respuesta ya recibida sin
+   repetir la orden.
+4. Si aparece `Interrupted`, verificá con el responsable los registros,
+   cambios confirmados, mensajes y salidas. Un plazo vencido o un
+   `ENDJOB` durante SQL puede dejar efectos confirmados aunque el
+   programa no haya recibido la respuesta. Tampoco una señal de
+   terminación acredita que se hayan revertido los cambios.
+
+Mientras haya dudas, dejá el trabajo pendiente y conservá su número.
+El operador con autoridad `*ALL` sobre la cola puede reconocer una
+interrupción ya revisada desde una sesión sin conexión SQL. Para el
+ejemplo anterior, una vez comprobados los efectos, la orden es
+`RCVJOB JOB(77) CONFIRM(*YES)`. Usá siempre el número verificado.
+El estado sigue en `Interrupted`, el resultado pasa a
+`InterruptedAcknowledged` y se libera la reserva de la clase. La orden
+no reejecuta el programa ni deshace sus efectos.
+
 ### Leer la ayuda y los errores de formularios
 
 En los formularios DSPF, si el cuadro de ayuda o validación indica

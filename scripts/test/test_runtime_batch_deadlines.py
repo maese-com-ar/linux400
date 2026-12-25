@@ -1,7 +1,7 @@
 """A captured timeout never certifies an unknown service result."""
 import unittest
 
-from runtime_batch_database_probe import deadline_settlement
+from runtime_batch_database_probe import deadline_settlement, verify_log_display
 
 
 KILLED = """CPF0001 CALL stopped: elapsed execution deadline exceeded; check committed effects
@@ -73,6 +73,48 @@ class BatchDeadlineTests(unittest.TestCase):
                 INTERRUPTED.replace('Command history:', 'BATCHDB-POSTGRES-OK\nCommand history:')]:
             with self.subTest(log=actual), self.assertRaises(ValueError):
                 deadline_settlement('sqlcut', self.active, actual)
+
+
+class BatchConsoleTests(unittest.TestCase):
+    def setUp(self):
+        self.job = dict(NUMBER='5', UID='1000', PID='3333', STATE='Interrupted', RESULT='Interrupted')
+        # More than one viewport, with some repeated lines in the middle.
+        self.lines = ['CPF0001 Private CALL', 'BATCHDB-NATIVE uid=1000 pid=3333']
+        self.lines += [f'{index} RUNSQL' for index in range(13)] + ['CALL CPF0001']
+        self.log = '\n'.join(self.lines)
+        self.observed = dict(number=5, uid=1000, pid=3333, result='Interrupted', help=['RCVJOB'], captures=[])
+        for width, height in ((80, 24), (132, 27)):
+            count = height - 13
+            pages = []
+            for segment in (self.lines[:count], self.lines[-count:]):
+                header = [' WRKJOB Number 5 ', ' Tab: Log ', '', '', '']
+                pages.append([s.ljust(width) for s in header + [' ' + line for line in segment] + [''] * 7])
+            self.observed['captures'].append(dict(width=width, height=height, pages=pages))
+
+    def test_both_sizes_reconstruct_history_and_distinguish_acknowledgement(self):
+        verify_log_display(self.job, self.log, self.observed)
+        self.job['RESULT'] = 'InterruptedAcknowledged'
+        self.observed.update(result='InterruptedAcknowledged', help=['Interruption already acknowledged.'])
+        verify_log_display(self.job, self.log, self.observed)
+        with self.assertRaises(ValueError):
+            verify_log_display(self.job, self.log, dict(self.observed, help=['RCVJOB']))
+
+    def test_wrong_attempt_missing_geometry_and_stale_or_empty_help_are_rejected(self):
+        for changes in (dict(number=6), dict(uid=1001), dict(pid=3334),
+                        dict(result='InterruptedAcknowledged'), dict(help=[]),
+                        dict(captures=self.observed['captures'][:1])):
+            with self.subTest(changes=changes.keys()), self.assertRaises(ValueError):
+                verify_log_display(self.job, self.log, dict(self.observed, **changes))
+
+    def test_clipping_or_mutating_either_page_fails_even_with_the_other_geometry(self):
+        for capture in self.observed['captures']:
+            for page, row in ((0, 5), (1, -8)):
+                rows = capture['pages'][page]
+                original = rows[row]
+                rows[row] = ' ' * len(original)
+                with self.subTest(width=capture['width'], row=row), self.assertRaises(ValueError):
+                    verify_log_display(self.job, self.log, self.observed)
+                rows[row] = original
 
 
 if __name__ == '__main__':

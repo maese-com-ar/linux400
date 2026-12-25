@@ -28,6 +28,7 @@ pub struct WrkJob {
     tab: JobTab,
     scroll: usize,
     visible_rows: usize,
+    max_scroll: usize,
     status: String,
     session: Option<SessionContext>,
     durable: Option<l400::service::JobView>,
@@ -75,6 +76,7 @@ impl WrkJob {
             tab: JobTab::Detail,
             scroll: 0,
             visible_rows: 1,
+            max_scroll: 0,
             status: String::new(),
             session,
             durable: None,
@@ -320,6 +322,36 @@ impl WrkJob {
 }
 
 impl Screen for WrkJob {
+    fn contextual_help(&self) -> Vec<String> {
+        let mut help = vec![
+            "F11 advances to the next tab. F12 returns to the previous tab.".into(),
+            "Use Up/Down or PgUp/PgDn to read. Home and End go to the first and last rows.".into(),
+            "F5 refreshes the current view. F3 or Esc returns to the previous screen.".into(),
+        ];
+        if self.authenticated() {
+            help.push(
+                "For more history, use DSPJOBLOG JOB(n) FROM(sequence) on the command line.".into(),
+            );
+        }
+        if let Some(job) = &self.durable
+            && job.state == l400::scheduler::JobState::Interrupted
+        {
+            if job.result.as_deref() == Some("InterruptedAcknowledged") {
+                help.push("Interruption already acknowledged. The job was not replayed.".into());
+            } else {
+                help.push(
+                    "Interrupted. Review the log, database, files and spool before taking action."
+                        .into(),
+                );
+                help.push("A committed change may remain. Do not submit the job again.".into());
+                help.push(
+                    "RCVJOB requires queue *ALL and explicit confirmation after review.".into(),
+                );
+            }
+        }
+        help
+    }
+
     fn render(&mut self, frame: &mut Frame) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -352,15 +384,22 @@ impl Screen for WrkJob {
                 self.prev_tab();
                 ScreenResult::none()
             }
+            KeyCode::Home | KeyCode::End => {
+                self.scroll = if key.code == KeyCode::Home {
+                    0
+                } else {
+                    self.max_scroll
+                };
+                ScreenResult::none()
+            }
             KeyCode::Up | KeyCode::PageUp | KeyCode::Down | KeyCode::PageDown => {
                 let amount = match key.code {
                     KeyCode::PageUp | KeyCode::PageDown => self.visible_rows,
                     _ => 1,
                 };
-                let limit = self.body_lines().len().saturating_sub(self.visible_rows);
                 self.scroll = match key.code {
                     KeyCode::Up | KeyCode::PageUp => self.scroll.saturating_sub(amount),
-                    _ => self.scroll.saturating_add(amount).min(limit),
+                    _ => self.scroll.saturating_add(amount).min(self.max_scroll),
                 };
                 ScreenResult::none()
             }
@@ -400,23 +439,28 @@ impl WrkJob {
     fn render_body(&mut self, frame: &mut Frame, area: Rect) {
         self.visible_rows = usize::from(area.height.saturating_sub(2)).max(1);
         let body = self.body_lines();
-        self.scroll = self
-            .scroll
-            .min(body.len().saturating_sub(self.visible_rows));
-        let lines = body
+        let width = usize::from(area.width.saturating_sub(2));
+        let rows = crate::widgets::text::wrapped_rows(body.iter().map(String::as_str), width);
+        self.max_scroll = rows.len().saturating_sub(self.visible_rows);
+        self.scroll = self.scroll.min(self.max_scroll);
+        let mut block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(STYLE_BORDER);
+        if self.max_scroll > 0 {
+            block = block.title(format!(
+                " PgUp/PgDn {}-{}/{} ",
+                self.scroll + 1,
+                self.scroll + self.visible_rows,
+                rows.len()
+            ));
+        }
+        let text: Text = rows
             .into_iter()
             .skip(self.scroll)
             .take(self.visible_rows)
             .map(Line::from)
-            .collect::<Vec<_>>();
-        frame.render_widget(
-            Paragraph::new(Text::from(lines)).style(STYLE_NORMAL).block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_style(STYLE_BORDER),
-            ),
-            area,
-        );
+            .collect();
+        frame.render_widget(Paragraph::new(text).style(STYLE_NORMAL).block(block), area);
     }
 
     fn render_status(&self, frame: &mut Frame, area: Rect) {
@@ -478,6 +522,81 @@ mod tests {
     use super::*;
     use crate::screens::job_test_support::{job, rows, server, status};
     use l400::scheduler::JobState;
+
+    #[test]
+    fn complete_output_preserves_the_private_call_diagnostic_and_last_log_row() {
+        use ratatui::{Terminal, backend::TestBackend};
+        let diagnostic = "CPF0001 Private CALL cancelled before result delivery (elapsed execution deadline exceeded). Check committed effects. No replay.";
+        for (width, height) in [(80, 24), (132, 27)] {
+            let view = job(77, JobState::Interrupted, Some(9001));
+            let message = format!("{diagnostic}\n\n{}FINAL-ROW", "row ".repeat(1024));
+            let (_root, session, worker) = server(vec![
+                rows(std::slice::from_ref(&view)),
+                rows(std::slice::from_ref(&view)),
+                status("CPF0000", &message),
+                status("CPF0001", "Revoked"),
+            ]);
+            let mut screen = WrkJob::with_session(77, session);
+            screen.tab = JobTab::Log;
+            screen.refresh();
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            let mut draw = |screen: &mut WrkJob| {
+                terminal.draw(|frame| screen.render(frame)).unwrap();
+                terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect::<String>()
+            };
+            let first = draw(&mut screen);
+            assert!(
+                first.contains("Check committed effects. No replay."),
+                "width {width}"
+            );
+            assert!(!first.contains("FINAL-ROW"));
+            for _ in 0..10 {
+                screen.handle_key(KeyEvent::from(KeyCode::PageDown));
+            }
+            assert!(draw(&mut screen).contains("FINAL-ROW"));
+            for _ in 0..10 {
+                screen.handle_key(KeyEvent::from(KeyCode::PageUp));
+            }
+            assert_eq!(draw(&mut screen), first);
+            screen.handle_key(KeyEvent::from(KeyCode::End));
+            assert!(draw(&mut screen).contains("FINAL-ROW"));
+            screen.handle_key(KeyEvent::from(KeyCode::Home));
+            assert_eq!(draw(&mut screen), first);
+            screen.handle_key(KeyEvent::from(KeyCode::F(5)));
+            let revoked = draw(&mut screen);
+            assert!(revoked.contains("Revoked"));
+            assert!(!revoked.contains("CPF0001 Private CALL"));
+            assert_eq!(worker.join().unwrap().len(), 4);
+        }
+    }
+
+    #[test]
+    fn interrupted_job_help_distinguishes_acknowledgement_and_forgets_revoked_data() {
+        let mut view = job(77, JobState::Interrupted, Some(9001));
+        view.result = Some("Interrupted".into());
+        let first = rows(std::slice::from_ref(&view));
+        view.result = Some("InterruptedAcknowledged".into());
+        let (_root, session, worker) =
+            server(vec![first, rows(&[view]), status("CPF0001", "Revoked")]);
+        let mut screen = WrkJob::with_session(77, session);
+        assert!(screen.contextual_help().join(" ").contains("RCVJOB"));
+        screen.refresh();
+        let help = screen.contextual_help().join(" ");
+        assert!(help.contains("already acknowledged"));
+        assert!(!help.contains("RCVJOB"));
+        screen.refresh();
+        let help = screen.contextual_help().join(" ");
+        assert!(!help.contains("acknowledged") && !help.contains("RCVJOB"));
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests.iter().all(|request| request.command == "WRKJOB"));
+    }
 
     #[test]
     fn lifecycle_never_invents_legacy_facts_and_revocation_clears_the_page() {

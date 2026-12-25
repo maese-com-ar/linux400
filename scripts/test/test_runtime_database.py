@@ -546,7 +546,11 @@ def main():
                                                    host_seconds=45 if args.long_batch else 30)
                 from runtime_batch_database_probe import exercise_lifecycle
                 evidence["batch_lifecycle"] = []
-                exercise_lifecycle(first,check,connect,admin,evidence["batch_lifecycle"])
+                def capture_job_log(number):
+                    output = run(str(binaries / 'examples/runtime_client_probe'), str(runtime_socket),
+                                 '--batch-log', str(number), env=env)
+                    return json.loads(output.stdout)
+                exercise_lifecycle(first, check, connect, admin, evidence["batch_lifecycle"], capture_log=capture_job_log)
                 if args.long_batch:
                     from runtime_batch_database_probe import exercise_long
                     evidence["long_batch"] = []
@@ -840,7 +844,7 @@ def main():
                 verify_reopened(crash_job, journal_rows, check)
             if args.batch:
                 from runtime_batch_database_probe import verify_lifecycle_recovery
-                verify_lifecycle_recovery(crash_job,check,evidence["batch_lifecycle"])
+                verify_lifecycle_recovery(crash_job, check, evidence["batch_lifecycle"], capture_log=capture_job_log)
                 if args.long_batch:
                     from runtime_batch_database_probe import verify_long_recovery
                     evidence["recovered_shutdown_batch"] = verify_long_recovery(crash_job,check,evidence["long_batch"],evidence["shutdown_batch_number"])

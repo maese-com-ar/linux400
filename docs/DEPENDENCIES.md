@@ -1,3 +1,29 @@
+## 2026-12-25 UTC · Compilación nativa y filas de la consola
+
+El informe de las 11:40 UTC aún registraba `cc` 1.15.0. La auditoría
+de las 11:53 detectó [cc 1.16.0](https://crates.io/crates/cc/1.16.0),
+publicado a las 11:43 UTC. Se actualizó el requisito de construcción
+de `libl400`, el lock del espacio de trabajo y el de `cl_compiler`.
+El índice, la API y las dos descargas de Cargo para Linux y Alpine
+coinciden en SHA-256
+`7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4`.
+Ambos árboles resuelven el cambio sin conexión.
+
+La TUI usa directamente `unicode-segmentation` 1.14.0 para distinguir
+columnas visibles de posiciones en UTF-8. Esta versión ya estaba
+resuelta por Ratatui. No se añadió otro paquete al lock. Se repitió
+el control de los 23 manifiestos, los 13 locks, las 31 dependencias
+directas, las 231 versiones de registro, las herramientas nativas y
+los insumos de los medios. Persisten los mismos 81 rechazos para 29
+versiones transitivas. Sin otros cambios de versión compatibles.
+
+| Auditoría UTC | SHA-256 |
+| --- | --- |
+| 11:40 inicial | `3e5c06210029eb2f62e5ef1e0a907ba959e65e0894de0c4bd0d3177151cea8f7` |
+| 11:53 actualización disponible | `4319afae2722f25462307c3e44e1ce76088d00823ab05c77c1f879a08610f6e3` |
+| 11:55 posterior al cambio | `af7106ad78254122d96732a1a82ca175466dae90616da63f227d5de319bb78d2` |
+| 12:08 insumos antes de construir los medios | `c19aaf4927394b255bc11e5bfaffa7878229be001f12cde25ee6f39898b0f929` |
+
 ## 2026-12-25 UTC · Clasificación batch con PostgreSQL 19
 
 Se cotejaron con Git los informes de las 11:27 y 11:33 UTC. SHA-256

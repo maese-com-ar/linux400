@@ -197,7 +197,37 @@ def verify_worker_gone(active, admin):
         time.sleep(.1)
 
 
-def exercise_lifecycle(session, check, connect, admin, outcomes=None):
+def verify_log_display(job, log, observation):
+    """Reconstruct the fixture's complete log from two real WRKJOB views."""
+    result = job['RESULT']
+    if (job['STATE'] != 'Interrupted' or result not in ('Interrupted', 'InterruptedAcknowledged')
+            or observation['result'] != result
+            or any(str(observation[key.lower()]) != job[key] for key in ('NUMBER', 'UID', 'PID'))):
+        raise ValueError('Job identity or interruption result changed in the console')
+    pending = result == 'Interrupted'
+    help_text = ' '.join(observation['help'])
+    if ('RCVJOB' in help_text) != pending or ('already acknowledged' in help_text) == pending:
+        raise ValueError('Console offers recovery inconsistent with the recorded result')
+    captures = observation['captures']
+    if [(c['width'], c['height']) for c in captures] != [(80, 24), (132, 27)]:
+        raise ValueError('Missing interrupted job geometry')
+    for capture in captures:
+        width, height = capture['width'], capture['height']
+        first, last = capture['pages']
+        for page in (first, last):
+            if (len(page) != height-1 or any(len(line) != width for line in page)
+                    or f"WRKJOB Number {job['NUMBER']} " not in page[0] or 'Tab: Log ' not in page[1]):
+                raise ValueError('Wrong job, tab or terminal area')
+        # Viewport excludes the header, borders, help bar and refresh status.
+        # Home and End overlap on the short synthetic log. Compare every
+        # displayed word in order to the independently requested DSPJOBLOG.
+        start, end = ([row[1:-1].rstrip() for row in page[5:-7]] for page in (first, last))
+        overlap = next((n for n in range(len(start), 0, -1) if start[-n:] == end[:n]), 0)
+        if ' '.join(start + end[overlap:]).split() != log.split():
+            raise ValueError('Lost, duplicated or stale log content in WRKJOB')
+
+
+def exercise_lifecycle(session, check, connect, admin, outcomes, *, capture_log):
     """Existing native DB program under captured bounds and detached submission."""
     def row(number):
         table=monitor.call('WRKJOB',f'JOB({number})',structured=True)['tables'][0]
@@ -228,8 +258,6 @@ def exercise_lifecycle(session, check, connect, admin, outcomes=None):
     session.call('L400CRTCLS', 'CLS(QGPL/SQLCUT)', 'CPUSEC(1)', 'MEMMB(64)', 'TIMEOUT(4)')
     session.call('L400CRTJOBD', 'JOBD(QGPL/SQLCUTJOB)', 'CLS(QGPL/SQLCUT)', 'CURLIB(QGPL)', 'INLLIBL(QGPL QSYS)')
     budget_args = queue_budget(session)
-    if outcomes is None:
-        outcomes = []
     # In addition to the original one-second race, independently require both
     # outcomes with a native-only worker and an observed, active SQL RPC.
     for mode in ['nativecut', 'deadline', 'sqlcut', 'disconnect', 'end']:
@@ -330,10 +358,18 @@ def exercise_lifecycle(session, check, connect, admin, outcomes=None):
             outcome['worker_first_commit_proved'] = live is not None
             if expected == 'Interrupted':
                 outcome.update(before_review=final, log_before_review=outcome['log'])
+                if mode == 'sqlcut':
+                    outcome['console_before'] = capture_log(number)
+                    verify_log_display(final, outcome['log'], outcome['console_before'])
                 outcome['job'] = reconcile_interrupted(monitor, connect, check, final, budget_args, 'BATCHDB-NATIVE')
                 outcome['log'] = monitor.call('DSPJOBLOG', f'JOB({number})')['message']
                 check(f'{mode} retains the interrupted PID exactly once after operator review',
                       outcome['log'].count(f"pid={final['PID']}") == 1 and 'InterruptedAcknowledged' in outcome['log'])
+                if mode == 'sqlcut':
+                    outcome['console_after'] = capture_log(number)
+                    verify_log_display(outcome['job'], outcome['log'], outcome['console_after'])
+                    check('both WRKJOB displays distinguish the SQL interruption from its review',
+                          outcome['console_before']['help'] != outcome['console_after']['help'])
                 query = monitor.call('STRSQL', 'SELECT value FROM qgpl.batchdb WHERE id=1', structured=True)
                 check(f'{mode} review never repeats a database effect', query['tables'][0]['rows'], result_rows)
         else:
@@ -343,7 +379,7 @@ def exercise_lifecycle(session, check, connect, admin, outcomes=None):
     return outcomes
 
 
-def verify_lifecycle_recovery(session, check, outcomes):
+def verify_lifecycle_recovery(session, check, outcomes, *, capture_log):
     for outcome in outcomes:
         number=outcome['job']['NUMBER']
         table=session.call('WRKJOB',f'JOB({number})',structured=True)['tables'][0]
@@ -351,6 +387,12 @@ def verify_lifecycle_recovery(session, check, outcomes):
         check(f"{outcome['mode']} durable terminal history survives runtime restart",restored,outcome['job'])
         check(f"{outcome['mode']} job log survives runtime restart",
               session.call('DSPJOBLOG',f'JOB({number})')['message'],outcome['log'])
+        if outcome['mode'] == 'sqlcut':
+            observation = capture_log(number)
+            outcome['console_restarted'] = observation
+            verify_log_display(restored, outcome['log'], observation)
+            check('SQL interruption review matches both original WRKJOB displays after restart',
+                  observation, outcome['console_after'])
 
 
 def reconcile_interrupted(observer, connect, check, interrupted, budget_args, marker='LONGJOB'):

@@ -7,12 +7,10 @@ use l400::display_transport::channel::{
 use ratatui::{
     Frame,
     layout::Rect,
-    style::Style,
-    text::{Line, Span},
+    text::Line,
     widgets::{Block, Borders, Clear, Paragraph},
 };
 use std::io;
-use unicode_width::UnicodeWidthStr;
 
 /// Both program-driven DSPF calls and ORDAPP use the same raw terminal.
 /// Order help is local. CA03 and CA12 reach the authenticated exchange.
@@ -137,35 +135,15 @@ struct Notice {
 
 impl Notice {
     fn new(image: &Image, help: Option<&str>) -> Option<Self> {
-        let mut lines = Vec::new();
-        // A DSPF keeps its declared width even on a larger terminal. The
-        // popup has two cells of margin and a one-cell border on each side.
+        // The popup leaves a two-cell margin and a one-cell border per side.
         let width = if image.lines.len() == 27 { 132 } else { 80 } - 6;
-        for message in help
+        let messages = help
             .into_iter()
-            .chain(image.errors.iter().map(|e| e.message.as_str()))
-        {
-            let mut row = String::new();
-            let mut used = 0;
-            for word in message.split_inclusive(' ') {
-                if used > 0 && used + word.width() > width {
-                    lines.push(std::mem::take(&mut row).into());
-                    used = 0;
-                }
-                // Long identifiers can exceed one line. Never split a cell
-                // or detach a combining mark from its base character.
-                for glyph in Span::raw(word).styled_graphemes(Style::default()) {
-                    let n = glyph.symbol.width();
-                    if used + n > width {
-                        lines.push(std::mem::take(&mut row).into());
-                        used = 0;
-                    }
-                    row.push_str(glyph.symbol);
-                    used += n;
-                }
-            }
-            lines.push(row.into());
-        }
+            .chain(image.errors.iter().map(|e| e.message.as_str()));
+        let lines: Vec<_> = crate::widgets::text::wrapped_rows(messages, width)
+            .into_iter()
+            .map(|s| Line::from(s.to_owned()))
+            .collect();
         (!lines.is_empty()).then_some(Self { lines, page: 0 })
     }
 

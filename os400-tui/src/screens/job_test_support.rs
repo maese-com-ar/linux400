@@ -4,7 +4,7 @@ use l400::scheduler::JobState;
 use l400::service::{PROTOCOL_VERSION, Request, Response, ResultTable, read_frame, write_frame};
 use std::os::unix::net::{UnixListener, UnixStream};
 
-pub(super) fn job(number: u64, state: JobState, pid: Option<u32>) -> l400::service::JobView {
+pub(crate) fn job(number: u64, state: JobState, pid: Option<u32>) -> l400::service::JobView {
     l400::service::JobView {
         number,
         name: "TEST".into(),
@@ -32,7 +32,7 @@ pub(crate) fn status(code: &str, message: &str) -> Response {
         tables: vec![],
     }
 }
-pub(super) fn rows(jobs: &[l400::service::JobView]) -> Response {
+pub(crate) fn rows(jobs: &[l400::service::JobView]) -> Response {
     Response {
         tables: vec![ResultTable {
             columns: [

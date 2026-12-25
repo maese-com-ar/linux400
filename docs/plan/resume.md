@@ -1,3 +1,51 @@
+## 2026-12-25 UTC · A05 y A11 en la consola de trabajos
+
+Se reprodujo el corte de siete filas del registro a 80 columnas.
+Al aplicar la misma función de paginación que usa la pantalla se
+recuperaron las 109 líneas en 116 filas a 80 y 109 a 132. Se probaron
+también 1.000 combinaciones de texto, incluidos tabuladores, caracteres
+de control y grafemas de varias celdas. Se corrigió una división
+dentro de un carácter al mezclar tabuladores con texto ancho.
+
+`WRKJOB JOB(n)` abre el detalle del servicio autenticado, con el
+mismo control de acceso que la selección desde la lista. La pestaña
+de registro y la respuesta de comandos conservan el final del texto.
+F1 distingue una interrupción pendiente de una reconocida. Una
+revocación observada al refrescar descarta las vistas anteriores.
+Ver [operación](../OPERACION.md#consultar-un-trabajo-interrumpido) y
+[comprobación con PostgreSQL](../architecture/D11F-concurrency-batch-rc.md).
+
+Se actualizó `cc` a 1.16.0 y se declaró `unicode-segmentation` 1.14.0
+en la TUI. Las revisiones de las 11:55 y las 12:08 UTC cotejaron las
+61 entradas, las herramientas y los insumos de los medios. Se mantienen
+las [29 excepciones transitivas](../DEPENDENCIES.md) y la comprobación
+por consumidor antes de actualizar cada interfaz. Pasaron formato,
+Clippy con advertencias como error para `l400` y `os400-tui`, las
+446 pruebas de consola y cinco aperturas con teclas fragmentadas en
+pseudoterminal. Pasaron 776 pruebas en Python 3.14.8 y otras tantas
+en 3.15.3.
+
+Con el SDK optimizado se observaron dos bases nuevas PostgreSQL 19.0.
+El informe normal pasó 121 controles y el extendido pasó 167. En los
+dos se vio el 41 confirmado por el trabajo antes del corte de la llamada
+SQL. En los dos anchos, `WRKJOB` conservó el registro y la identidad,
+y distinguió la revisión en la ayuda. Se compararon todas las palabras
+del registro de 398 caracteres y del de 410 tras la revisión.
+La comparación de todas las filas y la ayuda después del reinicio dio
+el mismo resultado que inmediatamente después de la confirmación.
+La cancelación explícita del segundo trabajo largo demoró 224 ms.
+
+| Evidencia local | SHA-256 |
+| --- | --- |
+| Lista de binarios y biblioteca | `a0e38a16367bc912d75633459fa58e3656b69bdb9077db0f4a70b776e7aca9bb` |
+| Formato, pruebas de consola, Clippy y PTY | `447b73b315f9c735907af53073c516fe1c18f4360b9a9b18581e7bd8817e5a62` |
+| PostgreSQL, límite normal | `6a0e362d28637149bf5c877b77e4d9d62b301c57dfdf38ab44124d43538b4cae` |
+| PostgreSQL, límite extendido | `ba8e8db465a00adb5243a98b5300322458d4ec1d820db72757268ebf95b19554` |
+
+Estas observaciones corresponden al desarrollo y la integración local.
+Hace falta comprobar esta revisión en ambos medios y en la jornada
+con operadores independientes.
+
 ## 2026-12-25 UTC · A05 y A06 sobre dos bases PostgreSQL 19
 
 Se reprodujo el vencimiento durante una respuesta de CALL con el

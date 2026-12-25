@@ -91,10 +91,59 @@ fn rendered(screen: &mut dyn Screen) -> String {
         .map(|cell| cell.symbol())
         .collect()
 }
+fn capture_interrupted_job(session: &SessionContext, number: u64) -> serde_json::Value {
+    let job = durable_job(session, number);
+    assert_eq!(job.state, JobState::Interrupted);
+    let mut entry = CommandLine::with_command(
+        session.clone(),
+        Some(&format!("WRKJOB JOB({number})")),
+        false,
+    );
+    let requested = entry.activate();
+    assert_eq!(requested.next, Some(ScreenId::WrkJob));
+    assert_eq!(requested.data, Some(number.to_string()));
+    let mut detail = WrkJob::with_session(number, session.clone());
+    key(&mut detail, KeyCode::F(11));
+    key(&mut detail, KeyCode::F(11));
+    let mut captures = Vec::new();
+    for (width, height) in [(80, 24), (132, 27)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut pages = vec![];
+        for keycode in [KeyCode::Home, KeyCode::End] {
+            key(&mut detail, keycode);
+            terminal
+                .draw(|frame| {
+                    // Leave the same bottom status row as the interactive app.
+                    let mut area = frame.area();
+                    area.height -= 1;
+                    os400_tui::screens::with_screen_area_override(area, || detail.render(frame));
+                })
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            let lines = (0..height - 1)
+                .map(|y| {
+                    (0..width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>();
+            pages.push(lines);
+        }
+        captures.push(serde_json::json!({"width":width, "height":height, "pages":pages}));
+    }
+    serde_json::json!({"number":number, "uid":job.uid, "pid":job.process_id, "result":job.result,
+                       "help":detail.contextual_help(), "captures":captures})
+}
+
 fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
     let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--batch-log") {
+        let number = std::env::args().nth(3).unwrap().parse().unwrap();
+        println!("{}", capture_interrupted_job(&session, number));
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--batch-active") {
         let number = std::env::args().nth(3).unwrap().parse().unwrap();
         let job = durable_job(&session, number);

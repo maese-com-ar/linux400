@@ -77,7 +77,7 @@ tempfile = "3.27.0"
 
 [build-dependencies]
 l400-rpg-frontend = { path = "../rpg_frontend" }
-cc = "1.15.0"
+cc = "1.16.0"
 
 [dev-dependencies]
 tar = "0.4.47"

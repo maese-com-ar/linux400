@@ -858,6 +858,68 @@ mod tests {
     }
 
     #[test]
+    fn menu_job_details_revalidate_authority_and_never_acknowledge_on_navigation() {
+        use crate::screens::job_test_support::{job, rows, server, status};
+        use crossterm::event::KeyCode;
+        use l400::scheduler::JobState;
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut view = job(77, JobState::Interrupted, Some(9001));
+            view.result = Some("Interrupted".into());
+            let (_dir, session, worker) = server(vec![
+                session_response("Session context"),
+                session_response("Library context changed"),
+                rows(&[view]),
+                status("CPF0001", "Revoked"),
+            ]);
+            let mut app = App::new();
+            app.session = session;
+            app.switch_screen(
+                ScreenId::MainMenu,
+                Some(r#"{"user":"QSECOFR","library":"QGPL","menu":"MAIN"}"#.into()),
+            );
+            for c in "WRKJOB JOB(77)".chars() {
+                app.handle_key(KeyEvent::from(KeyCode::Char(c)));
+            }
+            app.handle_key(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(app.current_screen_id, ScreenId::WrkJob);
+            let mut term =
+                Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            let mut draw = |app: &mut App| {
+                term.draw(|frame| app.render(frame)).unwrap();
+                term.backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect::<String>()
+            };
+            assert!(draw(&mut app).contains("WRKJOB Number 77"));
+            app.handle_key(KeyEvent::from(KeyCode::F(1)));
+            let help = draw(&mut app);
+            assert!(help.contains("RCVJOB") && help.contains("after review."));
+            app.handle_key(KeyEvent::from(KeyCode::F(12)));
+            app.handle_key(KeyEvent::from(KeyCode::F(5)));
+            let refreshed = draw(&mut app);
+            assert!(refreshed.contains("Revoked") && !refreshed.contains("9001"));
+            app.handle_key(KeyEvent::from(KeyCode::F(1)));
+            assert!(!draw(&mut app).contains("RCVJOB"));
+            app.handle_key(KeyEvent::from(KeyCode::F(12)));
+            app.handle_key(KeyEvent::from(KeyCode::F(3)));
+            assert_eq!(app.current_screen_id, ScreenId::CommandLine);
+            app.handle_key(KeyEvent::from(KeyCode::F(12)));
+            assert_eq!(app.current_screen_id, ScreenId::MainMenu);
+            drop(app);
+            let calls = worker.join().unwrap();
+            assert_eq!(calls.len(), 4);
+            assert!(
+                calls[2..]
+                    .iter()
+                    .all(|r| r.command == "WRKJOB" && r.arguments == ["JOB(77)"])
+            );
+        }
+    }
+
+    #[test]
     fn menu_commands_use_one_authenticated_channel_and_show_runtime_results() {
         use crate::screens::job_test_support::server;
         use crossterm::event::KeyCode;

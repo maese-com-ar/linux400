@@ -62,7 +62,8 @@ pub struct CommandLine {
     retention_query: Option<String>,
     pool_query: Option<String>,
     journal_query: Option<String>,
-    output_scroll: u16,
+    output_scroll: usize,
+    output_limit: usize,
     output_page_height: u16,
 }
 
@@ -94,6 +95,7 @@ impl CommandLine {
             pool_query: None,
             journal_query: None,
             output_scroll: 0,
+            output_limit: 0,
             output_page_height: 10,
         }
     }
@@ -170,6 +172,7 @@ impl CommandLine {
         self.pool_query = None;
         self.journal_query = None;
         self.output_scroll = 0;
+        self.output_limit = 0;
         if let Err(error) = crate::cl_parser::checked_command(&cmd) {
             self.output = vec![error.to_string()];
             self.show_output = true;
@@ -585,6 +588,14 @@ impl CommandLine {
             "WRKACTJOB" | "WRKUSRJOB" => {
                 Some(ScreenResult::with_data(ScreenId::WorkManagement, command))
             }
+            "WRKJOB" if self.session.uses_runtime() && tokens.len() == 2 => {
+                // Route only the exact service query. Keep other forms on
+                // the command path so no extra parameter can be discarded.
+                let fields = l400::cl::parse_fields(&tokens[1]).ok()?;
+                let number = fields.get("JOB")?.parse::<u64>().ok()?;
+                (number != 0 && fields.len() == 1)
+                    .then(|| ScreenResult::with_data(ScreenId::WrkJob, number.to_string()))
+            }
             "WRKJOBQ" => Some(ScreenResult::with_data(ScreenId::WrkJobQueue, command)),
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
             "WRKOBJ" => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
@@ -756,6 +767,7 @@ impl CommandLine {
 
     fn receive_journal(&mut self, response: &l400::service::Response, query: &str) {
         self.output_scroll = 0;
+        self.output_limit = 0;
         self.journal_query = None;
         self.output = match l400::journal::project_response(response) {
             Ok(lines) => {
@@ -889,12 +901,22 @@ impl Screen for CommandLine {
                 area.height.saturating_sub(9),
             ),
         );
+        let mut prompt = String::from("Type command, press Enter.");
+        if self.output_limit > 0 {
+            let page = usize::from(self.output_page_height);
+            prompt.push_str(&format!(
+                "   PgUp/PgDn output {}-{}/{}",
+                self.output_scroll + 1,
+                self.output_scroll + page,
+                self.output_limit + page
+            ));
+        }
         classic::line(
             frame,
             area,
             area.height.saturating_sub(5),
             1,
-            "Type command, press Enter.",
+            &prompt,
             STYLE_NORMAL,
         );
         self.render_command_line(
@@ -915,41 +937,31 @@ impl Screen for CommandLine {
             return ScreenResult::none();
         }
 
-        if self.pool_query.is_some()
-            || self.retention_query.is_some()
-            || self.journal_query.is_some()
-        {
-            let max_scroll = self
-                .output
-                .len()
-                .saturating_sub(usize::from(self.output_page_height.max(1)))
-                .min(usize::from(u16::MAX)) as u16;
-            match key.code {
-                KeyCode::PageDown => {
-                    self.output_scroll = self
-                        .output_scroll
-                        .saturating_add(self.output_page_height.max(1))
-                        .min(max_scroll);
-                    return ScreenResult::none();
-                }
-                KeyCode::PageUp => {
-                    self.output_scroll = self
-                        .output_scroll
-                        .saturating_sub(self.output_page_height.max(1));
-                    return ScreenResult::none();
-                }
-                KeyCode::F(4) if self.command.is_empty() => {
-                    self.command = self
-                        .pool_query
-                        .as_ref()
-                        .or(self.retention_query.as_ref())
-                        .or(self.journal_query.as_ref())
-                        .unwrap()
-                        .clone();
+        let page = usize::from(self.output_page_height.max(1));
+        match key.code {
+            KeyCode::PageDown => {
+                self.output_scroll = self
+                    .output_scroll
+                    .saturating_add(page)
+                    .min(self.output_limit);
+                return ScreenResult::none();
+            }
+            KeyCode::PageUp => {
+                self.output_scroll = self.output_scroll.saturating_sub(page);
+                return ScreenResult::none();
+            }
+            KeyCode::F(4) if self.command.is_empty() => {
+                if let Some(query) = self
+                    .pool_query
+                    .as_ref()
+                    .or(self.retention_query.as_ref())
+                    .or(self.journal_query.as_ref())
+                {
+                    self.command.clone_from(query);
                     self.cursor_position = self.command.len();
                 }
-                _ => (),
             }
+            _ => (),
         }
         match key.code {
             KeyCode::F(3) => ScreenResult::goto(ScreenId::MainMenu),
@@ -1162,32 +1174,21 @@ impl CommandLine {
         input.render(frame, area);
     }
     fn render_output(&mut self, frame: &mut Frame, area: Rect) {
-        let text: Text = self
-            .output
-            .iter()
-            .map(|line| Line::from(line.clone()))
-            .collect();
-        self.output_page_height = area.height.max(1);
-        let max_scroll = self
-            .output
-            .len()
-            .saturating_sub(usize::from(self.output_page_height))
-            .min(usize::from(u16::MAX)) as u16;
-        self.output_scroll = self.output_scroll.min(max_scroll);
-        frame.render_widget(
-            Paragraph::new(text).style(STYLE_NORMAL).scroll((
-                if self.pool_query.is_some()
-                    || self.retention_query.is_some()
-                    || self.journal_query.is_some()
-                {
-                    self.output_scroll
-                } else {
-                    0
-                },
-                0,
-            )),
-            area,
+        let rows = crate::widgets::text::wrapped_rows(
+            self.output.iter().map(String::as_str),
+            area.width.into(),
         );
+        self.output_page_height = area.height.max(1);
+        let page = usize::from(self.output_page_height);
+        self.output_limit = rows.len().saturating_sub(page);
+        self.output_scroll = self.output_scroll.min(self.output_limit);
+        let text: Text = rows
+            .into_iter()
+            .skip(self.output_scroll)
+            .take(page)
+            .map(Line::from)
+            .collect();
+        frame.render_widget(Paragraph::new(text).style(STYLE_NORMAL), area);
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
@@ -1238,6 +1239,54 @@ impl Default for CommandLine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn complete_output_pages_multiline_runtime_text_without_touching_the_command() {
+        use super::*;
+        use crate::screens::job_test_support::{server, status};
+        use ratatui::{Terminal, backend::TestBackend};
+        for (width, height) in [(80, 24), (132, 27)] {
+            let text = format!(
+                "START-LOG\n{}\n{} END-LOG",
+                "record\n".repeat(33),
+                "x".repeat(220)
+            );
+            let (_root, session, worker) = server(vec![status("CPF0000", &text)]);
+            let mut screen = CommandLine::with_session(session);
+            screen.command = "DSPJOBLOG JOB(77)".into();
+            screen.execute_command();
+            screen.command = "WRKUSRJOB".into();
+            screen.cursor_position = 4;
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            let mut draw = |s: &mut CommandLine| {
+                terminal.draw(|frame| s.render(frame)).unwrap();
+                terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect::<String>()
+            };
+            let first = draw(&mut screen);
+            assert!(first.contains("START-LOG"));
+            assert!(!first.contains("END-LOG"));
+            for _ in 0..5 {
+                screen.handle_key(KeyEvent::from(KeyCode::PageDown));
+            }
+            assert!(draw(&mut screen).contains("END-LOG"), "width {width}");
+            for _ in 0..5 {
+                screen.handle_key(KeyEvent::from(KeyCode::PageUp));
+            }
+            assert_eq!(draw(&mut screen), first);
+            assert_eq!(screen.command, "WRKUSRJOB");
+            assert_eq!(screen.cursor_position, 4);
+            let requests = worker.join().unwrap();
+            assert_eq!(requests.len(), 1);
+            assert_eq!(requests[0].command, "DSPJOBLOG");
+            assert_eq!(requests[0].arguments, ["JOB(77)"]);
+        }
+    }
+
     #[test]
     fn cobol_module_description_with_comma_is_not_a_value_enumeration() {
         use super::*;
@@ -1508,6 +1557,41 @@ mod tests {
     }
 
     #[test]
+    fn only_one_exact_authenticated_job_number_opens_the_detail() {
+        let root = tempfile::tempdir().unwrap();
+        let session =
+            SessionContext::with_runtime(700100, root.path().join("never-connected.sock"));
+        let mut screen = CommandLine::with_session(session);
+        for command in ["WRKJOB JOB(77)", "wrkjob job(77)"] {
+            screen.command = command.into();
+            let route = screen.execute_command();
+            assert_eq!(route.next, Some(ScreenId::WrkJob));
+            assert_eq!(route.data.as_deref(), Some("77"));
+        }
+        for command in [
+            "WRKJOB",
+            "WRKJOB JOB(0)",
+            "WRKJOB 77",
+            "WRKJOB JOB(*ALL)",
+            "WRKJOB JOB(18446744073709551616)",
+            "WRKJOB JOB(7) JOB(77)",
+            "WRKJOB JOB(77) USER(*ALL)",
+        ] {
+            assert!(
+                screen.route_interactive_command(command).is_none(),
+                "{command}"
+            );
+        }
+        let mut offline = CommandLine::with_session(SessionContext::new(700100));
+        assert!(
+            offline
+                .route_interactive_command("WRKJOB JOB(77)")
+                .is_none()
+        );
+        assert!(!root.path().join("never-connected.sock").exists());
+    }
+
+    #[test]
     fn job_queue_command_has_an_interactive_operator_route() {
         let root = tempfile::tempdir().unwrap();
         let session =
@@ -1756,7 +1840,7 @@ mod journal_view_tests {
             assert!(observed.contains("NEXT_FROMSEQ 21"));
             assert!(observed.contains("old_sql_role_not_a_person"));
             s.handle_key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE));
-            assert!(s.output_scroll < (s.output.len() - usize::from(s.output_page_height)) as u16);
+            assert!(s.output_scroll < s.output_limit);
         }
         assert!(!root.path().join("never-connected.sock").exists());
     }

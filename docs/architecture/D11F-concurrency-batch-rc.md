@@ -138,3 +138,17 @@ puede confirmar de nuevo. Se cotejan otra vez los datos y, al reiniciar el
 servicio, el historial y el log completos. El operador de la prueba actúa
 sobre una base desechable. La recuperación de un caso real requiere una
 decisión sobre sus efectos antes de confirmar.
+
+La prueba de `sqlcut` también solicita `WRKJOB JOB(n)` mediante la
+sesión autenticada de la consola. El ejemplo `runtime_client_probe`
+selecciona la pestaña de registro con F11 dos veces. Dibuja la primera
+y la última página en terminales de prueba de Ratatui de 80×24 y 132×27
+con una fila reservada para el estado de la aplicación. El registro de
+este caso cabe entre ambas páginas. El verificador reúne sus filas,
+elimina la superposición y compara las palabras en orden con
+`DSPJOBLOG`. Coteja número, UID, PID, resultado y ayuda de F1 antes
+y después de reconocer la interrupción. Tras reiniciar se exige la
+misma vista que tras el reconocimiento. Se guarda el detalle en
+`batch_lifecycle`, en los campos `console_before`, `console_after` y
+`console_restarted`. El [procedimiento de operación](../OPERACION.md#consultar-un-trabajo-interrumpido)
+incluye la lectura de registros más largos.
