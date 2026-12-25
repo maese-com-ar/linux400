@@ -374,7 +374,14 @@ impl Job {
             return Err(invalid("Resource job closed; no embedding recreation"));
         }
         if let Some(scope) = &self.embedding {
-            return scope.verify(session);
+            let result = scope.verify(session);
+            // A cancelled job must not re-enter a previously opened provider
+            // after the caller's cancellation scope unwinds. Keep the original
+            // error and let the job owner perform the one explicit teardown.
+            if result.is_err() && crate::cancellation::requested() {
+                self.failed = true;
+            }
+            return result;
         }
         if session.own_services.is_none()
             && let Some(factory) = session.own_embedding.clone()

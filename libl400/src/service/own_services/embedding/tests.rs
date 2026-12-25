@@ -224,6 +224,36 @@ fn cancelled_scope_rejects_before_factory_callback() {
     assert_eq!(f.calls(), 0);
 }
 #[test]
+fn cancellation_of_a_bound_job_prevents_entry_after_the_scope_unwinds() {
+    let mut f = Fixture::new();
+    f.configure("ok", flag());
+    let mut job = Job::for_channel();
+    job.prepare_embedding(f.session_mut()).unwrap();
+    f.session()
+        .own_services
+        .as_ref()
+        .unwrap()
+        .admit(f.session(), "QGPL/EMBED", &f.catalog)
+        .unwrap();
+    f.session_mut().writer_catalog = Some(f.catalog.clone());
+    let program = f.program.clone();
+    let catalog = f.catalog.clone();
+    crate::cancellation::scope(Arc::new(AtomicBool::new(true)), || {
+        assert!(
+            job.invoke(f.session_mut(), &program, &[], catalog.clone())
+                .is_err()
+        );
+    });
+    assert!(!crate::cancellation::requested());
+    assert!(job.invoke(f.session_mut(), &program, &[], catalog).is_err());
+    assert_eq!(f.calls(), 1);
+    assert_eq!(f.probe.created.load(Ordering::SeqCst), 0);
+    assert_eq!(f.probe.invoked.load(Ordering::SeqCst), 0);
+    assert!(job.finish().is_none());
+    assert_eq!(f.probe.dropped.load(Ordering::SeqCst), 0);
+}
+
+#[test]
 fn foreign_original_scope_is_not_replaced_and_does_not_call_factory() {
     let mut f = Fixture::new();
     let other = Fixture::new();

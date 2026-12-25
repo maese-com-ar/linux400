@@ -1,3 +1,16 @@
+## 2026-12-25 UTC · Cancelación de un proveedor ya asociado
+
+Una cancelación anterior a la entrada en COBOL rechazaba el primer intento
+pero dejaba al mismo trabajo en condiciones de reingresar al terminar el
+ámbito de cancelación. Si falla la comprobación del proveedor asociado con
+la cancelación activa, ahora se conserva el error y se cierra la posibilidad
+de volver a entrar. El dueño mantiene el cierre de los recursos.
+
+Pasaron los 15 casos de asociación y ciclo de vida y el caso nativo con
+cancelación antes de entrar y tras un paso reconocido. El caso nuevo
+comprueba que no se repita la fábrica y que el programa no reciba llamadas.
+El cambio afecta al runtime y requiere reconstruir ambos medios.
+
 ## 2026-12-25 UTC · Integración del par de medios 0.2.0
 
 El [informe de integración](integracion-20261225.md) conserva los hashes
