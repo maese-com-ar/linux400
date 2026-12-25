@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Consulta de dependencias
+
+En tres auditorías sucesivas venció una fuente distinta. La consulta
+de metadatos ahora permite un máximo de tres intentos para una lectura
+o conexión agotada. Se comprobaron la recuperación, el agotamiento, el
+cierre de la respuesta interrumpida y el rechazo inmediato de errores de
+certificado, acceso y cuota. Las dos auditorías completas, antes y después
+del cambio, coinciden en versiones y en los límites de Cargo. Se
+[registró](../DEPENDENCIES.md) cada resultado completo por separado.
+
 ## 2026-12-25 UTC · Navegación desde COBOL y C al proveedor RPG
 
 Se reprodujeron dos fallos del recorrido independiente de [referencias

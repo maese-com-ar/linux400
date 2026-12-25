@@ -1,3 +1,20 @@
+## 2026-12-25 UTC · Consultas de versiones con demoras de red
+
+Se conservaron los tres informes incompletos por tiempos de espera en
+`objc2-core-foundation`, `palette` y el establecimiento de TLS para GRUB.
+La auditoría anterior al cambio terminó completa con SHA-256
+`4ef30e971a33adf6c0502cc2b8d8a6b27f1c1b633f8a7b25e081d72eacf54014`.
+Se repitió desde las 11:11 UTC con el comprobador actualizado. SHA-256
+`44e9bbfd33cc036d3067c00a63d34fd2de235fec697cd6511cc650a177d951ce`.
+
+Cada GET de metadatos que vence admite otros dos intentos con la misma
+URL. Una respuesta parcial se descarta. Las respuestas HTTP, incluidos
+403 y 429, y los errores de confianza no se reintentan. Tras el último
+vencimiento el dato sigue pendiente. Python 3.14.8 y 3.15.3 reprodujeron
+los casos de consulta sin agregar dependencias. Se revisaron 61 entradas,
+los 13 locks y 30 requisitos directos. Las 29 versiones transitivas
+siguen limitadas por 81 resoluciones.
+
 ## 2026-12-25 UTC · Compilación de referencias nativas
 
 La auditoría iniciada a las 10:36 UTC cotejó las mismas 61 entradas.

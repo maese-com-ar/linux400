@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,9 +30,17 @@ import berkeleydb_sdk
 
 
 def fetch(url):
-    request = Request(url, headers={"User-Agent": "linux400-stable-dependency-audit"})
-    with urlopen(request, timeout=30) as response:
-        return response.read()
+    # Retry only transient connection/read timeouts on this idempotent GET.
+    # Discard partial bodies. HTTP denials and trust failures are definitive.
+    for attempt in range(3):
+        try:
+            request = Request(url, headers={"User-Agent": "linux400-stable-dependency-audit"})
+            with urlopen(request, timeout=30) as response:
+                return response.read()
+        except (TimeoutError, URLError) as exc:
+            reason = exc.reason if isinstance(exc, URLError) else exc
+            if attempt == 2 or isinstance(exc, HTTPError) or not isinstance(reason, TimeoutError):
+                raise
 
 
 def release_redirect(repo):

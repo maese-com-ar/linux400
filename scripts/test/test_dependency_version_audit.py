@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from urllib.error import HTTPError, URLError
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "dev/audit_dependency_versions.py"
@@ -17,6 +18,36 @@ SPEC.loader.exec_module(AUDIT)
 
 
 class DependencyVersionAuditTests(unittest.TestCase):
+    def test_fetch_retries_only_timeouts_on_the_same_source(self):
+        source = "https://example.invalid/release"
+        stalled = mock.MagicMock()
+        stalled.__enter__.return_value.read.side_effect = TimeoutError("read timed out")
+        with mock.patch.object(AUDIT, "urlopen", side_effect=[
+                URLError(TimeoutError("TLS timed out")), stalled, io.BytesIO(b"release")]) as opened:
+            self.assertEqual(AUDIT.fetch(source), b"release")
+            self.assertEqual(opened.call_count, 3)
+            for call in opened.call_args_list:
+                self.assertEqual(call.args[0].full_url, source)
+                self.assertEqual(call.kwargs["timeout"], 30)
+        stalled.__exit__.assert_called_once()
+
+    def test_fetch_bounds_retries_and_preserves_the_final_failure(self):
+        source = "https://example.invalid/release"
+        for error, attempts in [
+                (TimeoutError("read timed out"), 3),
+                (URLError(TimeoutError("TLS timed out")), 3),
+                (URLError("certificate validation failed"), 1),
+                (HTTPError(source, 403, "forbidden", {}, None), 1),
+                (HTTPError(source, 429, "rate limited", {}, None), 1)]:
+            if isinstance(error, HTTPError):
+                self.addCleanup(error.close)
+            with self.subTest(error=error), mock.patch.object(
+                    AUDIT, "urlopen", side_effect=error) as opened:
+                with self.assertRaises(type(error)) as failure:
+                    AUDIT.fetch(source)
+                self.assertIs(failure.exception, error)
+                self.assertEqual(opened.call_count, attempts)
+
     def test_native_input_failures_are_actionable(self):
         with mock.patch.object(AUDIT.native_sources, "audit", return_value={"llvm": {"current": False}}):
             code, report = self.audit(extra=("--native-inputs",))
