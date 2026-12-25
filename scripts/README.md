@@ -12,6 +12,32 @@ Los scripts funcionales comparten los artefactos de `target/debug`. Para utiliza
 
 `build/build_userspace.sh` construye y empaqueta todos los componentes en una invocación Cargo. El target predeterminado es `x86_64-unknown-linux-musl`. `ARTIFACT_PROFILE` admite `dev`, `degraded` y `full`; el último exige el bytecode eBPF.
 
+## Auditoría de dependencias
+
+Antes de trabajar en un componente, ejecutar desde la raíz con el canal
+estable del proyecto y un destino nuevo.
+
+```sh
+python3 -B scripts/dev/audit_dependency_versions.py --check-locks --output target/dependencies.json
+```
+
+El control compara las declaraciones, hace una resolución en seco y
+verifica cada versión y checksum de crates.io de los locks. Para cada
+versión atrasada intenta la estable exacta en cada lock afectado, sin
+escribirlo. En `registry_versions[].constraints` figuran el primer
+consumidor y el rango que Cargo identifica en cada rechazo. Revisar
+`requires_adaptation` incluso si el proceso sale con código cero.
+`--require-latest` incluye los controles anteriores y devuelve error
+también ante incompatibilidades confirmadas. Una falla de red, un paquete
+retirado, un cambio compatible o un diagnóstico desconocido dan error
+en ambos modos.
+
+Añadir `--berkeleydb` para el motor opcional y
+`--alpine-cache "$L400_APK_CACHE" --media-tools` para el instalador,
+las imágenes o el entorno nativo Alpine. Repetir al cambiar las entradas.
+Conservar el informe junto a los resultados de las pruebas de cada
+componente. Ver [dependencias](../docs/DEPENDENCIES.md).
+
 ## Berkeley DB opcional
 
 La variante nativa de desarrollo requiere un SDK privado. Se conserva

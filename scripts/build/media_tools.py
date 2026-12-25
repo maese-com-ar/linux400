@@ -65,6 +65,7 @@ def github_release(name, fetch, redirect, item):
     try:
         body = fetch(item["source"])
     except HTTPError as error:
+        error.close()
         if redirect is None or error.code not in (502, 503, 504):
             raise
         # GitHub designates this release as latest. Never infer it from Git tags.

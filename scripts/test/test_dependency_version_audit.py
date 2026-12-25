@@ -179,6 +179,82 @@ class DependencyVersionAuditTests(unittest.TestCase):
                     self.assertEqual(report["rust"]["oracle_native_pin"], version)
                     self.assertIn("scripts/ci/rust.version", report["inputs_sha256"])
 
+    def test_strict_mode_fails_on_confirmed_constraints_and_still_reports_them(self):
+        items = [dict(crate="old", version="1.0.0", current=False, constraints={"Cargo.lock": {}})]
+        with mock.patch.object(AUDIT.locked_registry, "audit", return_value=items), \
+                mock.patch.object(AUDIT, "check_lock", return_value={"current": True}):
+            for flag, expected in [("--check-locks", 0), ("--require-latest", 1)]:
+                code, report = self.audit(extra=(flag,))
+                self.assertEqual(code, expected)
+                self.assertEqual(report["requires_adaptation"], ["old@1.0.0"])
+                self.assertEqual(report["registry_versions"], items)
+                self.assertIs(report["all_registry_versions_current"], False)
+                self.assertEqual(len(report["lock_checks"]), 2)
+            items[0] = dict(crate="old", version="1.0.0", current=False, error="unknown")
+            code, report = self.audit(extra=("--check-locks",))
+            self.assertEqual((code, report["unresolved"]), (1, ["registry/old@1.0.0"]))
+
+    def test_registry_paths_and_sources_do_not_leak_local_or_foreign_names(self):
+        index = AUDIT.locked_registry
+        for crate, path in [("a", "1/a"), ("Cc", "2/cc"), ("syn", "3/s/syn"),
+                            ("BTree", "bt/re/btree")]:
+            self.assertEqual(index.source(crate), "https://index.crates.io/" + path)
+        with self.assertRaises(ValueError):
+            index.source("../other")
+        fetch = mock.Mock()
+        result = index.audit({"Cargo.lock": [dict(name="local", version="1.0.0"),
+                                             dict(name="foreign", version="2.0.0", source="git+other")]}, fetch)
+        self.assertEqual(len(result), 1)
+        self.assertIn("Unknown package source", result[0]["error"])
+        fetch.assert_not_called()
+
+    def test_newer_registry_major_requires_confirmed_parent_in_each_lock(self):
+        index = AUDIT.locked_registry
+        package = dict(name="foo", version="1.2.0", source=index.INDEX, checksum="a"*64)
+        locks = {"Cargo.lock": [package, dict(package, version="10.1.0+rev")], "nested/Cargo.lock": [package]}
+        source = b"\n".join(json.dumps(dict(name="foo", vers=v, yanked=y, cksum="a"*64)).encode()
+                            for v, y in [("1.2.0", False), ("10.1.0+rev", False), ("20.0.0-rc.1", False),
+                                         ("11.0.0", True), ("9.0.1", False)])
+        fetch = mock.Mock(return_value=source)
+        stderr = ('error: failed to select a version for the requirement `foo = "^1.2"`\n'
+                  "candidate versions found which didn't match: 10.1.0+rev\n"
+                  "location searched: crates.io index\nrequired by package `parent v1.2.1`\n")
+        with mock.patch.object(index.subprocess, "run") as cargo:
+            cargo.return_value = mock.Mock(stderr=stderr, returncode=101)
+            old, new = index.audit(locks, fetch)
+            self.assertEqual(old["latest_stable"], "10.1.0+rev")
+            self.assertEqual(old["constraints"], {
+                lock: {"requirement": "^1.2", "parent": "parent", "version": "1.2.1"} for lock in locks})
+            self.assertFalse(old["current"])
+            self.assertTrue(new["current"])
+            fetch.assert_called_once()
+            self.assertEqual(cargo.call_count, 2)
+            for call in cargo.call_args_list:
+                self.assertIn("--dry-run", call.args[0])
+                self.assertIn("--offline", call.args[0])
+                self.assertEqual(call.args[0][-4:], ["--package", "foo@1.2.0", "--precise", "10.1.0+rev"])
+            for status, message in [(0, ""), (101, "network error"), (101, stderr.replace("foo", "other")),
+                                    (101, stderr.replace("10.1.0+rev", "1.1.0"))]:
+                cargo.return_value = mock.Mock(stderr=message, returncode=status)
+                failed = index.audit(locks, fetch)[0]
+                self.assertIn("error", failed)
+                self.assertNotIn("constraints", failed)
+
+    def test_every_lock_checksum_and_published_stable_version_must_match(self):
+        index = AUDIT.locked_registry
+        package = dict(name="a", version="1.0.0", source=index.INDEX, checksum="a"*64)
+        record = dict(name="a", vers="1.0.0", cksum="a"*64, yanked=False)
+        locks = {"Cargo.lock": [package], "sibling/Cargo.lock": [package.copy()]}
+        for bad in (dict(yanked=True), dict(name="b"), dict(vers="1.1.0"), dict(cksum="c"*64)):
+            body = json.dumps({**record, **bad}).encode()
+            result, = index.audit(locks, lambda _: body)
+            self.assertIn("error", result)
+        locks["sibling/Cargo.lock"][0]["checksum"] = "d"*64
+        result, = index.audit(locks, lambda _: json.dumps(record).encode())
+        self.assertIn("checksum", result["error"])
+        result, = index.audit(locks, mock.Mock(side_effect=TimeoutError("timed out")))
+        self.assertEqual(result["error"], "timed out")
+
     def test_old_exact_pin_stays_unresolved(self):
         code, report = self.audit("=1.0.153")
         self.assertEqual(code, 1)

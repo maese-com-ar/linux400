@@ -19,6 +19,9 @@ import sys
 import tomllib
 from urllib.request import Request, urlopen
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import locked_registry
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
 import media_tools
 import berkeleydb_sdk
@@ -202,19 +205,19 @@ def release_tools(fetch):
 def inputs(manifests, alpine, media=False, berkeleydb=False):
     paths = set(manifests)
     paths.update(path.with_name("Cargo.lock") for path in manifests)
+    paths.update((Path("scripts/dev/locked_registry.py"), Path("scripts/dev/audit_dependency_versions.py")))
     paths.add(Path("rust-toolchain.toml"))
     paths.add(Path("scripts/ci/rust.version"))
     if alpine:
         paths.update([ALPINE_BASE, *ALPINE_BUILDERS])
     if berkeleydb:
         paths.update((berkeleydb_sdk.PIN, Path("scripts/build/berkeleydb_sdk.py"),
-                      Path("scripts/dev/audit_dependency_versions.py"),
                       Path("libl400/build.rs"), Path("libl400/src/bdb_shim.c")))
     if media:
         paths.update(Path("scripts/build") / name for name in
                      ("media_tools.py", "media_inventory.py", "build_iso.sh", "build_release_rc.sh",
                       "release_attestation.py"))
-        paths.update((Path("scripts/runtime/l400_ptf_signature.py"), Path("scripts/dev/audit_dependency_versions.py")))
+        paths.add(Path("scripts/runtime/l400_ptf_signature.py"))
         paths.update(Path("scripts/test") / name for name in
                      ("test_installed_capacity.py", "test_installed_kernel.py", "installed_capacity_probe.py"))
     return {str(path): sha256_file(path) for path in sorted(paths) if path.is_file()}
@@ -224,7 +227,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--check-locks", action="store_true",
-                        help="Run a read-only Cargo resolution for every lockfile")
+                        help="Resolve each lockfile read-only and compare every registry crate with upstream")
+    parser.add_argument("--require-latest", action="store_true",
+                        help="Also fail on confirmed incompatible upgrades (implies --check-locks)")
     parser.add_argument("--alpine-cache", type=Path, metavar="DIR",
                         help="Check latest stable minirootfs pins, builder digests and x86_64 APK indexes in DIR")
     parser.add_argument("--media-tools", action="store_true",
@@ -232,6 +237,7 @@ def main():
     parser.add_argument("--berkeleydb", action="store_true",
                         help="Check the optional native Berkeley DB release and source archive pin")
     args = parser.parse_args()
+    args.check_locks = args.check_locks or args.require_latest
     started = datetime.now(UTC).isoformat()
     manifests = list(cargo_files())
     initial = inputs(manifests, args.alpine_cache, args.media_tools, args.berkeleydb)
@@ -283,6 +289,12 @@ def main():
         errors.extend(name for name, result in checks.items() if not result["current"])
     if not declarations or (args.check_locks and not locks):
         errors.append("missing Cargo inputs")
+    registry = locked_registry.audit(locks, fetch) if args.check_locks else None
+    deferred = [f"{p['crate']}@{p['version']}" for p in registry or [] if "constraints" in p]
+    errors.extend(f"registry/{p['crate']}@{p['version']}" for p in registry or [] if "error" in p)
+    all_latest = all(item["current"] for item in registry) if registry else None
+    if args.require_latest:
+        errors.extend(f"upgrade/{key}" for key in deferred)
     alpine = None
     if args.alpine_cache:
         try:
@@ -302,10 +314,14 @@ def main():
     report = {"started_at": started, "finished_at": datetime.now(UTC).isoformat(), "inputs_sha256": initial,
               "rust": rust, "crates": crates, "unresolved": errors, "lock_checks": checks, "alpine": alpine, "media_tools": media,
               "release_tools": sdk, "berkeleydb": bdb,
-              "limits": "Direct stable releases. Cargo checks compatible resolutions only when requested. Alpine metadata does not verify package signatures. Review constrained versions, build and test optional features separately."}
+              "registry_versions": registry, "requires_adaptation": deferred,
+              "all_registry_versions_current": all_latest,
+              "limits": "With --check-locks, confirmed constraints are reported separately. Use --require-latest for a strict comparison. Alpine metadata does not verify package signatures. Review constrained versions, build and test optional features separately."}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"direct_crates": len(crates), "locks_checked": len(checks or {}),
+                      "registry_versions": len(registry or []), "requires_adaptation": len(deferred),
+                      "all_registry_versions_current": all_latest,
                       "unresolved": errors, "rust": rust}, indent=2))
     return 1 if errors else 0
 

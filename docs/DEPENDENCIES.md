@@ -1,3 +1,68 @@
+## 2026-12-25 UTC · Versiones transitivas y rangos de terceros
+
+El [control de versiones](../scripts/README.md#auditoría-de-dependencias)
+inspeccionó 56 entradas, las 30 declaraciones directas y 13 archivos de
+bloqueo. El informe de las 07:33 UTC tiene SHA-256
+`3c4fd292bd9d5bba746afe515a4b6d46066ca5c1cefd1c5cb7001bb67fc4dc1b`.
+No hay cambios compatibles según Cargo. Esa respuesta por sí sola no
+detectó las diferencias de la tabla.
+
+El cotejo con el [índice de crates.io](https://doc.rust-lang.org/cargo/reference/registry-index.html)
+incluyó 231 pares de nombre y versión sin duplicar los compartidos entre
+locks. Se verificaron sus sumas y su vigencia. Hay 202 en la última estable
+y **29 por adaptar**. En cada una de las 81 apariciones se pidió a
+[Cargo](https://doc.rust-lang.org/cargo/commands/cargo-update.html)
+la versión exacta en seco. La tabla muestra el primer consumidor que
+Cargo identificó en cada archivo. Puede haber otros. Las filas incluyen
+dependencias opcionales, de compilación y de otras plataformas.
+`all_registry_versions_current` es falso.
+
+| Paquete | Resuelta | Estable | Locks | Consumidor y rango exigido |
+| --- | --- | --- | ---: | --- |
+| allocator-api2 | 0.2.22 | 0.4.0 | 3 | hashbrown 0.17.2 (^0.2.9) |
+| approx | 0.5.1 | 0.7.2 | 3 | palette 0.7.7 (^0.5.0) |
+| bitflags | 1.3.2 | 2.13.2 | 2 | redox_syscall 0.2.16 (^1.1.0) |
+| compact_str | 0.9.1 | 0.10.0 | 3 | ratatui-core 0.1.2 (^0.9) |
+| convert_case | 0.10.0 | 0.12.0 | 1 | derive_more-impl 2.1.1 (^0.10) |
+| fallible-iterator | 0.2.0 | 0.3.0 | 2 | postgres 0.19.15 (^0.2) |
+| itertools | 0.14.0 | 0.16.0 | 3 | ratatui-core 0.1.2 (^0.14) |
+| libredox | 0.1.25 | 0.2.3 | 2 | whoami 2.1.3 (^0.1.17) |
+| lock_api | 0.4.14 | 0.5.0 | 4 | parking_lot 0.11.2 (^0.4.5), parking_lot 0.12.5 (^0.4.14) |
+| lru | 0.18.5 | 0.19.2 | 3 | ratatui-core 0.1.2 (^0.18) |
+| object | 0.40.0 | 0.41.1 | 1 | aya 0.16.0 (^0.40) |
+| parking_lot | 0.11.2 | 0.13.0 | 2 | sled 0.34.7 (^0.11.2) |
+| parking_lot | 0.12.5 | 0.13.0 | 4 | crossterm 0.29.0 (^0.12), tokio-postgres 0.7.19 (^0.12) |
+| parking_lot_core | 0.8.6 | 0.10.0 | 2 | parking_lot 0.11.2 (^0.8.4) |
+| parking_lot_core | 0.9.12 | 0.10.0 | 4 | parking_lot 0.12.5 (^0.9.12) |
+| phf | 0.13.1 | 0.14.0 | 2 | tokio-postgres 0.7.19 (^0.13) |
+| phf_shared | 0.13.1 | 0.14.0 | 2 | phf 0.13.1 (^0.13.1) |
+| redox_syscall | 0.2.16 | 0.10.0 | 2 | parking_lot_core 0.8.6 (^0.2.8) |
+| redox_syscall | 0.5.18 | 0.10.0 | 4 | parking_lot_core 0.9.12 (^0.5) |
+| signal-hook | 0.3.18 | 0.4.6 | 3 | crossterm 0.29.0 (^0.3.17) |
+| signal-hook-mio | 0.2.5 | 0.3.0 | 3 | crossterm 0.29.0 (^0.2.4) |
+| smallvec | 1.16.7 | 2.0.0 | 4 | parking_lot_core 0.8.6 (^1.6.1), parking_lot_core 0.9.12 (^1.6.1) |
+| syn | 2.0.119 | 3.0.10 | 3 | derive_more-impl 2.1.1 (^2.0.45), palette_derive 0.7.7 (^2.0.13) |
+| unicode-truncate | 2.0.1 | 3.0.0 | 3 | ratatui-core 0.1.2 (^2) |
+| wasi | 0.11.1+wasi-snapshot-preview1 | 0.14.7+wasi-0.2.4 | 4 | mio 1.2.6 (^0.11.0) |
+| wasip2 | 1.0.4+wasi-0.2.12 | 2.0.2+wasi-0.2.12 | 2 | wasi 0.14.7+wasi-0.2.4 (^1.0.1) |
+| windows-link | 0.2.1 | 0.101.0 | 4 | windows-sys 0.61.2 (^0.2.1) |
+| windows-sys | 0.61.2 | 0.101.0 | 4 | mio 1.2.6 (^0.61), tempfile 3.27.0 (>=0.52, <0.62) |
+| wit-bindgen | 0.57.1 | 0.64.1 | 2 | wasip2 1.0.4+wasi-0.2.12 (^0.57.1) |
+
+La adaptación parte del consumidor que fija el rango. Actualizar su
+versión estable cuando admita el cambio, resolver los locks involucrados
+y repetir la comparación estricta. Si el consumidor está detrás de otro
+rango incompatible hay que avanzar desde la dependencia directa. Para el
+runtime comprobar concurrencia de sled, cursores y transacciones PostgreSQL.
+Para la consola verificar eventos y ambas geometrías. Para eBPF comprobar
+el objeto, la carga y la política en full. Para macros, plataformas y
+compiladores repetir las variantes nativas y la construcción de ambos
+medios. No se publicaron versiones privadas de estas dependencias.
+
+La imagen de prueba `ubuntu:26.10` se cotejó con el registro de Docker.
+Su índice vigente es
+`sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd`.
+
 ## 2026-12-25 UTC · Auditoría del medio y pruebas PostgreSQL
 
 Dos sondeos anteriores recibieron HTTP 504 al consultar las publicaciones

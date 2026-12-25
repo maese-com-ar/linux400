@@ -1,3 +1,21 @@
+## 2026-12-25 UTC · Actualizaciones compatibles y cambios de API
+
+El control de dependencias de las 07:33 UTC cotejó cada versión del
+registro además de las declaraciones directas. Cargo no propuso cambios
+compatibles. De 231 versiones, 29 requieren que uno o más consumidores
+admitan otro rango. El [detalle por versión](../DEPENDENCIES.md) identifica
+los motivos y las pruebas que exige cada adaptación. Incluyen el acceso
+concurrente de sled, el cliente PostgreSQL, TUI, macros y el cargador Aya.
+Antes de cambiar cada componente se debe volver a consultar el registro y
+actualizar los consumidores y sus locks cuando el cambio resulte compatible.
+Esta revisión deja pendientes los saltos de API detallados.
+
+El modo `--require-latest` terminó en código 1 por esos 29 puntos, sin otros
+errores. Las 81 comprobaciones en sus respectivos locks reprodujeron los
+rechazos. El SHA-256 del informe estricto es
+`18d782d3d854180ae630c0ff0a0d4e6a931304df23c67e167593c339dc476a67`.
+Pasaron 721 pruebas de scripts tanto en Python 3.14 como en 3.15.3.
+
 ## 2026-12-25 UTC · Retención de QTEMP en el recorrido de COBOL
 
 El sondeo original agotó la espera porque exigía borrar el PF al cerrar el
