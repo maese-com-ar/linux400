@@ -56,9 +56,11 @@ reuse the existing lifecycle. No new object type or kernel allowlist change.
 
 Each command is independent. Read/add/write is not an atomic increment and
 does not prevent lost updates. Busy writes can return CPF3202 without retry.
-Data areas remain independent of the PostgreSQL transaction: their successful
-journaled change is immediately visible to another job and SQL ROLLBACK does
-not undo it. PF/area namespace collisions are rejected. No multi-object/SQL
+The original job may use DSPDTAARA and RTVDTAARA during a PostgreSQL
+transaction. The runtime checks authority and reads the committed xattr.
+CRTDTAARA and CHGDTAARA require an idle SQL job. Another authorized job
+may still publish a change through the filesystem journal. SQL ROLLBACK
+does not undo that change. PF/area namespace collisions are rejected. No multi-object/SQL
 atomicity, compare-and-swap, implicit migration, backup or crash qualification.
 
 ## Native programs and evidence

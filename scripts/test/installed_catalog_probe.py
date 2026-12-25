@@ -102,6 +102,34 @@ def exercise_lists(admin, first, second, check):
               for row in records(admin, 'DSPOBJAUT', *target)))
 
 
+def exercise_active_area(admin, writer, sql, check):
+    area = 'DTAARA(MIDCAT/TOTALDEC)'
+    if writer.info['uid'] == admin.info['uid'] or writer.info['job_id'] == admin.info['job_id']:
+        raise ValueError('Expected a separate authenticated writer')
+    target = ['OBJ(MIDCAT/TOTALDEC)', 'OBJTYPE(*DTAARA)', f"USER({writer.info['profile']})"]
+    admin.call('CRTDTAARA', area, 'TYPE(*DEC)', 'LEN(18 2)', 'VALUE(9007199254740992.03)')
+    admin.call('GRTOBJAUT', *target, 'AUT(*CHANGE)')
+    writer.call('STRCMTCTL')
+    writer.call('STRSQL', 'UPDATE midcat.dataa SET v=41 WHERE k=1')
+    blocked = writer.call('CHGDTAARA', area, 'VALUE(9007199254740992.05)', succeeds=False)
+    check('an open SQL unit cannot publish even an authorized area change',
+          'idle SQL job' in blocked['message']
+          and admin.call('RTVDTAARA', area)['message'] == '9007199254740992.03')
+    admin.call('CHGDTAARA', area, 'VALUE(9007199254740992.04)')
+    check('active SQL observes the committed decimal area without publishing its own write',
+          writer.call('DSPDTAARA', area)['message'] == '9007199254740992.04'
+          and writer.call('RTVDTAARA', area)['message'] == '9007199254740992.04'
+          and rows(writer, sql) == [['1', '41']] and rows(admin, sql) == [['1', '40']])
+    admin.call('RVKOBJAUT', *target, 'AUT(*ALL)')
+    for command in ('DSPDTAARA', 'RTVDTAARA'):
+        writer.call(command, area, succeeds=False)
+    pending = rows(writer, sql)
+    writer.call('ROLLBACK')
+    check('area revocation takes effect within SQL and rollback preserves the independent change',
+          pending == [['1', '41']] and rows(writer, sql) == [['1', '40']]
+          and admin.call('RTVDTAARA', area)['message'] == '9007199254740992.04')
+
+
 def exercise_database_lists(terminal, check):
     # SQL roles see libraries at login. Use fresh jobs after creating MIDCAT.
     listing = ['AUTL(DBTEAM)', 'DOMAIN(*DATABASE)']
@@ -144,6 +172,7 @@ def exercise_database_lists(terminal, check):
                   and any(e['TYPE'] == 'AUTL' and e['PROFILE'] == 'DBTEAM' for e in entries)
                   and any(e['TYPE'] == 'AUTLE' and e['PROFILE'] == 'OPERONE' for e in entries)
                   and rows(writer, sql) == [['1', '40']] and '40' in writer.call('DSPPFM', file)['message'])
+            exercise_active_area(admin, writer, sql, check)
             writer.call('STRCMTCTL')
             writer.call('STRSQL', 'UPDATE midcat.dataa SET v=99 WHERE k=1')
             assert rows(writer, sql) == [['1', '99']]

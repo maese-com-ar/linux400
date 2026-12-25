@@ -320,6 +320,17 @@ def main():
         owner.call("RVKOBJAUT", "OBJ(QGPL/SHARED)", "OBJTYPE(*FILE)", "USER(*PUBLIC)", "AUT(*ALL)")
         verify_revoked(daemon_peer)
         check("current PUBLIC revocation reaches UID1 without reconnecting", True)
+
+        # Reuse the installed test with real peer identities on a fresh library.
+        from installed_catalog_probe import exercise_active_area
+        area_owner = NativeSession(0)
+        area_owner.call("CRTLIB", "LIB(MIDCAT)")
+        area_owner.call("GRTOBJAUT", "OBJ(QSYS/MIDCAT)", "OBJTYPE(*LIB)", "USER(PROBEOWNER)", "AUT(*USE)")
+        area_owner.call("CRTPF", "FILE(MIDCAT/DATAA)", "FIELDS(K:INT,V:INT)", "KEY(K)", "UNIQUE(*YES)")
+        area_owner.call("STRSQL", "INSERT INTO midcat.dataa(k,v) VALUES (1,40)")
+        area_owner.call("GRTOBJAUT", "OBJ(MIDCAT/DATAA)", "OBJTYPE(*FILE)", "USER(PROBEOWNER)", "AUT(*CHANGE)")
+        writer = NativeSession(1001)
+        exercise_active_area(area_owner, writer, "SELECT k,v FROM midcat.dataa ORDER BY k", check)
         for client in clients:
             client.close()
         stop()

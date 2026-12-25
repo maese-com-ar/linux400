@@ -175,10 +175,27 @@ def exercise_postgres(first, second, check):
     check("decimal area cannot collide with a live PostgreSQL PF", failed["code"] != "CPF0000" and before == first.call("DSPPFM", "FILE(QGPL/DECCOLLIDE)")["message"])
     first.call("CRTDTAARA", "DTAARA(QGPL/DECINDEP)", "TYPE(*DEC)", "LEN(18 2)", "VALUE(9007199254740992.03)")
     first.sql("BEGIN")
-    first.call("CHGDTAARA", "DTAARA(QGPL/DECINDEP)", "VALUE(9007199254740992.04)")
-    check("decimal filesystem area change is independently visible during SQL transaction", second.call("RTVDTAARA", "DTAARA(QGPL/DECINDEP)")["message"] == "9007199254740992.04")
+    first.sql("INSERT INTO qgpl.deccollide(key,data) VALUES('PENDING','PRIVATE')")
+    for command, args in [
+        ("CHGDTAARA", ("DTAARA(QGPL/DECINDEP)", "VALUE(9007199254740992.05)")),
+        ("CRTDTAARA", ("DTAARA(QGPL/DECNEW)", "TYPE(*DEC)", "LEN(18 2)")),
+    ]:
+        failed = first.call(command, *args, succeeds=False)
+        check(f"{command} refuses an open transaction", "require an idle SQL job" in failed["message"])
+    check("refused decimal mutation leaves committed area unchanged",
+          second.call("RTVDTAARA", "DTAARA(QGPL/DECINDEP)")["message"], "9007199254740992.03")
+    second.call("RTVDTAARA", "DTAARA(QGPL/DECNEW)", succeeds=False)
+    second.call("CHGDTAARA", "DTAARA(QGPL/DECINDEP)", "VALUE(9007199254740992.04)")
+    for command in ("DSPDTAARA", "RTVDTAARA"):
+        check(f"{command} observes the other job's independent decimal change during SQL",
+              first.call(command, "DTAARA(QGPL/DECINDEP)")["message"], "9007199254740992.04")
+    check("reading a decimal area preserves uncommitted SQL in its original job",
+          "PENDING" in first.sql("SELECT key FROM qgpl.deccollide")
+          and "PENDING" not in second.sql("SELECT key FROM qgpl.deccollide"))
     first.sql("ROLLBACK")
-    check("SQL rollback never pretends to roll back independent decimal area journal", first.call("RTVDTAARA", "DTAARA(QGPL/DECINDEP)")["message"] == "9007199254740992.04")
+    check("rollback removes SQL changes and preserves the independent decimal area journal",
+          "PENDING" not in first.sql("SELECT key FROM qgpl.deccollide")
+          and first.call("RTVDTAARA", "DTAARA(QGPL/DECINDEP)")["message"] == "9007199254740992.04")
 
     # Same typed receipt while a cataloged CL CALL shares its caller's SQL job.
     first.call("CRTPF", "FILE(QGPL/DECTYPE)")

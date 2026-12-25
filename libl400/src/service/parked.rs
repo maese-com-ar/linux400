@@ -41,7 +41,10 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
                 _ => return None,
             }
         }
-        name if super::data_area::handles(name) => Catalog,
+        // Read the authenticated, committed xattr without touching SQL.
+        // Creation and changes remain outside an open unit of work.
+        "DSPDTAARA" | "RTVDTAARA" => Inspect,
+        "CRTDTAARA" | "CHGDTAARA" => Catalog,
         "L400SRC" => {
             let fields = crate::cl::parse_fields(&args.join(" ")).ok()?;
             match fields.get("OP")?.as_str() {
@@ -174,7 +177,10 @@ mod tests {
         ] {
             assert_eq!(classify("L400JRNRCV", &[arg.into()], false), expected);
         }
-        for name in ["DLTOBJ", "CRTDTAQ", "CHGDTAARA"] {
+        for name in ["DSPDTAARA", "RTVDTAARA"] {
+            assert_eq!(classify(name, &[], false), Some(Inspect));
+        }
+        for name in ["DLTOBJ", "CRTDTAQ", "CRTDTAARA", "CHGDTAARA"] {
             assert_eq!(classify(name, &[], false), Some(Catalog));
         }
         assert_eq!(classify("WRKOUTQ", &[], false), Some(Inspect));

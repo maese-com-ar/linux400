@@ -1,3 +1,28 @@
+## 2026-12-25 UTC · Lectura de áreas durante una transacción
+
+`DSPDTAARA` y `RTVDTAARA` pueden consultar el valor confirmado de un
+área sin perder la transacción del llamador. Se conserva la comprobación
+de autoridad en cada lectura. Crear o modificar un área requiere que
+el trabajo no tenga una transacción SQL abierta. El [contrato decimal](../architecture/D05AK-decimal-data-areas.md)
+explica los efectos de una escritura independiente. Las primeras pruebas
+detectaron una expectativa incorrecta de escritura y luego el rechazo
+injustificado de la lectura.
+
+Con el SDK optimizado de Rust 1.101.0 pasaron 385 verificaciones conjuntas
+de PostgreSQL 19, catálogo, diario, DDS, CL, C, COBOL y cursores, sin
+bloqueos del ensayo. SHA-256 del informe
+`804a130820d8c92c5f416c48330fee631f50a38dc1b56ec9ab732db2c0db713d`.
+En la prueba de autoridades con UID 0, 1, 1001 y 65534 pasaron 115
+controles. Hubo 109 denegaciones esperadas y 54 aperturas de sesión con
+UID comprobado. El mismo recorrido de áreas que usa el instalador
+demostró revocación durante SQL y rollback en ese dominio local.
+SHA-256 del informe
+`406234326272840ca1b3cd00b5de2de2fd37ce74bd24e2eb5a0695752f787794`.
+
+Pasaron 48 pruebas dirigidas de Rust, formato y Clippy de usuario
+con advertencias como errores. Falta repetir el recorrido en las dos
+imágenes nuevas.
+
 ## 2026-12-25 UTC · Actualizaciones compatibles y cambios de API
 
 El control de dependencias de las 07:33 UTC cotejó cada versión del
