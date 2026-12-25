@@ -7,6 +7,7 @@ description = "OS/400-style Green Screen TUI for Linux/400"
 [dependencies]
 clc = { path = "../cl_compiler/clc" }
 l400-source-tools = { path = "../source_tools" }
+l400-dspf-tui = { path = "../dspf_tui" }
 # Use the Crossterm backend's native underline support. The umbrella
 # underline-color flag also resolves backends this application never uses.
 ratatui = { version = "0.30.2", default-features = false, features = ["all-widgets", "crossterm", "layout-cache", "macros"] }
@@ -21,4 +22,5 @@ sha-crypt = "0.6.0"
 zeroize = { version = "1.9.2", default-features = false }
 
 [dev-dependencies]
+l400-dspf = { path = "../dspf_compiler" }
 tempfile = "3.27.0"

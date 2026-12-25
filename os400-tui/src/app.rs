@@ -175,7 +175,7 @@ impl App {
                     .call_runtime_display(&arguments, &mut |image, help| {
                         crate::runtime_display::drive(
                             terminal,
-                            &mut self.reader,
+                            || self.reader.read(),
                             image,
                             help,
                             false,
@@ -188,7 +188,7 @@ impl App {
                 let size = terminal.size()?;
                 let wide = size.width >= 132 && size.height >= 27;
                 let mut dialog =
-                    crate::runtime_display::OrderDialog::new(terminal, &mut self.reader);
+                    crate::runtime_display::OrderDialog::new(terminal, || self.reader.read());
                 let result = self.session.order_action(action, wide, &mut dialog);
                 self.current_screen.finish_order_action(result);
             }

@@ -104,6 +104,7 @@ class ReleaseGateContracts(unittest.TestCase):
                 "sql_session/Cargo.toml": b"fixture SQL session manifest\n",
                 "sql_session/Cargo.lock": b"fixture SQL session pins\n",
                 "sql_session/src/lib.rs": b"pub trait Driver {}\n",
+                "dspf_tui/Cargo.toml": b'[package]\nname="l400-dspf-tui"\n',
             }
             for name, data in snapshot.items():
                 path = root / name
@@ -122,9 +123,12 @@ class ReleaseGateContracts(unittest.TestCase):
                 self.assertEqual(inputs["sql_session/src/lib.rs"], PKG.digest(snapshot["sql_session/src/lib.rs"]))
                 self.assertIn("sql_session/Cargo.lock", inputs)
                 self.assertEqual(inputs["examples/order_entry/entry.dds"], PKG.digest(snapshot["examples/order_entry/entry.dds"]))
-                (root / "sql_session/src/lib.rs").write_text("changed SQL driver\n")
-                with self.assertRaisesRegex(ValueError, "Build input differs"):
-                    REL.source_inputs(root)
+                self.assertEqual(inputs["dspf_tui/Cargo.toml"], PKG.digest(snapshot["dspf_tui/Cargo.toml"]))
+                for name in ("sql_session/src/lib.rs", "dspf_tui/Cargo.toml"):
+                    (root / name).write_text("changed input\n")
+                    with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Build input differs"):
+                        REL.source_inputs(root)
+                    (root / name).write_bytes(snapshot[name])
 
     def receipt_fixture(self, directory):
         manifest = {"source_commit": "a" * 40, "rustc": {"host": "x86_64-unknown-linux-musl", "sha256": "b" * 64},

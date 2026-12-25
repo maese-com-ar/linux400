@@ -1,3 +1,32 @@
+## 2026-12-25 UTC · Formularios de programa y pedidos
+
+En la construcción full de `9c23fb2ae737` se reprodujo el fallo
+de compilación de `Event::Paste` en la prueba independiente del
+navegador de fuentes. Se habían completado 3.200 pruebas de Rust
+y se habían omitido 62. SHA-256 del registro
+`c2629a08199d173327139a32c2658a1566c03f34b6dc519c1f4228c55d01e337`.
+La compilación se corrigió en `afdc0bdf7339`. El medio de ese intento
+queda fuera de la aceptación.
+
+Se reprodujo la pérdida del final de un mensaje de ayuda en 80×24.
+La primera prueba con el formulario real de CF17 también reveló que
+la consola coloreaba una celda equivocada. SHA-256 de ambos fallos
+`bb2482b815ffceb47cd25856851f7d2bcec42cd9e4c753d903a75686f73de763`
+y `930935a314cf22523344aad2aa83f24dd1fdbdab07b89d1ff31f60c63df4070f`.
+Se usa el adaptador DSPF para convertir posiciones desde uno, aplicar
+los atributos y filtrar teclas. Una repetición de Enter o de función
+ya no puede confirmar el formulario siguiente. Un segundo intento de
+presentar sin leer invalida la entrada pendiente. Se probó el cursor de
+la última celda en ambos formatos y el centrado en una terminal mayor.
+
+La ayuda y la validación admiten páginas locales. Se llegó al error
+256, se verificaron caracteres anchos y combinados y se comprobó que
+al volver no se envían datos al programa. Pasaron 439 pruebas de la
+TUI, formato, Clippy estricto y cinco recorridos sobre PTY. SHA-256 del
+inventario `78e85a6d931ceb63640ba6260be537b096b7f26cfe8aa6555e765b305e530b97`.
+Pasaron 770 pruebas en Python 3.14.8 y también en 3.15.3. La consola
+instalada debe volver a validarse en cada perfil.
+
 ## 2026-12-25 UTC · Consulta de dependencias
 
 En tres auditorías sucesivas venció una fuente distinta. La consulta

@@ -141,7 +141,7 @@ def source_inputs(source):
     workspace = tomllib.loads((source / "Cargo.toml").read_text())["workspace"]
     # libl400 embeds this exact layout to bind protected order review fields.
     manifests = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml",
-                 "examples/order_entry/entry.dds",
+                 "examples/order_entry/entry.dds", "dspf_tui/Cargo.toml",
                  *(m + "/Cargo.toml" for m in workspace["members"])}
     selected = [n for n in files if n in manifests or any(
         n in {root + "Cargo.toml", root + "Cargo.lock", root + "build.rs"}

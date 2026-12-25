@@ -1,3 +1,22 @@
+## 2026-12-25 UTC · Adaptador DSPF de la consola
+
+Los informes de las 11:13 y 11:17 UTC registran el modelo en las pruebas
+de la TUI y la reutilización de su adaptador en la aplicación. SHA-256
+`bd7a463e9c8607919bd2841a019c5d7d068afc510fc438e1d5bd0ac71bb522f7` y
+`a546c5db2f5c2cd77da68a54dfd129ff26dccc31dfe77c320a6b7242239fb5ec`.
+Los 13 locks mantienen las 231 versiones de registro comprobadas.
+Crossterm 0.29.0, Ratatui 0.30.2 y ratatui-core 0.1.2 ya están
+en las versiones estables comprobadas. Persisten las mismas 29
+versiones limitadas por los consumidores en 81 resoluciones.
+
+Se incorporó `l400-dspf-tui` al lock principal como dependencia local.
+El componente conserva su espacio de trabajo y su lock para las pruebas
+independientes. El constructor de RPG registra su manifiesto entre las
+entradas de Cargo. El lock principal tiene 248 paquetes. En los metadatos
+de Cargo hay 17 paquetes locales y 16 sin declaración de licencia o
+archivo de licencia, incluido el adaptador. Pendiente de decisión del
+titular para G13.
+
 ## 2026-12-25 UTC · Consultas de versiones con demoras de red
 
 Se conservaron los tres informes incompletos por tiempos de espera en

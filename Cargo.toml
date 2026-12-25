@@ -9,6 +9,7 @@ exclude = [
     "format_file",
     "format_bindings",
     "dspf_compiler",
+    "dspf_tui",
     "prtf_compiler",
 ]
 

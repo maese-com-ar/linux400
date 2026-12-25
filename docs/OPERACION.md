@@ -32,6 +32,14 @@ entorno de recuperación, descripto en la [guía de respaldo](BACKUP_RESTORE.md)
    F12 vuelve a la pantalla anterior. Usá F1 para consultar ayuda y F4 en la
    línea de comandos para completar los parámetros de una operación.
 
+### Leer la ayuda y los errores de formularios
+
+En los formularios DSPF, si el cuadro de ayuda o validación indica
+varias páginas, recorré el texto con `PgUp` y `PgDn`. La cabecera
+indica la página y el total. Con `Enter` volvés al formulario sin
+modificarlo. Mientras el cuadro está abierto, esa tecla no confirma el
+pedido. `Esc` cancela la operación.
+
 ### Dar de alta un operador
 
 Desde la consola local con `QSECOFR`, abrí `WRKUSRPRF`. La lista incluye el

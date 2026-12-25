@@ -999,6 +999,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "l400-dspf-tui"
+version = "0.1.0"
+dependencies = [
+ "crossterm",
+ "l400-dspf",
+ "ratatui-core",
+]
+
+[[package]]
 name = "l400-ebpf"
 version = "0.2.0"
 dependencies = [
@@ -1297,6 +1306,8 @@ dependencies = [
  "clc",
  "crossterm",
  "l400",
+ "l400-dspf",
+ "l400-dspf-tui",
  "l400-ebpf-common",
  "l400-source-tools",
  "libc",
