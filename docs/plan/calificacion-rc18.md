@@ -43,21 +43,71 @@ Cada fila requiere cotejar también las condiciones de rechazo de la
 
 ## Recuperación de referencia
 
-Degraded recuperó 10 GiB y verificó 163.840 registros del diario.
-RPO de 201,140 s y RTO de 617,125 s, dentro de 900 y 3.600 s. Se repitió
-la verificación offline del resumen con SHA-256
-`f4d87bd8364c3a53ff60c85f9d75710286b7948af5d694ab138dc80aaf6dfee6`.
+Los dos perfiles recuperaron 10 GiB en un disco vacío, arrancaron desde
+otra VM con firmware UEFI limpio y compararon los 163.840 registros con
+el diario. Ambos rechazaron la clave incorrecta y el comprobante alterado.
+La huella de los datos antes y después coincidió en las cuatro lecturas
+(`7fe432d50d69d69f252f56f775cddba3e5aa3613540cf9939a4c5544dddb6983`).
 
-El intento Full `dr-full-rc18-1798229048` se interrumpió tras releer los
-10 GiB y contar el diario. Faltan el evento final de verificación y el
-resumen. Se conserva como incidente y se inició otro ensayo independiente
-con relojes nuevos.
+| Perfil | Controles | RPO (máx. 900 s) | RTO (máx. 3.600 s) |
+| --- | ---: | ---: | ---: |
+| Full | 25 | 425,567 s | 1.032,786 s |
+| Degraded | 23 | 201,140 s | 617,125 s |
+
+Se verificaron los dos resúmenes offline y se recalcularon los tiempos
+desde el último commit, la pérdida y la verificación final. El primer
+intento Full `dr-full-rc18-1798229048` se interrumpió tras contar el diario.
+El resultado de la tabla corresponde exclusivamente a la repetición
+completa con instalación, discos y relojes nuevos.
+
+## Actualización y retorno
+
+Se [actualizó](../architecture/D13G-upgrade.md) cada perfil desde
+`0073ca52aa5a`. Tres máquinas independientes registraron los niveles
+103/7, 116/8 con estado `CONFIRMED` y 103/7 tras restaurar el nivel
+anterior. La huella de ORDAPP coincidió en las tres etapas de cada perfil.
+Pasaron 37 comprobaciones en Full y 35 en Degraded, con revisión offline.
+
+| Ensayo | SHA-256 de `summary.json` |
+| --- | --- |
+| N06 Full | `30690c288c072d0a08b36964b6c6a81a819107d8ec5b11ffe081377b8104c3db` |
+| N06 Degraded | `f4d87bd8364c3a53ff60c85f9d75710286b7948af5d694ab138dc80aaf6dfee6` |
+| A10 Full | `6d8b4affe9d80de3245d3216faebac89dbb4b2c551df9755763d449d70e98837` |
+| A10 Degraded | `56b63a2b98caf46dfd2c4112c4f35623d3df67735c9733e387e938ec8d43d5de` |
+
+La primera revisión conjunta con estos cuatro expedientes produjo el
+informe `882c618feaf0fba56451e4491ed102ce819ed379c47bf64de8cfebe7336d8c79`.
+El código 1 corresponde a los pendientes de carga, licencias, dependencias
+y jornada de usuarios.
+
+## Capacidad y latencia iniciales
+
+Cada perfil sostuvo la carga de referencia durante 600 segundos tras
+preparar un millón de registros y mil salidas en SSD. Se comprobaron 20
+sesiones simultáneas, 10 trabajos batch y 39 transacciones por perfil,
+30 confirmadas y nueve revertidas. Para las terminales se muestra el mayor
+p95 local entre 80×24 y 132×27. Las sesiones SSH se miden por separado.
+
+| Perfil | Eco | Navegación | Consulta por clave | Listado |
+| --- | ---: | ---: | ---: | ---: |
+| Full | 2,60 ms | 2,79 ms | 82,03 ms | 49,75 ms |
+| Degraded | 2,53 ms | 2,28 ms | 72,28 ms | 24,53 ms |
+| Límite p95 | 100 ms | 100 ms | 1.000 ms | 1.000 ms |
+
+Las dos ejecuciones y sus verificaciones offline pasaron. SHA-256 de
+`RESULT.json` en Full y Degraded, respectivamente:
+
+- `d4e2b2a8c442f4185cf3d3bae941dd0ece712db67adb5de293f108ce0a06ed88`
+- `19ad9b6f1995576e7c7d013569c9085cfbc52ab7e855f5b5c92a0050c59e79de`
+
+La revisión conjunta de ambas series abreviadas
+(`4e1d29f9c6ea9eeb5d6a0b0a92dc30cf7d13e907389a961bdd716de1a31cce90`)
+confirmó N03 y N04 para estas mediciones. N05 exige otra ejecución por
+perfil. La evaluación de 24 horas vuelve a medir N03 y N04 con su propia
+serie completa.
 
 ## Condiciones de cierre
 
-- Comprobar en ambos perfiles la [actualización y reversión](../architecture/D13G-upgrade.md)
-  desde `0073ca52aa5a`. Cotejar los niveles 103/7, 116/8 y 103/7 y la
-  identidad de la aplicación en las tres etapas.
 - Para [N03–N05](../architecture/installed-capacity.md) conservar por separado
   el diagnóstico de 600 segundos y la carga de 86.400 segundos por perfil.
   Exigir verificación offline, latencias dentro de presupuesto y revisión

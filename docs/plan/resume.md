@@ -1,9 +1,11 @@
 ## 2026-12-25 UTC · Recuperación y aceptación de RC18
 
 La [revisión de RC18](calificacion-rc18.md) usa los medios de
-`0be8d35fa85e` y las herramientas de `d0ca2c74b665`. Se verificó N06
-Degraded. Full requiere un ensayo completo tras la interrupción de la
-comparación. Conservar los originales, usar las mismas huellas de QEMU
+`0be8d35fa85e` y las herramientas de `d0ca2c74b665`. Se verificaron
+N06 y A10 en ambos perfiles, incluida la repetición completa de Full
+tras la interrupción de la comparación. El revisor cotejó las cuatro
+evidencias. Las mediciones de 600 segundos pasaron N03 y N04 en ambos
+perfiles. Para las 24 horas conservar los originales, usar las mismas huellas de QEMU
 y OVMF y ejecutar una VM de referencia a la vez. Volver a verificar
 cada ensayo con `--verify-only` antes de reunir los resultados de
 recuperación, actualización y carga en el revisor conjunto.

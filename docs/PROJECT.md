@@ -1,3 +1,11 @@
+## 2026-12-25 · Recuperación de referencia de RC18
+
+Full y Degraded recuperaron 10 GiB después de perder el medio y verificaron
+los registros y el diario. También superaron la actualización y la vuelta
+al nivel previo. La [calificación de RC18](plan/calificacion-rc18.md)
+incluye los tiempos, la evidencia de ambos perfiles y los criterios de
+aceptación todavía pendientes.
+
 ## 2026-12-25 · Actualización y recuperación de los dos perfiles
 
 Las imágenes de laboratorio de `0885105e38a4` superaron la instalación

@@ -15,8 +15,8 @@ resultados de `0be8d35fa85e` de los ensayos de cortes anteriores.
 | --- | --- | --- |
 | G00–G03 | [Requisitos](../requirements.md), [trabajo](../work_packages.md), matriz R01–R15 y N01–N08, arquitectura D01–D10 y registros técnicos del repositorio. | Ratificar requisitos, presupuestos y decisiones con producto, seguridad, operación y QA. |
 | G04–G08 | Pruebas de servicio y de terminal, usuarios locales, CL, C, COBOL, RPG, ORDAPP, cola, spool y revocación. | Revisar por perfil el alcance de los lenguajes, edición y depuración, autorizaciones, errores y recuperación de trabajos. |
-| G09–G10 | RC18 superó UEFI, dos IPL, SSH, restauración funcional y PTF en ambos perfiles. N06 pasó en Degraded. | Verificar N06 Full y la actualización desde `0073ca52aa5a` con retorno en ambos perfiles. Conservar aparte la [serie anterior](../calificacion-0885105e.md). |
-| G11 | Se conserva la [variabilidad de latencia de las series anteriores](../integracion-20261225.md), incluido el fallo de N04 en 17 horas de `0073ca52aa5a`. | Completar N03–N06 en un mismo par de medios actualizado y revisar los incidentes. |
+| G09–G10 | RC18 superó UEFI, dos IPL, SSH, restauración funcional, PTF y actualización desde `0073ca52aa5a` con retorno en ambos perfiles. | Revisión de responsables. Conservar aparte la [serie anterior](../calificacion-0885105e.md). |
+| G11 | N06 y las series de 600 segundos de N03 y N04 pasaron en ambos perfiles de RC18. Se conserva la [variabilidad de las series anteriores](../integracion-20261225.md). | Comprobar N03–N05 durante 24 horas por perfil y revisar los incidentes. |
 | G12 | Planilla identificada por commit y dos huellas de ISO, con 32 observaciones vacías. | Jornadas con usuarios independientes y experimentados, registros originales y aceptación expresa. |
 | G13 | Dos inventarios coincidentes en los 248 paquetes de Cargo y verificador offline. | Resolver las 16 declaraciones de licencia comunes y revisar las 29 restricciones transitivas. Obtener aprobaciones, firma y autorización de publicación. Verificar la entrega con un operador independiente. |
 
