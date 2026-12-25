@@ -1,5 +1,7 @@
-//! One cold sled DTAQ, with its allocator. No live/root/database checkpoint,
-//! identity remapping, replay, foreign engine import or authenticity claim.
+//! One quiescent sled DTAQ with its allocator. Offline callers take the root
+//! lease. The service holds that lease and fences the catalog during selection.
+//! Neither path replays entries or attempts to snapshot other databases.
+pub(crate) mod online;
 use crate::component_backup::{CatalogEntry, ProfileBindings, observed_identity};
 use crate::postgres::backup::Identity;
 use serde::{Deserialize, Serialize};
@@ -635,9 +637,18 @@ fn lock_validated_stage(dir: &File) -> io::Result<File> {
 }
 
 pub fn capture(root: &Path, queue: &str, output: &Path) -> io::Result<Summary> {
+    let _lease = crate::service::lock_catalog_root(root)?;
+    capture_locked(root, queue, output, |_, _| Ok(()))
+}
+
+fn capture_locked(
+    root: &Path,
+    queue: &str,
+    output: &Path,
+    before_publish: impl FnOnce(&File, &Manifest) -> io::Result<()>,
+) -> io::Result<Summary> {
     let (library, name) = qualified(queue)?;
     let root_dir = private_dir(root)?;
-    let _lease = crate::service::lock_catalog_root(root)?;
     crate::service::require_component_catalog_ready(root)?;
     let lib = child(&root_dir, library, true)?;
     let source = child(&lib, name, true)?;
@@ -723,6 +734,16 @@ pub fn capture(root: &Path, queue: &str, output: &Path) -> io::Result<Summary> {
     let size = staged.as_file().metadata()?.len();
     staged.as_file_mut().seek(SeekFrom::Start(0))?;
     let sha256 = stream_hash(staged.as_file_mut(), io::sink(), size)?;
+    before_publish(&root_dir, &manifest)?;
+    same_root(&root_dir, root)?;
+    same_root(&lib, &root.join(library))?;
+    same_root(&source, &root.join(queue))?;
+    same_root(
+        &parent,
+        output
+            .parent()
+            .ok_or_else(|| invalid("Missing backup directory"))?,
+    )?;
     publish(
         &parent,
         staged.path(),
@@ -745,6 +766,14 @@ struct Loaded {
     parent: File,
 }
 fn load(input: &Path, expected: &str) -> io::Result<Loaded> {
+    load_with(input, expected, |_| Ok(()))
+}
+
+fn load_with(
+    input: &Path,
+    expected: &str,
+    validate_identity: impl FnOnce(&mut Manifest) -> io::Result<()>,
+) -> io::Result<Loaded> {
     if !digest_valid(expected) {
         return Err(invalid(
             "Explicit lowercase SHA256 of reviewed component required",
@@ -784,10 +813,13 @@ fn load(input: &Path, expected: &str) -> io::Result<Loaded> {
     }
     let mut bytes = vec![0; length as usize];
     file.read_exact(&mut bytes)?;
-    let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
+    let mut manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
     if serde_json::to_vec(&manifest).map_err(invalid)? != bytes {
         return Err(invalid("Canonical DTAQ manifest required"));
     }
+    // Only the interactive interface can authorize an explicit, checked
+    // identity transition. The original bytes and trusted digest are unchanged.
+    validate_identity(&mut manifest)?;
     validate(&manifest)?;
     let payload = 16 + length;
     let total = manifest.files.iter().map(|f| f.bytes).sum::<u64>();
@@ -854,7 +886,10 @@ fn materialize(loaded: &mut Loaded, stage: &Path) -> io::Result<()> {
     Ok(())
 }
 pub fn verify(input: &Path, expected: &str) -> io::Result<Summary> {
-    let mut loaded = load(input, expected)?;
+    verify_loaded(load(input, expected)?)
+}
+
+fn verify_loaded(mut loaded: Loaded) -> io::Result<Summary> {
     let stage = crate::component_backup::private_stage()
         .prefix(".dtaq-verify-")
         .tempdir_in(fd_path(&loaded.parent))?;
@@ -943,12 +978,28 @@ fn restore_inner(
     restore_library: bool,
     before_library_publish: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<Summary> {
-    let mut loaded = load(input, expected)?;
+    let loaded = load(input, expected)?;
+    let _lease = crate::service::lock_catalog_root(root)?;
+    restore_locked(
+        root,
+        loaded,
+        restore_library,
+        before_library_publish,
+        |_, _| Ok(()),
+    )
+}
+
+fn restore_locked(
+    root: &Path,
+    mut loaded: Loaded,
+    restore_library: bool,
+    before_library_publish: impl FnOnce(&Path) -> io::Result<()>,
+    before_queue_publish: impl FnOnce(&File, &Manifest) -> io::Result<()>,
+) -> io::Result<Summary> {
     let (library, name) = qualified(&loaded.manifest.queue)?;
     let library = library.to_owned();
     let name = name.to_owned();
     let root_dir = private_dir(root)?;
-    let _lease = crate::service::lock_catalog_root(root)?;
     crate::service::require_component_catalog_ready(root)?;
     let mut new_library = None;
     let lib = match child(&root_dir, &library, true) {
@@ -1051,6 +1102,10 @@ fn restore_inner(
         crate::service::require_component_catalog_ready(root)?;
         no_identity_alias(&root_dir, &loaded.manifest)?;
         same_root(&root_dir, root)?;
+    } else {
+        before_queue_publish(&root_dir, &loaded.manifest)?;
+        same_root(&root_dir, root)?;
+        same_root(&lib, &root.join(&library))?;
     }
     publish(&lib, stage.path(), std::ffi::OsStr::new(&name))?;
     let _published = stage.keep();
@@ -1369,6 +1424,102 @@ mod tests {
         );
         assert_eq!(verify(&package, &captured.sha256).unwrap(), captured);
     }
+
+    fn exclusive_catalog_guard(
+        gate: &std::sync::RwLock<()>,
+    ) -> std::sync::RwLockWriteGuard<'_, ()> {
+        let guard = gate.try_write().expect("uncontended catalog");
+        assert!(gate.try_read().is_err());
+        guard
+    }
+
+    #[test]
+    fn service_save_requires_quiescence_and_rechecks_before_publishing() {
+        let (base, root, queue) = fixture(false);
+        let path = root.join("QGPL/QUEUE");
+        for dir in [base.path(), &root.join("QGPL"), &path] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let file = base.path().join("queue.savf");
+        let _lease = crate::service::lock_catalog_root(&root).unwrap();
+        let gate = std::sync::RwLock::new(());
+        let guard = exclusive_catalog_guard(&gate);
+        queue.snddtaq(b"one\0two").unwrap();
+        assert!(online::capture(&root, "QGPL/QUEUE", &file, &guard, || Ok(())).is_err());
+        assert!(!file.exists());
+        drop(queue);
+        // A service request must not recursively acquire or bypass the
+        // offline lease. A denied final check must leave no new save.
+        assert!(capture(&root, "QGPL/QUEUE", &file).is_err());
+        let refused = online::capture(&root, "QGPL/QUEUE", &file, &guard, || {
+            Err(invalid("cancelled"))
+        });
+        assert_eq!(refused.unwrap_err().to_string(), "cancelled");
+        assert!(!file.exists());
+        let saved = online::capture(&root, "QGPL/QUEUE", &file, &guard, || Ok(())).unwrap();
+        assert!(online::is_queue(&file).unwrap());
+        let read = || {
+            online::Selected::open(&file, &saved.sha256, &guard, false, |_, _, _| Ok(())).unwrap()
+        };
+        assert_eq!(read().verify().unwrap(), saved);
+        assert!(read().restore(&root, || Ok(())).is_err());
+        fs::rename(&path, root.join("QGPL/OTHER")).unwrap();
+        assert!(read().restore(&root, || Ok(())).is_err());
+        assert!(!path.exists());
+        fs::rename(root.join("QGPL/OTHER"), base.path().join("previous")).unwrap();
+        assert!(
+            read()
+                .restore(&root, || Err(invalid("authority changed")))
+                .is_err()
+        );
+        assert!(!path.exists());
+        assert_eq!(read().restore(&root, || Ok(())).unwrap(), saved);
+        let reopened = DataQueue::open(&path).unwrap();
+        assert_eq!(reopened.read_all().unwrap()[0].1, b"one\0two");
+    }
+
+    #[test]
+    fn interactive_queue_revalidation_is_explicit_and_cannot_change_identity_maps() {
+        let (base, root, queue) = fixture(true);
+        for dir in [base.path(), &root.join("QGPL"), &root.join("QGPL/QUEUE")] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        queue.send_keyed(b"AA", b"saved").unwrap();
+        drop(queue);
+        let file = base.path().join("keyed.savf");
+        capture(&root, "QGPL/QUEUE", &file).unwrap();
+        let gate = std::sync::RwLock::new(());
+        let guard = exclusive_catalog_guard(&gate);
+        for field in ["boot", "namespace", "uid_map", "gid_map", "linked", "owner"] {
+            let edited = base.path().join(format!("altered-{field}"));
+            let pin = changed(&file, &edited, |m| match field {
+                "linked" => {
+                    m.catalog[1].attributes.insert(
+                        crate::auth::L400_AUTH_LIST_ATTR.into(),
+                        b"QGPL/LIST".to_vec(),
+                    );
+                }
+                "owner" => {
+                    m.catalog[1].mode = 0o777;
+                }
+                _ => {
+                    let mut raw = serde_json::to_value(&m.identity).unwrap();
+                    raw[field] = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n".into();
+                    m.identity = serde_json::from_value(raw).unwrap();
+                }
+            });
+            let open = |revalidate| {
+                online::Selected::open(&edited, &pin, &guard, revalidate, |_, _, _| Ok(()))
+            };
+            assert!(open(false).is_err(), "{field}");
+            assert_eq!(
+                open(true).and_then(|q| q.verify()).is_ok(),
+                field == "boot",
+                "{field}"
+            );
+        }
+    }
+
     #[test]
     fn physical_fifo_and_keyed_round_trip_preserves_binary_sequence_and_allocator_without_replay() {
         for keyed in [false, true] {

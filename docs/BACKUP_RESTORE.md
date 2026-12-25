@@ -34,6 +34,33 @@ La pérdida del medio requiere la copia independiente de sistema descrita abajo.
 La prueba `scripts/test/installed_save_probe.py` incluye una copia truncada,
 un trabajo SQL concurrente, denegaciones y la recuperación tras el reinicio.
 
+### Colas de datos con el servicio activo
+
+Para guardar una cola FIFO o con clave, detener primero los productores
+y consumidores de esa cola. Dejar terminar las esperas o cancelarlas.
+Se aplican las mismas condiciones de sesión, biblioteca privada y autoridad
+que para el área de datos. Ninguna operación de la copia consume mensajes.
+
+```text
+SAVOBJ OBJ(PEDIDOS/ENTRADA) OBJTYPE(*DTAQ) SAVF(COLA1)
+DSPSAVF SAVF(COLA1) SHA256(huella)
+RSTOBJ OBJ(PEDIDOS/ENTRADA) OBJTYPE(*DTAQ) SAVF(COLA1) SHA256(huella) CONFIRM(*YES)
+```
+
+Conservar la huella por separado. Comparar identidad, modalidad, cantidad
+de entradas, bytes y autoridades. Ejecutar RSTOBJ sólo si falta la cola
+en la biblioteca original. Revisar con DSPDTAQ y DSPOBJAUT antes de reanudar
+el tráfico. RCVDTAQ extrae mensajes y requiere autoridad de cambio.
+
+El servicio mantiene el catálogo exclusivo y comprueba que sled esté sano
+y desocupado. La copia privada conserva los límites de capacidad, los datos
+binarios, el orden entre claves iguales y el contador de secuencia. Admite
+hasta 4.096 entradas, 8 MiB de carga útil, 128 archivos, 64 MiB de datos
+físicos y 1 MiB de manifiesto. Se exige el mismo formato de sled y plataforma.
+No se admiten listas de autorización vinculadas. Si la cola sigue ocupada
+o se detecta una inconsistencia, revisar los trabajos y el estado del
+almacenamiento antes de reintentar. Nunca reemplazar una cola existente.
+
 ### Archivos y bibliotecas de datos
 
 En el servicio PostgreSQL, SAVOBJ admite un PF con sus miembros. Para
@@ -98,7 +125,8 @@ RSTOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1) SHA256(huella) IDENTITY(*MA
    1000 y 59999. Los números anteriores deben estar libres. Se comprueba
    la identidad de la cuenta de destino, su acceso instalado y la igualdad
    de grupos adicionales, espacio de usuarios y mapas de identificadores.
-2. Se pueden trasladar permisos privados *USE o *CHANGE del área, un PF o
+2. Se pueden trasladar permisos privados *USE o *CHANGE de un área,
+   una cola, un PF o
    los PF y LF de una biblioteca de datos. Para `RSTLIB` usar los mismos
    dos parámetros. No se reasignan propietarios, permisos de la biblioteca,
    grupos, *ALL, *EXCLUDE, *PUBLIC ni autorizaciones por lista. Tampoco se

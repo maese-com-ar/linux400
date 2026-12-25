@@ -1,6 +1,9 @@
 # Linux/400 command matrix
 
-## Servicio instalado · catálogo 114
+## Servicio instalado · catálogo 115
+
+El catálogo 115 admite [colas FIFO y con clave](BACKUP_RESTORE.md#colas-de-datos-con-el-servicio-activo)
+en `SAVOBJ`, `DSPSAVF` y `RSTOBJ`. La cola debe estar desocupada.
 
 El catálogo 114 incluye [autoridades especiales](OPERACION.md#autoridades-especiales)
 para la sesión interactiva. F11 en WRKUSRPRF permite revisar y sustituir la
@@ -16,7 +19,7 @@ Esta tabla distingue las rutas autenticadas de las entradas históricas de
 | --- | --- | --- |
 | `CRTAUTL`, `DSPAUTL`, `DLTAUTL` | L2. [Lista privada en QSYS o PostgreSQL](architecture/D03B-authorization-lists.md), `DOMAIN(*DATABASE)` para PF y LF, revisión confirmada para el borrado sin destinos. | `installed_catalog_probe.py` |
 | `ADDAUTLE`, `CHGAUTLE`, `RMVAUTLE` | L2. Miembros por perfil y UID. `GRTOBJAUT` y `RVKOBJAUT` con AUTL enlazan y separan objetos. | `installed_catalog_probe.py`, `installed_authority_probe.py` |
-| `SAVOBJ`, `DSPSAVF`, `RSTOBJ` | L2. Un área permanente o PF en un archivo privado. Administrador interactivo con autoridad y SQL inactivo. *SAVSYS permite verificar sólo con identidad original. SHA-256 y restauración confirmada sin reemplazo. [Procedimiento](BACKUP_RESTORE.md#área-de-datos-con-el-servicio-activo). | `installed_save_probe.py`, `installed_file_save_probe.py`, `installed_uid_probe.py` |
+| `SAVOBJ`, `DSPSAVF`, `RSTOBJ` | L2. Un área permanente, cola desocupada o PF en un archivo privado. Administrador interactivo con autoridad y SQL inactivo. *SAVSYS permite verificar sólo con identidad original. SHA-256 y restauración confirmada sin reemplazo. [Procedimiento](BACKUP_RESTORE.md#área-de-datos-con-el-servicio-activo). | `installed_save_probe.py`, `installed_file_save_probe.py`, `installed_uid_probe.py` |
 | `SAVLIB`, `RSTLIB` | L2. Una [biblioteca PostgreSQL](BACKUP_RESTORE.md#archivos-y-bibliotecas-de-datos) formada por PF y LF con dependencias internas. Requiere el contenedor original vacío al restaurar. | `installed_file_save_probe.py` |
 | `DSPUSRPRF`, `CRTUSRPRF` | L2. Mostrar por USRPRF o crear por WRKUSRPRF F6 y F10. Se exige QSECOFR y *ALL sobre el comando, WRKUSRPRF y L400OPS. *SECADM permite consultar un operador por nombre. | `installed_services_probe.py`, `installed_profile_probe.py` |
 | `CHGUSRPRF`, `DLTUSRPRF` | L2. USRPRF, UID y CONFIRM(*YES). Cambiar STATUS(*DISABLED/*ENABLED), contraseña por F7 o SPCAUT y REVISION por F11. La baja lógica permanente exige un perfil previamente deshabilitado. Se conservan jobs, titularidad e historial. | `test_profiles.py`, `installed_profile_probe.py`, `installed_services_probe.py` |

@@ -1,3 +1,18 @@
+## 2026-12-25 UTC · Recuperación de colas en el catálogo 115
+
+Referencia actual para 0.2.0 y 190 comandos, con catálogo PostgreSQL 8.
+Se probó la migración 103 → 115 sobre definiciones con metadatos de
+autoridad. La prueba de `SAVOBJ`, `DSPSAVF` y `RSTOBJ` en Alpine recuperó
+las colas FIFO y con clave tras reiniciar. Pasaron seis comprobaciones de
+colas y nueve de reasignación de UID, incluida la lectura de estado con
+denegación de consumo para un permiso *USE. Ver [procedimiento y límites](../BACKUP_RESTORE.md#colas-de-datos-con-el-servicio-activo).
+La sesión del operador debe estar fuera de transacción. El servicio conserva
+el bloqueo exclusivo del catálogo durante la copia y la publicación.
+
+Se ejecutaron 421 pruebas de la terminal, 43 de copias, colas y trabajos,
+el contrato de metadatos RPG y 239 de instalación y recuperación. El ensayo
+del medio completo requiere una construcción del mismo commit.
+
 ## 2026-12-25 UTC · Recursos de recuperación
 
 Se detuvo un ensayo de desarrollo de N06 después de 6 GiB confirmados.

@@ -1,7 +1,7 @@
 //! Explicit transfer of a private grant when the same installed operator
 //! has a new, previously unused UID and matching private primary group.
 //! Only the in-memory projection changes. Keep the verified archive intact.
-use super::{CatalogEntry, Package, bad};
+use super::{CatalogEntry, Identity, ProfileBindings, bad};
 use crate::{auth, data::transfer::FileSet, identity, service::Session};
 use std::{
     fs::File,
@@ -131,12 +131,17 @@ impl Mapping {
             .map_err(bad)
     }
 
-    pub(super) fn area(&self, save: &mut Package) -> io::Result<()> {
-        let [library, area] = save.catalog.as_mut_slice() else {
+    pub(super) fn object(
+        &self,
+        catalog: &mut [CatalogEntry],
+        identity: &mut Identity,
+        bindings: &mut ProfileBindings,
+    ) -> io::Result<()> {
+        let [library, object] = catalog else {
             return Err(bad(ERROR));
         };
         self.library(library)?;
-        let attrs = &mut area.attributes;
+        let attrs = &mut object.attributes;
         let get = |name: &str| -> io::Result<&str> {
             std::str::from_utf8(attrs.get(name).ok_or_else(|| bad(ERROR))?).map_err(bad)
         };
@@ -181,14 +186,13 @@ impl Mapping {
         let updated = format!("{header};entries={};flat={projected}", list.join(","));
         attrs.insert(auth::L400_AUTH_ATTR.into(), projected.into_bytes());
         attrs.insert(auth::L400_AUTH_MANIFEST_ATTR.into(), updated.into_bytes());
-        let (_, account) = save
-            .profile_bindings
+        let (_, account) = bindings
             .iter_mut()
             .find(|(p, _)| *p == self.profile)
             .ok_or_else(|| bad(ERROR))?;
         check(*account == Some((self.old, self.old)))?;
         *account = Some((self.new, self.new));
-        save.identity
+        identity
             .rebind_private_pair(&self.profile, self.old, self.new)
             .map_err(bad)
     }

@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 114;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 115;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -83,6 +83,7 @@ impl CommandMetadata {
             "SAVOBJ" => &[
                 "SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(MON1)",
                 "SAVOBJ OBJ(DATA/SALES) OBJTYPE(*FILE) SAVF(TUE1)",
+                "SAVOBJ OBJ(QGPL/ORDERS) OBJTYPE(*DTAQ) SAVF(WED1)",
             ],
             "SAVLIB" => &["SAVLIB LIB(DATA) SAVF(WEEK1)"],
             "CHGSYSVAL" => &["CHGSYSVAL SYSVAL(QDATEFMT) VALUE(DMY) REVISION(0)"],
@@ -2104,7 +2105,7 @@ const SAVE_KIND: CommandParameter = CommandParameter {
     name: "OBJTYPE",
     type_: "CHAR",
     required: true,
-    values: "*DTAARA|*FILE (PostgreSQL PF)",
+    values: "*DTAARA|*DTAQ|*FILE (PostgreSQL PF)",
     default: "",
 };
 const SAVE_HASH: CommandParameter = CommandParameter {
@@ -4109,7 +4110,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "SAVOBJ",
-        text: "Save a data area or physical file and authorities to a new local save",
+        text: "Save a data area, data queue or physical file with its authorities",
         authority: "interactive service owner with *ALL",
         parameters: &[SAVE_TARGET, SAVE_KIND, SAVE_NAME],
     },
@@ -4121,7 +4122,7 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "RSTOBJ",
-        text: "Restore one absent area or physical file into its original library",
+        text: "Restore one absent area, queue or physical file into its original library",
         authority: "interactive service owner with *ALL",
         parameters: &[
             SAVE_TARGET,

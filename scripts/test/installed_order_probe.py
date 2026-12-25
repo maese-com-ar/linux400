@@ -23,7 +23,7 @@ from installed_order_display import submit_pair
 from installed_order_faults import interruptions
 from installed_daily_probe import daily
 from installed_catalog_probe import exercise_catalog
-from installed_save_probe import selective_save
+from installed_save_probe import queue_saves, selective_save
 from installed_file_save_probe import file_saves
 from installed_export_probe import export
 
@@ -245,6 +245,7 @@ def exercise():
     from installed_profile_probe import retry_enrollment
     retry_enrollment(runtime, Terminal, check)
     selective_save(runtime, Terminal, check)
+    queue_saves(runtime, Terminal, check)
     file_saves(runtime, Terminal, check)
     exercise_values(runtime, Terminal, credentials, check)
     exercise_jobs(runtime, SOCKET, check)

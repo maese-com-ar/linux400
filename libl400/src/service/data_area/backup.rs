@@ -399,7 +399,7 @@ fn decode_authorized(
         return Err(bad("Noncanonical or ambiguous component JSON"));
     }
     if let Some(mapping) = mapping {
-        mapping.area(&mut p)?;
+        mapping.object(&mut p.catalog, &mut p.identity, &mut p.profile_bindings)?;
     }
     if revalidate {
         let (live, _) = observed_identity(&p.catalog, &[])?;

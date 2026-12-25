@@ -66,6 +66,8 @@ def exercise(runtime, terminal, check):
     lf = ["OBJ(UIDLIB/BYPRICE)", "OBJTYPE(*FILE)"]
     area = ["OBJ(QGPL/UIDVALUE)", "OBJTYPE(*DTAARA)"]
     field = "DTAARA(QGPL/UIDVALUE)"
+    queue = ["OBJ(QGPL/UIDQUEUE)", "OBJTYPE(*DTAQ)"]
+    fifo = "DTAQ(QGPL/UIDQUEUE)"
     query = "SELECT k,price FROM uidlib.debits ORDER BY k"
 
     def save(admin, name, target):
@@ -82,10 +84,13 @@ def exercise(runtime, terminal, check):
         with closing(terminal()) as writer:
             writer.call("CRTPF", "FILE(UIDLIB/DEBITS)", "FIELDS(K:INT,PRICE:DEC:16:2)", "KEY(K)", "UNIQUE(*YES)")
             writer.call("STRSQL", "INSERT INTO uidlib.debits(k,price) VALUES(3,31.40)")
-        for obj in [pf, area]:
+        admin.call("CRTDTAQ", fifo)
+        admin.call("SNDDTAQ", fifo, "DATAHEX(00ff80)")
+        for obj in [pf, area, queue]:
             admin.call("GRTOBJAUT", *obj, "USER(*PUBLIC)", "AUT(*EXCLUDE)")
             admin.call("GRTOBJAUT", *obj, "USER(RSTRDEMO)", "AUT(*USE)")
         area_save = save(admin, "UIDAREA", area)
+        queue_save = save(admin, "UIDQUEUE", queue)
         one = save(admin, "UIDPF", pf)
         admin.call("GRTOBJAUT", *pf, "USER(RSTRDEMO)", "AUT(*ALL)")
         excessive = save(admin, "UIDALL", pf)
@@ -99,7 +104,7 @@ def exercise(runtime, terminal, check):
                   peer.info["uid"] == OLD and rows(peer, query) == [["3", "31.40"]]
                   and peer.call("RTVDTAARA", field)["message"] == "31.40")
         admin.call("DSPSAVF", *library, *PAIR, succeeds=False)
-        for obj in (lf, pf, area):
+        for obj in (lf, pf, area, queue):
             admin.call("DLTOBJ", *obj, CONFIRM)
 
     # The guest has no runtime or active users. Remove only the no-home
@@ -112,6 +117,7 @@ def exercise(runtime, terminal, check):
     with runtime(), closing(terminal()) as admin:
         admin.call("DSPSAVF", *library, *PAIR, succeeds=False)
         admin.call("RSTOBJ", *area, *area_save, *PAIR, CONFIRM, succeeds=False)
+        admin.call("RSTOBJ", *queue, *queue_save, *PAIR, CONFIRM, succeeds=False)
         check("a locked replacement profile cannot receive even a private read grant",
               not list(BASE.glob(".mapuid-*")))
     activate(current)
@@ -121,7 +127,7 @@ def exercise(runtime, terminal, check):
         admin.call("DSPSAVF", *library, PAIR[0], f"MAPUSER(OPERONE:{OLD}:{NEW})", succeeds=False)
         admin.call("RSTLIB", lib, *library, "IDENTITY(*REVALIDATE)", CONFIRM, succeeds=False)
         admin.call("RSTOBJ", *area, *area_save, *PAIR, succeeds=False)
-        for archived in [one, library, area_save]:
+        for archived in [one, library, area_save, queue_save]:
             admin.call("DSPSAVF", *archived, succeeds=False)
             preview = admin.call("DSPSAVF", *archived, *PAIR)
             assert preview["tables"][1]["rows"] == [[USER.upper(), str(OLD), str(NEW)]]
@@ -129,6 +135,10 @@ def exercise(runtime, terminal, check):
               not list(BASE.glob(".mapuid-*")))
         admin.call("RSTOBJ", *area, *area_save, *PAIR, CONFIRM)
         admin.call("RSTOBJ", *pf, *one, *PAIR, CONFIRM)
+        admin.call("RSTOBJ", *queue, *queue_save, *PAIR, CONFIRM)
+        peer.call("SNDDTAQ", fifo, "DATAHEX(61)", succeeds=False)
+        check("a mapped queue grant retains visibility without write authority",
+              records(peer, "DSPDTAQ", fifo)[0]["COUNT"] == "1")
         peer.call("STRSQL", "UPDATE uidlib.debits SET price=0", succeeds=False)
         check("a mapped private read grant never gains SQL write authority",
               peer.info["uid"] == NEW and peer.call("RTVDTAARA", field)["message"] == "31.40"
@@ -142,6 +152,11 @@ def exercise(runtime, terminal, check):
             peer.call("STRSQL", "UPDATE uidlib.debits SET price=31.41 WHERE k=3")
             denied.call("STRSQL", query, succeeds=False)
             denied.call("RTVDTAARA", field, succeeds=False)
+            denied.call("DSPDTAQ", fifo, succeeds=False)
+            refused = peer.call("RCVDTAQ", fifo, "RCVFMT(*HEX)", succeeds=False)
+            check("the original binary queue entry survives a private UID transfer and restart",
+                  refused["code"] == "CPF2204" and records(peer, "DSPDTAQ", fifo)[0]["COUNT"] == "1"
+                  and records(admin, "RCVDTAQ", fifo, "RCVFMT(*HEX)")[0]["DATA_HEX"] == "00ff80")
             check("the mapped library retains PF and LF dependencies, change grants and public exclusion",
                   rows(peer, "SELECT price FROM uidlib.byprice") == [["31.41"]])
         events = []
@@ -154,4 +169,4 @@ def exercise(runtime, terminal, check):
             assert sha256((BASE / (before["save"] + ".savf")).read_bytes()).hexdigest() == before["sha256"]
             events.append(before["save"])
         check("private UID transfer receipts bind the original archive, operator and resulting grant",
-              sorted(events) == ["UIDAREA", "UIDLIB", "UIDPF"])
+              sorted(events) == ["UIDAREA", "UIDLIB", "UIDPF", "UIDQUEUE"])

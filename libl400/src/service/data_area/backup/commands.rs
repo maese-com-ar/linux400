@@ -7,6 +7,7 @@ use super::{
 };
 use crate::{
     auth::{L400Authority, check_authority_for_identity},
+    dtaq::backup::{Summary as QueueSummary, online as queues},
     service::{Request, Response, ResultTable, Session, command_catalog},
 };
 use std::{
@@ -81,6 +82,7 @@ fn parse(command: &str, args: &[String]) -> io::Result<Selection> {
             }
             let kind = match fields.remove("OBJTYPE").as_deref() {
                 Some("*DTAARA") => "*DTAARA",
+                Some("*DTAQ") => "*DTAQ",
                 Some("*FILE") => "*FILE",
                 _ => return Err(bad(USAGE)),
             };
@@ -195,6 +197,23 @@ impl From<Summary> for Receipt {
     }
 }
 
+impl From<QueueSummary> for Receipt {
+    fn from(info: QueueSummary) -> Self {
+        let layout = info
+            .key_length
+            .map_or_else(|| "FIFO".into(), |size| format!("KEYED({size})"));
+        Self {
+            object: info.queue,
+            kind: "*DTAQ",
+            description: format!(
+                "{layout} {} entries, {} bytes",
+                info.entries, info.logical_bytes
+            ),
+            sha256: info.sha256,
+        }
+    }
+}
+
 fn publish<T>(
     session: &Session,
     command: &str,
@@ -219,7 +238,7 @@ fn process(
     session: &Session,
     command: &str,
     selected: &Selection,
-    _exclusive: &RwLockWriteGuard<'_, ()>,
+    exclusive: &RwLockWriteGuard<'_, ()>,
 ) -> io::Result<Receipt> {
     let root = &session.context.root;
     let rootfd = private_dir(root)?;
@@ -230,7 +249,7 @@ fn process(
         let library = root.join(lib);
         private_dir(&library)?;
         require_all(session, &library)?;
-        if selected.kind == "*DTAARA" {
+        if matches!(selected.kind, "*DTAARA" | "*DTAQ") {
             if let Some(db) = session.database.as_ref()
                 && db.contains_file(lib, name).map_err(bad)?
             {
@@ -264,6 +283,7 @@ fn process(
         let target = selected.target.as_ref().ok_or_else(|| bad(USAGE))?;
         return match selected.kind {
             "*DTAARA" => capture_locked(root, target, &path).map(Receipt::from),
+            "*DTAQ" => queues::capture(root, target, &path, exclusive, recheck).map(Receipt::from),
             "*FILE" => {
                 let (lib, name) = qualified(target)?;
                 files::capture(session, lib, Some(name), &path, recheck)
@@ -272,8 +292,33 @@ fn process(
             _ => Err(bad(USAGE)),
         };
     };
-    let bytes = super::read_verified(&path, pin, files::MAX_SIZE)?;
     let mapping = selected.mapping.as_ref();
+    if queues::is_queue(&path)? {
+        let queue = queues::Selected::open(
+            &path,
+            pin,
+            exclusive,
+            selected.revalidate,
+            |entries, identity, profiles| {
+                if let Some(mapping) = mapping {
+                    mapping.object(entries, identity, profiles)?;
+                }
+                Ok(())
+            },
+        )?;
+        if let Some(target) = &selected.target {
+            if selected.kind != "*DTAQ" || target != queue.target() {
+                return Err(bad(CHECK));
+            }
+            return publish(session, command, selected, target, pin, || {
+                queue.restore(root, recheck).map(Receipt::from)
+            });
+        }
+        let summary = queue.verify()?;
+        recheck()?;
+        return Ok(Receipt::from(summary));
+    }
+    let bytes = super::read_verified(&path, pin, files::MAX_SIZE)?;
     if bytes.starts_with(files::MAGIC) {
         let package = files::Save::decode(&bytes, selected.revalidate, mapping)?;
         let receipt = package.receipt(pin.clone());
@@ -363,6 +408,10 @@ mod tests {
     #[test]
     fn exact_local_selection_never_accepts_paths_or_other_targets() {
         let good = "SAVF(MON1) OBJ(A/B) OBJTYPE(*DTAARA)";
+        let queue = good.replace("*DTAARA", "*DTAQ");
+        assert_eq!(parse("SAVOBJ", &fields(&queue)).unwrap().kind, "*DTAQ");
+        let restore = format!("{queue} SHA256({}) CONFIRM(*YES)", "a".repeat(64));
+        assert_eq!(parse("RSTOBJ", &fields(&restore)).unwrap().kind, "*DTAQ");
         assert_eq!(
             parse("SAVOBJ", &fields(good)).unwrap().target.as_deref(),
             Some("A/B")

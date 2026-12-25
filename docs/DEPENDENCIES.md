@@ -1,3 +1,12 @@
+## 2026-12-25 UTC · Catálogo 115 y colas
+
+La revisión de las 00:12 UTC verificó Rust 1.101.0, 30 crates directos,
+13 resoluciones sin nuevas versiones compatibles ni restringidas y los cinco
+controles de Alpine. La recuperación selectiva usa el formato existente
+de [sled 0.34.7](https://crates.io/crates/sled/0.34.7). No se añadió un
+segundo motor ni se cambió la representación de los mensajes. Se comprobó
+la copia entre procesos de la misma plataforma con el servicio activo.
+
 ## 2026-12-25 UTC · Dependencias de la terminal
 
 La declaración de [Ratatui 0.30.2](https://crates.io/crates/ratatui/0.30.2)
