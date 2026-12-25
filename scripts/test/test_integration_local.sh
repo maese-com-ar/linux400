@@ -31,7 +31,7 @@ run_check() {
 run_check ptf_signature --validator "$bins/l400-ptf-create"
 run_check ptf_service --validator "$bins/l400-ptf-create"
 run_check savsys_transfer
-for check in source_command_policy named_user_jobs batch_history_pages batch_quota_isolation; do
+for check in source_command_policy named_user_jobs batch_history_pages batch_quota_isolation rcvjob_positive_local; do
     run_check "$check" --bin-dir "$bins" --evidence "$out/$check.json"
 done
 run_check profile_resource_budget --bin-dir "$bins" --active-catalog-contention \

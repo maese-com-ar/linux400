@@ -1780,9 +1780,20 @@ impl Manager {
                     if !file.metadata()?.is_file() {
                         return Err(invalid("Invalid job log"));
                     }
-                    file.take(256 * 1024 + 1).read_to_end(&mut bytes)?;
-                    if bytes.len() > 256 * 1024 {
+                    file.take(output::MAX_MESSAGE as u64 + 1)
+                        .read_to_end(&mut bytes)?;
+                    if bytes.len() > output::MAX_MESSAGE {
                         return Err(invalid("Job log exceeds response limit"));
+                    }
+                    if let Some(
+                        result @ (JobResult::Interrupted
+                        | JobResult::InterruptedAcknowledged
+                        | JobResult::Signal(_)),
+                    ) = job.result.as_ref()
+                        && let Some(binding) = store.session_binding(number)?
+                        && let Some(native) = output::read(&self.root, number, &binding.session)?
+                    {
+                        output::include_stopped(&mut bytes, result, &native);
                     }
                 }
                 Err(error)

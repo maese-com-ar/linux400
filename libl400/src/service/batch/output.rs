@@ -13,6 +13,38 @@ use std::{
 };
 
 const MAX_VIEW: u64 = 128 * 1024;
+pub(super) const MAX_MESSAGE: usize = 256 * 1024;
+
+/// Cancellation can return a final service diagnostic before CALL reads the
+/// child's output. Keep the diagnostic and the original bounded native prefix.
+/// Never add program bytes to structured command history or settlement data.
+pub(super) fn include_stopped(message: &mut Vec<u8>, result: &JobResult, native: &str) {
+    if native.is_empty() || message.ends_with(native.as_bytes()) {
+        return;
+    }
+    // CALL and the live output reader label the same truncated prefix differently.
+    if let Some(prefix) = native.strip_suffix(TRUNCATED)
+        && let Some(existing) = message.strip_suffix(b"\n[Program output truncated]")
+        && existing.ends_with(prefix.as_bytes())
+    {
+        return;
+    }
+    let heading = format!("\nNative program output ({result:?}):\n");
+    const LIMITED: &str = "\n[Native output limited by job log size]";
+    let available = MAX_MESSAGE.saturating_sub(message.len() + heading.len());
+    if native.len() > available && available <= LIMITED.len() {
+        return;
+    }
+    message.extend_from_slice(heading.as_bytes());
+    if native.len() <= available {
+        message.extend_from_slice(native.as_bytes());
+    } else {
+        let end = native.floor_char_boundary(available - LIMITED.len());
+        message.extend_from_slice(&native.as_bytes()[..end]);
+        message.extend_from_slice(LIMITED.as_bytes());
+    }
+}
+const TRUNCATED: &str = "\n[Native program output truncated at 128 KiB]";
 fn name(number: u64, session: &crate::scheduler::SessionId) -> String {
     format!("{number}.{}.native-output", session.as_str())
 }
@@ -157,7 +189,7 @@ pub(super) fn read(
         })
         .collect::<String>();
     if truncated {
-        text.push_str("\n[Native program output truncated at 128 KiB]");
+        text.push_str(TRUNCATED);
     }
     Ok(Some(text))
 }
@@ -273,6 +305,65 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn interrupted_service_log_and_bound_output_survive_operator_review() {
+        use super::super::tests::request;
+        let (_root, manager, session, number) = admitted();
+        let (path, mut file) = manager.native_output(&session).unwrap();
+        file.write_all(b"Before RPC\x1b\n").unwrap();
+        drop(file);
+        let log = manager.root.join(format!(".scheduler/logs/{number}.log"));
+        let status = b"CPF0001 CALL stopped: check committed effects";
+        crate::persistence::atomic_write(&log, status, 0o600).unwrap();
+        manager.store.lock().unwrap().interrupt(number).unwrap();
+        let show = || request(&manager, &session, "DSPJOBLOG", &format!("JOB({number})"));
+        for label in ["Interrupted", "InterruptedAcknowledged"] {
+            if label == "InterruptedAcknowledged" {
+                manager
+                    .store
+                    .lock()
+                    .unwrap()
+                    .acknowledge_interrupted(number)
+                    .unwrap();
+            }
+            let response = show().unwrap();
+            assert!(response.message.as_bytes().starts_with(status));
+            assert!(
+                response
+                    .message
+                    .contains(&format!("({label}):\nBefore RPC \n"))
+            );
+            assert_eq!(response.message.matches("Before RPC").count(), 1);
+            assert!(response.tables[0].rows.is_empty());
+        }
+        assert_eq!(fs::read(&log).unwrap(), status);
+        assert_eq!(fs::read(&path).unwrap(), b"Before RPC\x1b\n");
+        fs::hard_link(&path, path.with_extension("alias")).unwrap();
+        assert!(show().is_err());
+    }
+
+    #[test]
+    fn a_signal_never_doubles_native_bytes_or_splits_a_utf8_character() {
+        let result = JobResult::Signal(9);
+        for (status, native) in [
+            ("diagnostic\ntext", "text".into()),
+            (
+                "diagnostic\ntext\n[Program output truncated]",
+                format!("text{TRUNCATED}"),
+            ),
+            ("no output", String::new()),
+        ] {
+            let mut message = status.as_bytes().to_vec();
+            include_stopped(&mut message, &result, &native);
+            assert_eq!(message, status.as_bytes());
+        }
+        let mut message = vec![b'x'; MAX_MESSAGE - 255];
+        include_stopped(&mut message, &result, &"á".repeat(200));
+        assert!(message.len() <= MAX_MESSAGE);
+        let limited = String::from_utf8(message).unwrap();
+        assert!(limited.contains("áá") && limited.ends_with("limited by job log size]"));
+    }
+
     #[test]
     fn native_view_bounds_and_sanitizes_without_modifying_captured_bytes() {
         let (_root, manager, session, number) = admitted();

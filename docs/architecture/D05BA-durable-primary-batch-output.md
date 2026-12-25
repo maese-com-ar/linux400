@@ -29,7 +29,17 @@ truncación explícita como antes. Al completar se publica el log final formatea
 y se asienta resultado mediante la lógica existente. No se duplica el stream
 cuando una llamada interna devuelve texto al llamador.
 
-DSPJOBLOG usa el log final cuando existe. Si falta, consulta el archivo nativo por
+DSPJOBLOG conserva el log final cuando existe. Una señal o una interrupción
+pueden terminar CALL antes de que éste lea la salida. En esos casos se
+consulta además la salida ligada al intento y se muestra una sola vez,
+con el resultado registrado. El mensaje final tiene prioridad dentro de
+los 256 KiB. Si el resto admite una parte de la salida, se recorta sin
+partir caracteres UTF-8 y se indica el recorte. Los datos del programa no
+se incorporan a los eventos de comando estructurados ni se escriben en
+el historial al consultar. Después de la conciliación se conserva el
+diagnóstico original y la vista refleja `InterruptedAcknowledged`.
+
+Si falta el log final, DSPJOBLOG consulta el archivo nativo por
 la asociación inmutable existente, sin seguir symlink/FIFO/hardlink ni aceptar
 archivo público/ajeno. Devuelve prefijo128KiB, marca truncado y sanea controles
 como CALL; el crecimiento vivo es esperado. Muestra estado/resultado registrados:
