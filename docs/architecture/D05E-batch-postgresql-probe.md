@@ -1,5 +1,65 @@
 # Recorrido batch nativo con PostgreSQL sintético
 
+## Control de trabajos después de STRSQL
+
+Una vez abierta la sesión SQL, `SBMJOB`, `CHGJOB`, `HLDJOB`, `RLSJOB` y
+`ENDJOB` requieren una conexión utilizable sin transacción en curso.
+Con una transacción pendiente o fallida se conserva el estado y se
+rechaza la orden antes del planificador. Consultar `WRKUSRJOB` y
+`WRKJOB`, decidir entre `COMMIT` y `ROLLBACK` según corresponda y
+revisar la cola antes de volver a enviar. Ante un fallo de validación
+posterior se debe cotejar el historial y `DSPJOBLOG` antes de reintentar.
+
+La comprobación de admisión se aplica al trabajo que emite la orden.
+El planificador conserva sus comprobaciones de perfil, programa,
+autoridad, límites y destino. El proceso batch usa su propio trabajo.
+El llamador conserva su identificador y la conexión PostgreSQL original.
+La creación, revisión y baja de clases y descripciones de trabajo usa
+el mismo criterio de conexión inactiva. Se puede consultar la definición
+confirmada con una transacción abierta. El catálogo sigue comprobando
+autoridad, referencias y dependencias. No se amplía la admisión de rutas,
+subsistemas ni recuperación manual de efectos inciertos.
+
+Con `test_runtime_database.py --batch`, la cola se retiene antes de enviar
+el programa. Se contrasta el identificador de transacción alrededor de
+siete denegaciones y se provoca un error SQL para comprobar que la
+transacción no se resuelva implícitamente. Después del rollback se
+comparan número, prioridad, estado, proceso e inventario de trabajos.
+La prueba instalada `installed_jobs_probe.py` repite estos controles
+y observa un efecto FIFO único tras dos reinicios del servicio.
+
+La prueba diferencia dos estados del ejecutor. Al observar el
+`pg_sleep(5)` del trabajo en `pg_stat_activity`, `HLDJOB` debe avisar que
+el servicio está ocupado y conservar `Running`. La variante `HOLD`
+espera después cinco segundos en el programa C. Una vez terminada la
+consulta y observado `IDLE_AT_SAMPLE`, se exige el acuse real de
+`HLDJOB` y el estado `RunningHeld` antes de `ENDJOB OPTION(*IMMED)`.
+El dato confirmado antes de la espera debe seguir en 41. El recorrido
+ordinario termina en 42.
+
+Con `--batch --long-batch` se comprueba también la consulta de
+`L400DSPBUD` y la modificación del presupuesto con `L400CHGBUD`.
+La publicación exige el trabajo SQL en reposo, la identidad vigente de
+la cola, la autoridad y la confirmación habituales. El ensayo comprueba
+la denegación dentro de una transacción y el saldo sin cambios.
+Con un límite de 128 MiB sólo se admite el programa con clase.
+La reserva de 64 MiB corresponde al espacio de direcciones declarado.
+
+En la segunda variante larga, la consulta empieza después de 31 segundos.
+Se comprueba que la conexión pertenezca al trabajo mediante su rol en
+la base de laboratorio. Interrumpirla durante la llamada al servicio deja
+el estado y el resultado en `Interrupted`. Antes de conciliar hay que
+comprobar la salida del proceso, la desaparición de la conexión, la fila
+confirmada en 51 y el PID en el historial. Se verifica la reserva pendiente
+y se rechaza el acuse sin confirmar y desde el trabajo SQL.
+En el laboratorio, una sesión de operación independiente y autorizada
+revisa la evidencia y ejecuta `RCVJOB JOB(n) CONFIRM(*YES)`. El resultado
+pasa a `InterruptedAcknowledged` y se libera la reserva. Se rechaza un
+segundo acuse. El historial debe conservar la interrupción y los efectos
+confirmados, sin reejecución ni cambios en la identidad del intento.
+
+## Recorrido original y continuidad
+
 Continuación [D05AD](D05AD-active-job-process-observation.md) corrige el panel para consultar WRKACTJOB y agrega mediciones/verificación al terminar. Las referencias siguientes al panel reutilizando WRKUSRJOB describen el checkpoint histórico.
 
 Validación cloud del 2026-10-09; no certifica ejecución de este recorrido dentro

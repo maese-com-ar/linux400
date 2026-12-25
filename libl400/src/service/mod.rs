@@ -2490,6 +2490,11 @@ fn execute_request_inner(
             }
             batch::definitions::command(session, &request)
         })();
+        if let Some(access) = extra
+            && let Err(error) = resources.check_parked_job(session)
+        {
+            return access.after_failure(error);
+        }
         return Response {
             session: Some(session.info()),
             ..match result {

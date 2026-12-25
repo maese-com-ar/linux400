@@ -15,6 +15,7 @@ pub(super) enum Access {
     Catalog,
     Authority,
     Queue,
+    Batch,
 }
 
 pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> Option<Access> {
@@ -55,6 +56,14 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         // scheduler stores. They never access the parked connection.
         "WRKOUTQ" => Inspect,
         "CRTOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" => Queue,
+        // A submitted program runs in a distinct scheduler-owned job.
+        // Keep its admission and controls out of the caller's transaction.
+        "SBMJOB" | "CHGJOB" | "HLDJOB" | "RLSJOB" | "ENDJOB" | "L400CHGBUD" => Batch,
+        // CLS/JOBD definitions use the committed filesystem catalog and
+        // scheduler history. They cannot borrow the caller's SQL transaction.
+        "L400DSPCLS" | "L400DSPJOBD" | "L400DSPDEF" | "L400DSPBUD" => Inspect,
+        "L400CRTCLS" | "L400CRTJOBD" | "L400REVCLS" | "L400REVJOBD" | "L400DLTCLS"
+        | "L400DLTJOBD" => Catalog,
         "CHGSYSVAL" => SystemValue,
         name if super::data_area::backup::commands::handles(name) => Recovery,
         "L400OPS" if super::operations::inspect(args) => Inspect,
@@ -85,6 +94,8 @@ impl Access {
                 "Operator changes require an idle SQL job. Review COMMIT or ROLLBACK first."
             } else if matches!(self, Self::Authority | Self::Catalog) {
                 "Catalog and authority requests require an idle SQL job. Review COMMIT or ROLLBACK first."
+            } else if self == Self::Batch {
+                "Batch submission, budgets and control require an idle SQL job. Review COMMIT or ROLLBACK first."
             } else if self == Self::Queue {
                 "Queue changes require an idle SQL job. Review COMMIT or ROLLBACK first."
             } else if self == Self::Recovery {
@@ -109,6 +120,10 @@ impl Access {
             Self::Authority | Self::Catalog => Response::status(
                 "CPF9898",
                 "Job validation failed. Check object and authority changes before retrying.",
+            ),
+            Self::Batch => Response::status(
+                "CPF9898",
+                "Job validation failed. Inspect WRKUSRJOB and DSPJOBLOG before retrying.",
             ),
             Self::Queue => Response::status(
                 "CPF9898",
@@ -168,10 +183,38 @@ mod tests {
         ] {
             assert_eq!(classify(name, &[], false), Some(Queue));
         }
+        for name in ["L400DSPCLS", "L400DSPJOBD", "L400DSPDEF", "L400DSPBUD"] {
+            assert_eq!(classify(name, &[], false), Some(Inspect));
+        }
+        for name in [
+            "L400CRTCLS",
+            "L400CRTJOBD",
+            "L400REVCLS",
+            "L400REVJOBD",
+            "L400DLTCLS",
+            "L400DLTJOBD",
+        ] {
+            assert_eq!(classify(name, &[], false), Some(Catalog));
+        }
         for name in [
             "SBMJOB",
             "CHGJOB",
+            "HLDJOB",
+            "RLSJOB",
             "ENDJOB",
+            "L400CHGBUD",
+        ] {
+            assert_eq!(classify(name, &[], false), Some(Batch));
+        }
+        for name in [
+            "RCVJOB",
+            "L400RCVLEG",
+            "L400CRTRTG",
+            "L400DLTRTG",
+            "L400CRTSBSD",
+            "L400ADDJOBQE",
+            "STRSBS",
+            "ENDSBS",
             "CRTPF",
             "ADDPFM",
             "L400SRC",

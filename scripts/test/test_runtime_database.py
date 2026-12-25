@@ -515,13 +515,15 @@ def main():
                 def capture_completed(number):
                     output=run(str(binaries/"examples/runtime_client_probe"),str(runtime_socket),"--batch-inactive",str(number),env=env)
                     return json.loads(output.stdout)
-                evidence["batch"] = exercise_batch(first,check,capture_batch,capture_completed)
+                evidence["batch"] = exercise_batch(first, check, capture_batch, capture_completed,
+                                                   host_seconds=45 if args.long_batch else 30)
                 from runtime_batch_database_probe import exercise_lifecycle
                 evidence["batch_lifecycle"] = []
-                exercise_lifecycle(first,check,connect,evidence["batch_lifecycle"])
+                exercise_lifecycle(first,check,connect,admin,evidence["batch_lifecycle"])
                 if args.long_batch:
                     from runtime_batch_database_probe import exercise_long
-                    evidence["long_batch"] = exercise_long(first,check,connect,admin)
+                    evidence["long_batch"] = []
+                    exercise_long(first,check,connect,admin,evidence["long_batch"])
             if args.call:
                 from runtime_call_probe import exercise as exercise_call
                 exercise_call(first, second, check)

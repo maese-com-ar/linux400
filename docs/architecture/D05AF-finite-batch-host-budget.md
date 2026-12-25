@@ -80,7 +80,11 @@ Sonda nativa usa host45s: programa C confirma DB51, duerme33s y confirma52; tras
 cerrar remitente se reconsulta Running/CURRENT después de30.5s del primer commit,
 y termina Completed; esa reconsulta se hace directamente en WRKACTJOB y cada
 terminal desaparece de esa vista. Otro duerme31s y espera SQL5s bajo los límites SQL intactos;
-ENDJOB *IMMED durante la consulta debe terminar<2.5s, cancelar consulta efectiva y
-conservar51 sin ejecutar53. Parada ordenada de otro activo debe dejar Interrupted;
+ENDJOB *IMMED durante la consulta debe interrumpir la ejecución en menos
+de 2,5 s, cancelar la consulta y conservar 51 sin ejecutar 53. La falta de
+entrega confirmada durante la llamada deja una interrupción pendiente de
+revisión. [D05E](D05E-batch-postgresql-probe.md) distingue el caso del
+proceso suspendido antes de la terminación.
+La parada ordenada de otro activo debe dejar Interrupted y el
 reinicio conserva presupuesto45, terminales y logs sin replay. Estos son criterios
 concretos; resultados medidos finales y límites en resume/evidencia del bloque.

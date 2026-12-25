@@ -74,7 +74,9 @@ el runtime y el frontend RPG antes de ejecutar los reportes. La validación
 instalada con musl se ejecuta por separado.
 
 Para integrar permisos, trabajos, PTF, restauración y pedidos con un UID local,
-usar PostgreSQL 19 (también se prueba la restauración con 18) y GnuCOBOL con estructura de paquetes Debian x86_64. Los
+usar Linux con pidfd, PostgreSQL 19 (también se prueba la restauración con 18)
+y GnuCOBOL con estructura de paquetes Debian x86_64. El ensayo de trabajos
+incluye la caída de un runtime descartable y la recuperación con `RCVJOB`. Los
 binarios y la biblioteca deben provenir de la misma construcción. Cada ejecución
 crea un directorio de evidencia y conserva los hashes de las entradas.
 
@@ -124,6 +126,26 @@ Cada carpeta numerada conserva la salida y los recibos del caso. El
 archivo `report.json` sólo se genera si todos los controles pasan y
 las herramientas y paquetes conservan sus SHA-256. El proceso no
 instala componentes ni habilita endpoints del servicio.
+
+Para verificar [trabajos y recuperación ante cancelación de SQL](../docs/architecture/D05E-batch-postgresql-probe.md),
+usar un directorio de evidencia nuevo y la imagen fijada de PostgreSQL
+en Docker. La base y los objetos son privados de cada ensayo. El primero
+usa el límite predeterminado de 30 segundos. El segundo configura 45 sólo
+en el proceso de prueba y verifica las dos salidas posteriores a los 30
+segundos. Para el tercero se requiere Linux con pidfd. Comprueba la caída
+del runtime y la conciliación de una entrega en una cola de datos local.
+
+```sh
+cargo build --locked --release -p l400 -p os400-tui -p clc -p c400c -p cob400c \
+  --lib --bins --example runtime_client_probe
+mkdir -m 700 "$NEW_EVIDENCE"
+python3 -B scripts/test/test_runtime_database.py --bin-dir target/release \
+  --batch --evidence "$NEW_EVIDENCE/batch.json"
+python3 -B scripts/test/test_runtime_database.py --bin-dir target/release \
+  --batch --long-batch --evidence "$NEW_EVIDENCE/long.json"
+python3 -B scripts/test/test_rcvjob_positive_local.py --bin-dir target/release \
+  --evidence "$NEW_EVIDENCE/rcvjob.json"
+```
 
 Para ejercer además las pruebas de ciclo de vida SQL marcadas como
 `ignored`, construir el binario de pruebas de la biblioteca y pasarlo al

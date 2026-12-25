@@ -25,6 +25,8 @@ automático de activos. Autorización, routing y revalidación de identidad perm
 Cuatro tests nuevos cubren versiones/defaults, revisión inmutable, recuperación y
 rechazo de smuggling, admisión clasificada/reserva/liberación con proceso nativo.
 La sonda PostgreSQL opta host45s y CLS45s/MEM64/CPU1, declara presupuesto de cola128,
-rechaza job sin JOBD y comprueba reserva64 durante ejecución y0 tras terminación.
-Conserva pruebas de desconexión del remitente, SQL cancelado mediante ENDJOB y
-parada/recuperación. Evidencia medida en el checkpoint resume, no inferida del código.
+rechaza job sin JOBD y comprueba una reserva de 64 MiB durante la
+ejecución. La finalización normal devuelve el saldo reservado a cero.
+Al interrumpir SQL queda reservado hasta la revisión del resultado y el
+acuse explícito de un operador autorizado. Consultar la [prueba PostgreSQL](D05E-batch-postgresql-probe.md)
+para el recorrido de cancelación, conciliación y reinicio.

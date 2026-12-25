@@ -1,8 +1,22 @@
 """Real authorized batch CALL, job-local PostgreSQL and active-job evidence."""
+from contextlib import closing
+from pathlib import Path
 import time
+import uuid
 
 
-def exercise(session, check, capture=None, completed_capture=None):
+def worker_count(active):
+    # Match only the bootstrapped role of this worker on the disposable database.
+    identifier = uuid.UUID(hex=active['SESSION_ID']).hex
+    return ("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+            "AND usename='l400_' || datid::text || '_j_" + identifier + "'")
+
+
+def sql_observation(active):
+    return worker_count(active) + " AND state='active' AND query='SELECT pg_sleep(5)'"
+
+
+def exercise(session, check, capture=None, completed_capture=None, *, host_seconds=30):
     def literal(text):
         return "'" + text.replace("'", "''") + "'"
 
@@ -22,12 +36,13 @@ extern uint32_t l400_command_buffer(const unsigned char *,uint32_t);
 static int command(const char *s) {
  return l400_command_buffer((const unsigned char *)s,(uint32_t)strlen(s));
 }
-int main(void) {
+int main(int argc, char **argv) {
  if (!getenv("L400_RUNTIME_FD") || getenv("L400_RUNTIME_SOCKET") || getuid()==0) return 10;
  printf("BATCHDB-NATIVE uid=%lu pid=%lu\n",(unsigned long)getuid(),(unsigned long)getpid());
  fflush(stdout);
  if(command("RUNSQL SQL('UPDATE qgpl.batchdb SET value=41 WHERE id=1')")) return 11;
  if(command("RUNSQL SQL('SELECT pg_sleep(5)')")) return 12;
+ if(argc==2 && !strcmp(argv[1],"HOLD")) sleep(5);
  if(command("RUNSQL SQL('UPDATE qgpl.batchdb SET value=value+1 WHERE id=1')")) return 13;
  puts("BATCHDB-POSTGRES-OK");
  return 0;
@@ -36,9 +51,20 @@ int main(void) {
     session.call('L400SRC', 'OP(WRITE)', 'FILE(QGPL/BATCHSRC)', 'MBR(BATCHDB)',
                  'CONTENT('+literal(source)+')', 'REVISION('+revision+')')
     session.call('CRTPGM', 'PGM(QGPL/BATCHPG)', 'SRCFILE(QGPL/BATCHSRC)', 'SRCMBR(BATCHDB)')
-    started = time.monotonic()
+    from installed_jobs_probe import current_caller, require_idle
+    original = current_caller(session)
+    session.call('HLDJOBQ', 'JOBQ(QBATCH)')
+    submitted_at = time.monotonic()
     submitted = session.call('SBMJOB', 'CMD(CALL PGM(QGPL/BATCHPG))', 'JOB(DBDEMO)')
     number = int(submitted['message'].split()[1])
+    check('open and failed SQL transactions cannot change or submit queued work',
+          require_idle(session, str(number), program='BATCHPG'))
+    check('job control preserves the submitting job and its database connection',
+          current_caller(session), original)
+    # The wall-clock execution probe starts at release. Account separately
+    # for the intentional hold while testing the caller's transaction gate.
+    started = time.monotonic()
+    session.call('RLSJOBQ', 'JOBQ(QBATCH)')
 
     def rows(command, *args):
         table = session.call(command, *args, structured=True)['tables'][0]
@@ -63,6 +89,8 @@ int main(void) {
     if console is not None:
         check('real WRKACTJOB console displays active native job at both widths', console['state'] == 'Running' and len(console['captures']) == 2)
         check('console and active service report same native PID', str(console['pid']), active['PID'])
+        check('WRKJOB shows lifecycle observations without promising SQL settlement at both widths',
+              [(p['width'], p['height']) for p in console['lifecycle']], [(80, 24), (132, 27)])
     history = None
     while time.monotonic() < deadline:
         history = rows('WRKJOB', f'JOB({number})')[0]
@@ -70,8 +98,14 @@ int main(void) {
             break
         time.sleep(.05)
     elapsed = time.monotonic() - started
-    check('native PostgreSQL batch completes within unchanged 30s boundary', history['STATE'], 'Completed')
-    check('batch finishes before 30 seconds', elapsed < 30)
+    check('native PostgreSQL batch completes', history['STATE'], 'Completed')
+    check('host and worker capture the configured batch execution limit',
+          [history['HOST_EXECUTION_SECONDS'], history['EFFECTIVE_EXECUTION_SECONDS']],
+          [str(host_seconds), str(host_seconds)])
+    check('ordinary batch finishes within 30 seconds of queue release', elapsed < 30)
+    check('completed batch did not inherit or replace its caller session',
+          bool(history['SESSION_ID']) and history['SESSION_ID'] != original[0]
+          and current_caller(session) == original)
     log = session.call('DSPJOBLOG', f'JOB({number})')['message']
     check('job log proves native execution and PostgreSQL calls',
           'BATCHDB-NATIVE uid=' in log and 'BATCHDB-POSTGRES-OK' in log)
@@ -85,12 +119,13 @@ int main(void) {
         completed=completed_capture(number)
         check('actual active panel excludes completed job while user history retains it',completed['active_absent'] and completed['history_present'])
     check('actual PostgreSQL worker session context is captured',active['DATABASE_CONTEXT'],'POSTGRESQL')
-    return {'number': number, 'elapsed_seconds': elapsed, 'active_job': active,
+    return {'number': number, 'held_seconds': started - submitted_at,
+            'elapsed_seconds': elapsed, 'active_job': active,
             'console': console, 'completed_job': history, 'job_log': log, 'database_result': table,
-            'scope': 'native cloud service integration; not execution inside ISO; CALL limit unchanged'}
+            'host_seconds': host_seconds, 'scope': 'native service integration on a disposable host database'}
 
 
-def exercise_lifecycle(session, check, connect, outcomes=None):
+def exercise_lifecycle(session, check, connect, admin, outcomes=None):
     """Existing native DB program under captured bounds and detached submission."""
     def row(number):
         table=monitor.call('WRKJOB',f'JOB({number})',structured=True)['tables'][0]
@@ -103,8 +138,21 @@ def exercise_lifecycle(session, check, connect, outcomes=None):
                 return current
             time.sleep(.2)
         raise TimeoutError('bounded batch lifecycle')
+    from installed_jobs_probe import current_caller
+    original = current_caller(session)
     session.call('L400CRTCLS','CLS(QGPL/SHORTCLS)','CPUSEC(1)','MEMMB(64)','TIMEOUT(1)')
     session.call('L400CRTJOBD','JOBD(QGPL/SHORTJOB)','CLS(QGPL/SHORTCLS)','CURLIB(QGPL)','INLLIBL(QGPL QSYS)')
+    session.call('STRCMTCTL')
+    session.call('L400DSPCLS', 'CLS(QGPL/SHORTCLS)')
+    session.call('L400DSPJOBD', 'JOBD(QGPL/SHORTJOB)')
+    for command, spec in [('L400DLTCLS', 'CLS(QGPL/SHORTCLS)'), ('L400DLTJOBD', 'JOBD(QGPL/SHORTJOB)'),
+                          ('L400REVCLS', 'CLS(QGPL/SHORTCLS)'), ('L400REVJOBD', 'JOBD(QGPL/SHORTJOB)')]:
+        denial = session.call(command, spec, succeeds=False)
+        if 'idle SQL job' not in denial['message']:
+            raise AssertionError('Definition mutation reached the catalog inside a transaction')
+    session.call('ROLLBACK')
+    check('batch definitions retain their SQL owner and separate inspection from publication',
+          current_caller(session), original)
     if outcomes is None:
         outcomes = []
     for mode, expected in [('deadline','Failed'),('disconnect','Completed'),('end','Ended')]:
@@ -119,18 +167,53 @@ def exercise_lifecycle(session, check, connect, outcomes=None):
         submitter=connect()
         args=['CMD(CALL PGM(QGPL/BATCHPG))',f'JOB({mode.upper()})']
         if mode=='deadline': args.append('JOBD(QGPL/SHORTJOB)')
+        if mode=='end': args[0]="CMD(CALL PGM(QGPL/BATCHPG) PARM('HOLD'))"
         started=time.monotonic()
         number=int(submitter.call('SBMJOB',*args)['message'].split()[1])
         # Every case closes the original submitting session. The job remains durable.
         submitter.close()
         if mode=='end':
-            limit=time.monotonic()+10
-            while time.monotonic()<limit:
-                current=row(number)
-                if current['STATE']=='Running' and '41' in monitor.sql('SELECT value FROM qgpl.batchdb WHERE id=1'):
+            limit = time.monotonic() + 10
+            while time.monotonic() < limit:
+                current = row(number)
+                if current['STATE'] == 'Running':
                     break
                 time.sleep(.2)
-            else: raise TimeoutError('native batch first committed DB effect')
+            else:
+                raise TimeoutError(f"Native batch did not start ({current['STATE']})")
+            query = sql_observation(current)
+            limit = time.monotonic() + 10
+            while time.monotonic() < limit:
+                value = monitor.call('STRSQL', 'SELECT value FROM qgpl.batchdb WHERE id=1', structured=True)
+                if value['tables'][0]['rows'] == [['41']]:
+                    break
+                time.sleep(.2)
+            else:
+                raise TimeoutError(f"First committed effect missing ({row(number)['STATE']})")
+            while admin(query) != '1':
+                if time.monotonic() > limit:
+                    raise TimeoutError('native batch SQL wait')
+                time.sleep(.1)
+            denial = monitor.call('HLDJOB', f'JOB({number})', succeeds=False)
+            check('HLDJOB cannot claim suspension while the service is executing SQL',
+                  denial['code'] == 'CPF0001' and 'Service work active' in denial['message']
+                  and row(number)['STATE'] == 'Running')
+            # Only the native HOLD branch sleeps again after the RPC returns.
+            # Wait for the idle boundary and require a real hold acknowledgment.
+            limit = time.monotonic() + 9
+            state = activity = None
+            while time.monotonic() < limit:
+                if admin(query) == '0':
+                    detail = monitor.call('WRKJOB', f'JOB({number})', structured=True)['tables']
+                    state = dict(zip(detail[0]['columns'], detail[0]['rows'][0]))['STATE']
+                    activity = dict(detail[1]['rows'])['SERVICE_WORK']
+                    if state != 'Running':
+                        raise AssertionError(f'Native HOLD branch finished before suspension ({state})')
+                    if activity == 'IDLE_AT_SAMPLE':
+                        break
+                time.sleep(.2)
+            else:
+                raise TimeoutError(f'Native worker did not return from SQL ({state}, {activity})')
             monitor.call('HLDJOB',f'JOB({number})')
             check('actual DB batch can be held before ENDJOB',row(number)['STATE'],'RunningHeld')
             monitor.call('ENDJOB',f'JOB({number})','OPTION(*IMMED)')
@@ -173,7 +256,39 @@ def verify_lifecycle_recovery(session, check, outcomes):
               session.call('DSPJOBLOG',f'JOB({number})')['message'],outcome['log'])
 
 
-def exercise_long(session, check, connect, admin):
+def reconcile_interrupted(observer, connect, check, interrupted, budget_args):
+    """The disposable operator must explicitly review the interrupted attempt."""
+    number = interrupted['NUMBER']
+    target = f'JOB({number})'
+    with closing(connect()) as operator:
+        def current():
+            table = operator.call('WRKJOB', target, structured=True)['tables'][0]
+            return dict(zip(table['columns'], table['rows'][0]))
+
+        def reserved():
+            table = operator.call('L400DSPBUD', *budget_args, structured=True)['tables'][0]
+            return table['rows'][0][table['columns'].index('RESERVED_ASMB')]
+
+        check('interrupted SQL attempt retains its class reservation',
+              interrupted['STATE'] == interrupted['RESULT'] == 'Interrupted' and reserved() == '64')
+        log = operator.call('DSPJOBLOG', target)['message']
+        check('operator sees the original PID before reconciling the cancelled worker',
+              'LONGJOB uid=' in log and f"pid={interrupted['PID']}" in log)
+        operator.call('RCVJOB', target, succeeds=False)
+        observer.call('RCVJOB', target, 'CONFIRM(*YES)', succeeds=False)
+        check('missing confirmation and SQL-bound recovery leave the interruption pending',
+              current() == interrupted and reserved() == '64')
+        operator.call('RCVJOB', target, 'CONFIRM(*YES)')
+        acknowledged = current()
+        check('reviewed recovery updates only the result and never requeues the attempt',
+              acknowledged, dict(interrupted, RESULT='InterruptedAcknowledged'))
+        operator.call('RCVJOB', target, 'CONFIRM(*YES)', succeeds=False)
+        check('the interrupted worker cannot be acknowledged twice',
+              current() == acknowledged and reserved() == '0')
+        return acknowledged
+
+
+def exercise_long(session, check, connect, admin, outcomes):
     """Opt-in45s host, finite native execution and unchanged per-query limits."""
     def literal(text):
         return "'"+text.replace("'","''")+"'"
@@ -215,18 +330,34 @@ int main(int argc,char **argv) {
         while time.monotonic()<limit:
             current=row(observer,number)
             if current['STATE'] in states:return current
-            time.sleep(.5)
-        raise TimeoutError('long batch state')
+            if current['STATE'] in ('Completed','Failed','Ended','Interrupted','Cancelled'):
+                break
+            time.sleep(.2)
+        detail = observer.call('WRKJOB', f'JOB({number})', structured=True)['tables']
+        observed = dict(detail[1]['rows']) if len(detail) == 2 else {}
+        print('BATCH_LONG_STATE', current['STATE'], current['RESULT'], observed, flush=True)
+        raise TimeoutError(f"Long batch expected {states}, observed {current['STATE']} with {current['RESULT']}")
     # Classified long jobs now participate in the existing declared-AS admission budget.
     session.call('L400CRTCLS','CLS(QGPL/LONGCLS)','CPUSEC(1)','MEMMB(64)','TIMEOUT(45)')
     session.call('L400CRTJOBD','JOBD(QGPL/LONGDESC)','CLS(QGPL/LONGCLS)','CURLIB(QGPL)','INLLIBL(QGPL QSYS)')
     objects=session.call('WRKOBJ','OBJ(QSYS/QBATCH)','OBJTYPE(*JOBQ)',structured=True)['tables'][0]
     queue_id=objects['rows'][0][objects['columns'].index('ID')]
     budget_args=['SCOPE(*JOBQ)','OBJ(QSYS/QBATCH)',f'OBJID({queue_id})']
+    from installed_jobs_probe import current_caller
+    original = current_caller(session)
+    session.call('STRCMTCTL')
+    initial = session.call('L400DSPBUD', *budget_args, structured=True)['tables']
+    denial = session.call('L400CHGBUD', *budget_args, 'ASMB(128)', 'CONFIRM(*YES)', succeeds=False)
+    check('a queue budget cannot be published inside the caller transaction',
+          'idle SQL job' in denial['message'])
+    session.call('ROLLBACK')
+    check('rejected budget preserves the prior limits and reservations',
+          session.call('L400DSPBUD', *budget_args, structured=True)['tables'], initial)
     session.call('L400CHGBUD',*budget_args,'ASMB(128)','CONFIRM(*YES)')
-    session.call('SBMJOB','CMD(CALL PGM(QGPL/LONGPG) PARM(COMPLETE))',succeeds=False)
-    check('budgeted queue rejects unclassified long job before execution',True)
-    outcomes=[]
+    refusal = session.call('SBMJOB','CMD(CALL PGM(QGPL/LONGPG) PARM(COMPLETE))',succeeds=False)
+    check('budgeted queue rejects unclassified long job before execution',
+          'idle SQL job' not in refusal['message'] and 'budget' in refusal['message'].lower())
+    check('budget admission keeps the original SQL job and connection', current_caller(session), original)
     for mode in ['COMPLETE','CANCELSQL']:
         observer=connect();submitter=connect()
         observer.call('RUNSQL',"SQL('UPDATE qgpl.longdb SET value=0 WHERE id=1')")
@@ -255,35 +386,55 @@ int main(int argc,char **argv) {
         print('PASS beyond30s',mode,number,flush=True)
         cancelled=None
         if mode=='CANCELSQL':
-            query="SELECT count(*) FROM pg_stat_activity WHERE datname='linux400' AND state='active' AND query='SELECT pg_sleep(5)'"
+            query = sql_observation(active)
             limit=time.monotonic()+5
             while admin(query)!='1':
                 if time.monotonic()>limit:raise TimeoutError('bounded batch SQL wait')
                 time.sleep(.1)
             started=time.monotonic()
             observer.call('ENDJOB',f'JOB({number})','OPTION(*IMMED)')
-            final=wait(observer,number,['Ended'])
+            # In-flight service work has no normal local RPC return. A
+            # signal, even with database cancellation, is not an Ended receipt.
+            final=wait(observer,number,['Interrupted'])
             cancelled=time.monotonic()-started
             check('ENDJOB interrupts native batch and its actual SQL wait promptly',cancelled<2.5)
             limit=time.monotonic()+2
-            while admin(query)!='0':
-                if time.monotonic()>limit:raise TimeoutError('cancelled SQL backend remains active')
+            while admin(worker_count(active)) != '0' or Path('/proc', active['PID']).exists():
+                if time.monotonic() > limit:
+                    raise TimeoutError('Cancelled SQL backend or native process remains active')
                 time.sleep(.1)
-            check('actual long batch SQL query cancelled without replay',True)
+            check('actual long batch SQL backend and worker have exited',
+                  final['SESSION_ID'] == active['SESSION_ID'] and final['PID'] == active['PID'])
         else:
             final=wait(observer,number,['Completed'])
         elapsed=time.monotonic()-committed
         check(f'{mode} duration actually exceeds30s',elapsed>30)
-        value=observer.sql('SELECT value FROM qgpl.longdb WHERE id=1')
-        check(f'{mode} committed DB state is preserved',str(52 if mode=='COMPLETE' else 51) in value)
+        read = 'SELECT value FROM qgpl.longdb WHERE id=1'
+        snapshot = observer.call('STRSQL', read, structured=True)
+        value = snapshot['message']
+        expected = [['52' if mode == 'COMPLETE' else '51']]
+        check(f'{mode} committed DB state is preserved', snapshot['tables'][0]['rows'], expected)
         check(f'{mode} terminal metrics are not current',final['PROCESS_OBSERVATION'],'NOT_APPLICABLE')
         table=observer.call('WRKACTJOB',structured=True)['tables'][0]
         check(f'{mode} terminal job leaves actual WRKACTJOB',all(r[table['columns'].index('NUMBER')]!=str(number) for r in table['rows']))
-        outcomes.append({'mode':mode,'job':final,'elapsed_after_first_commit':elapsed,'cancel_seconds':cancelled,
-                         'database_result':value,'log':observer.call('DSPJOBLOG',f'JOB({number})')['message']})
+        # Keep the original result even if operator review fails. The caller
+        # serializes this same list on the failure path.
+        record = {'mode': mode, 'job': final, 'elapsed_after_first_commit': elapsed,
+                  'cancel_seconds': cancelled, 'database_result': value,
+                  'log': observer.call('DSPJOBLOG', f'JOB({number})')['message']}
+        outcomes.append(record)
+        if mode == 'CANCELSQL':
+            record.update(before_review=final, log_before_review=record['log'])
+            record['job'] = reconcile_interrupted(observer, connect, check, final, budget_args)
+            record['log'] = observer.call('DSPJOBLOG', f'JOB({number})')['message']
+            check('operator review retains the original native output exactly once',
+                  record['log'].count(f"pid={final['PID']}") == 1
+                  and 'InterruptedAcknowledged' in record['log'])
+            check('operator reconciliation preserves the single committed database effect',
+                  observer.call('STRSQL', read, structured=True)['tables'][0]['rows'], expected)
         budget=observer.call('L400DSPBUD',*budget_args,structured=True)['tables'][0]
         used=dict(zip(budget['columns'],budget['rows'][0]))
-        check(f'{mode} releases declared reservation only after terminal outcome',used['RESERVED_ASMB'],'0')
+        check(f'{mode} releases declared reservation only after completion or operator review',used['RESERVED_ASMB'],'0')
         observer.close()
     return outcomes
 

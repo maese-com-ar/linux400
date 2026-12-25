@@ -1,3 +1,31 @@
+## 2026-12-25 UTC · Control batch desde una sesión con PostgreSQL
+
+El [recorrido completo](../architecture/D05E-batch-postgresql-probe.md)
+pasó 93 controles con el límite de 30 segundos y 138 en una segunda
+instancia con 45 segundos. Ningún control quedó bloqueado. Los SHA-256
+de los informes son
+`2d4c6d6783b2f68d9c243408d80bec0fdfa38f715125baa889fb1c6288dfafcb`
+y `93c6e21cffa825aeac2b14f06edbff3b57d6ee17d4699601337bbb9c5b3c82c7`.
+La segunda serie midió 33,202 s hasta completar y 32,322 s hasta
+interrumpir desde el primer commit. La interrupción solicitada tardó
+402 ms. Se cotejaron las imágenes de texto de WRKJOB en 80×24 y 132×27,
+el PID y el resultado que quedó en el historial al reiniciar.
+
+El primer intento se detuvo en la admisión tras SQL y después en una
+respuesta de dos tablas que el cliente descartaba. También se observaron
+un rechazo correcto de la suspensión durante una RPC, esperas de la
+sonda que empezaban antes de liberar la cola y una interrupción cuya
+salida nativa quedaba oculta por el mensaje final. Se corrigieron la
+admisión, el cliente y la [vista de salida](../architecture/D05BA-durable-primary-batch-output.md).
+La prueba distingue suspensión en el proceso de interrupción durante
+SQL. Exige conciliación en una sesión de operación independiente en el
+segundo caso. No amplía los límites del producto ni repite el intento.
+
+Pasaron 52 pruebas dirigidas y 28 controles de caída y recuperación
+con el mismo UID. Se usaron procesos nativos y bases descartables. Los
+cambios en el control de trabajos instalado requieren nuevos medios y
+la repetición en ambos perfiles.
+
 ## 2026-12-25 UTC · Entradas aisladas para los reportes nativos
 
 La primera ejecución del workspace tuvo un fallo en el reporte RPG. Se
