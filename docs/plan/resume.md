@@ -1,3 +1,25 @@
+## 2026-12-25 UTC · Cobertura reproducible de consola
+
+Cargo 1.101.0 ya no escribió las cinco pruebas de la TUI en `deps/`.
+El lector anterior encontraba cero ejecutables de prueba y podía seguir
+solo con tres ejemplos. El [procedimiento](../../scripts/README.md)
+reconoce los dos esquemas de Cargo, comprueba las herramientas LLVM
+contra Rust y limita el informe a `os400-tui/src`. Se incluyen las huellas
+de los perfiles y los binarios. Un informe de líneas no acredita por
+sí solo un recorrido instalado.
+
+La medición de `9c23fb2ae737`, anterior a la separación del lector,
+usó 432 pruebas, capturas de pantalla y la terminal en una PTY. Cubrió
+21.359 de 28.247 líneas en 81 archivos. Se añadieron los clientes
+instrumentados de base de datos y compilación con los binarios release
+de esa misma revisión. Superaron 57 y 86 controles respectivamente.
+Con los 20 perfiles y nueve ejecutables se contaron 22.015 líneas
+cubiertas (77,94 %). La reconstrucción repitió las huellas del informe
+y de los datos combinados. SHA-256 del informe
+`75f56e797d2368b20735805fa67722fa570ad832ffca761b7d3ec85ba3d8f1d4`.
+El diálogo de ejecución alcanzó 137 de 239 líneas. Queda por probar el
+acceso al final de la ayuda de formularios largos.
+
 ## 2026-12-25 UTC · Independencia de DSPF y referencias
 
 La prueba `dev-fast` de `9c23fb2ae737` falló al compilar el navegador

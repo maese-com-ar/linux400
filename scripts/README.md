@@ -423,7 +423,44 @@ El instalador exige selección de destino y confirmación explícita antes de mo
 
 `os400-tui/examples/classic_capture.rs` genera capturas completas y atributos de celda. `scripts/test/render_tui_capture.py` las convierte a PNG; requiere Pillow y una fuente monoespaciada.
 
-Para medir una revisión de la consola, ejecutar las pruebas y la integración con perfiles nuevos. `scripts/test/report_tui_coverage.py` toma el log de pruebas, los ejemplos compilados y el directorio de perfiles. Selecciona los ejecutables de esa revisión; evita mezclar binarios históricos del directorio de Cargo.
+Usar un directorio de destino nuevo para cada medición. El informe
+recoge las rutas exactas de las pruebas que Cargo ejecutó, tanto en
+`deps` como en la salida por unidad de compilación. Rechaza un registro
+sin pruebas, binarios faltantes, perfiles sin líneas medidas y versiones
+de LLVM distintas de la declarada por `rustc -vV`. Usar las herramientas
+de la cadena activa o pasar `--llvm-bin` con el directorio que contiene
+`llvm-profdata` y `llvm-cov`.
+
+```bash
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+export CARGO_TARGET_DIR="$work/target" RUSTFLAGS="-C instrument-coverage"
+export CARGO_INCREMENTAL=0 LLVM_PROFILE_FILE="$work/compile/%p-%m.profraw"
+mkdir "$work/compile" "$work/profiles"
+bin="$CARGO_TARGET_DIR/debug"
+cargo build --locked -p os400-tui --bin os400-tui --example classic_capture \
+    --example runtime_client_probe --example source_compilation_probe
+cargo test --locked -p os400-tui --tests --lib --bins --no-run
+export LLVM_PROFILE_FILE="$work/profiles/%p-%m.profraw"
+cargo test --locked -p os400-tui --tests --lib --bins > "$work/test.log" 2>&1
+"$bin/examples/classic_capture" "$work/screens"
+python3 -B scripts/test/test_native_terminal.py --binary "$bin/os400-tui" \
+    --evidence "$work/terminal.json"
+python3 -B scripts/test/report_tui_coverage.py --terminal \
+    --test-log "$work/test.log" --bin-dir "$bin" --profile-dir "$work/profiles" \
+    --output "$work/coverage.json"
+```
+
+Para incluir los clientes reales, ejecutar antes de generar el informe
+las pruebas de servicio con las dos sondas instrumentadas, junto a los
+binarios del servicio que correspondan a esa revisión. Usar
+`--toolchain-bin-dir` con las bibliotecas y compiladores sin instrumentar
+y conservar el directorio de perfiles. La lista de objetos indica qué
+archivos se usaron al calcular la cobertura. Sólo los registros de
+ejecución acreditan cada recorrido. `coverage-inputs.json` conserva las
+huellas de los binarios, del registro de pruebas, de los perfiles, de los datos combinados
+y del informe.
 
 La sonda `test_compiler_identity.py` incluye batch autenticado sobre los mismos artefactos: programa permanente, cola retenida, UID real, desconexión de submitter, reinicio del daemon y log del ejecutor sin credenciales administrativas. Usa exclusivamente un contenedor descartable con fixtures controlados; no certifica el perfil full ni reemplaza la aceptación F05.
 

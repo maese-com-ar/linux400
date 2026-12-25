@@ -113,7 +113,7 @@ run_dev_fast() (
             test_artifact_checkpoint test_buildscript_variant_gate test_ci_image_cache test_container_preflight \
             test_initramfs_runtime test_llvm_native_oracle test_llvm_native_retention test_rpg_variant_gate \
             test_runtime_cargo_selection test_runtime_evidence test_runtime_g06_phases test_runtime_g06_readiness \
-            test_ssh_tui_e2e_helpers test_terminal_size test_order_close_observations \
+            test_ssh_tui_e2e_helpers test_terminal_size test_report_tui_coverage test_order_close_observations \
             test_order_close_persistence_contract test_order_entry_contract test_order_entry_fault_observations \
             test_order_master_contract test_order_search_contract test_order_search_presentation \
             test_order_search_protocol test_order_terminal_contract test_native_languages_driver

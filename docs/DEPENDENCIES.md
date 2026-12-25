@@ -1,3 +1,14 @@
+## 2026-12-25 UTC · Cobertura de la TUI
+
+La auditoría de las 10:30 UTC cotejó los 23 manifiestos, los 13 locks
+y las herramientas de compilación y de medios. SHA-256 del informe
+`59da14a205634976f23bb4fdc028a12ef45b81e04af33734bcf70b0edf3835ab`.
+Ninguno de los 30 requisitos directos requería actualización. Se verificó
+el rechazo de las 81 resoluciones exactas de las 29 versiones transitivas
+pendientes. El informe de cobertura usa Python estándar, Rust 1.101.0
+y las herramientas privadas `llvm-cov` y `llvm-profdata` 23.1.8. Se
+contrastó el identificador de LLVM de ambos programas con `rustc -vV`.
+
 ## 2026-12-25 UTC · Teclado compartido con DSPF y navegador de fuentes
 
 El registro agotó el tiempo de consulta de tres dependencias. Se repitió
