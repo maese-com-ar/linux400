@@ -1418,6 +1418,9 @@ fn typed_stop_receipt_from_actual_context_requires_intent_and_live_peer() {
         "owned-controlled",
         "owned-unwind",
         "owned-controlled-unwind",
+        "owned-late-peer",
+        "owned-controlled-late-deadline",
+        "owned-late-outer",
         "absent",
         "peer",
         "peer-controlled",
@@ -1451,8 +1454,25 @@ fn typed_stop_receipt_from_actual_context_requires_intent_and_live_peer() {
             result.is_err(),
             "Cancellation cannot accept producer output"
         );
+        // Losing the caller after a real frame exit must veto that receipt
+        // even after the transient cancellation binding has been restored.
+        let refuse = || assert!(binding.take_engine_exit().is_none(), "{mode}");
+        match mode {
+            "owned-late-peer" => {
+                let (monitor, caller) = std::os::unix::net::UnixStream::pair().unwrap();
+                drop(caller);
+                crate::cancellation::peer(monitor, refuse);
+            }
+            "owned-controlled-late-deadline" => {
+                crate::cancellation::deadline(std::time::Duration::ZERO, refuse);
+            }
+            "owned-late-outer" => {
+                crate::cancellation::scope(Arc::new(AtomicBool::new(true)), refuse);
+            }
+            _ => {}
+        }
         let exit = binding.take_engine_exit();
-        if mode.starts_with("owned") && !mode.ends_with("unwind") {
+        if matches!(mode, "owned" | "owned-controlled") {
             let exit = exit.expect("Actual Context frame exit must issue typed receipt");
             assert!(binding.take_engine_exit().is_none());
             assert!(Signal::new().accept(exit.clone()).is_none());
@@ -1460,7 +1480,7 @@ fn typed_stop_receipt_from_actual_context_requires_intent_and_live_peer() {
         } else {
             assert!(
                 exit.is_none(),
-                "No intent or lost peer cannot acknowledge: {mode}"
+                "Missing intent, unwind, timeout or lost caller cannot acknowledge: {mode}"
             );
         }
         assert!(job.finish().unwrap().teardown.succeeded());

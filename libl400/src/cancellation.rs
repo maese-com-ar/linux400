@@ -33,18 +33,19 @@ fn job_requested() -> bool {
     })
 }
 
-// Any non-owned cause prevents classification as an acknowledged owned stop.
-// This check also catches peer loss when reason() prioritizes the job flag.
-pub(crate) fn ambient_requested() -> bool {
-    CURRENT.with(|flag| {
+// A failure attributed to the caller, outer service or deadline is sticky
+// within this RPC. It vetoes an owned acknowledgement even if a simultaneous
+// job cancellation takes priority in the reason returned to the caller.
+fn ambient_reason() -> Option<Reason> {
+    let observed = if CURRENT.with(|flag| {
         flag.borrow()
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::Acquire))
-    }) || DEADLINE.with(|deadline| {
-        deadline
-            .get()
-            .is_some_and(|time| std::time::Instant::now() >= time)
-    }) || PEER.with(|peer| {
+    }) {
+        Reason::ExplicitCancellation
+    } else if bound_deadline().is_some_and(|time| std::time::Instant::now() >= time) {
+        Reason::ElapsedDeadline
+    } else if PEER.with(|peer| {
         peer.get().is_some_and(|fd| {
             let mut descriptor = libc::pollfd {
                 fd,
@@ -56,54 +57,29 @@ pub(crate) fn ambient_requested() -> bool {
             }
             descriptor.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
         })
-    })
+    }) {
+        Reason::PeerDisconnected
+    } else {
+        return None;
+    };
+    end_ack::note_unowned_failure();
+    Some(observed)
+}
+
+pub(crate) fn ambient_requested() -> bool {
+    ambient_reason().is_some()
 }
 
 pub(crate) fn reason() -> Option<Reason> {
-    if ambient_requested() {
-        end_ack::note_unowned_failure();
-    }
-    if CURRENT.with(|current| {
-        current
-            .borrow()
-            .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::Acquire))
-    }) || JOB.with(|job| {
-        job.borrow()
-            .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::Acquire))
-    }) {
-        #[cfg(test)]
-        crate::execution_witness::cancellation_observed(Reason::ExplicitCancellation);
-        return Some(Reason::ExplicitCancellation);
-    }
-    if DEADLINE.with(|deadline| {
-        deadline
-            .get()
-            .is_some_and(|time| std::time::Instant::now() >= time)
-    }) {
-        #[cfg(test)]
-        crate::execution_witness::cancellation_observed(Reason::ElapsedDeadline);
-        return Some(Reason::ElapsedDeadline);
-    }
-    if PEER.with(|peer| {
-        peer.get().is_some_and(|fd| {
-            let mut descriptor = libc::pollfd {
-                fd,
-                events: 0,
-                revents: 0,
-            };
-            unsafe {
-                libc::poll(&mut descriptor, 1, 0);
-            }
-            descriptor.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
-        })
-    }) {
-        #[cfg(test)]
-        crate::execution_witness::cancellation_observed(Reason::PeerDisconnected);
-        return Some(Reason::PeerDisconnected);
-    }
-    None
+    let ambient = ambient_reason();
+    let observed = if job_requested() {
+        Reason::ExplicitCancellation
+    } else {
+        ambient?
+    };
+    #[cfg(test)]
+    crate::execution_witness::cancellation_observed(observed);
+    Some(observed)
 }
 
 pub(crate) fn requested() -> bool {

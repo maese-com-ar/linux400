@@ -60,3 +60,47 @@ ejecuciones hayan pasado. Este ensayo no habilita nuevos comandos de
 servicio ni acredita `Ended`, borrado de QTEMP o recuperación tras IPL.
 
 Ver la [revisión de la terminación controlada](cl-controlled-stop-review-20261031.md).
+
+## Desconexión y rechazo de un comprobante
+
+Una desconexión completa, la cancelación del servicio o el vencimiento
+observados durante la invocación invalidan su comprobante. Esto incluye
+una interrupción entre la salida efectiva del motor y la lectura del
+resultado por el servicio. Salir del ámbito que detectó la causa no
+rehabilita el comprobante. Una nueva invocación comienza con su propio
+registro. El medio cierre de escritura del cliente sigue permitiendo
+una respuesta.
+
+En las compilaciones de prueba el evento `EngineAmbientRefusal` guarda
+la primera causa observada. El diagnóstico se toma en la misma consulta
+de la frontera. Al valor de la causa se suma uno si la bandera del
+trabajo ya estaba activa al leerla.
+
+| Valor sin bandera | Valor con bandera | Causa observada |
+| --- | --- | --- |
+| 2 | 3 | Cancelación externa al trabajo |
+| 4 | 5 | Vencimiento |
+| 8 | 9 | Desconexión del interlocutor |
+
+En los registros anteriores, 0 y 1 sólo indican la bandera. No permiten
+atribuir la causa a una desconexión. Ninguno de estos valores satisface
+el requisito de observar la cancelación explícita en el motor.
+
+### Ejecuciones del 25 de diciembre
+
+El mismo binario de pruebas anterior a la corrección, con SHA-256
+`ec6b2f7b1ee93cfb3455ecc9033c2fe71eb3403caa8cabda5a147a1695569578`,
+se usó en dos ensayos con procesos nuevos.
+
+- En el primero hubo 239 negativas de admisión por frontera ocupada
+  en el caso de demora cero. Las llamadas terminaron sin que se pudiera
+  acreditar esa interrupción. Pasaron los otros cuatro casos.
+- En el segundo se observó demora cero con conservación de la sesión.
+  El caso inmediato produjo `Interrupted`, bandera activa y rechazo de
+  causa externa sin constancia de cancelación explícita dentro del motor.
+  Pasaron los otros cuatro casos.
+
+Ambos informes se mantienen separados del ensayo anterior que aprobó
+los cinco casos. Las huellas de los inventarios de estas dos ejecuciones
+son `1b9801cd3ba90cfef9f7f9a63aae1f58046a562fe805024c1cc6024251918b84`
+y `aa0b56f32d5a23d2cc99199a2b2cf82d05fbce85641dac881734175ef45cba4d`.

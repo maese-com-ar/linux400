@@ -103,12 +103,15 @@ impl Gate {
         loop {
             // The job flag is deliberately not an ambient cause. It remains
             // visible to the following actual Context typed-stop check.
-            if super::super::ambient_requested() {
+            if let Some(_cause) = super::super::ambient_reason() {
                 #[cfg(test)]
                 if crate::execution_witness::current_checkpoint().is_some() {
                     crate::execution_witness::current(
                         crate::execution_witness::Kind::EngineAmbientRefusal,
-                        u64::from(super::super::job_requested()),
+                        crate::execution_witness::ambient_detail(
+                            _cause,
+                            super::super::job_requested(),
+                        ),
                     );
                 }
                 return Err(unavailable());
@@ -294,6 +297,37 @@ mod tests {
         gate.admit(deadline, &AtomicBool::new(false))
     }
     #[test]
+    fn peer_and_outer_vetoes_are_distinct_from_the_job_flag() {
+        use crate::execution_witness::{Kind, Trace, bind, checkpoint};
+        use std::os::unix::net::UnixStream;
+        let root = tempfile::tempdir().unwrap();
+        let trace = Trace::new(root.path()).unwrap();
+        let _identity = bind(trace.clone(), 1);
+        let gate = Gate::new();
+        let _checkpoint = checkpoint(crate::compiler::cl_dynamic::Step::Expression);
+        for job in [false, true] {
+            crate::cancellation::job_scope(Arc::new(AtomicBool::new(job)), || {
+                let (monitor, peer) = UnixStream::pair().unwrap();
+                crate::cancellation::peer(monitor, || {
+                    peer.shutdown(std::net::Shutdown::Write).unwrap();
+                    assert!(gate.enter().is_ok());
+                    drop(peer);
+                    assert!(gate.enter().is_err());
+                    crate::cancellation::scope(Arc::new(AtomicBool::new(true)), || {
+                        assert!(gate.enter().is_err());
+                    });
+                });
+            });
+        }
+        let events = trace.snapshot().unwrap();
+        assert!(events.iter().all(|e| e.kind == Kind::EngineAmbientRefusal));
+        assert_eq!(
+            events.iter().map(|e| e.detail).collect::<Vec<_>>(),
+            [8, 2, 9, 3]
+        );
+    }
+
+    #[test]
     fn ambient_failure_inside_the_engine_does_not_prove_owned_cancellation() {
         use crate::execution_witness::{Kind, Trace, bind, checkpoint};
         let root = tempfile::tempdir().unwrap();
@@ -316,7 +350,7 @@ mod tests {
         for (index, event) in events.iter().enumerate() {
             assert_eq!(event.job, 1);
             assert_eq!(event.kind, Kind::EngineAmbientRefusal);
-            assert_eq!(event.detail, index as u64);
+            assert_eq!(event.detail, 4 | index as u64);
         }
         assert!(gate.enter().is_ok());
     }

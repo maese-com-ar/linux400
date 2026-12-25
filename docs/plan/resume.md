@@ -1,3 +1,25 @@
+## 2026-12-25 UTC · Cancelación de CL al entregar el comprobante
+
+Una prueba con el contexto real de CL reprodujo una doble lectura.
+Después de la salida del motor, una desconexión hacía que la lectura
+del comprobante se rechazara. Al salir del ámbito que detectó la
+desconexión, la segunda lectura podía aceptarlo. El rechazo se conserva
+ahora durante toda la invocación y se toma una única muestra de las
+causas externas. Pasaron los casos de desconexión, vencimiento y
+cancelación del servicio, además de las salidas normales y la entrega
+única. Una interrupción sigue sin equivaler a un cierre confirmado.
+
+Se ejecutaron 18 pruebas directas, 23 de cancelación, cinco de trazas
+y 219 del planificador. Se verificaron el parche y los registros con el
+inventario `6a15afb9fc4936ad3903e7d75adeebaa8608a49a965600fddc1a7f8daf7d321a`.
+Se conservó el fallo previo, con SHA-256
+`e6fe96ea04c1fbe544745e4d39f1c02d26caa201e4ef1d179f39f30700708498`.
+Los [cinco escenarios optativos](../architecture/cl-native-control.md)
+requieren una ejecución aparte. En las dos últimas series del binario
+anterior se observó una carrera distinta en cada una. La nueva prueba
+de contexto demuestra un defecto independiente de esas carreras.
+Se deben reconstruir los dos medios para incorporar la corrección.
+
 ## 2026-12-25 UTC · Prueba live reproducible e instalación full anterior
 
 El ingreso live de la ISO full de `84c7dd564fab` se reprodujo con KVM

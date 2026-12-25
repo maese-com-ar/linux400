@@ -243,6 +243,18 @@ pub(crate) fn checkpoint(step: Step) -> Checkpoint {
 pub(crate) fn current_checkpoint() -> Option<Step> {
     CURRENT_CHECKPOINT.with(Cell::get)
 }
+/// Low bit records the concurrent job flag, never an owned acknowledgement.
+/// The other bits identify the first actual ambient veto, without resampling.
+pub(crate) fn ambient_detail(cause: crate::cancellation::Reason, job_flag: bool) -> u64 {
+    use crate::cancellation::Reason;
+    let reason = match cause {
+        Reason::ExplicitCancellation => 2,
+        Reason::ElapsedDeadline => 4,
+        Reason::PeerDisconnected => 8,
+    };
+    reason | u64::from(job_flag)
+}
+
 /// This records an actual reason observation during the engine's real checkpoint;
 /// it does not reinterpret a generic Host error or acknowledge cancellation.
 pub(crate) fn cancellation_observed(reason: crate::cancellation::Reason) {

@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Cancelación de CL
+
+El primer sondeo de las 09:12 UTC agotó el tiempo de lectura de
+`crypto-common` en el índice de Cargo. La repetición completa de las
+09:14 UTC pasó las comprobaciones de 61 entradas, con el inventario
+`533ea8e9a28f2afcdf59e8263f00701aea07bb709ac50fa0411ae0fc6c58d2e9`.
+No se detectaron versiones compatibles atrasadas. Persisten las 81
+restricciones de actualización para los 29 pares de nombre y versión
+transitivos. Se usó Rust 1.101.0 con los archivos de bloqueo verificados.
+
 ## 2026-12-25 UTC · Pruebas live en QEMU
 
 A las 09:04 UTC se repitió la auditoría completa de 61 entradas.

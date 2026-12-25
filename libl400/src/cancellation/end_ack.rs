@@ -184,7 +184,12 @@ impl RpcScope {
             u64::from(self.state.invalid.load(Ordering::Acquire))
                 | (u64::from(self.state.exit.get().is_some()) << 1),
         );
-        if self.state.invalid.load(Ordering::Acquire) || super::ambient_requested() {
+        if self.state.invalid.load(Ordering::Acquire) {
+            return None;
+        }
+        if super::ambient_requested() {
+            // The binding itself must stay rejected after a nested scope ends.
+            self.state.invalid.store(true, Ordering::Release);
             return None;
         }
         let exit = self.state.exit.get()?.clone();
@@ -231,7 +236,6 @@ pub(crate) fn requested(owner: &Owner) -> Option<Stop> {
 /// publish exit receipts; the generic CL helper only returns the opaque error.
 pub(crate) fn actual_engine_left(owner: &Owner, stop: &Stop) {
     if super::ambient_requested() {
-        note_unowned_failure();
         return;
     }
     CURRENT.with(|v| {
