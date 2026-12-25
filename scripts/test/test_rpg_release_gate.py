@@ -397,6 +397,7 @@ exit "${FAKE_GATE_STATUS:-0}"
                    L400_RC_EVIDENCE_DIR=str(root / "evidence"), RUN_RC_GATE="1", RUN_E2E_INSTALL="1", L400_RELEASE_GATE="all",
                    RPG_TOOLCHAIN_PACKAGE="/fixture/package", RPG_RUSTC_PATH="/fixture/rustc", L400_RPG_BUILD_RECEIPT="/fixture/receipt")
         env.pop("L400_APK_CACHE", None)  # Synthetic ISOs have no Alpine layers.
+        env.pop("L400_MEDIA_TOOLS", None)
         env.update(overrides)
         return env
 
@@ -452,11 +453,24 @@ exit "${FAKE_GATE_STATUS:-0}"
             self.assertEqual(marker.read_text(), "previous evidence")
             self.assertFalse((root / "calls").exists())
 
+    def test_explicit_media_tools_cannot_silently_use_host_fallbacks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            env = self.environment(root, L400_MEDIA_TOOLS=str(root))
+            (root / "bin").mkdir()
+            (root / "OVMF").mkdir()
+            shutil.copyfile(SCRIPT.with_name("media_tools.py"), root / "source/scripts/build/media_tools.py")
+            result = self.run_wrapper(env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("mformat", result.stderr)
+            self.assertFalse((root / "calls").exists())
+
     def test_alpine_media_cannot_skip_inventory_or_use_previous_evidence(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             env = self.environment(root, L400_APK_CACHE=str(root / "cache"))
-            shutil.copyfile(SCRIPT.with_name("media_inventory.py"), root / "source/scripts/build/media_inventory.py")
+            for name in ("media_inventory.py", "media_tools.py"):
+                shutil.copyfile(SCRIPT.with_name(name), root / "source/scripts/build" / name)
             result = self.run_wrapper(env)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("rootfs-build", result.stderr)

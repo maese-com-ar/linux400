@@ -52,6 +52,14 @@ def ssh_timings(report):
     return result
 
 
+def verify_platform(tools, report):
+    expected = tools["commands"]["qemu-system-x86_64"]
+    if (report["platform_inputs"] != {"emulator_sha256": expected["sha256"],
+                                      "firmware_sha256": tools["firmware_sha256"]}
+            or report["qemu_version"] != expected["banner"]):
+        raise ValueError("Test firmware or QEMU differs from the recorded toolchain")
+
+
 def receipt(directory, profile):
     directory = directory.resolve(strict=True)
     info = unique_keys(line.split("=", 1) for line in (directory / "rc-manifest.env").read_text().splitlines())
@@ -72,13 +80,15 @@ def receipt(directory, profile):
     inventory = directory / "artifacts/components.json"
     components = None
     if inventory.exists():
-        components = media_inventory.review(read(inventory), profile, info["version"],
-                                            info["source_commit"], info["iso_sha256"])
+        data = read(inventory)
+        components = media_inventory.review(data, profile, info["version"], info["source_commit"], info["iso_sha256"])
     install = directory / "install-qemu"
     verify_receipt(install, iso, info["iso_sha256"], info["source_commit"],
                    require_kernel=profile == "full", require_terminals=True,
                    require_recovery=True, require_maintenance=True, require_console=True)
     report = read(install / "summary.json")
+    if components is not None and data["schema"] == media_inventory.SCHEMA:
+        verify_platform(data["host_tools"], report)
     if profile == "full":
         policy = verify_kernel(directory / "installed-kernel", report, install / "guest.qcow2")
         if policy["kernel_sha256"] != digest(directory / "artifacts/vmlinuz"):
@@ -168,6 +178,8 @@ def review(args):
             result["pending"].append(f"{profile}/N08-inventory")
         elif components["licenses_to_review"]:
             result["pending"].append(f"{profile}/F13-licenses")
+        if components is not None and components["tools_to_review"]:
+            result["pending"].append(f"{profile}/N08-tools")
         upgrade = getattr(args, f"upgrade_{profile}")
         if upgrade:
             outcome["upgrade"] = transition(upgrade, profile, info)

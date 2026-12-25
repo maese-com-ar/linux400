@@ -14,8 +14,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tomllib
 from urllib.request import Request, urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
+import media_tools
 
 
 def fetch(url):
@@ -156,12 +160,15 @@ def check_alpine(cache):
     return checks
 
 
-def inputs(manifests, alpine):
+def inputs(manifests, alpine, media=False):
     paths = set(manifests)
     paths.update(path.with_name("Cargo.lock") for path in manifests)
     paths.add(Path("rust-toolchain.toml"))
     if alpine:
         paths.update([ALPINE_BASE, *ALPINE_BUILDERS])
+    if media:
+        paths.update(Path("scripts/build") / name for name in
+                     ("media_tools.py", "media_inventory.py", "build_iso.sh", "build_release_rc.sh"))
     return {str(path): sha256_file(path) for path in sorted(paths) if path.is_file()}
 
 
@@ -172,10 +179,12 @@ def main():
                         help="Run a read-only Cargo resolution for every lockfile")
     parser.add_argument("--alpine-cache", type=Path, metavar="DIR",
                         help="Check latest stable minirootfs pins, builder digests and x86_64 APK indexes in DIR")
+    parser.add_argument("--media-tools", action="store_true",
+                        help="Check stable UEFI, ISO, storage and emulator releases")
     args = parser.parse_args()
     started = datetime.now(UTC).isoformat()
     manifests = list(cargo_files())
-    initial = inputs(manifests, args.alpine_cache)
+    initial = inputs(manifests, args.alpine_cache, args.media_tools)
     declarations = {}
     locks = {}
     for path in manifests:
@@ -225,10 +234,12 @@ def main():
         except (ValueError, OSError) as error:
             alpine = {"inputs": {"current": False, "error": str(error)}}
         errors.extend(f"alpine/{name}" for name, result in alpine.items() if not result["current"])
-    if inputs(list(cargo_files()), args.alpine_cache) != initial:
+    media = media_tools.audit(fetch) if args.media_tools else {}
+    errors.extend(f"media/{name}" for name, item in media.items() if not item["current"])
+    if inputs(list(cargo_files()), args.alpine_cache, args.media_tools) != initial:
         errors.append("inputs changed during audit")
     report = {"started_at": started, "finished_at": datetime.now(UTC).isoformat(), "inputs_sha256": initial,
-              "rust": rust, "crates": crates, "unresolved": errors, "lock_checks": checks, "alpine": alpine,
+              "rust": rust, "crates": crates, "unresolved": errors, "lock_checks": checks, "alpine": alpine, "media_tools": media,
               "limits": "Direct stable releases. Cargo checks compatible resolutions only when requested. Alpine metadata does not verify package signatures. Review constrained versions, build and test optional features separately."}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")

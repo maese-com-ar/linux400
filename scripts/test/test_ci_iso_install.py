@@ -415,6 +415,14 @@ def installed_session(guest, marker, sql_marker, create, observed, exercise=None
     observed('Installed guest powered off via TUI')
 
 
+def platform_inputs(firmware, template):
+    def sha256(path):
+        with Path(path).open('rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').hexdigest()
+    return {'firmware_sha256': {p.name: sha256(p) for p in (firmware, template)},
+            'emulator_sha256': sha256(shutil.which('qemu-system-x86_64'))}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--accel', choices=('tcg', 'kvm'), default='tcg')
@@ -438,7 +446,7 @@ def main():
                         help='Require the same protected ZFS catalog on both disk boots')
     parser.add_argument('--work-dir', type=Path, required=True)
     parser.add_argument('--source-commit', default=os.environ.get('GITHUB_SHA'))
-    parser.add_argument('--firmware-dir', type=Path, default=Path('/usr/share/OVMF'))
+    parser.add_argument('--firmware-dir', type=Path, default=Path(os.environ.get('L400_OVMF_DIR', '/usr/share/OVMF')))
     args = parser.parse_args()
     upgrade = None
     if any(v is not None for v in (args.upgrade_iso, args.upgrade_sha256, args.upgrade_commit)):
@@ -490,7 +498,7 @@ def main():
                 'iso_path': str(iso), 'dtaara_marker': marker, 'completed_stages': [],
                 'sql_marker': sql_marker,
                 'scope': f'Offline OVMF/{args.accel} UI install, DTAARA and PostgreSQL record/SQL across two disk boots',
-                'checks': [], 'status': 'failed',
+                'checks': [], 'status': 'failed', 'platform_inputs': platform_inputs(firmware, template),
                 'qemu_version': subprocess.check_output(
                     ['qemu-system-x86_64', '--version'], text=True).splitlines()[0]}
 
@@ -618,6 +626,8 @@ def main():
         if args.order_console:
             from installed_console_probe import verify
             verify(work, evidence)
+        if evidence['platform_inputs'] != platform_inputs(firmware, template):
+            raise ValueError('Firmware or QEMU changed during installation')
         evidence['status'] = 'passed'
     except Exception as error:
         evidence['error'] = str(error)

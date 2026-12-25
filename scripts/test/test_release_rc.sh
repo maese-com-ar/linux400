@@ -103,7 +103,7 @@ run_dev_fast() (
         cd "${L400_SRC_DIR}/scripts/test"
         L400_TEST_RUSTC="$(rustup which rustc 2>/dev/null || command -v rustc)" \
         L400_TEST_CARGO="$(rustup which cargo 2>/dev/null || command -v cargo)" \
-        python3 -B -m unittest test_command_schema test_dependency_version_audit test_media_inventory \
+        python3 -B -m unittest test_command_schema test_dependency_version_audit test_media_inventory test_media_tools \
             test_installer_selection test_installer_credentials test_installer_external_opt_in \
             test_installed_runtime test_installed_storage test_installed_access test_operations test_profiles test_system_image test_upgrade_catalog test_upgrade_system test_ssh_terminal_entry \
             test_alpine_build_inputs test_distribution_toolchain test_container_package_inputs \

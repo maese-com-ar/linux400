@@ -62,9 +62,10 @@ from the root. Check its external tools, images and OS packages against their
 stable upstreams too. Review Cargo's constrained versions even when the audit
 passes. Record dated evidence and outstanding exceptions in `docs/DEPENDENCIES.md`.
 For a media, installer or native Alpine component, include
-`--alpine-cache <cache-dir>` to check both minirootfs targets, the two
-builder pins and both x86_64 repository indexes. Use the same private
-cache for the offline build. Reuse a current audit for components in the
+`--alpine-cache <cache-dir> --media-tools` to check both minirootfs targets,
+the two builder pins, both x86_64 repository indexes, firmware and the
+tools for ISO creation and VM tests. Use the same private cache for the
+offline build. Reuse a current audit for components in the
 same change only if the inputs recorded in the report are unchanged.
 
 Use targeted Cargo commands from the repository root. Plain `cargo build` pulls in `l400-ebpf` and may fail without the BPF toolchain.

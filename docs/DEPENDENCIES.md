@@ -1,3 +1,46 @@
+## 2026-12-25 UTC · Herramientas para medios y máquinas de prueba
+
+A las 01:22 UTC coincidieron 30 dependencias directas de Cargo, 13 locks
+sin cambios ni restricciones pendientes, las cinco referencias de Alpine
+y siete herramientas. Repetir con Rust 1.101.0 desde el repositorio.
+
+```bash
+python3 -B scripts/dev/audit_dependency_versions.py --check-locks \
+  --alpine-cache "$L400_APK_CACHE" --media-tools --output target/dependencies.json
+```
+
+Se actualizaron en un directorio privado [mtools](https://ftp.gnu.org/gnu/mtools/)
+4.0.49 a 4.0.50 y [GNU xorriso](https://ftp.gnu.org/gnu/xorriso/) 1.5.6
+a 1.5.8. Se verificaron las firmas con el [llavero de GNU](https://ftp.gnu.org/gnu/gnu-keyring.gpg).
+Las huellas de los firmantes fueron `51A23D9D7C4DF41AA48FA893E99CF5537790B839`
+y `44BC9FD0D688EB007C4DD029E9CBDFC0ABC0A854`. Para la prueba UEFI se
+sustituyó la copia privada del firmware 2026.05 por
+[edk2 estable 2026.11](https://github.com/tianocore/edk2/releases/tag/edk2-stable202611).
+Se cotejó [ovmf-generic 2026.11+ds-1](https://deb.debian.org/debian/pool/main/e/edk2/)
+contra el índice firmado de Debian unstable. Se extraen únicamente las
+dos imágenes ordinarias de 4 MiB en conjunto. Se conservan los SHA-256
+de paquetes y firmware en [media_tools.py](../scripts/build/media_tools.py).
+
+```bash
+# Ruta absoluta nueva, en un directorio privado existente.
+export L400_MEDIA_TOOLS="$HOME/.cache/linux400/iso-tools-202611"
+python3 -B scripts/build/media_tools.py "$L400_MEDIA_TOOLS" --cache "$CACHE_MEDIOS"
+python3 -B scripts/build/media_tools.py --verify "$L400_MEDIA_TOOLS"
+export PATH="$L400_MEDIA_TOOLS/bin:$PATH" L400_OVMF_DIR="$L400_MEDIA_TOOLS/OVMF"
+```
+
+La caché debe contener `mtools-4.0.50.tar.gz`, `xorriso-1.5.8.tar.gz` y
+`ovmf-generic_2026.11+ds-1_all.deb`. Al omitir `--cache` se descargan por
+HTTPS. Se necesitan compilador C, make, tar y dpkg-deb. El instalador
+verifica el conjunto antes de extraer o compilar. La generación del RC
+revisa la ruta indicada y la usa también para las pruebas. En el PATH se
+requieren además [GRUB 2.14](https://ftp.gnu.org/gnu/grub/),
+[SquashFS 4.7.5](https://github.com/plougher/squashfs-tools/releases/tag/4.7.5),
+[QEMU 11.2.0](https://download.qemu.org/) y
+[util-linux 2.42.4](https://www.kernel.org/pub/linux/utils/util-linux/v2.42/).
+Al actualizar una referencia, verificar la procedencia del paquete y
+repetir el ensayo del medio. La consulta a los índices sólo compara versiones.
+
 ## 2026-12-25 UTC · Cierre de la consola
 
 La auditoría de las 01:03 UTC comprobó Rust 1.101.0, 30 crates directos,

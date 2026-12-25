@@ -11,6 +11,12 @@ ISO_PATH="${OUTPUT_DIR}/${ISO_NAME}.iso"
 RUN_RC_GATE="${RUN_RC_GATE:-1}"
 ARTIFACT_PROFILE="${ARTIFACT_PROFILE:-degraded}"
 export ARTIFACT_PROFILE
+if [[ -n "${L400_MEDIA_TOOLS:-}" ]]; then
+    tools_dir=$(realpath -e "$L400_MEDIA_TOOLS")
+    [[ "$tools_dir" != *:* && -d "$tools_dir/bin" && -d "$tools_dir/OVMF" ]] || exit 2
+    python3 -B "$L400_SRC_DIR/scripts/build/media_tools.py" --verify "$tools_dir"
+    export PATH="$tools_dir/bin:$PATH" L400_OVMF_DIR="$tools_dir/OVMF"
+fi
 EVIDENCE_DIR="${L400_RC_EVIDENCE_DIR:-${OUTPUT_DIR}/rc-evidence/${VERSION}}"
 EVIDENCE_DIR="$(realpath -m -- "${EVIDENCE_DIR}")"
 

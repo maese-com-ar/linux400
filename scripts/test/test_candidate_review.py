@@ -70,7 +70,7 @@ class TestCandidate(unittest.TestCase):
                 review.review(args)
 
     def test_inventory_does_not_grant_distribution_rights(self):
-        components = dict(licenses_to_review=["cargo/l400@0.2.0"])
+        components = dict(licenses_to_review=["cargo/l400@0.2.0"], tools_to_review=["ovmf"])
         args = SimpleNamespace(full=None, degraded=None, capacity_full=None, capacity_degraded=None,
                                reference_full=None, reference_degraded=None, upgrade_full=None,
                                upgrade_degraded=None, workday=None, template=None)
@@ -78,6 +78,7 @@ class TestCandidate(unittest.TestCase):
             result = review.review(args)
         for profile in PROFILES:
             self.assertIn(f"{profile}/F13-licenses", result["pending"])
+            self.assertIn(f"{profile}/N08-tools", result["pending"])
             self.assertNotIn(f"{profile}/N08-inventory", result["pending"])
 
     def test_separate_ssh_echo_and_navigation_on_both_boots_and_geometries(self):

@@ -50,7 +50,11 @@ def fixture(root, profile):
     cargo = dict(scope=inventory.CARGO_SCOPE, lock_sha256=PIN,
                  packages=[dict(name=name, version=VERSION, source=name + "/Cargo.toml", sha256=PIN,
                                 license=None if name == "l400" else "MIT") for name in LOCAL])
-    with patch.object(inventory, "cargo_packages", return_value=cargo):
+    tools = inventory.media_tools
+    binaries = {b: dict(banner=f"{b} {tools.VERSIONS[p]}", sha256=PIN) for b, p in tools.COMMANDS.items()}
+    inputs = dict(commands=binaries, firmware_sha256=tools.FIRMWARE.copy())
+    with patch.object(inventory, "cargo_packages", return_value=cargo), \
+            patch.object(tools, "capture", return_value=inputs):
         return inventory.generate(root, profile, VERSION, COMMIT, ISO)
 
 
@@ -64,6 +68,17 @@ class Components(unittest.TestCase):
                 self.assertEqual(report["counts"]["kernel_inputs"], 3 if profile == "full" else 2)
                 for forbidden in ("maintainer@", "unrelated", directory):
                     self.assertNotIn(forbidden, json.dumps(data))
+
+    def test_older_receipt_cannot_claim_current_tools(self):
+        with TemporaryDirectory() as directory:
+            data = fixture(Path(directory), PROFILE)
+            self.assertEqual(inventory.review(data, PROFILE, VERSION, COMMIT, ISO)["tools_to_review"], [])
+            del data["host_tools"]
+            with self.assertRaises(KeyError):
+                inventory.review(data, PROFILE, VERSION, COMMIT, ISO)
+            data["schema"] = inventory.LEGACY_SCHEMA
+            result = inventory.review(data, PROFILE, VERSION, COMMIT, ISO)
+            self.assertEqual(result["tools_to_review"], ["unrecorded"])
 
     def test_each_input_is_required_and_scoped_to_one_medium(self):
         with TemporaryDirectory() as directory:

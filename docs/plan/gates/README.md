@@ -24,7 +24,12 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
    `L400_RELEASE_GATE=all`, `L400_APK_CACHE` y los insumos nativos y RPG
    fijados. Comprobar `artifacts/components.json` en `SHA256SUMS`. El revisor
    deja `N08-inventory` abierto en un medio anterior sin inventario y
-   `F13-licenses` si quedan declaraciones de licencia pendientes. Conservar
+   `F13-licenses` si quedan declaraciones de licencia pendientes.
+   Usar [herramientas verificadas](../../DEPENDENCIES.md) en ambas
+   construcciones y los ensayos posteriores. `N08-tools` señala un
+   inventario sin las herramientas, firmware distinto del previsto o una
+   versión desactualizada. La identidad de QEMU y los hashes de ambas
+   imágenes de OVMF deben coincidir con la instalación observada. Conservar
    cada directorio completo y su `rc-evidence/<versión>`. Para dev archivar
    la ejecución de `L400_RELEASE_GATE=dev-fast` y los ensayos de componentes.
 2. En cada perfil ejecutar el [ensayo de carga de 24 horas](../../architecture/installed-capacity.md)

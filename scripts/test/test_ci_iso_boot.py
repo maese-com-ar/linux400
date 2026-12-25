@@ -144,7 +144,7 @@ def main():
     parser.add_argument("--iso", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--postgres-demo", action="store_true", help="Select explicit ephemeral live demo and verify actual batch/SQL UI")
-    parser.add_argument("--firmware-dir", type=Path, default=Path("/usr/share/OVMF"), help="Directory of ordinary OVMF_CODE_4M.fd and OVMF_VARS_4M.fd")
+    parser.add_argument("--firmware-dir", type=Path, default=Path(os.environ.get("L400_OVMF_DIR", "/usr/share/OVMF")), help="Directory of ordinary OVMF_CODE_4M.fd and OVMF_VARS_4M.fd")
     parser.add_argument("--qemu-data-dir", type=Path, help="Optional user-extracted QEMU/SeaBIOS ROM directory")
     args = parser.parse_args()
     if not shutil.which("qemu-system-x86_64"):

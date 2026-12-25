@@ -8,9 +8,12 @@ import re
 import subprocess
 import tomllib
 
+import media_tools
+
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
-SCHEMA = "linux400-media-components-v1"
+LEGACY_SCHEMA = "linux400-media-components-v1"
+SCHEMA = "linux400-media-components-v2"
 ROLES = ("userspace", "kernel_inputs", "builder")
 CARGO_SCOPE = "workspace lock including optional, build and target packages"
 IMAGE = r"alpine:[0-9]+\.[0-9]+\.[0-9]+@sha256:[a-f0-9]{64}"
@@ -99,7 +102,7 @@ def alpine_inputs(output, root):
 
 
 def review(data, profile, version, commit, iso_hash):
-    require(data["schema"] == SCHEMA and data["profile"] == profile and profile in ("full", "degraded")
+    require(data["schema"] in (SCHEMA, LEGACY_SCHEMA) and data["profile"] == profile and profile in ("full", "degraded")
             and data["version"] == version and data["source_commit"] == commit and data["iso_sha256"] == iso_hash
             and re.fullmatch("[a-f0-9]{40}", commit) and re.fullmatch("[a-f0-9]{64}", iso_hash),
             "Component inventory belongs to another medium")
@@ -152,7 +155,8 @@ def review(data, profile, version, commit, iso_hash):
     require({"l400", "os400-tui", "clc", "l400-rpg-frontend"} <= {pkg["name"] for pkg in all_sets["cargo"]
                                                      if pkg["source"] != "crates.io"},
             "Missing local packages")
-    return {"counts": {role: len(entries) for role, entries in all_sets.items()},
+    tools = media_tools.review(data["host_tools"]) if data["schema"] == SCHEMA else ["unrecorded"]
+    return {"counts": {role: len(entries) for role, entries in all_sets.items()}, "tools_to_review": tools,
             "licenses_to_review": sorted(pending)}
 
 
@@ -170,6 +174,7 @@ def generate(output, profile, version, commit, iso_hash):
         require(compiler == json.loads(sdk.read_text())["rustc"], "Installed Rust SDK differs from RPG compiler")
     result = dict(schema=SCHEMA, profile=profile, version=version, runtime_version=runtime_version,
                   source_commit=commit, iso_sha256=iso_hash, cargo=cargo_packages(), alpine=alpine_inputs(output, root),
+                  host_tools=media_tools.capture(output),
                   rpg_manifest_sha256=digest(manifest), sdk_manifest_sha256=digest(sdk) if sdk.exists() else None,
                   rustc=dict(host=compiler["host"], version=compiler["verbose"].splitlines()[0],
                              sha256=compiler["sha256"]))

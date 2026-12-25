@@ -1,3 +1,16 @@
+## 2026-12-25 UTC · Identidad de herramientas y firmware
+
+Se prepararon mtools 4.0.50, xorriso 1.5.8 y OVMF 2026.11 sin cambiar
+el equipo anfitrión. El aprovisionamiento desde caché, la verificación
+individual y la creación de una entrada UEFI con GRUB pasaron. El
+inventario v2 recoge las versiones y SHA-256 de diez ejecutables y las
+huellas de código y variables de firmware previas al arranque. En la
+revisión del candidato se cotejan contra la instalación. La simulación
+del inventario con capas previas dejó 15 declaraciones de licencia
+pendientes. Pasaron 263 pruebas Python, el control de stubs y el formato
+Rust. El ensayo de una imagen anterior conserva su identificación original.
+Ver [versiones y preparación](../DEPENDENCIES.md).
+
 ## 2026-12-25 UTC · Cierre de la terminal y exportación del catálogo
 
 La traza sobre un disco descartable confirmó EBUSY y encontró el

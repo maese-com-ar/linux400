@@ -234,7 +234,7 @@ EOF
 
 build_iso() {
     echo ">> Generando ISO híbrida con grub-mkrescue..."
-    grub-mkrescue -o "${OUTPUT_DIR}/${ISO_NAME}.iso" "${ISO_ROOT}" >/dev/null
+    grub-mkrescue --xorriso="$(command -v xorriso)" -o "${OUTPUT_DIR}/${ISO_NAME}.iso" "${ISO_ROOT}" >/dev/null
 }
 
 main() {
