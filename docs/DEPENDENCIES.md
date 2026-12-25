@@ -7,6 +7,14 @@ bloqueo. El informe de las 07:33 UTC tiene SHA-256
 La repetición de las 07:55 UTC con las mismas 56 entradas dio el mismo
 resultado para la integración nativa y los medios. SHA-256 del informe
 `e6ae58e592555fa70d656be0cadc82ee93e3cb47b41f3a75ae0a8ff404bd39d6`.
+A las 08:17 UTC, para la [revisión conjunta de medios](plan/gates/README.md),
+se confirmaron las mismas 56 entradas del commit `84c7dd564fab`, incluidas
+las 23 declaraciones de paquetes y espacios de trabajo. El informe
+`e3d87bef4e0b17be9dba15d50e2a1871ce7d4b23e3fcd610aaa1a00866e5975b`
+tiene las mismas 81 restricciones. El nuevo cotejo sin red verificó
+también los datos del sondeo estricto de las 07:34 UTC. Ambos indican las
+29 versiones pendientes de la tabla. Las pruebas de inventarios reales del
+medio anterior se limitaron al contenido de Cargo, Rust y Alpine.
 No hay cambios compatibles según Cargo. Esa respuesta por sí sola no
 detectó las diferencias de la tabla.
 

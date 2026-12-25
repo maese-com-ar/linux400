@@ -65,10 +65,12 @@ def receipt(directory, profile):
     archive_digest = archive(directory, iso.name, info["iso_sha256"])
     inventory = directory / "artifacts/components.json"
     components = None
+    info["inventory"] = None
     if inventory.exists():
         data = read(inventory)
         components = media_inventory.review(data, profile, info["version"], info["source_commit"], info["iso_sha256"])
         components["archive_manifest_sha256"] = archive_digest
+        info["inventory"] = data
     install = directory / "install-qemu"
     verify_receipt(install, iso, info["iso_sha256"], info["source_commit"],
                    require_kernel=profile == "full", require_terminals=True,
@@ -207,6 +209,16 @@ def review(args):
         else:
             result["pending"].append(f"{profile}/N06")
     candidate = result["candidate"] = identify(records)
+    if supplied := getattr(args, "dependency_audit", None):
+        import candidate_dependencies
+
+        inventories = {p: records[p]["inventory"] for p in PROFILES}
+        audit = candidate_dependencies.review(*supplied, candidate, inventories)
+        result["dependency_audit"] = audit
+        if audit["requires_adaptation"]:
+            result["pending"].append("N08-dependencies")
+    else:
+        result["pending"].append("N08-dependencies")
     if args.workday:
         result["workday"] = check_workday(args.workday, candidate, evidence)
         if result["workday"]["review"]:
@@ -234,6 +246,8 @@ def main():
                           help="Full dataset for N03/N04 and 0..86399 seconds of load. Leaves N05 pending.")
         parser.add_argument(f"--reference-{profile}", type=Path, help="10 GiB disaster recovery evidence")
     parser.add_argument("--workday-files", type=Path, help="Check all 32 de-identified profile-task files offline")
+    parser.add_argument("--dependency-audit", nargs=2, metavar=("REPORT", "SHA256"),
+                        help="Verify the complete pinned version audit against Git and both media, offline")
     parser.add_argument("--report", type=Path, help="Write the JSON report to a new file instead of stdout")
     parser.add_argument("--operator-notes", type=Path,
                         help="Write a private operator draft for this exact pair of media")

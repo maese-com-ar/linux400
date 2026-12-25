@@ -115,6 +115,31 @@ class TestCandidate(unittest.TestCase):
                 self.assertEqual(saved.read_bytes(), stream.getvalue())
                 self.assertEqual(Path(duplicate[-3]).read_bytes(), original)
 
+    def test_dependency_audit_is_scoped_to_the_pair_and_leaves_upgrades_open(self):
+        from operator_notes import draft
+
+        def loaded(directory, profile):
+            return dict(metadata()[profile], inventory={"profile": profile}), None, {}, None
+
+        args = SimpleNamespace(full=None, degraded=None, capacity_full=None, capacity_degraded=None,
+                               reference_full=None, reference_degraded=None, upgrade_full=None,
+                               upgrade_degraded=None, workday=None, template=None,
+                               dependency_audit=["private.json", "b"*64])
+        status = dict(sha256="b"*64, checked_at="2026-01-01T00:00:00+00:00", rust="1.100.0",
+                      direct=1, locks=1, registry=2, requires_adaptation=["child@1.0.0"])
+        with patch.object(review, "receipt", side_effect=loaded), \
+                patch("candidate_dependencies.review", return_value=status) as checked:
+            result = review.review(args)
+            checked.assert_called_once_with(*args.dependency_audit, self.candidate,
+                                            {p: {"profile": p} for p in PROFILES})
+            self.assertIn("N08-dependencies", result["pending"])
+            notes = draft(result, "c"*64)
+            self.assertIn("b"*64, notes)
+            self.assertIn("Versiones pendientes de adaptación 1", notes)
+            self.assertNotIn("private.json", notes)
+            status["requires_adaptation"] = []
+            self.assertNotIn("N08-dependencies", review.review(args)["pending"])
+
     def test_duplicate_json_field_not_accepted(self):
         with TemporaryDirectory() as name:
             path = Path(name, "invalid.json")
@@ -130,7 +155,7 @@ class TestCandidate(unittest.TestCase):
                                    upgrade_degraded=None, workday=None, template=path)
             result = review.review(args)
             self.assertEqual(set(result["pending"]),
-                             {"N07", *(f"{p}/{gate}" for p in PROFILES
+                             {"N07", "N08-dependencies", *(f"{p}/{gate}" for p in PROFILES
                                       for gate in ("N03-N05", "N06", "A10-upgrade", "N08-inventory"))})
             self.assertEqual(read(path), template(self.candidate))
             with self.assertRaises(ValueError):

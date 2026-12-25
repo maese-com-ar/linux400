@@ -25,6 +25,15 @@ def draft(review, review_sha256):
              "Estos datos corresponden al laboratorio. La aceptación y la publicación",
              "requieren una decisión de los responsables.", "",
              "### Pendientes del informe", "", missing or "El informe no registra controles pendientes.", ""]
+    if audit := review.get("dependency_audit"):
+        pin = token(audit["sha256"], r"[a-f0-9]{64}")
+        checked = token(audit["checked_at"], r"[0-9T:.+-]{19,40}")
+        rust = token(audit["rust"], r"[0-9]+\.[0-9]+\.[0-9]+")
+        lines.extend(["### Dependencias verificadas", "",
+                      f"Consulta de versiones del {checked}. SHA-256 del informe {pin}.",
+                      f"Rust {rust}, {int(audit['direct'])} crates directos y {int(audit['locks'])} archivos de bloqueo.",
+                      f"Se cotejaron {int(audit['registry'])} versiones del registro. "
+                      f"Versiones pendientes de adaptación {len(audit['requires_adaptation'])}.", ""])
     licenses = {}
     for profile in ("full", "degraded"):
         record = review["profiles"][profile]

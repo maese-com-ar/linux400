@@ -38,6 +38,16 @@ las imágenes o el entorno nativo Alpine. Repetir al cambiar las entradas.
 Conservar el informe junto a los resultados de las pruebas de cada
 componente. Ver [dependencias](../docs/DEPENDENCIES.md).
 
+Para revisar dos ISO, solicitar las tres opciones juntas con
+`--check-locks`. Guardar por separado el SHA-256 del informe original
+y la hora del sondeo. Pasar los dos directorios de evidencia y
+`--dependency-audit "$DEPS" "$DEPS_SHA"` a la
+[revisión del candidato](../docs/plan/gates/README.md). El revisor usa el
+historial de Git y los archivos de trabajo para comprobar la identidad de
+las entradas sin consultar de nuevo a los proveedores. Las versiones que
+requieren adaptación quedan pendientes incluso con una resolución de
+Cargo sin cambios.
+
 ## Berkeley DB opcional
 
 La variante nativa de desarrollo requiere un SDK privado. Se conserva

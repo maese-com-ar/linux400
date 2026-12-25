@@ -46,11 +46,15 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
    [actualización y vuelta atrás](../../architecture/D13G-upgrade.md).
    Tomar la ISO de partida, su SHA-256 y commit completo del inventario de
    procedencia de cada perfil, de forma independiente del informe de prueba.
+   En `DEPS` indicar el informe generado con `--check-locks --media-tools`,
+   `--berkeleydb` y `--alpine-cache "$L400_APK_CACHE"`. Usar en `DEPS_SHA`
+   la huella SHA-256 conservada al realizar la consulta de versiones.
    Guardar el formulario fuera del árbol de distribución.
 
 ```sh
 umask 077
 set -- --full "$FULL" --degraded "$DEGRADED" \
+  --dependency-audit "$DEPS" "$DEPS_SHA" \
   --upgrade-full "$UP_FULL" "$OLD_FULL" "$SHA_FULL" "$COMMIT_FULL" \
   --upgrade-degraded "$UP_DEGRADED" "$OLD_DEGRADED" "$SHA_DEGRADED" "$COMMIT_DEGRADED" \
   --capacity-full "$CAP_FULL" --capacity-degraded "$CAP_DEGRADED" \
@@ -58,6 +62,15 @@ set -- --full "$FULL" --degraded "$DEGRADED" \
 python3 -B scripts/test/candidate_review.py "$@" --template jornada.json \
   --operator-notes notas-borrador.md --report revision.json --worksheet jornada.html
 ```
+
+La revisión de dependencias es local. Usar Git con el commit de los
+medios disponible y las mismas entradas que en el sondeo. La revisión
+rechaza diferencias de fuentes, inventarios, sumas de paquetes,
+declaraciones y herramientas. Un informe parcial o de otra revisión con
+entradas distintas es inválido. Omitir el informe o conservar restricciones
+que impiden usar las últimas estables deja `N08-dependencies` pendiente.
+La fecha del informe fija el alcance de la consulta. Repetirla al empezar
+un cambio en otro componente o al cambiar cualquiera de sus entradas.
 
 El argumento opcional `--operator-notes` crea una copia de la guía del
 operador para revisión. Incluye las huellas de los dos medios y del JSON

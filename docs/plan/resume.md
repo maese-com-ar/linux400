@@ -1,3 +1,21 @@
+## 2026-12-25 UTC · Revisión de dependencias y medios
+
+La [revisión local del candidato](gates/README.md) admite el informe
+completo de versiones y su SHA-256 independiente. Comprueba las entradas
+versionadas en Git, las declaraciones de Cargo, los paquetes de cada
+lock y los consumidores que motivan las restricciones. Coteja Rust, Alpine
+y los paquetes de Cargo de los dos inventarios. Sin informe o con cambios
+incompatibles se registra `N08-dependencies`. El borrador del operador
+incluye el momento de la consulta, su huella y el recuento pendiente.
+
+Pasaron 738 pruebas en Python 3.14.8 y otras tantas en 3.15.3. El informe
+de las 08:17 UTC y el estricto de las 07:34 UTC coinciden en las entradas
+de `84c7dd564fab`. En pruebas independientes se alteraron las 231 sumas
+de crates, las 30 versiones directas y 20 datos de herramientas y Alpine.
+Se rechazaron las 281 variantes. Para las 29 versiones pendientes siguen
+vigentes las [restricciones y pruebas de adaptación](../DEPENDENCIES.md).
+Falta verificar el par construido con esta revisión de las entradas.
+
 ## 2026-12-25 UTC · Cierre de sesión, aislamiento e integración nativa
 
 La [prueba entre UID](../architecture/D02-runtime-service.md#evidencia)
