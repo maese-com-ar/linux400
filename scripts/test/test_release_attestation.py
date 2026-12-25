@@ -160,6 +160,15 @@ class Handover(unittest.TestCase):
             release.prepare(self.args)
         self.assertFalse((self.root / "retry" / release.STATEMENT).exists())
 
+    def test_missing_observations_cannot_be_removed_from_pending_by_an_older_report(self):
+        self.report["pending"].remove("N07")
+        self.report["workday"] = dict(eligible_for_independent_review=True, review=[],
+                                      record_sha256="a"*64, evidence=dict(checked=31, distinct=31))
+        self.args.review.write_text(json.dumps(self.report))
+        with self.assertRaisesRegex(ValueError, "workday evidence"):
+            release.prepare(self.args)
+        self.assertFalse(self.args.directory.exists())
+
     def test_rehashing_a_different_archive_does_not_update_the_review(self):
         (self.args.full / "artifacts/vmlinuz").write_bytes(b"replacement")
         hashes(self.args.full)

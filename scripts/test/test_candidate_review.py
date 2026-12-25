@@ -2,6 +2,7 @@
 from copy import deepcopy
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ import candidate_review as review
 from installed_evidence import expected
 from test_installed_kernel import TESTS, digest, verify as verify_kernel
 from test_installed_orders import verify as verify_orders
-from workday_review import PROFILES, TASKS, assess, read, template
+from workday_review import PROFILES, TASKS, assess, bind, check_workday, evidence_index, read, template
 
 
 def metadata():
@@ -167,6 +168,92 @@ class TestCandidate(unittest.TestCase):
         self.assertEqual(assess(record, self.candidate)["review"], ["degraded/autonomy"])
         record["observations"][-1].update(shell=True, recognized=False, completed=False)
         self.assertEqual(len(assess(record, self.candidate)["review"]), 4)
+
+    def test_workday_files_are_required_for_an_independent_review(self):
+        args = SimpleNamespace(full=None, degraded=None, capacity_full=None, capacity_degraded=None,
+                               reference_full=None, reference_degraded=None, upgrade_full=None,
+                               upgrade_degraded=None, workday=None, template=None)
+        with TemporaryDirectory() as name, patch.object(
+                review, "receipt", side_effect=lambda root, p: (metadata()[p], None, {}, None)):
+            directory = args.workday_files = Path(name)
+            with self.assertRaisesRegex(ValueError, "requires --workday"):
+                review.review(args)
+            form, bound = directory / "unbound.json", directory / "bound.json"
+            record = sample(self.candidate)
+            for row in record["observations"]:
+                row["evidence_sha256"] = None
+                task = row["profile"] + "-" + row["task"]
+                (directory / task).write_text(task + " private record")
+            raw = json.dumps(record)
+            form.write_text(raw)
+            bind(form, directory, bound)
+            self.assertEqual(form.read_text(), raw)
+            with self.assertRaises(FileExistsError):
+                bind(form, directory, bound)
+            args.workday = bound
+            response = review.review(args)
+            self.assertNotIn("N07", response["pending"])
+            result = response["workday"]
+            self.assertEqual(result["evidence"], dict(checked=32, distinct=32))
+            self.assertEqual(result["record_sha256"], sha256(bound.read_bytes()).hexdigest())
+            self.assertNotIn("private record", json.dumps(result))
+            self.assertNotIn("P000", json.dumps(result))
+            self.assertNotIn(name, json.dumps(result))
+            args.workday_files = None
+            partial = review.review(args)
+            self.assertIn("N07", partial["pending"])
+            self.assertFalse(partial["workday"]["eligible_for_independent_review"])
+            args.workday_files = directory
+            evidence = directory / "full-A10-corte"
+            evidence.write_text("different")
+            with self.assertRaisesRegex(ValueError, "full/A10-corte"):
+                review.review(args)
+            with self.assertRaisesRegex(ValueError, "disagrees"):
+                bind(bound, directory, directory / "retry")
+            self.assertFalse((directory / "retry").exists())
+
+    def test_files_do_not_supply_human_answers_or_erase_an_incident(self):
+        with TemporaryDirectory() as name:
+            directory = Path(name)
+            form, bound = directory / "unbound", directory / "bound"
+            empty = template(self.candidate)
+            for row in empty["observations"]:
+                (directory / (row["profile"] + "-" + row["task"])).write_text("combined session log")
+            form.write_text(json.dumps(empty))
+            with self.assertRaises(ValueError):
+                bind(form, directory, bound)
+            self.assertFalse(bound.exists())
+            record = sample(self.candidate)
+            for row in record["observations"]:
+                row["evidence_sha256"] = None
+            record["observations"][1].update(shell=True, errors=2)
+            form.write_text(json.dumps(record))
+            bind(form, directory, bound)
+            result = check_workday(bound, self.candidate, directory)
+            self.assertFalse(result["eligible_for_independent_review"])
+            self.assertIn("degraded/A02/shell", result["review"])
+            self.assertEqual(result["metrics"]["degraded"]["errors"], 2)
+            self.assertEqual(result["evidence"], dict(checked=32, distinct=1))
+
+    def test_missing_empty_and_special_files_do_not_count_as_observations(self):
+        with TemporaryDirectory() as name:
+            directory = Path(name)
+            file = directory / "degraded-A01"
+            with self.assertRaises(FileNotFoundError):
+                evidence_index(directory)
+            file.touch()
+            with self.assertRaises(ValueError):
+                evidence_index(directory)
+            file.unlink()
+            os.mkfifo(file)
+            with self.assertRaises(ValueError):
+                evidence_index(directory)
+            file.unlink()
+            file.symlink_to(directory)
+            with self.assertRaises(ValueError):
+                evidence_index(directory)
+            with self.assertRaises(ValueError):
+                evidence_index(file)
 
     def test_roles_incident_evidence_and_identity_cannot_be_skipped(self):
         base = sample(self.candidate)

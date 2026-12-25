@@ -79,11 +79,27 @@ generar la plantilla sólo con ambos directorios de RC. El verificador explicita
 qué mediciones faltan y marca A10 pendiente en cada perfil sin migración
 y reversión verificadas. Rechaza mezclar versiones, commits, archivos de arranque,
 registros o medios alterados y evita sobrescribir una plantilla previa. Tras
-recoger las observaciones, conservar su registro y ejecutar de nuevo.
+recoger las observaciones, conservar el formulario y un archivo depurado por
+recorrido en un directorio privado `$FILES`. Usar nombres sin extensión
+como `full-A01`, `degraded-A01` y `full-A10-corte`. Cada archivo puede
+contener un conjunto de evidencias del mismo ejercicio. Revisar el contenido
+antes de incorporarlo. El índice sólo lee los nombres previstos.
 
 ```sh
-python3 -B scripts/test/candidate_review.py "$@" --workday jornada.json
+python3 -B scripts/test/workday_review.py --form jornada.json \
+  --files "$FILES" --output jornada-con-huellas.json
+python3 -B scripts/test/candidate_review.py "$@" \
+  --workday jornada-con-huellas.json --workday-files "$FILES"
 ```
+
+El primer comando sólo completa las huellas inicialmente nulas y conserva el
+original. Rechaza cualquier respuesta humana incompleta, una huella anterior
+que no coincide o una salida ya existente. El segundo compara las 32 huellas,
+las dos ISO y el commit. Sin los archivos deja N07 pendiente. El informe
+conserva el SHA-256 del acta y los recuentos de archivos comprobados y
+contenidos distintos. Cotejar las referencias compartidas con sus autores.
+Se requiere revisión humana del contenido, la experiencia y la independencia
+de los participantes.
 
 El código 0 sólo indica coherencia de las evidencias verificadas. El código
 1 requiere revisar la lista `pending`. El código 2 indica parámetros o datos

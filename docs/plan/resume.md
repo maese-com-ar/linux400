@@ -1,3 +1,14 @@
+## 2026-12-25 UTC · Evidencia independiente de la jornada
+
+El [registro de aceptación](gates/README.md) describe cómo asociar
+32 archivos depurados al formulario de los dos perfiles. El revisor
+comprueba cada archivo y vincula el acta por SHA-256. Sin archivos mantiene
+N07 pendiente. El preparador impide retirar ese pendiente con un informe
+anterior que no comprobó los archivos. Las pruebas de sustitución,
+enlaces, archivos especiales y respuestas faltantes usaron datos sintéticos.
+Pasaron 276 pruebas del conjunto Python y 24 del revisor y la entrega sin
+red. La jornada efectiva con usuarios sigue pendiente.
+
 ## 2026-12-25 UTC · Preparación de la entrega y comprobación independiente
 
 El [flujo de entrega](../ENTREGA.md) vincula los dos manifiestos de

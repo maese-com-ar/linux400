@@ -11,7 +11,7 @@ from test_ci_iso_install import verify_digest, verify_receipt
 from test_installed_capacity import percentile, stability, verify as verify_capacity
 from test_installed_kernel import digest, verify as verify_kernel
 from test_installed_orders import verify as verify_orders
-from workday_review import PROFILES, assess, read, template, unique_keys
+from workday_review import PROFILES, check_workday, read, template, unique_keys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
 import media_inventory
@@ -153,6 +153,9 @@ def load_evidence(directory, iso, capacity, baseline):
 
 
 def review(args):
+    evidence = getattr(args, "workday_files", None)
+    if evidence is not None and not args.workday:
+        raise ValueError("--workday-files requires --workday")
     result = {"pending": [], "profiles": {}}
     records = {}
     for profile in PROFILES:
@@ -187,7 +190,7 @@ def review(args):
             result["pending"].append(f"{profile}/N06")
     candidate = result["candidate"] = identify(records)
     if args.workday:
-        result["workday"] = assess(read(args.workday), candidate)
+        result["workday"] = check_workday(args.workday, candidate, evidence)
         if result["workday"]["review"]:
             result["pending"].append("N07")
     else:
@@ -212,6 +215,7 @@ def main():
         load.add_argument(f"--baseline-{profile}", nargs=2, metavar=("DIRECTORY", "SECONDS"),
                           help="Full dataset for N03/N04 and 0..86399 seconds of load. Leaves N05 pending.")
         parser.add_argument(f"--reference-{profile}", type=Path, help="10 GiB disaster recovery evidence")
+    parser.add_argument("--workday-files", type=Path, help="Check all 32 de-identified profile-task files offline")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--workday", type=Path, help="Inspect an independent F12 record")
     group.add_argument("--template", type=Path, help="Create an empty F12 form specific to these media")

@@ -125,6 +125,13 @@ def prepare(args):
     report = read(args.review, 8 * MAX_TEXT)
     review = json.loads(report, object_pairs_hook=unique)
     candidate = review["candidate"]
+    if "N07" not in review["pending"]:
+        workday = review["workday"]
+        require(workday["eligible_for_independent_review"] is True and workday["review"] == []
+                and re.fullmatch(inventory.SHA256, workday["record_sha256"])
+                and workday["evidence"]["checked"] == 32
+                and 0 < workday["evidence"]["distinct"] <= 32,
+                "Independent workday evidence was not checked")
     manifests = {p: review["profiles"][p]["components"]["archive_manifest_sha256"] for p in PROFILES}
     review_hash = hashlib.sha256(report).hexdigest()
     validate_identity(candidate, manifests, review["pending"], review_hash)

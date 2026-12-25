@@ -1,3 +1,10 @@
+## 2026-12-25 UTC · Acta de jornada
+
+A las 01:49 UTC se repitió la auditoría de Rust 1.101.0, 30 crates directos,
+13 locks, cinco referencias de Alpine y diez herramientas. Sin diferencias.
+El índice del acta usa la biblioteca estándar de Python. Para las pruebas
+sin red del revisor y la entrega se usaron Python 3.15.3 y OpenSSL 4.1.1.
+
 ## 2026-12-25 UTC · Preparación y verificación de la entrega
 
 El control de las 01:40 UTC, con `--media-tools`, cotejó también las

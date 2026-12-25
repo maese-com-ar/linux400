@@ -1,6 +1,11 @@
 """Generate and assess de-identified F12 workday records. Never grants approval."""
+import argparse
+from contextlib import contextmanager
+import hashlib
 import json
+import os
 import re
+import stat
 from pathlib import Path
 
 PROFILES = ("degraded", "full")
@@ -90,3 +95,91 @@ def assess(record, candidate):
             defects.append(f"{profile}/autonomy")
         stats["participants"] = len(people[profile])
     return {"metrics": metrics, "review": sorted(defects), "eligible_for_independent_review": not defects}
+
+
+@contextmanager
+def evidence_file(path):
+    """Use only ordinary files, never follow a final link or wait on a FIFO."""
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or not before.st_size:
+        raise ValueError(f"Missing regular evidence for {path.name}")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
+        start = os.fstat(stream.fileno())
+        if not os.path.samestat(before, start) or not stat.S_ISREG(start.st_mode):
+            raise ValueError("Evidence changed before reading")
+        yield stream
+        after = path.lstat()
+        if (not os.path.samestat(after, start) or before.st_ctime_ns != after.st_ctime_ns
+                or after.st_size != start.st_size):
+            raise ValueError("Evidence changed during reading")
+
+
+def record_snapshot(path):
+    with evidence_file(path) as stream:
+        raw = stream.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("Oversized workday form")
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys), hashlib.sha256(raw).hexdigest()
+
+
+def evidence_index(folder):
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Use an independent workday evidence directory")
+    # The form never controls file paths. Do not index unreferenced notes or raw recordings.
+    files = {}
+    for profile in PROFILES:
+        for task in TASKS:
+            with evidence_file(folder / f"{profile}-{task}") as stream:
+                files[profile, task] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return files
+
+
+def check_workday(path, candidate, folder):
+    record, record_hash = record_snapshot(path)
+    result = assess(record, candidate)
+    result["record_sha256"] = record_hash
+    if folder is None:
+        result["review"].append("evidence-unchecked")
+        result["eligible_for_independent_review"] = False
+        return result
+    files = evidence_index(folder)
+    for row in record["observations"]:
+        if row["evidence_sha256"] != files[row["profile"], row["task"]]:
+            raise ValueError(f"Workday evidence mismatch for {row['profile']}/{row['task']}")
+    result["evidence"] = dict(checked=len(files), distinct=len(set(files.values())))
+    return result
+
+
+def bind(form, folder, output):
+    """Fill only empty digests on a copy. QA must supply every human observation."""
+    record, _ = record_snapshot(form)
+    candidate = record["candidate"]
+    hashes = candidate["media_sha256"]
+    if (set(candidate) != {"version", "source_commit", "media_sha256"} or not candidate["version"]
+            or not re.fullmatch("[0-9a-f]{40}", candidate["source_commit"])
+            or set(hashes) != set(PROFILES) or hashes["full"] == hashes["degraded"]
+            or not all(re.fullmatch("[0-9a-f]{64}", item) for item in hashes.values())):
+        raise ValueError("Expected a form from the review of two distinct media")
+    files = evidence_index(folder)
+    for row in record["observations"]:
+        value = files[row["profile"], row["task"]]
+        if row["evidence_sha256"] not in (None, value):
+            raise ValueError("Existing evidence hash disagrees with the observation")
+        row["evidence_sha256"] = value
+    assess(record, record["candidate"])
+    with output.open("x", encoding="utf-8") as stream:
+        json.dump(record, stream, indent=2)
+        stream.write("\n")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--form", required=True, type=Path)
+    parser.add_argument("--files", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    os.umask(0o077)
+    try:
+        bind(args.form, args.files, args.output)
+    except (OSError, KeyError, ValueError, TypeError) as error:
+        parser.error(f"Invalid workday evidence ({type(error).__name__}): {error}")
