@@ -18,22 +18,7 @@ import media_inventory
 
 
 def archive(evidence, name, sha256):
-    artifacts = evidence / "artifacts"
-    rows = {}
-    for line in (evidence / "SHA256SUMS").read_text().splitlines():
-        match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9][A-Za-z0-9._+-]*)", line)
-        if not match or match[2] in rows:
-            raise ValueError("Malformed archive manifest")
-        rows[match[2]] = match[1]
-    if (artifacts.is_symlink() or rows.get(name) != sha256
-            or not {"BOOTX64.EFI", "vmlinuz"} <= rows.keys()
-            or not any(n.startswith("initramfs-") and n.endswith(".img") for n in rows)
-            or {p.name for p in artifacts.iterdir()} != set(rows)):
-        raise ValueError("Incomplete boot archive")
-    for leaf, expected in rows.items():
-        path = artifacts / leaf
-        if path.is_symlink() or not path.is_file() or not path.stat().st_size or digest(path) != expected:
-            raise ValueError(f"Changed boot artifact {leaf}")
+    return media_inventory.read_archive(evidence, name, sha256)[2]
 
 
 def ssh_timings(report):
@@ -76,12 +61,13 @@ def receipt(directory, profile):
     if iso.is_symlink():
         raise ValueError("Expected original media")
     verify_digest(iso, info["iso_sha256"])
-    archive(directory, iso.name, info["iso_sha256"])
+    archive_digest = archive(directory, iso.name, info["iso_sha256"])
     inventory = directory / "artifacts/components.json"
     components = None
     if inventory.exists():
         data = read(inventory)
         components = media_inventory.review(data, profile, info["version"], info["source_commit"], info["iso_sha256"])
+        components["archive_manifest_sha256"] = archive_digest
     install = directory / "install-qemu"
     verify_receipt(install, iso, info["iso_sha256"], info["source_commit"],
                    require_kernel=profile == "full", require_terminals=True,

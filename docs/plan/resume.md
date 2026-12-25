@@ -1,3 +1,21 @@
+## 2026-12-25 UTC · Preparación de la entrega y comprobación independiente
+
+El [flujo de entrega](../ENTREGA.md) vincula los dos manifiestos de
+archivos revisados, los inventarios, los hashes de las ISO y los manuales
+y fuentes de ORDAPP a la revisión técnica. El verificador portátil comprueba
+la declaración Ed25519 y las copias sin checkout, con una política de
+distribución independiente de la de PTF. Se preservan los pendientes del
+informe. Pasaron 272 pruebas Python, 26 comprobaciones de firma de PTF,
+28 pruebas con el SDK privado y las ocho de entrega sin red. Se usaron
+claves descartables y archivos sintéticos. No se firmó una entrega real.
+
+En la imagen de diagnóstico de la corrección de apagado, todavía en
+el catálogo 114, pasaron la restauración cifrada en disco vacío, el
+arranque desde ese disco, la interrupción y reversión de PTF y la
+comparación final de ORDAPP. Pasó la verificación independiente del
+registro y se observaron 17 exportaciones del pool ZFS con el firmware
+2026.11. El ejercicio no sustituye los dos candidatos del catálogo 115.
+
 ## 2026-12-25 UTC · Identidad de herramientas y firmware
 
 Se prepararon mtools 4.0.50, xorriso 1.5.8 y OVMF 2026.11 sin cambiar

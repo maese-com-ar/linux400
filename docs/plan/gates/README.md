@@ -91,6 +91,13 @@ inválidos. El revisor coteja por separado el origen confiable de los hashes,
 las actas y sus evidencias, los incidentes y el alcance real de las pruebas.
 Una revisión favorable de la evidencia automática no autoriza publicación.
 
+Para la [preparación y verificación sin conexión](../../ENTREGA.md), redirigir
+la salida JSON de la revisión a un archivo privado nuevo. Conservar también
+el código de salida. El campo `archive_manifest_sha256` del inventario de
+cada perfil identifica el archivo exacto de sumas del medio revisado.
+Cambiar las copias archivadas sin repetir la revisión impide preparar el
+mismo paquete.
+
 ## Jornada A01–A11 y cinco incidentes
 
 El responsable de QA reserva equipos de laboratorio, dos geometrías de terminal

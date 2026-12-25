@@ -64,7 +64,7 @@ passes. Record dated evidence and outstanding exceptions in `docs/DEPENDENCIES.m
 For a media, installer or native Alpine component, include
 `--alpine-cache <cache-dir> --media-tools` to check both minirootfs targets,
 the two builder pins, both x86_64 repository indexes, firmware and the
-tools for ISO creation and VM tests. Use the same private cache for the
+tools for ISO creation, VM tests and offline handover. Use the same private cache for the
 offline build. Reuse a current audit for components in the
 same change only if the inputs recorded in the report are unchanged.
 

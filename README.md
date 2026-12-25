@@ -33,6 +33,9 @@ El programa eBPF requiere su toolchain específica. No se incluye en la construc
 | [Matriz de comandos](docs/COMMAND_MATRIX.md) | Disponibilidad de comandos y parámetros. |
 | [Guía de comandos](docs/cheetsheet.md) | Referencia por función. |
 | [Construcción y pruebas](scripts/README.md) | Artefactos, validación e instalación. |
+| [Operación](docs/OPERACION.md) | Turno, perfiles, servicios y apagado. |
+| [Recuperación](docs/BACKUP_RESTORE.md) | Objetos, disco completo y actualización. |
+| [Entrega](docs/ENTREGA.md) | Medios, verificación sin conexión y recepción independiente. |
 
 La [guía de consola](docs/CONSOLE.md) describe los formatos de pantalla y el teclado.
 

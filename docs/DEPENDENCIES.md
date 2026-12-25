@@ -1,3 +1,26 @@
+## 2026-12-25 UTC · Preparación y verificación de la entrega
+
+El control de las 01:40 UTC, con `--media-tools`, cotejó también las
+versiones objetivo para la estación de entrega. Pasaron los 30 crates,
+13 locks, cinco referencias de Alpine, siete herramientas de medios y
+tres referencias nuevas. Al tomar este componente, revisar en el JSON
+tanto `media_tools` como `release_tools`. El cotejo de referencias no
+actualiza el PATH ni reemplaza la prueba con los ejecutables reales.
+
+Se compiló [Git 2.98.0](https://www.kernel.org/pub/software/scm/git/) con
+GCC 16.2 y Rust 1.101.0 en un directorio privado externo al workspace.
+Se usó sólo para operaciones locales, sin transporte HTTP. Se cotejaron el
+[índice firmado](https://www.kernel.org/pub/software/scm/git/sha256sums.asc)
+y la firma de `git-2.98.0.tar`. SHA-256 del xz
+`e47d8a27b093a7f1c3bb7dd0b11af9a9f187b14b62349033f45e7e3c7ad15725`.
+El archivo de manuales y ORDAPP del commit `5aee5e4ed356` resultó
+idéntico al de Git 2.55.0. Se probaron el productor y el verificador
+con [Python 3.15.3](https://www.python.org/downloads/) y
+[OpenSSL 4.1.1](https://openssl-library.org/source/) privados. Para el
+verificador portátil se aisló el sistema de archivos y la red y se
+montó el binario 4.1.1 en la ruta de confianza dentro de la prueba.
+El anfitrión conserva su instalación.
+
 ## 2026-12-25 UTC · Herramientas para medios y máquinas de prueba
 
 A las 01:22 UTC coincidieron 30 dependencias directas de Cargo, 13 locks

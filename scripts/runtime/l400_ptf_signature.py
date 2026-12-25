@@ -56,20 +56,20 @@ def load_key(path, signing):
     return key, hashlib.sha256(public).hexdigest()
 
 
-def check_policy(path, fingerprint):
+def check_policy(path, fingerprint, *, header="L400-PTF-TRUST-V1"):
     """Use only the operator's explicit policy, never discover trust in a package."""
     with regular_input(path, 16 * 1024) as stream:
         meta = os.fstat(stream.fileno())
         if meta.st_uid not in (0, os.geteuid()) or meta.st_mode & 0o022:
             raise ValueError("Trust policy must be operator-owned and protected against writes")
         raw = stream.read(16 * 1024 + 1)
-    return authorize(raw, fingerprint)
+    return authorize(raw, fingerprint, header=header)
 
 
-def authorize(raw, fingerprint):
+def authorize(raw, fingerprint, *, header="L400-PTF-TRUST-V1"):
     """Match exactly one locally managed allow entry, never a package hint."""
     lines = raw.decode("ascii").splitlines()
-    if not lines or lines[0] != "L400-PTF-TRUST-V1" or len(lines) > 129:
+    if not lines or lines[0] != header or len(lines) > 129:
         raise ValueError("Invalid or oversized trust policy")
     entries = {}
     for line in lines[1:]:

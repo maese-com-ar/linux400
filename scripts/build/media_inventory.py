@@ -31,6 +31,32 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def read_archive(evidence, expected_name=None, expected_digest=None):
+    """Verify only simple, flat, named inputs. Return exactly the bytes bound for handoff."""
+    artifacts, sums = evidence / "artifacts", evidence / "SHA256SUMS"
+    require(not artifacts.is_symlink() and artifacts.is_dir() and not sums.is_symlink()
+            and sums.is_file() and 0 < sums.stat().st_size <= 16384, "Invalid archive layout")
+    raw = sums.read_bytes()
+    require(raw.endswith(b"\n") and b"\r" not in raw, "Noncanonical archive checksums")
+    rows = {}
+    for line in raw[:-1].decode("ascii").split("\n"):
+        match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9][A-Za-z0-9._+-]{0,254})", line)
+        require(match and match[2] not in rows, "Malformed archive manifest")
+        rows[match[2]] = match[1]
+    media = [leaf for leaf in rows if leaf.endswith(".iso")]
+    require(len(media) == 1 and (expected_name is None or expected_name == media[0])
+            and (expected_digest is None or rows[media[0]] == expected_digest)
+            and {"BOOTX64.EFI", "vmlinuz"} <= rows.keys()
+            and any(n.startswith("initramfs-") and n.endswith(".img") for n in rows)
+            and {p.name for p in artifacts.iterdir()} == set(rows), "Incomplete boot archive")
+    for leaf, expected in rows.items():
+        path = artifacts / leaf
+        require(not path.is_symlink() and path.is_file() and path.stat().st_size and digest(path) == expected,
+                f"Changed boot artifact {leaf}")
+    return media[0], rows, hashlib.sha256(raw).hexdigest()
+
+
+
 def apk_packages(path):
     """Read only package-level fields. Never copy install paths or maintainer details."""
     result = {}

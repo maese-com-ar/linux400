@@ -160,6 +160,27 @@ def check_alpine(cache):
     return checks
 
 
+RELEASE_TOOLS = {
+    "git": ("2.98.0", "https://www.kernel.org/pub/software/scm/git/", r'href="git-(\d+\.\d+\.\d+)\.tar\.xz"'),
+    "python": ("3.15.3", "https://www.python.org/downloads/", r'/Python-(\d+\.\d+\.\d+)\.tar\.xz"'),
+    "openssl": ("4.1.1", "https://openssl-library.org/source/", r'/openssl-(\d+\.\d+\.\d+)\.tar\.gz"'),
+}
+
+
+def release_tools(fetch):
+    """Compare release SDK targets to upstream stable source archives."""
+    result = {}
+    for name, (pin, url, pattern) in RELEASE_TOOLS.items():
+        entry = result[name] = dict(source=url, pin=pin, current=False)
+        try:
+            versions = re.findall(pattern, fetch(url).decode("utf-8"))
+            latest = max(versions, key=lambda text: tuple(map(int, text.split("."))))
+            entry.update(latest_stable=latest, current=pin == latest)
+        except (OSError, ValueError) as error:
+            entry["error"] = str(error)
+    return result
+
+
 def inputs(manifests, alpine, media=False):
     paths = set(manifests)
     paths.update(path.with_name("Cargo.lock") for path in manifests)
@@ -168,7 +189,9 @@ def inputs(manifests, alpine, media=False):
         paths.update([ALPINE_BASE, *ALPINE_BUILDERS])
     if media:
         paths.update(Path("scripts/build") / name for name in
-                     ("media_tools.py", "media_inventory.py", "build_iso.sh", "build_release_rc.sh"))
+                     ("media_tools.py", "media_inventory.py", "build_iso.sh", "build_release_rc.sh",
+                      "release_attestation.py"))
+        paths.update((Path("scripts/runtime/l400_ptf_signature.py"), Path("scripts/dev/audit_dependency_versions.py")))
     return {str(path): sha256_file(path) for path in sorted(paths) if path.is_file()}
 
 
@@ -180,7 +203,7 @@ def main():
     parser.add_argument("--alpine-cache", type=Path, metavar="DIR",
                         help="Check latest stable minirootfs pins, builder digests and x86_64 APK indexes in DIR")
     parser.add_argument("--media-tools", action="store_true",
-                        help="Check stable UEFI, ISO, storage and emulator releases")
+                        help="Check stable UEFI, ISO, storage, emulator and offline handover tools")
     args = parser.parse_args()
     started = datetime.now(UTC).isoformat()
     manifests = list(cargo_files())
@@ -236,10 +259,13 @@ def main():
         errors.extend(f"alpine/{name}" for name, result in alpine.items() if not result["current"])
     media = media_tools.audit(fetch) if args.media_tools else {}
     errors.extend(f"media/{name}" for name, item in media.items() if not item["current"])
+    sdk = release_tools(fetch) if args.media_tools else {}
+    errors.extend(f"release/{name}" for name, item in sdk.items() if not item["current"])
     if inputs(list(cargo_files()), args.alpine_cache, args.media_tools) != initial:
         errors.append("inputs changed during audit")
     report = {"started_at": started, "finished_at": datetime.now(UTC).isoformat(), "inputs_sha256": initial,
               "rust": rust, "crates": crates, "unresolved": errors, "lock_checks": checks, "alpine": alpine, "media_tools": media,
+              "release_tools": sdk,
               "limits": "Direct stable releases. Cargo checks compatible resolutions only when requested. Alpine metadata does not verify package signatures. Review constrained versions, build and test optional features separately."}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")

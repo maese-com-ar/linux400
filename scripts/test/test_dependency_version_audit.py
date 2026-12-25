@@ -17,6 +17,23 @@ SPEC.loader.exec_module(AUDIT)
 
 
 class DependencyVersionAuditTests(unittest.TestCase):
+    def test_release_sdk_ignores_previews_and_reports_missing_indexes(self):
+        sources = {value[1]: name for name, value in AUDIT.RELEASE_TOOLS.items()}
+
+        def fetch(url):
+            if sources[url] == "openssl":
+                raise OSError("not available")
+            if sources[url] == "python":
+                return b'href="/Python-3.99.1a1.tar.xz" href="/Python-3.15.3.tar.xz"'
+            return b'href="git-2.98.0.tar.xz" href="git-2.101.0.tar.xz" href="git-3.0.0-rc0.tar.xz"'
+        result = AUDIT.release_tools(fetch)
+        self.assertEqual(result["git"]["latest_stable"], "2.101.0")
+        self.assertFalse(result["git"]["current"])
+        self.assertEqual(result["python"]["latest_stable"], "3.15.3")
+        self.assertIn("error", result["openssl"])
+        self.assertFalse(result["openssl"]["current"])
+
+
     def audit(self, declaration="1.0.154", llvm="231.0.6", change=False, extra=()):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
