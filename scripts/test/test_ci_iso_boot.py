@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Verify default live boot and real QSECOFR sign-on in an offline TCG guest.
+"""Verify default live boot and real QSECOFR sign-on in an offline guest.
 
 Uses a newly built local ISO, ordinary firmware and disposable EFI variables.
-No KVM/host disks, artifact downloads, credential changes or full certification.
-This does not certify installation or persistence. The historical install test
-expects a root shell, while current images enter QSECOFR's TUI instead.
+TCG is the default, KVM is opt-in. No host disk or network is attached.
+Use test_ci_iso_install.py separately to verify installation and persistence.
 """
 import argparse
 import hashlib
@@ -121,33 +120,127 @@ def visible_text(serial, state=None):
 
 
 def stage_visible(serial, stage):
-    text = visible_text(serial)
+    return form_visible(visible_text(serial), stage)
+
+
+def form_visible(text, stage):
     required = {"sign-on": ("Sign On", "Password", "Enter=Sign on"),
                 "menu": ("Linux/400 Main Menu", "Selection or command")}[stage]
     return all(part in text for part in required)
 
 
-def guest_arguments(iso, firmware, variables, qemu_data_dir=None):
-    arguments = ["qemu-system-x86_64", "-accel", "tcg", "-m", "2048", "-smp", "2",
+def guest_arguments(iso, firmware, variables, qemu_data_dir=None, *, accel="tcg"):
+    if accel not in ("tcg", "kvm") or any("," in str(p) for p in (iso.resolve(), firmware, variables)):
+        raise ValueError("Unexpected accelerator or ambiguous guest disk path")
+    arguments = ["qemu-system-x86_64", "-accel", accel, "-m", "2048", "-smp", "2",
                  "-machine", "q35", "-nic", "none", "-monitor", "none",
                  "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}",
                  "-drive", f"if=pflash,format=raw,file={variables}",
                  "-drive", f"if=ide,media=cdrom,format=raw,readonly=on,file={iso.resolve()}",
                  "-boot", "order=d", "-serial", "stdio", "-display", "none", "-no-reboot"]
+    if accel == "kvm":
+        arguments += ["-cpu", "host"]
     if qemu_data_dir is not None:
         arguments += ["-L", str(qemu_data_dir.resolve())]
     return arguments
+
+
+MAX_SERIAL = 2 * 1024 * 1024
+LOGIN = ("sign-on", "menu")
+DEMO = ("demo-menu", *LOGIN, "submitted", "menu-after-submit", "active-job",
+        "completed-job", "native-postgres-log", "list-after-log", "menu-before-data", "postgres-result")
+
+
+def observes(label, screen, facts):
+    """Match only visible cells. Bind the detail and log to the single submitted job."""
+    if label == "demo-menu":
+        return "Linux/400 Live PostgreSQL demo" in screen
+    if label in LOGIN or label in ("menu-after-submit", "menu-before-data"):
+        return form_visible(screen, "sign-on" if label == "sign-on" else "menu")
+    if label == "submitted":
+        match = re.search(r"\bCPF0000 Job ([1-9][0-9]*) submitted durably\b", screen)
+        if match:
+            facts["job_number"] = int(match[1])
+        return bool(match)
+    number = facts["job_number"]
+    if label == "active-job":
+        return ("Work with Active Jobs" in screen
+                and re.search(rf"\b{number}[ \t]+DBDEMO[ \t]+QSECOFR[ \t]+ACTIVE[ \t]+QBATCH\b", screen) is not None)
+    if label in ("completed-job", "native-postgres-log"):
+        if not re.search(rf"\bWRKJOB Number {number}\b", screen):
+            return False
+        if label == "completed-job":
+            fields = {"Number": number, "Name": "DBDEMO", "User": "QSECOFR", "State": "Completed"}
+            if "Tab: Detail" not in screen or not all(
+                    re.search(rf"\b{key}[ \t]*:[ \t]*{value}\b", screen) for key, value in fields.items()):
+                return False
+            match = re.search(r"\bWorker PID[ \t]*:[ \t]*([1-9][0-9]*)\b", screen)
+            if match:
+                facts["worker_pid"] = int(match[1])
+            return bool(match)
+        match = re.search(r"\bLIVE-DEMO-NATIVE uid=([1-9][0-9]*) pid=([1-9][0-9]*) nnp=1 groups=0\b", screen)
+        if not match or "Tab: Log" not in screen or not re.search(r"\bLIVE-DEMO-POSTGRES-OK\b", screen):
+            return False
+        facts.update(native_worker_uid=int(match[1]), native_worker_pid=int(match[2]),
+                     native_no_new_privs=True, native_supplementary_groups=0)
+        return True
+    if label == "list-after-log":
+        return "Work with Active Jobs" in screen
+    if label == "postgres-result":
+        return ("DSPPFM" in screen and "File: QGPL/BATCHDB MBR(PF_MEMBER) Count(1)" in screen
+                and re.search(r"\bRRN +ID +VALUE\b[^\n]*\n[│ ]*1 +1 +42\b", screen) is not None)
+    raise ValueError(f"Unknown live observation {label}")
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def replay(work, evidence):
+    """Recompute every screen and observed identifier from ordered serial byte offsets."""
+    labels = DEMO if evidence["postgres_demo"] else LOGIN
+    serial = work / "live.log"
+    offsets = evidence["offsets"]
+    if (serial.is_symlink() or not serial.is_file() or serial.stat().st_size > MAX_SERIAL
+            or digest(serial) != evidence["log_sha256"]
+            or len(offsets) != len(labels) or offsets[-1] != serial.stat().st_size
+            or evidence["checks"] != ["observed actual guest " + label for label in labels]):
+        raise ValueError("Inconsistent live serial evidence")
+    data = serial.read_bytes()
+    facts, start = {}, 0
+    for label, offset in zip(labels, offsets, strict=True):
+        if type(offset) is not int or not start < offset <= len(data):
+            raise ValueError("Invalid live serial offset")
+        screen = visible_text(data[:offset].decode("utf-8", errors="replace"))
+        snapshot = work / (label + ".txt")
+        if (snapshot.is_symlink() or not snapshot.is_file() or snapshot.stat().st_size > MAX_SERIAL
+                or snapshot.read_bytes() != screen.encode("utf-8") or not observes(label, screen, facts)):
+            raise ValueError(f"Cannot reproduce live observation {label}")
+        start = offset
+    for key, value in facts.items():
+        if type(evidence[key]) is not type(value) or evidence[key] != value:
+            raise ValueError(f"Inconsistent observed {key}")
+    return facts
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iso", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
+    parser.add_argument("--accel", choices=("kvm", "tcg"), default="tcg")
+    parser.add_argument("--iso-sha256", help="Expected digest from the build")
+    parser.add_argument("--source-commit", help="Full revision from the same media record")
     parser.add_argument("--postgres-demo", action="store_true", help="Select explicit ephemeral live demo and verify actual batch/SQL UI")
     parser.add_argument("--firmware-dir", type=Path, default=Path(os.environ.get("L400_OVMF_DIR", "/usr/share/OVMF")), help="Directory of ordinary OVMF_CODE_4M.fd and OVMF_VARS_4M.fd")
     parser.add_argument("--qemu-data-dir", type=Path, help="Optional user-extracted QEMU/SeaBIOS ROM directory")
     args = parser.parse_args()
-    if not shutil.which("qemu-system-x86_64"):
+    if (args.iso_sha256 is None) != (args.source_commit is None):
+        parser.error("Provide the ISO SHA-256 and source commit together")
+    if args.source_commit is not None and not re.fullmatch("[0-9a-f]{40}", args.source_commit):
+        parser.error("Expected the full commit hash")
+    qemu = shutil.which("qemu-system-x86_64")
+    if not qemu:
         raise RuntimeError("qemu-system-x86_64 is required")
     firmware = args.firmware_dir.resolve() / "OVMF_CODE_4M.fd"
     template = args.firmware_dir.resolve() / "OVMF_VARS_4M.fd"
@@ -155,32 +248,39 @@ def main():
         raise RuntimeError("Built ISO and ordinary OVMF firmware must exist")
     if args.qemu_data_dir is not None and not args.qemu_data_dir.is_dir():
         raise RuntimeError("QEMU data directory must exist")
+    iso_digest = digest(args.iso)
+    if args.iso_sha256 is not None and iso_digest != args.iso_sha256:
+        parser.error("ISO SHA-256 differs from the expected digest")
+    if args.iso.is_symlink():
+        parser.error("Expected an ordinary ISO")
     # No removal/reuse of someone else's evidence, guest state or disk.
     args.work_dir.mkdir(parents=True, exist_ok=False)
     work = args.work_dir.resolve()
     variables = work / "OVMF_VARS.fd"
     shutil.copyfile(template, variables)
-    with args.iso.open("rb") as iso_stream:
-        iso_digest = hashlib.file_digest(iso_stream, "sha256").hexdigest()
-    arguments = guest_arguments(args.iso, firmware, variables, args.qemu_data_dir)
+    arguments = guest_arguments(args.iso, firmware, variables, args.qemu_data_dir, accel=args.accel)
     evidence = {"scope": "actual default live TUI and sign-on only; no installation/persistence/full/gate acceptance",
-                "iso_sha256": iso_digest, "source_commit": os.environ.get("GITHUB_SHA", "local"),
+                "iso_sha256": iso_digest, "source_commit": args.source_commit or os.environ.get("GITHUB_SHA", "local"),
+                "pinned": args.iso_sha256 is not None, "accel": args.accel,
+                "qemu_sha256": digest(Path(qemu)), "firmware_sha256": digest(firmware),
+                "vars_template_sha256": digest(template),
                 "qemu_version": subprocess.check_output(["qemu-system-x86_64", "--version"], text=True).splitlines()[0],
-                "arguments": arguments, "checks": [], "status": "in_progress"}
+                "arguments": arguments, "checks": [], "offsets": [], "status": "in_progress"}
     evidence['postgres_demo'] = args.postgres_demo
     process = None
-    serial = ""
+    serial = bytearray()
+    screen, facts = "", {}
 
     try:
         process = subprocess.Popen(arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)
         with (work / "live.log").open("wb") as log:
-            def wait_for(label, predicate, timeout=360, refresh=False):
-                nonlocal serial
+            def wait_for(label, timeout=360, refresh=False):
+                nonlocal screen
                 deadline = time.monotonic()+timeout
                 next_refresh = time.monotonic()+1
-                while not predicate(serial):
-                    if args.postgres_demo and 'RuntimeError: Demo startup failed' in serial:
+                while not observes(label, screen, facts):
+                    if args.postgres_demo and b'RuntimeError: Demo startup failed' in serial:
                         raise RuntimeError('Guest demo startup failed; first cause preserved in serial evidence')
                     if refresh and time.monotonic() >= next_refresh:
                         send(b"\x1b[15~")  # F5: query actual observed state; never resubmit.
@@ -193,12 +293,14 @@ def main():
                             raise RuntimeError(f"Guest exited before {label}: {process.poll()}")
                         log.write(data)
                         log.flush()
-                        serial += data.decode("utf-8", errors="replace")
-                        if len(serial) > 2 * 1024 * 1024:
+                        serial.extend(data)
+                        if len(serial) > MAX_SERIAL:
                             raise RuntimeError("Serial evidence exceeds 2MiB bound")
+                        screen = visible_text(serial.decode("utf-8", errors="replace"))
+                evidence["offsets"].append(len(serial))
                 evidence["checks"].append("observed actual guest " + label)
-                (work/(label+'.txt')).write_text(visible_text(serial))
-                print(f"::notice title=Offline ISO live boot::{label} observed in offline TCG guest", flush=True)
+                (work / (label + ".txt")).write_bytes(screen.encode("utf-8"))
+                print(f"::notice title=Offline ISO live boot::{label} observed in offline {args.accel.upper()} guest", flush=True)
 
             def send(data):
                 process.stdin.write(data)
@@ -206,58 +308,39 @@ def main():
 
             if args.postgres_demo:
                 evidence['scope'] = 'actual ISO opt-in live authenticated PostgreSQL batch; ephemeral dev/degraded; no installation/reboot/full/gate acceptance'
-                wait_for('demo-menu', lambda output: 'Live PostgreSQL demo' in output, 60)
-                send(b'd')  # GRUB's explicit demo hotkey, while default remains ordinary live.
-            wait_for('sign-on', lambda output: stage_visible(output, 'sign-on'), 600 if args.postgres_demo else 360)
-            send(b"QSECOFR\tl400\r")  # Existing public image defaults; no private credentials.
-            wait_for('menu', lambda output: stage_visible(output, 'menu'))
+                wait_for('demo-menu', 60)
+                send(b'd')
+            wait_for('sign-on', 600 if args.postgres_demo else 360)
+            send(b"QSECOFR\tl400\r")  # Public live defaults only.
+            wait_for('menu')
             if args.postgres_demo:
                 send(b'SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)\r')
-                wait_for('submitted', lambda output: bool(re.search(r'CPF0000 Job [0-9]+ submitted durably', visible_text(output))), 60)
-                number = int(re.search(r'CPF0000 Job ([0-9]+) submitted durably', visible_text(serial)).group(1))
-                evidence['job_number'] = number
+                wait_for('submitted', 60)
                 send(b'\x1b[24~')  # F12 back to main menu.
-                wait_for('menu-after-submit', lambda output: stage_visible(output, 'menu'), 15)
+                wait_for('menu-after-submit', 15)
                 send(b'WRKACTJOB\r')
-                wait_for('active-job', lambda output: 'Work with Durable Jobs' in visible_text(output)
-                         and bool(re.search(r'DBDEMO\s+QSECOFR\s+ACTIVE', visible_text(output))), 15, refresh=True)
-                # Allow the unchanged 30s CALL budget to finish; never resubmit on uncertainty.
-                finish = time.monotonic()+12
-                while time.monotonic()<finish:
-                    if select.select([process.stdout], [], [], .2)[0]:
-                        data=os.read(process.stdout.fileno(),65536)
-                        if not data:
-                            raise RuntimeError('Guest exited during batch')
-                        log.write(data); log.flush()
-                        serial += data.decode('utf-8', errors='replace')
+                wait_for('active-job', 15, refresh=True)
+                send(b'8\r')  # Select the only row. F5 refreshes that number without resubmitting.
+                wait_for('completed-job', 45, refresh=True)
+                send(b'\x1b[23~\x1b[23~')  # F11 twice: Detail -> Wait -> Log (DSPJOBLOG).
+                wait_for('native-postgres-log', 30)
+                send(b'\x1bOR')  # F3 returns to WRKACTJOB.
+                wait_for('list-after-log', 15)
                 send(b'\x1b[24~')
-                wait_for('menu-after-job', lambda output: stage_visible(output, 'menu'), 15)
-                send(f'WRKJOB JOB({number})\r'.encode())
-                wait_for('completed-job', lambda output: 'Completed' in visible_text(output)
-                         and 'DBDEMO' in visible_text(output), 30, refresh=True)
-                pid = re.search(r'Worker PID\s*:\s*([0-9]+)', visible_text(serial))
-                if pid is None or int(pid.group(1)) <= 0:
-                    raise RuntimeError('Completed guest job lacks real worker PID')
-                evidence['worker_pid'] = int(pid.group(1))
-                send(b'\x1b[24~')
-                wait_for('menu-before-log', lambda output: stage_visible(output, 'menu'), 15)
-                send(f'DSPJOBLOG JOB({number})\r'.encode())
-                wait_for('native-postgres-log', lambda output: bool(re.search(r'LIVE-DEMO-NATIVE uid=[1-9][0-9]* pid=[1-9][0-9]* nnp=1 groups=0', visible_text(output)))
-                         and 'LIVE-DEMO-POSTGRES-OK' in visible_text(output), 30)
-                evidence['native_worker_uid'] = int(re.search(r'LIVE-DEMO-NATIVE uid=([0-9]+)', visible_text(serial)).group(1))
-                evidence['native_no_new_privs'] = True
-                evidence['native_supplementary_groups'] = 0
-                send(b'\x1b[24~')
-                wait_for('menu-before-data', lambda output: stage_visible(output, 'menu'), 15)
+                wait_for('menu-before-data', 15)
                 send(b'DSPPFM FILE(QGPL/BATCHDB)\r')
-                wait_for('postgres-result', lambda output: 'DSPPFM' in visible_text(output)
-                         and 'QGPL/BATCHDB' in visible_text(output) and 'VALUE' in visible_text(output)
-                         and bool(re.search(r'\b42\b', visible_text(output))), 30)
+                wait_for('postgres-result', 30)
+        if (digest(args.iso) != iso_digest or digest(firmware) != evidence["firmware_sha256"]
+                or digest(template) != evidence["vars_template_sha256"] or digest(Path(qemu)) != evidence["qemu_sha256"]):
+            raise RuntimeError("Changed live test inputs")
+        evidence["log_sha256"] = digest(work / "live.log")
+        evidence.update(facts)
+        replay(work, evidence)
         evidence["status"] = "passed"
     except Exception as error:
         evidence["status"] = "failed"
         evidence["error"] = str(error)
-        tail = serial[-4000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        tail = serial[-4000:].decode("utf-8", errors="replace").replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
         print(f"::notice title=Offline guest serial tail::{tail}", flush=True)
         raise
     finally:

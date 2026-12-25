@@ -265,23 +265,23 @@ prestados del operador. Ledger, fechas fallidas y límites están en D05.
 
 ## Verificación live en CI (TCG)
 
-El verificador `scripts/test/test_ci_iso_boot.py` inicia la ISO recién construida
-por UEFI/OVMF con emulación TCG, sin KVM, red ni discos del host. Exige pantalla
-Sign On completa y luego el menú principal real tras autenticarse con los defaults
-públicos QSECOFR/l400 del builder. Reconstruye celdas ANSI para no confundir redraws,
-echo o logs de login con los resultados. La evidencia conserva log serial acotado,
-SHA256 de los bytes ISO leídos en el runner, versión QEMU y estado de cada etapa.
-No descarga artifacts ni consulta credenciales de instalaciones reales.
+El verificador `scripts/test/test_ci_iso_boot.py` usa UEFI/OVMF y TCG
+por defecto. En el laboratorio se puede elegir `--accel kvm`. Ambos usan
+la ISO en sólo lectura, variables EFI descartables y `-nic none`. La
+prueba exige el formulario Sign On y el menú después del ingreso con
+la cuenta pública del medio. Para relacionar la prueba con un inventario,
+pasar juntos `--iso-sha256` y `--source-commit`.
 
-Esto verifica sólo arranque live y sign-on cuando el job termina success. No prueba
-instalación, reinicio persistente, operación completa ni perfil full. La sonda
-histórica `test_e2e_install_qemu.sh` espera un login root/shell que no representa
-la imagen actual: root se elimina y QSECOFR entra en TUI. Adaptar ese flujo exige
-probar el menú de instalación y las sesiones persistentes reales; no se habilita
-una shell alterando cuentas/seguridad para satisfacer aquel fixture. El marcador
-boot-mode y la cuenta se conservan según código; CI pendiente no equivale a boot.
+La evidencia incluye el log serie acotado, pantallas, versión del emulador,
+huellas del medio, QEMU y firmware y el desplazamiento en bytes de cada
+pantalla. Al terminar, se vuelven a leer las entradas y se reconstruyen
+las celdas desde el log. La instalación, los reinicios y la protección del
+kernel se comprueban por separado con `test_ci_iso_install.py` y
+`test_installed_kernel.py`.
 
-El recorrido batch nativo con PostgreSQL tiene una [sonda sintética reproducible](architecture/D05E-batch-postgresql-probe.md). WRKACTJOB muestra el proceso mientras ejecuta y WRKJOB/DSPJOBLOG conservan su resultado. CALL está limitado a30s; una ISO construida no acredita una base configurada ni este recorrido dentro del guest.
+La [sonda sintética de batch](architecture/D05E-batch-postgresql-probe.md)
+puede ejecutarse por separado. La prueba dentro de la ISO usa la
+[demostración live](#demo-live-postgresql-aislada).
 
 DSPDTAQ consulta la cola mediante la sesión autenticada y muestra bytes/orden sin
 consumir. F6 prepara envío; F7 confirma el consumo de la cabeza FIFO actual;
@@ -349,46 +349,39 @@ servicio comprueba la autoridad y devuelve el número de spool.
 Repetir el mismo contenido en la misma cola y trabajo recupera el
 comprobante. Usá WRKSPLF para revisarlo.
 
-### Demo live PostgreSQL aislada (opt-in; WIP)
+### Demo live PostgreSQL aislada
 
-Estado confirmado 2026-10-10: fuente adf9d67/CI38010042737 pasa live default,
-pero **la demo falla en initdb por Permission denied sobre /dev/null como
-postgres**. El recorrido siguiente es el objetivo reproducible pendiente,
-no una capacidad guest aceptada. Propuesta de acceso null efímero no aplicada;
-requiere decisión del padre bajo la restricción de seguridad. Véase resume.md.
+En un medio `dev` o `degraded`, elegí **Linux/400 Live PostgreSQL demo
+(ephemeral)** en GRUB o pulsá **d**. Se inicia una instancia temporal de
+PostgreSQL 19 sin TCP. Las dos consolas comparten los datos sintéticos y el
+servicio de `/run/l400-live-demo`. Todo se descarta al reiniciar. El modo
+requiere un arranque live explícito. El instalador, el sistema instalado,
+el modo de rescate y el perfil full lo rechazan.
 
-En GRUB elegir **Linux/400 Live PostgreSQL demo (ephemeral)** o hotkey `d`.
-No es el arranque default ni una instalación. Sólo perfiles dev/degraded,
-modo live y `l400.demo=postgres`; full/installed/install/rescue se rechazan.
-La consola usa QSECOFR/l400 público ya existente; no se crean contraseñas
-operativas. Se prepara un PostgreSQL18 local, sin TCP, datos/socket privados
-bajo `/run/l400-live-demo`, descartados al apagar/reiniciar. Administrador peer
-por UID0/QSECOFR; roles de jobs SCRAM restringidos son los existentes del runtime.
-Ambas consolas comparten el runtime y los datos sintéticos. No conectar datos reales.
+1. Ingresá con la cuenta pública del arranque live. Ejecutá
+   `SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)` una sola vez.
+   Anotá el número de trabajo.
+2. Volvé con F12 y ejecutá `WRKACTJOB`. En la línea de ese número deben
+   figurar DBDEMO, QSECOFR, ACTIVE y QBATCH. El programa espera unos diez
+   segundos entre las dos escrituras.
+3. Elegí la opción 8 de esa fila y pulsá Enter. Con F5 consultá el estado
+   hasta ver Completed. Comprobá el número, el perfil y el PID del trabajo.
+4. Pulsá F11 dos veces para llegar a Log. Revisá `LIVE-DEMO-NATIVE` y
+   `LIVE-DEMO-POSTGRES-OK`. Esa pestaña consulta `DSPJOBLOG` del trabajo.
+5. Volvé con F3 a la lista y con F12 al menú. Al ejecutar
+   `DSPPFM FILE(QGPL/BATCHDB)` debe aparecer una fila, ID 1 y VALUE 42.
 
-Después de Sign On, desde Selection or command:
+El programa C se compila en el huésped desde BATCHSRC. El trabajo conserva
+el perfil solicitante QSECOFR. El proceso nativo usa `nobody`, sin grupos
+suplementarios y con `no_new_privs`. Recibe el canal autenticado para SQL y
+un límite de 30 segundos. La prueba comprueba los dos procesos por separado.
+El acceso de administración usa la identidad local por el socket privado y
+los roles de trabajo usan SCRAM. Ante un error de inicio se interrumpe la
+demostración. Las credenciales operativas corresponden al sistema instalado.
 
-1. `SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)`.
-2. F12 y `WRKACTJOB`: DBDEMO/QSECOFR ACTIVE durante unos10 segundos.
-3. F12 y `WRKJOB JOB(n)` con el número devuelto: Completed y PID real.
-4. F12 y `DSPJOBLOG JOB(n)`: LIVE-DEMO-NATIVE y LIVE-DEMO-POSTGRES-OK.
-5. F12 y `DSPPFM FILE(QGPL/BATCHDB)`: ID1, VALUE42.
-
-BATCHPG es C compilado en guest por CRTPGM desde BATCHSRC; CALL utiliza su
-canal autenticado heredado para SQL, conserva la identidad QSECOFR/UID0 del
-submitter en el job y baja el worker nativo a `nobody`, sin grupos suplementarios,
-con no_new_privs y límite30s. La sonda exige ese descenso; no corre el C como
-root ni habilita shell arbitrario. Batch desde submitter no-root se prueba
-por separado en cloud. Su servicio queda sólo hasta reboot;
-logs y configuración DB privados en `/run/l400-live-demo`; configuración compiler
-root-owned600 en `/opt/l400/live-demo-toolchain.json`, sin credenciales. Fallo de startup cierra
-la demo: no reconecta a DB externa ni cae a consola legacy como éxito.
-
-CI ejecuta `python3 scripts/test/test_ci_iso_boot.py --postgres-demo --iso
-output/linux400.iso --work-dir /tmp/unique-new-evidence` con QEMU TCG, OVMF,
-`-nic none`, ISO readonly y variables EFI nuevas. Guarda serial, pantallas y
-summary; esta prueba debe resultar success al SHA exacto antes de afirmar el
-recorrido. Instalación, persistencia/reboot y full se prueban aparte.
+La prueba `test_ci_iso_boot.py --postgres-demo` conserva el primer error
+y nunca vuelve a someter el trabajo por falta de respuesta. Consultá las
+[órdenes de prueba](../scripts/README.md#comprobación-de-acceso-desde-la-iso).
 
 Los comandos CRTMSGF/ADDMSGD/DSPMSGD ofrecen prompting por metadata35 y ejecutan
 el catálogo estático autenticado por servicio. No hay pantalla dedicada MSGF;

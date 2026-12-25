@@ -1,3 +1,27 @@
+## 2026-12-25 UTC · Prueba live reproducible e instalación full anterior
+
+El ingreso live de la ISO full de `84c7dd564fab` se reprodujo con KVM
+sin red y variables EFI nuevas. El verificador registra los desplazamientos
+de las pantallas, reconstruye las capturas desde los bytes y compara las
+huellas de ISO, QEMU y firmware. En la [demostración](../CONSOLE.md#demo-live-postgresql-aislada)
+exige el mismo número de trabajo desde el envío hasta Log, los datos del
+proceso nativo y una única fila con ID 1 y VALUE 42. Se ejecutaron las 755
+pruebas Python del gate tanto en 3.14.8 como en 3.15.3. El recorrido de la
+demo queda pendiente de ejecución en un medio nuevo.
+
+La prueba full anterior acabó con 51 controles de UEFI e instalación, 188
+en la instantánea instalada y 180 en la VM sin disco. Se comprobaron
+restauración en otra VM, interrupción, aplicación y reversión de PTF,
+los cinco archivos del inventario y el recibo del instalador. Se conserva
+por diagnóstico. Contiene la entrada de menú incorrecta y no forma par
+con la imagen degraded previa.
+
+- ISO `745d3c4d6709bdc81ba5cbff1fb49b33459497572027badcf4995b377a56bded`.
+- SHA-256 del inventario de sumas
+  `f0e96f3ab20233099c9945fbc002db10f01a97c0f9b879e2973bd4fadf9bebb7`.
+- SHA-256 de la prueba de ingreso con reconstrucción de pantallas
+  `38baaf1e9f2356eb9f070dedba7e14e589636c3074b6ad61d820936a1e6e6036`.
+
 ## 2026-12-25 UTC · Entrada de consola y perfil del menú UEFI
 
 La revisión de la ISO `full` de `84c7dd564fab` detectó una entrada

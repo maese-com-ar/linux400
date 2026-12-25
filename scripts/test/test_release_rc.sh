@@ -178,6 +178,18 @@ run_install_qemu() {
         "${L400_SRC_DIR}/scripts/test/test_console_login_flow.sh" \
             --iso "$L400_RC_ISO_PATH" --iso-sha256 "$L400_RC_ISO_SHA256" \
             --profile "${ARTIFACT_PROFILE:-degraded}"
+        if [[ "$L400_RELEASE_GATE" == all ]]; then
+            local live=(--accel "$accel" --iso "$L400_RC_ISO_PATH"
+                        --iso-sha256 "$L400_RC_ISO_SHA256" --source-commit "$L400_RC_SOURCE_COMMIT")
+            echo "=== Default offline live login ==="
+            python3 -B "$L400_SRC_DIR/scripts/test/test_ci_iso_boot.py" "${live[@]}" \
+                --work-dir "$L400_RC_EVIDENCE_DIR/live"
+            if [[ "${ARTIFACT_PROFILE:-degraded}" != full ]]; then
+                echo "=== Ephemeral live PostgreSQL batch and result ==="
+                python3 -B "$L400_SRC_DIR/scripts/test/test_ci_iso_boot.py" "${live[@]}" \
+                    --postgres-demo --work-dir "$L400_RC_EVIDENCE_DIR/live-postgres"
+            fi
+        fi
         python3 -B "${L400_SRC_DIR}/scripts/test/test_ci_iso_install.py" \
             --accel "$accel" "${requirements[@]}" \
             --iso "${L400_RC_ISO_PATH}" --iso-sha256 "${L400_RC_ISO_SHA256}" \

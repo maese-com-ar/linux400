@@ -1,7 +1,12 @@
 """Offline parsing checks only: these do not execute QEMU or certify boot."""
 import unittest
 from pathlib import Path
-from test_ci_iso_boot import ScreenBuffer, guest_arguments, stage_visible, visible_text
+from contextlib import redirect_stderr
+from io import StringIO
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from test_ci_iso_boot import (LOGIN, ScreenBuffer, digest, guest_arguments, main, observes,
+                              replay, stage_visible, visible_text)
 
 
 class ProtocolTests(unittest.TestCase):
@@ -67,6 +72,86 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(visible_text("ABCD\rX\x1b[3GY\x1b[K").strip(),"XBY")
         self.assertEqual(visible_text("A\x1b[1;").strip(),"A")
         self.assertFalse(stage_visible("\x1b[999999;999999HLinux/400 Main Menu", "menu"))
+
+    def test_kvm_requires_explicit_opt_in_and_never_exposes_a_disk_or_network(self):
+        iso, code, vars_file = map(Path, ("/work/media.iso", "/uefi/code", "/work/vars"))
+        args = guest_arguments(iso, code, vars_file, accel="kvm")
+        self.assertEqual(args[args.index("-accel") + 1], "kvm")
+        self.assertEqual(args[args.index("-nic") + 1], "none")
+        self.assertEqual(args.count("-drive"), 3)
+        self.assertIn(f"if=ide,media=cdrom,format=raw,readonly=on,file={iso}", args)
+        for invalid in ("auto", "tcg,thread=multi", ""):
+            with self.assertRaises(ValueError):
+                guest_arguments(iso, code, vars_file, accel=invalid)
+        for index in range(3):
+            paths = [iso, code, vars_file]
+            paths[index] = Path("/work/name,readonly=off")
+            with self.assertRaises(ValueError):
+                guest_arguments(*paths)
+
+    def test_pin_pair_and_wrong_iso_rejected_before_creating_evidence(self):
+        with TemporaryDirectory() as root, patch("test_ci_iso_boot.shutil.which", return_value="qemu"), \
+                patch("test_ci_iso_boot.subprocess.Popen") as launcher:
+            base = Path(root)
+            media = base / "demo.iso"
+            for item in (media, base / "OVMF_CODE_4M.fd", base / "OVMF_VARS_4M.fd"):
+                item.write_bytes(b"sample")
+            target = base / "live"
+            args = ["boot", "--iso", str(media), "--firmware-dir", root, "--work-dir", str(target)]
+            sha, source = ["--iso-sha256", "0"*64], ["--source-commit", "a"*40]
+            for invalid in (sha, source, sha + source, sha + ["--source-commit", "abc"]):
+                with patch("sys.argv", args+invalid), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                    main()
+                self.assertFalse(target.exists())
+            launcher.assert_not_called()
+
+    def test_detail_log_and_result_are_bound_to_the_selected_job_and_row(self):
+        active = "Work with Active Jobs\n  7   DBDEMO   QSECOFR    ACTIVE   QBATCH"
+        detail = ("WRKJOB Number 7\nTab: Detail\nNumber   : 7\nName   : DBDEMO\nUser : QSECOFR"
+                  "\nState  : Completed\nWorker PID : 827")
+        native = ("WRKJOB Number 7\nTab: Log\nLIVE-DEMO-NATIVE uid=65534 pid=881 nnp=1 groups=0"
+                  "\nLIVE-DEMO-POSTGRES-OK")
+        result = ("DSPPFM\nFile: QGPL/BATCHDB MBR(PF_MEMBER) Count(1)\n"
+                  "│RRN   ID  VALUE                  │\n│1      1   42                    │")
+        facts = {}
+        self.assertFalse(observes("submitted", "CPF0000 Job 0 submitted durably", facts))
+        self.assertTrue(observes("submitted", "CPF0000 Job 7 submitted durably", facts))
+        for label, screen, invalid in (
+            ("active-job", active, [("7", "17"), ("ACTIVE", "HELD"), ("   DBDEMO", "\n DBDEMO")]),
+            ("completed-job", detail, [("Number 7", "Number 17"), (": 7", ": 17"), ("827", "0"),
+                                       ("Completed", "Running"), ("QSECOFR", "JOB"), ("DBDEMO", "DB")]),
+            ("native-postgres-log", native, [("7", "8"), ("uid=65534", "uid=0"), ("nnp=1", "nnp=0"),
+                                            ("groups=0", "groups=01"), ("-OK", "-ERR"), ("Log", "Wait")]),
+            ("postgres-result", result, [("Count(1)", "Count(2)"), ("42", "142"), ("1   42", "2   42"),
+                                         ("BATCHDB", "OTHER"), ("42 ", "0 \n Job 42 ")]),
+        ):
+            for old, new in invalid:
+                with self.subTest(label=label, old=old):
+                    self.assertFalse(observes(label, screen.replace(old, new), facts))
+            self.assertTrue(observes(label, screen, facts))
+        self.assertEqual(facts, dict(job_number=7, worker_pid=827, native_worker_uid=65534, native_worker_pid=881,
+                                     native_supplementary_groups=0, native_no_new_privs=True))
+
+    def test_live_replay_requires_ordered_byte_offsets_and_exact_screens(self):
+        login = "\x1b[2J\x1b[1;1HSign On Password Enter=Sign on ─"
+        menu = login + "\x1b[2J\x1b[1;1HLinux/400 Main Menu Selection or command"
+        with TemporaryDirectory() as root:
+            work = Path(root)
+            for label, screen in zip(LOGIN, (login, menu), strict=True):
+                (work / (label + ".txt")).write_bytes(visible_text(screen).encode())
+            log = work / "live.log"
+            log.write_bytes(menu.encode())
+            info = dict(postgres_demo=False, offsets=[len(login.encode()), len(menu.encode())],
+                        checks=["observed actual guest " + label for label in LOGIN], log_sha256=digest(log))
+            self.assertEqual(replay(work, info), {})
+            for override in (dict(postgres_demo=True), dict(checks=info["checks"][::-1]), dict(log_sha256="f"*64),
+                             dict(offsets=[0, len(menu.encode())]), dict(offsets=[len(login), len(menu.encode())]),
+                             dict(offsets=[len(login.encode()), len(menu.encode())-1])):
+                with self.assertRaises(ValueError):
+                    replay(work, info | override)
+            (work / "menu.txt").write_bytes(b"Menu")
+            with self.assertRaises(ValueError):
+                replay(work, info)
 
 
 if __name__ == "__main__":

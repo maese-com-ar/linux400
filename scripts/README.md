@@ -347,6 +347,20 @@ falla este control. El instalador y el acceso con credencial
 nueva se prueban al arrancar en QEMU. El control se ejecuta antes de ese
 arranque en `install-qemu` y `all` con `RUN_E2E_INSTALL=1`.
 
+Con `all` también se comprueban el arranque live normal en todos los
+perfiles y la [demostración PostgreSQL](../docs/CONSOLE.md#demo-live-postgresql-aislada)
+en dev y degraded. Para probarlos por separado usá directorios nuevos.
+Se puede agregar `--accel kvm` para usar KVM local en lugar del TCG por
+defecto. Obtené `ISO`, `SHA256` y `COMMIT` del mismo inventario de medios.
+
+```sh
+python3 -B scripts/test/test_ci_iso_boot.py --iso "$ISO" --iso-sha256 "$SHA256" \
+  --source-commit "$COMMIT" --work-dir "$EVIDENCIA/live"
+# Sólo en dev o degraded
+python3 -B scripts/test/test_ci_iso_boot.py --iso "$ISO" --iso-sha256 "$SHA256" \
+  --source-commit "$COMMIT" --work-dir "$EVIDENCIA/live-postgres" --postgres-demo
+```
+
 Para revisar sólo una carpeta ya preparada se usa
 `scripts/test/test_console_login_flow.sh --rootfs "$ROOTFS_DIR"`.
 Sin argumentos se usa `ROOTFS_DIR` o el directorio `rootfs-build` de

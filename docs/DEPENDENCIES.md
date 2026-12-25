@@ -1,3 +1,12 @@
+## 2026-12-25 UTC · Pruebas live en QEMU
+
+A las 09:04 UTC se repitió la auditoría completa de 61 entradas.
+SHA-256 `603e6c9e66f9c4606cbb23445130a4b7e1f8463e16b6a7d988891e17ea0b99b9`.
+Se conservan las 29 versiones transitivas que Cargo no resuelve en su
+última versión con los consumidores actuales. Se usó QEMU 11.2.0 local
+y el firmware del inventario del medio. El verificador y su reproducción
+requieren sólo la biblioteca estándar de Python.
+
 ## 2026-12-25 UTC · Consola e instalación
 
 Se repitió la auditoría con `--check-locks --media-tools --berkeleydb`
