@@ -4,6 +4,8 @@ use crate::scheduler::JobState;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
+mod lifecycle;
+
 /// A user selector filters visibility; it never grants job authority.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobUserFilter {
@@ -90,10 +92,7 @@ impl JobView {
                 response.code, response.message
             )));
         }
-        if response.tables.len() != 1 {
-            return Err(invalid("Runtime omitted the durable job table"));
-        }
-        let table = &response.tables[0];
+        let table = lifecycle::jobs(response)?;
         let mut columns = BTreeMap::new();
         for (index, column) in table.columns.iter().enumerate() {
             if columns.insert(column.as_str(), index).is_some() {

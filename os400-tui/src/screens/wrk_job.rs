@@ -18,6 +18,7 @@ enum JobTab {
     Wait,
     Log,
     Spool,
+    Lifecycle,
     CallStack,
 }
 
@@ -26,10 +27,33 @@ pub struct WrkJob {
     job: Option<WorkloadJob>,
     tab: JobTab,
     scroll: usize,
+    visible_rows: usize,
     status: String,
     session: Option<SessionContext>,
     durable: Option<l400::service::JobView>,
     runtime_lines: Vec<String>,
+}
+
+// JobView has already validated the selected number and the complete
+// observation table. A missing legacy table is not a statement of success.
+fn lifecycle_lines(response: &l400::service::Response) -> Vec<String> {
+    let Some(table) = response.tables.get(1) else {
+        return vec!["No lifecycle observations reported for this job.".into()];
+    };
+    table
+        .rows
+        .iter()
+        .map(|row| {
+            let label = row[0].as_deref().unwrap_or_default().replace('_', " ");
+            let value = match row[1].as_deref().unwrap_or_default() {
+                "RetainOnly" => "Retain only".into(),
+                "NotRecorded" => "Not recorded".into(),
+                "NotAttested" => "Not attested".into(),
+                value => value.replace('_', " ").to_ascii_lowercase(),
+            };
+            format!("{label:<31} {value}")
+        })
+        .collect()
 }
 
 impl WrkJob {
@@ -50,6 +74,7 @@ impl WrkJob {
             job: None,
             tab: JobTab::Detail,
             scroll: 0,
+            visible_rows: 1,
             status: String::new(),
             session,
             durable: None,
@@ -199,7 +224,7 @@ impl WrkJob {
                         session.execute_runtime("WRKSPLF", &[format!("JOB({})", job.number)])?;
                     super::spool::job_spool_lines(&response, &job, expected)?
                 }
-                JobTab::CallStack => vec!["Native process call stack is not captured yet.".into()],
+                JobTab::Lifecycle | JobTab::CallStack => lifecycle_lines(response_of_job),
             };
             self.durable = Some(job);
             Ok(lines)
@@ -210,6 +235,7 @@ impl WrkJob {
                 self.status = format!("Job number {} refreshed.", self.pid);
             }
             Err(error) => {
+                self.scroll = 0;
                 self.status = format!("Error loading job number {}: {error}", self.pid);
                 self.runtime_lines = vec![self.status.clone()];
             }
@@ -221,8 +247,9 @@ impl WrkJob {
             JobTab::Detail => JobTab::Wait,
             JobTab::Wait => JobTab::Log,
             JobTab::Log => JobTab::Spool,
+            JobTab::Spool if self.authenticated() => JobTab::Lifecycle,
             JobTab::Spool => JobTab::CallStack,
-            JobTab::CallStack => JobTab::Detail,
+            JobTab::Lifecycle | JobTab::CallStack => JobTab::Detail,
         };
         self.scroll = 0;
         if self.authenticated() {
@@ -232,11 +259,12 @@ impl WrkJob {
 
     fn prev_tab(&mut self) {
         self.tab = match self.tab {
+            JobTab::Detail if self.authenticated() => JobTab::Lifecycle,
             JobTab::Detail => JobTab::CallStack,
             JobTab::Log => JobTab::Wait,
             JobTab::Wait => JobTab::Detail,
             JobTab::Spool => JobTab::Log,
-            JobTab::CallStack => JobTab::Spool,
+            JobTab::Lifecycle | JobTab::CallStack => JobTab::Spool,
         };
         self.scroll = 0;
         if self.authenticated() {
@@ -283,7 +311,7 @@ impl WrkJob {
                 .map(|content| content.lines().map(str::to_string).collect())
                 .unwrap_or_else(|| vec!["No job log available.".to_string()]),
             JobTab::Spool => list_job_spool(&job.name),
-            JobTab::CallStack => vec![
+            JobTab::Lifecycle | JobTab::CallStack => vec![
                 "Native Linux process call stack is not captured yet.".to_string(),
                 format!("Command: {}", job.command),
             ],
@@ -324,12 +352,16 @@ impl Screen for WrkJob {
                 self.prev_tab();
                 ScreenResult::none()
             }
-            KeyCode::Up => {
-                self.scroll = self.scroll.saturating_sub(1);
-                ScreenResult::none()
-            }
-            KeyCode::Down => {
-                self.scroll = self.scroll.saturating_add(1);
+            KeyCode::Up | KeyCode::PageUp | KeyCode::Down | KeyCode::PageDown => {
+                let amount = match key.code {
+                    KeyCode::PageUp | KeyCode::PageDown => self.visible_rows,
+                    _ => 1,
+                };
+                let limit = self.body_lines().len().saturating_sub(self.visible_rows);
+                self.scroll = match key.code {
+                    KeyCode::Up | KeyCode::PageUp => self.scroll.saturating_sub(amount),
+                    _ => self.scroll.saturating_add(amount).min(limit),
+                };
                 ScreenResult::none()
             }
             _ => ScreenResult::none(),
@@ -353,7 +385,11 @@ impl WrkJob {
             .borders(Borders::ALL)
             .border_style(STYLE_BORDER);
         frame.render_widget(block, area);
-        let tabs = "Detail   Wait   Log   Spool   Call stack";
+        let tabs = if self.authenticated() {
+            "Detail   Wait   Log   Spool   Lifecycle"
+        } else {
+            "Detail   Wait   Log   Spool   Call stack"
+        };
         let inner = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 2);
         frame.render_widget(
             Paragraph::new(format!("Tab: {:?}    {tabs}", self.tab)).style(STYLE_NORMAL),
@@ -361,13 +397,16 @@ impl WrkJob {
         );
     }
 
-    fn render_body(&self, frame: &mut Frame, area: Rect) {
-        let height = area.height.saturating_sub(2) as usize;
-        let lines = self
-            .body_lines()
+    fn render_body(&mut self, frame: &mut Frame, area: Rect) {
+        self.visible_rows = usize::from(area.height.saturating_sub(2)).max(1);
+        let body = self.body_lines();
+        self.scroll = self
+            .scroll
+            .min(body.len().saturating_sub(self.visible_rows));
+        let lines = body
             .into_iter()
             .skip(self.scroll)
-            .take(height)
+            .take(self.visible_rows)
             .map(Line::from)
             .collect::<Vec<_>>();
         frame.render_widget(
@@ -439,6 +478,29 @@ mod tests {
     use super::*;
     use crate::screens::job_test_support::{job, rows, server, status};
     use l400::scheduler::JobState;
+
+    #[test]
+    fn lifecycle_never_invents_legacy_facts_and_revocation_clears_the_page() {
+        let view = job(77, JobState::Completed, Some(9001));
+        let (_root, session, worker) = server(vec![
+            rows(std::slice::from_ref(&view)),
+            rows(&[view]),
+            status("CPF0001", "Revoked"),
+        ]);
+        let mut screen = WrkJob::with_session(77, session);
+        screen.prev_tab();
+        assert_eq!(screen.tab, JobTab::Lifecycle);
+        assert_eq!(
+            screen.body_lines(),
+            ["No lifecycle observations reported for this job."]
+        );
+        screen.scroll = 5;
+        screen.refresh();
+        assert_eq!(screen.scroll, 0);
+        assert!(screen.durable.is_none());
+        assert!(screen.body_lines()[0].contains("Revoked"));
+        assert!(worker.join().unwrap().iter().all(|r| r.command == "WRKJOB"));
+    }
 
     #[test]
     fn authenticated_detail_and_log_use_number_and_cache_rendering() {

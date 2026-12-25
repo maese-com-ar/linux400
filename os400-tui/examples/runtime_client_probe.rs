@@ -101,6 +101,29 @@ fn main() {
         assert_eq!(job.state, JobState::Running);
         assert_eq!(job.observation.as_deref(), Some("CURRENT"));
         assert!(job.sample.as_ref().unwrap().virtual_kib > 0);
+        let mut detail = WrkJob::with_session(number, session.clone());
+        key(&mut detail, KeyCode::F(12));
+        let mut lifecycle = vec![];
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            let mut pages = vec![];
+            for action in [KeyCode::PageUp, KeyCode::PageDown] {
+                key(&mut detail, action);
+                terminal.draw(|f| detail.render(f)).unwrap();
+                pages.push(
+                    terminal
+                        .backend()
+                        .buffer()
+                        .content()
+                        .iter()
+                        .map(|cell| cell.symbol())
+                        .collect::<String>(),
+                );
+            }
+            assert!(pages[0].contains("LIFECYCLE DECISION") && pages[0].contains("Retain only"));
+            assert!(pages[1].contains("SQL TRANSACTION OUTCOME") && pages[1].contains("unknown"));
+            lifecycle.push(serde_json::json!({"width":width,"height":height,"pages":pages}));
+        }
         let mut screen = WorkManagement::with_command(Some("WRKACTJOB"), session.clone());
         let mut captures = vec![];
         for (width, height) in [(80, 24), (132, 27)] {
@@ -144,7 +167,7 @@ fn main() {
         println!(
             "{}",
             serde_json::json!({"number":number,"state":"Running",
-            "uid":job.uid,"pid":job.process_id,"cpu_ms":job.sample.as_ref().unwrap().cpu_ms,"rss_kib":job.sample.as_ref().unwrap().rss_kib,"captures":captures,"detail_captures":detail_captures})
+            "uid":job.uid,"pid":job.process_id,"cpu_ms":job.sample.as_ref().unwrap().cpu_ms,"rss_kib":job.sample.as_ref().unwrap().rss_kib,"captures":captures,"detail_captures":detail_captures,"lifecycle":lifecycle})
         );
         return;
     }

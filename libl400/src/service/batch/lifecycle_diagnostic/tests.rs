@@ -154,6 +154,48 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn the_selected_job_accepts_only_a_complete_read_only_observation() {
+    use crate::service::JobView;
+    let fixture = Fixture::new();
+    let response = fixture.query().unwrap();
+    let jobs = JobView::decode(&response).unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].number, fixture.number);
+    // WRKJOB may lose the live control between sampling and publication.
+    // A race is an observation, never a reason to discard the durable job.
+    let mut changed = fixture.query().unwrap();
+    changed.tables[1] = table(
+        "CHANGED_DURING_SAMPLE",
+        "UNAVAILABLE",
+        "UNAVAILABLE",
+        "UNAVAILABLE",
+        None,
+    );
+    assert_eq!(JobView::decode(&changed).unwrap()[0].number, fixture.number);
+    let bytes = serde_json::to_vec(&response).unwrap();
+    for fault in 0..8 {
+        let mut bad: Response = serde_json::from_slice(&bytes).unwrap();
+        match fault {
+            0 => {
+                bad.tables[1].rows.pop();
+            }
+            1 => bad.tables[1].rows[1] = bad.tables[1].rows[0].clone(),
+            2 => bad.tables[1].columns[0] = "UNKNOWN".into(),
+            3 => bad.tables[1].rows[0][1] = Some("Recovered".into()),
+            4 => bad.tables[1].rows[1][1] = None,
+            5 => bad.tables[1].rows[1].push(None),
+            6 => bad.tables.push(fixture.query().unwrap().tables.remove(1)),
+            _ => {
+                let mut second = bad.tables[0].rows[0].clone();
+                second[0] = Some((fixture.number + 1).to_string());
+                bad.tables[0].rows.push(second);
+            }
+        }
+        assert!(JobView::decode(&bad).is_err(), "detail fault {fault}");
+    }
+}
+
+#[test]
 fn real_owned_wait_is_visible_in_actual_wrkjob_without_terminal_promotion() {
     let f = Fixture::new();
     f.reap();

@@ -52,6 +52,21 @@ F11 del listado y WRKJOB detalle muestran estado Linux, CPU de proceso y memoria
 observada; no confundir con presupuestosAS declarados ni cgroups efectivos.
 Metadata50 marca extensión de resultados; protocolo1 conserva versión.
 
+## Observaciones en WRKJOB
+
+Desde **Detail**, F12 abre **Lifecycle** y F11 vuelve al detalle.
+Las flechas y las teclas de página recorren las 15 observaciones. F5
+vuelve a consultar el servicio con el mismo número de trabajo. Si la
+autoridad se revocó, cambia el número o el contenido es inválido, la
+pantalla descarta las observaciones anteriores.
+
+El cliente admite una tabla de trabajos sola y, para un único trabajo,
+la tabla adicional de dos columnas `FACT` y `OBSERVATION`. Se rechazan
+hechos desconocidos, duplicados, incompletos y estados no reconocidos.
+La observación de una espera o de un cierre local no confirma el resultado
+de una transacción SQL. La pantalla mantiene esa distinción y no libera
+recursos ni reintenta la entrega.
+
 ## Recorrido DB real cloud
 
 Imagen PostgreSQL fijada ya estaba en cache; se inspeccionó sin pull. La sonda
