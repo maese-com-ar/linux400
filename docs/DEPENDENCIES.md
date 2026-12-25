@@ -1,3 +1,15 @@
+## 2026-12-25 UTC · Diagnóstico de carga
+
+El [informe por ronda](architecture/installed-capacity.md#diagnóstico-por-ronda)
+usa la biblioteca estándar y el verificador de la prueba existente. La
+consulta completa de las 19:55 UTC tiene SHA-256
+`708f5000d21d0750c398f03ae4c084b1dd019dcdcb28d093bb902deae7b7b59c`.
+Frente a la de las 19:39 UTC sólo cambiaron los horarios. Se cotejaron
+61 entradas, 23 manifiestos y 13 locks. Se mantienen las 31 dependencias
+directas, los 81 rechazos para las 29 [versiones transitivas](#restricciones-transitivas)
+y el índice actualizado de Alpine en el caché separado.
+Se probó el lector con Python 3.14.8 y con el SDK privado de Python 3.15.3.
+
 ## 2026-12-25 UTC · Guía de comandos y copia del índice de Alpine
 
 La consulta de las 19:38 UTC detectó un nuevo índice x86_64 de

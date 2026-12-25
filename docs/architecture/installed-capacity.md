@@ -45,6 +45,45 @@ omitir `--seconds`. `--quick` reduce el conjunto a 4.000 filas y 20 salidas
 para verificar el protocolo. La duración mínima se mide desde el fin de la
 preparación. Una ejecución reducida o abreviada se identifica en `RESULT.json`.
 
+## Diagnóstico por ronda
+
+Para localizar picos de latencia, conservá los argumentos originales y
+ejecutá la comprobación offline desde la raíz del proyecto. El comando
+anterior deja esos argumentos en `"$@"` si se usa la misma sesión.
+
+```sh
+python3 -B scripts/test/capacity_report.py "$@"
+```
+
+El informe requiere `--iso`, `--install`, `--evidence-dir` y `--seconds`.
+Para el pico inicial usá `--seconds 0`. Indicá `--quick` únicamente si se
+eligió al medir. El lector primero vuelve a comprobar la instalación, el
+disco, la capa de prueba y el registro serie con el mismo verificador de
+carga. No reinicia el invitado. La salida JSON incluye las huellas de ISO
+y consola, el commit, el plan, la duración efectiva y tres campos principales.
+
+- `assessment` conserva los recuentos, los p95 globales y la decisión de
+  N04. Cada percentil usa todas las muestras originales de esa operación.
+- `stability` conserva los controles de N05. Una medición parcial sigue
+  identificada aunque las latencias cumplan los límites.
+- `rounds` muestra los trabajos y las transacciones de cada intervalo
+  entre renovaciones de las sesiones. La secuencia de reversiones continúa
+  al cambiar de ronda. Cuando hay muestras de recursos, se indica la
+  mediana del RSS y el mínimo disponible de memoria y de ambos volúmenes.
+  Cada operación de `latency` informa cantidad, p95, máximo, observaciones
+  sobre el límite y si lo supera el p95 de esa ronda.
+
+Con 18 consultas por ronda, el p95 de esa ronda es el máximo. Con 20
+muestras de eco, una única demora puede superar el límite y dejar el p95
+dentro del presupuesto. Revisá ambas situaciones. Los percentiles por
+ronda sirven para investigar el incidente y se informan por separado
+del global.
+
+El código de salida 1 conserva el diagnóstico cuando N04 excede su
+presupuesto o la prueba de 24 horas tiene observaciones pendientes.
+Un error de argumentos o de verificación impide generar el informe.
+El resultado 0 de una medición abreviada deja N05 abierto.
+
 ## Qué se comprueba
 
 - Cuatro PF con 250.000 registros cada uno, clave única, 1.000 salidas con

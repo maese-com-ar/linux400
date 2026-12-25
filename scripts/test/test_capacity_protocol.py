@@ -1,10 +1,14 @@
 """Offline checks for the installed capacity evidence reader."""
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
+from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+import capacity_report
 from test_installed_capacity import BUDGET_MS, assess, percentile, replay, stability
 
 
@@ -41,7 +45,6 @@ def full_witness():
 class TestCapacityProtocol(unittest.TestCase):
     def test_installation_accepts_degraded_receipt_without_zfs_but_never_downgrades_a_bad_guid(self):
         import test_installed_capacity as capacity
-        from unittest.mock import patch
         info = {"virtual-size": 16 * 1024**3, "format-specific": {"data": {}}}
         with TemporaryDirectory() as tmp, patch.object(capacity, "verify_digest"), \
                 patch.object(capacity, "verify_receipt") as verify, \
@@ -68,7 +71,6 @@ class TestCapacityProtocol(unittest.TestCase):
 
     def test_uid_probe_demands_the_designated_degraded_guest_before_enrollment(self):
         import installed_uid_probe as uid
-        from unittest.mock import patch
         ticket = "1a2bc345-62aa-4aca-8293-13fedcb79245"
         files = {"/run/probe/environment": ticket + " -\n", "/proc/cmdline": "rdinit=/probe/init",
                  "/sys/class/dmi/id/product_uuid": ticket, "/sys/class/block/vda/serial": "d03" + ticket[:10],
@@ -103,7 +105,6 @@ class TestCapacityProtocol(unittest.TestCase):
 
     def test_degraded_application_has_an_independent_serial_and_rebuilt_probe(self):
         import test_installed_capacity as capacity
-        from unittest.mock import patch
 
         def overlay(**options):
             with TemporaryDirectory() as stage:
@@ -172,7 +173,6 @@ class TestCapacityProtocol(unittest.TestCase):
                 capacity.check_inputs(changed, report, fields)
 
     def test_capacity_replay_requires_both_local_disks_and_exact_virtual_machine(self):
-        from unittest.mock import patch
         import uuid
         import test_installed_capacity as capacity
 
@@ -303,6 +303,84 @@ class TestCapacityProtocol(unittest.TestCase):
                 log.write_text(text)
                 with self.assertRaises(RuntimeError):
                     replay(log, "unit", "1234", sample["plan"])
+
+
+class TestCapacityReport(unittest.TestCase):
+    def test_round_peaks_stay_visible_without_replacing_the_global_percentile(self):
+        sample = full_witness()
+        witness = sample["witness"]
+        wave = witness["rounds"][4]
+        wave["samples"] = deepcopy(wave["samples"])
+        wave["samples"]["indexed"][:2] = [1_000_000_000, 1_000_000_001]
+        wave["samples"]["echo80"][0] = 400_000_000
+        before = deepcopy(witness)
+        rows = capacity_report.breakdown(witness)
+        self.assertEqual(witness, before)
+        self.assertEqual(len(rows), 24)
+        self.assertEqual(rows[4]["round"], 5)
+        self.assertEqual(rows[4]["latency"]["indexed"], dict(
+            samples=18, max_ms=1000.000001, p95_ms=1000.000001, over_limit=1, p95_exceeded=True))
+        self.assertEqual(rows[4]["latency"]["echo80"], dict(
+            samples=20, max_ms=400, p95_ms=100, over_limit=1, p95_exceeded=False))
+        self.assertFalse(rows[3]["latency"]["indexed"]["p95_exceeded"])
+        self.assertFalse(stability(sample)["review"])
+        self.assertEqual(sum(row["jobs"] for row in rows), 240)
+        self.assertEqual(sum(row["committed"] for row in rows), witness["committed"])
+
+    def test_rollback_sequence_continues_across_rounds_and_empty_traces_stay_empty(self):
+        witness = fixture()
+        wave, = witness["rounds"]
+        wave["last"] = 3
+        second = dict(wave, last=8, trace=[dict(wave["trace"][0], step=4, uptime=90, runtime_kib=14000)])
+        witness["rounds"].extend([second, dict(second, trace=[])])
+        rows = capacity_report.breakdown(witness)
+        self.assertEqual([(r["transactions"], r["committed"], r["rolled_back"]) for r in rows],
+                         [(3, 3, 0), (5, 3, 2), (0, 0, 0)])
+        self.assertEqual(rows[1]["resources"]["runtime_median_kib"], 14000)
+        self.assertEqual(rows[2]["resource_samples"], 0)
+        self.assertNotIn("resources", rows[2])
+
+    def test_report_preserves_reference_partial_latency_and_stability_decisions(self):
+        with TemporaryDirectory() as root:
+            base = Path(root).resolve()
+            args = ["--iso", root, "--install", root, "--evidence-dir", root, "--seconds"]
+            for issue, code in [("reduced", 0), ("latency", 1), ("memory", 1), ("none", 0)]:
+                with self.subTest(issue=issue):
+                    result = full_witness()
+                    if issue == "reduced":
+                        result["witness"] = fixture()
+                    witness = result["witness"]
+                    if issue == "latency":
+                        for wave in witness["rounds"]:
+                            wave["samples"]["echo132"][:2] = [100_000_001] * 2
+                    if issue == "memory":
+                        witness["rounds"][3]["trace"][1]["available_kib"] = 500 * 1024
+                    plan = witness["plan"]
+                    summary = assess(witness, plan, witness["id"], witness["pool"])
+                    result.update(assessment=summary, source_commit="a"*40, iso_sha256="b"*64, log_sha256="c"*64)
+                    extra = ["--quick"] if issue == "reduced" else []
+                    with patch.object(capacity_report, "verify", return_value=result) as verify, \
+                            redirect_stdout(StringIO()) as output:
+                        self.assertEqual(capacity_report.main(args + [str(plan["seconds"])] + extra), code)
+                    verify.assert_called_once_with(base, base, base, plan)
+                    report = json.loads(output.getvalue())
+                    self.assertEqual(report["assessment"], summary)
+                    self.assertEqual(report["stability"], stability(result))
+                    self.assertEqual(report["iso_sha256"], result["iso_sha256"])
+                    if issue == "reduced":
+                        self.assertIn("partial-duration", report["stability"]["review"])
+
+    def test_no_report_for_changed_inputs_or_an_invalid_duration(self):
+        with TemporaryDirectory() as root:
+            args = ["--iso", root, "--install", root, "--evidence-dir", root, "--seconds"]
+            for seconds in ("-1", "86401", "600"):
+                with patch.object(capacity_report, "verify", side_effect=ValueError("changed")) as verify, \
+                        redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()), \
+                        self.assertRaises(SystemExit) as error:
+                    capacity_report.main(args + [seconds])
+                self.assertEqual(error.exception.code, 2)
+                self.assertEqual(verify.call_count, int(seconds == "600"))
+                self.assertEqual(output.getvalue(), "")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,39 @@
+## 2026-12-25 UTC · Diagnóstico de N04 por ronda
+
+El [lector de carga](../architecture/installed-capacity.md#diagnóstico-por-ronda)
+verifica la evidencia antes de mostrar los p95, máximos y recuentos sobre
+el límite para cada operación y ronda. Se conservan el cálculo global de
+N04 y los criterios de cobertura de N05. El lector no cambia la sonda del
+invitado, el formato del comprobante ni las imágenes en calificación.
+
+Pasaron los mismos 85 casos de Python con las versiones 3.14.8 y 3.15.3,
+incluidas cuatro pruebas nuevas. Con el verificador original `1085c7f29ee0`
+de la [serie de 600 segundos](integracion-20261225.md) se reprodujeron
+los dos fallos de latencia y las dos repeticiones satisfactorias.
+Por orden de ejecución, la consulta indexada pasó de 1.484,34 a 771,85 ms
+en degraded y de 1.505,97 a 87,57 ms en full. En las cuatro mediciones
+volvió a quedar explícita la duración insuficiente de N05.
+
+Para la medición histórica de 17 horas, el verificador original rechazó
+el disco de la instalación general de la misma ISO. La huella conservada
+en el informe corresponde al disco de las sesiones emparejadas. Con
+esa instalación y la sonda original `a3d7b2be6d9d` se verificó el registro
+serie. Se aplicó sólo el desglose por ronda a esos datos ya comprobados.
+Coincidieron los 17 pares de percentiles y sus recuentos. Los p95 de
+consulta y listado superaron un segundo en las rondas 2, 4, 5, 6, 8 y 11.
+Se conserva el fallo de N04.
+
+| Índice de comprobación | SHA-256 |
+| --- | --- |
+| Pruebas y archivos del lector | `45d6b96414ab4587b726606a97ff61beb26489294b561ff821ea10bf9b987bc6` |
+| Cuatro mediciones de diez minutos | `c9138635565dac38d95a4b59f2a6ee4d08816021a502930d2e5ec01c5a784994` |
+| Cotejo de las diecisiete rondas | `af43d47ef884faeb5460d24a98a6405aa8fb85451942882a676925b16a28dd08` |
+
+En la [consulta de dependencias](../DEPENDENCIES.md) siguen pendientes
+las 29 versiones transitivas. Adoptar primero las versiones de sus
+consumidores que amplíen los rangos y volver a resolver y probar
+los locks afectados.
+
 ## 2026-12-25 UTC · Guía de consola por rol
 
 La [guía de comandos](../cheetsheet.md) usa la sesión instalada.

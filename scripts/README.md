@@ -85,6 +85,11 @@ No se admite que otro programa modifique el archivo en paralelo.
 
 ## Validación técnica
 
+Para un sistema instalado usá el [ensayo de carga y el diagnóstico por ronda](../docs/architecture/installed-capacity.md#diagnóstico-por-ronda).
+`test_installed_capacity.py` mide sobre un disco descartable.
+`capacity_report.py` verifica las evidencias de esa ejecución y muestra
+en JSON los picos de cada operación, las transacciones y los recursos.
+
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --exclude l400-ebpf --all-targets -- -D warnings
