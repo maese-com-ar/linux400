@@ -134,7 +134,7 @@ class TestCandidate(unittest.TestCase):
             revision = "f" * 40
             previous = [work, old, pin, revision]
             before = dict(commands=103, database=7, upgrade=None)
-            after = dict(commands=115, database=8, upgrade="CONFIRMED")
+            after = dict(commands=116, database=8, upgrade="CONFIRMED")
             data = dict(prepare=dict(levels=before, digest="c" * 64), compare=dict(levels=before),
                         recheck=dict(levels=after))
             summary = work / "summary.json"

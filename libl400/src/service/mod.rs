@@ -180,6 +180,9 @@ pub(crate) fn rebind_message_wait_archive(
 
 pub(crate) fn require_component_catalog_ready(root: &Path) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
+    if data_area::backup::mixed::pending(root)? {
+        return Err(io::Error::other("Library restore decision pending"));
+    }
     let path = root.join(".catalog-pending");
     let dir = match fs::OpenOptions::new()
         .read(true)
@@ -745,6 +748,7 @@ impl Service {
         stop: &AtomicBool,
         ready: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
+        data_area::backup::mixed::reconcile(&self.root, self.database.as_deref())?;
         self.listener.set_nonblocking(true)?;
         let runtime_lifetime = self.lifetime_owner.lease()?;
         let _worker_status = self

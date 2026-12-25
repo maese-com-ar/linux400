@@ -49,6 +49,10 @@ pub(crate) trait Engine: Send + Sync {
     fn postgres_fixture_database(&self) -> Option<&crate::postgres::Database> {
         None
     }
+    /// Resolve only an exact, recent transaction of this same database.
+    fn library_restore_committed(&self, _tx: &super::transfer::RestoreTransaction) -> Result<bool> {
+        Err(super::Error::Invalid("No library recovery support".into()))
+    }
     fn open_session(
         self: Arc<Self>,
         authority: crate::service::DataAuthority,
@@ -93,6 +97,19 @@ pub(crate) trait JobSession: CatalogLookup + Send {
     ) -> Result<super::transfer::FileSet> {
         Err(super::Error::Invalid(
             "Provider has no file snapshot support".into(),
+        ))
+    }
+    fn save_library(&self, _library: &str) -> Result<Option<super::transfer::FileSet>> {
+        Err(super::Error::Invalid("No library snapshot support".into()))
+    }
+    fn restore_library(
+        &self,
+        _snapshot: &super::transfer::FileSet,
+        _check: &dyn Fn() -> std::io::Result<()>,
+        _prepare: &super::transfer::PrepareRestore<'_>,
+    ) -> Result<()> {
+        Err(super::Error::Invalid(
+            "No coordinated restore support".into(),
         ))
     }
     fn restore_files(

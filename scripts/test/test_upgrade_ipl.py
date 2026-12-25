@@ -50,7 +50,7 @@ def verify(work, report, revision, pin):
     if len({uuid.UUID(item) for item in ids}) != len(ids):
         raise ValueError('Use separate guests for each transfer and observation')
     before = dict(commands=103, database=7, upgrade=None)
-    after = dict(commands=115, database=8, upgrade='CONFIRMED')
+    after = dict(commands=116, database=8, upgrade='CONFIRMED')
     if (receipt['prepare']['levels'] != before or receipt['compare']['levels'] != before
             or receipt['compare']['digest'] != receipt['prepare']['digest']
             or receipt['recheck']['levels'] != after

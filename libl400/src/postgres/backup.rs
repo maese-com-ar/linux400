@@ -47,6 +47,14 @@ pub(crate) struct Identity {
     groups: Vec<(u32, Option<String>)>,
 }
 impl Identity {
+    /// Recheck every account of an already authorized library operation.
+    /// The service may be recovering a durable SQL decision after a new IPL.
+    pub(crate) fn same_accounts(&self) -> Result<bool> {
+        let users: Vec<_> = self.users.iter().map(|user| user.uid).collect();
+        let groups: Vec<_> = self.groups.iter().map(|(gid, _)| *gid).collect();
+        Ok(self.matches_for_save(&identity(&users, &groups)?, true))
+    }
+
     /// Rebind a single private account pair in a selective save. The caller
     /// subsequently compares the whole result to a fresh NSS observation.
     /// Never use this for a cold catalog or a PostgreSQL cluster archive.

@@ -1,4 +1,4 @@
-//! One PF or a complete library of PostgreSQL PF/LF objects. No SQL or
+//! One PF or the PostgreSQL PF/LF portion of one library. No SQL or
 //! filesystem paths from the save are executed.
 use super::*;
 use crate::{data::transfer::FileSet, service::Session};
@@ -10,19 +10,24 @@ pub(super) const MAGIC: &[u8] = b"L400-FILES-1\n";
 #[serde(deny_unknown_fields)]
 pub(super) struct Save {
     platform: String,
-    library: CatalogEntry,
+    pub(super) library: CatalogEntry,
     library_domain: Identity,
     profiles: ProfileBindings,
     file_domain: Identity,
-    snapshot: FileSet,
+    pub(super) snapshot: FileSet,
 }
 
-fn file_domain(snapshot: &FileSet) -> io::Result<Identity> {
+pub(super) fn file_domain(snapshot: &FileSet) -> io::Result<Identity> {
     let (users, groups) = snapshot.subjects();
     crate::postgres::backup::identity(&users, &groups).map_err(bad)
 }
 
-fn library(root: &Path, lib: &str, selected: Option<&str>) -> io::Result<CatalogEntry> {
+pub(super) fn library(
+    root: &Path,
+    lib: &str,
+    selected: Option<&str>,
+    combined: bool,
+) -> io::Result<CatalogEntry> {
     crate::object::validate_object_name(lib).map_err(bad)?;
     let dir = root.join(lib);
     let pinned = private_dir(&dir)?;
@@ -45,7 +50,7 @@ fn library(root: &Path, lib: &str, selected: Option<&str>) -> io::Result<Catalog
     if let Some(file) = selected {
         crate::object::validate_object_name(file).map_err(bad)?;
         absent(&dir.join(file))?;
-    } else if fs::read_dir(&dir)?.next().is_some() {
+    } else if !combined && fs::read_dir(&dir)?.next().is_some() {
         return Err(bad(
             "A complete data library cannot omit filesystem objects",
         ));
@@ -78,7 +83,7 @@ impl Save {
         }
     }
 
-    fn verify_domain(&self, revalidate: bool) -> io::Result<()> {
+    pub(super) fn verify_domain(&self, revalidate: bool) -> io::Result<()> {
         let (identity, profiles) = observed_identity(std::slice::from_ref(&self.library), &[])?;
         if self.platform != platform()
             || self.library.path != self.snapshot.library
@@ -95,7 +100,7 @@ impl Save {
 
     fn matches_library(&self, root: &Path) -> io::Result<()> {
         let lib = &self.snapshot.library;
-        if self.library != library(root, lib, self.snapshot.selected.as_deref())? {
+        if self.library != library(root, lib, self.snapshot.selected.as_deref(), false)? {
             return Err(bad("Data library changed"));
         }
         crate::component_backup::require_unique_catalog_ids(
@@ -148,22 +153,14 @@ impl Save {
     }
 }
 
-pub(super) fn capture(
-    session: &Session,
-    lib: &str,
+pub(super) fn encode(
+    library: CatalogEntry,
     selected: Option<&str>,
-    path: &Path,
-    guard: impl Fn() -> io::Result<()>,
-) -> io::Result<commands::Receipt> {
-    let root = &session.context.root;
-    let library = library(root, lib, selected)?;
+    snapshot: FileSet,
+) -> io::Result<(Save, Vec<u8>)> {
+    let lib = &library.path;
     let (library_domain, profiles) = observed_identity(std::slice::from_ref(&library), &[])?;
-    let job = session
-        .database
-        .as_ref()
-        .ok_or_else(|| bad("No configured database"))?;
-    let snapshot = job.save_files(lib, selected).map_err(bad)?;
-    if snapshot.library != lib || snapshot.selected.as_deref() != selected {
+    if snapshot.library != *lib || snapshot.selected.as_deref() != selected {
         return Err(bad("Provider returned a different selection"));
     }
     snapshot.validate().map_err(bad)?;
@@ -180,6 +177,24 @@ pub(super) fn capture(
     if bytes.len() as u64 > MAX_SIZE {
         return Err(bad("Data library exceeds save capacity"));
     }
+    Ok((package, bytes))
+}
+
+pub(super) fn capture(
+    session: &Session,
+    lib: &str,
+    selected: Option<&str>,
+    path: &Path,
+    guard: impl Fn() -> io::Result<()>,
+) -> io::Result<commands::Receipt> {
+    let root = &session.context.root;
+    let library = library(root, lib, selected, false)?;
+    let job = session
+        .database
+        .as_ref()
+        .ok_or_else(|| bad("No configured database"))?;
+    let snapshot = job.save_files(lib, selected).map_err(bad)?;
+    let (package, bytes) = encode(library, selected, snapshot)?;
     let parent = path.parent().ok_or_else(|| bad("Save directory missing"))?;
     let dir = private_dir(parent)?;
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;

@@ -248,6 +248,8 @@ def exercise():
     selective_save(runtime, Terminal, check)
     queue_saves(runtime, Terminal, check)
     file_saves(runtime, Terminal, check)
+    from installed_restore_decision_probe import decisions
+    decisions(runtime, Terminal, check)
     exercise_values(runtime, Terminal, credentials, check)
     exercise_jobs(runtime, SOCKET, check)
     exercise_messages(runtime, SOCKET, Terminal, check)

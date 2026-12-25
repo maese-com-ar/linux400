@@ -4,6 +4,7 @@
 use super::*;
 use crate::data::transfer::{
     FileImage, FileSet, Grant, MAX_DATA, MAX_FILES, MAX_GRANTS, MAX_MEMBERS, MAX_ROWS,
+    PrepareRestore, RestoreTransaction,
 };
 
 fn settings(tx: &mut admin::Transaction<'_>) -> Result<()> {
@@ -152,7 +153,16 @@ fn populate(tx: &mut admin::Transaction<'_>, file: &FileImage, id: i64, actor: &
 }
 
 impl Job {
+    pub(super) fn save_library(&self, library: &str) -> Result<Option<FileSet>> {
+        self.save_selection(library, None)
+    }
+
     pub(super) fn save_files(&self, library: &str, selected: Option<&str>) -> Result<FileSet> {
+        self.save_selection(library, selected)?
+            .ok_or_else(|| invalid("Expected a nonempty file selection"))
+    }
+
+    fn save_selection(&self, library: &str, selected: Option<&str>) -> Result<Option<FileSet>> {
         self.require_autocommit()?;
         self.sql_schema(library)?;
         let mut admin = self.admin()?;
@@ -172,7 +182,11 @@ impl Job {
              AND ($2::text IS NULL OR name=$2) ORDER BY base_id IS NOT NULL,id LIMIT $3",
             &[&library, &selected, &(1 + MAX_FILES as i64)],
         )?;
-        if rows.is_empty() || rows.len() > MAX_FILES {
+        if rows.is_empty() {
+            tx.rollback()?;
+            return Ok(None);
+        }
+        if rows.len() > MAX_FILES {
             return Err(invalid("Expected a bounded nonempty selection"));
         }
         let mut files = vec![];
@@ -196,16 +210,29 @@ impl Job {
         };
         result.validate()?;
         tx.rollback()?;
-        Ok(result)
+        Ok(Some(result))
     }
 
     pub(super) fn restore_files(
         &self,
         snapshot: &FileSet,
         check: &dyn Fn() -> std::io::Result<()>,
+        prepare: Option<&PrepareRestore<'_>>,
     ) -> Result<()> {
         self.require_autocommit()?;
-        snapshot.validate()?;
+        if prepare.is_some() && snapshot.selected.is_some() {
+            return Err(invalid("Complete library required for coordinated restore"));
+        }
+        if prepare.is_some() && snapshot.files.is_empty() {
+            let library = &snapshot.library;
+            if crate::data::name(library)? != *library
+                || matches!(library.as_str(), "QSYS" | "QTEMP" | "QUSRSYS")
+            {
+                return Err(invalid("Invalid data library"));
+            }
+        } else {
+            snapshot.validate()?;
+        }
         let lib = &snapshot.library;
         let schema = self.sql_schema(lib)?;
         let mut admin = self.admin()?;
@@ -350,6 +377,47 @@ impl Job {
             restored.insert(file.original, definition);
         }
         check()?;
+        if let Some(prepare) = prepare {
+            tx.batch_execute("SET LOCAL synchronous_commit = on")?;
+            let row = tx.query_one(
+                "SELECT system_identifier,pg_current_xact_id()::text FROM pg_control_system()",
+                &[],
+            )?;
+            let transaction = RestoreTransaction {
+                cluster: row.get(0),
+                database: database_id,
+                xid: row
+                    .get::<_, String>(1)
+                    .parse()
+                    .map_err(|_| invalid("Invalid XID"))?,
+            };
+            prepare(&transaction)?;
+        }
         tx.commit()
+    }
+}
+
+impl Database {
+    pub(super) fn library_restore_committed(&self, stamp: &RestoreTransaction) -> Result<bool> {
+        let mut admin = self.admin_for(None, None)?;
+        if admin.database_id() != stamp.database {
+            return Err(invalid("Library recovery database differs"));
+        }
+        let mut tx = admin.transaction()?;
+        settings(&mut tx)?;
+        let row = tx.query_one(
+            "SELECT system_identifier,pg_xact_status($1::text::xid8) FROM pg_control_system()",
+            &[&stamp.xid.to_string()],
+        )?;
+        if row.get::<_, i64>(0) != stamp.cluster {
+            return Err(invalid("Library recovery cluster differs"));
+        }
+        let result = match row.get::<_, Option<String>>(1).as_deref() {
+            Some("committed") => true,
+            Some("aborted") => false,
+            _ => return Err(invalid("Unresolved library recovery transaction")),
+        };
+        tx.rollback()?;
+        Ok(result)
     }
 }

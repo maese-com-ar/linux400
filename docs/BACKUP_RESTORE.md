@@ -63,12 +63,14 @@ almacenamiento antes de reintentar. Nunca reemplazar una cola existente.
 
 ### Archivos y bibliotecas de datos
 
-En el servicio PostgreSQL, SAVOBJ admite un PF con sus miembros. Para
-conservar las LF y sus relaciones, usar SAVLIB sobre una biblioteca que
-contenga exclusivamente PF y LF del mismo conjunto. Se rechaza la copia
-parcial de una biblioteca mixta. El trabajo interactivo debe tener *ALL
-sobre la biblioteca y cada archivo. El respaldo lee catálogo, permisos,
-miembros y registros en una misma transacción de lectura repetible.
+En el servicio PostgreSQL, SAVOBJ admite un PF con sus miembros. SAVLIB
+admite PF, LF con base en el conjunto, áreas permanentes y colas de datos
+desocupadas. Si encuentra un objeto no admitido rechaza toda la copia.
+El trabajo interactivo debe tener *ALL sobre la biblioteca y cada objeto.
+Detener los productores y consumidores de las colas antes de iniciar.
+El servicio mantiene el bloqueo exclusivo del catálogo. Para los archivos
+lee permisos, miembros y registros en una misma transacción de lectura
+repetible.
 
 ```text
 SAVOBJ OBJ(SAVDATA/OTHER) OBJTYPE(*FILE) SAVF(PF1)
@@ -95,8 +97,42 @@ Verificar desde otro usuario los permisos de lectura y la denegación esperada.
 Límites por selección de datos en esta versión del formato L400-FILES-1
 * 64 archivos y 16.384 registros, con 16 MiB de representaciones de fila.
 * 256 miembros y 256 autoridades por archivo.
-* 32 MiB de archivo final. Usar el medio de sistema para bibliotecas de
-  aplicación mixtas, programas, conjuntos más grandes o pérdida del disco.
+* 32 MiB de archivo final para el conjunto PostgreSQL.
+
+El formato L400-LIBRARY-1 incorpora las áreas y colas a la copia. Usa el
+encabezado ASCII terminado en LF y, por componente, un byte de tipo y su
+longitud en cuatro bytes big endian, seguidos de los bytes del componente.
+Las áreas (1) y colas (2) aparecen en orden de nombre. El último componente
+puede ser un conjunto L400-FILES-1 (3). Rigen los límites de cada formato,
+un máximo de 64 objetos contando los archivos y 96 MiB en total. Las
+bibliotecas sólo de archivos conservan L400-FILES-1. Ambos formatos
+requieren el servicio PostgreSQL configurado. Para programas, fuentes u
+otros recursos sin códec selectivo, usar SAVSYS.
+
+En DSPSAVF y RSTLIB, la validación reconstruye las áreas y colas bajo un
+directorio privado. Hace falta espacio para esa generación y las copias
+temporales. Se conservan los identificadores, permisos y datos de esas
+áreas y colas. Se exige la biblioteca original vacía, modo 0700 y sin
+cambios de propietario ni de autoridad. No se admite MAPUSER con este
+formato mixto.
+
+Antes del COMMIT el servicio registra el directorio preparado, las
+identidades, las huellas, el clúster, la base y el identificador de
+transacción de 64 bits. Bloquea el acceso al catálogo mientras está
+pendiente la decisión. Tras confirmar, publica todos los objetos preparados
+con un único cambio de nombre. Al reiniciar consulta el
+[estado de la transacción PostgreSQL](https://www.postgresql.org/docs/current/functions-info.html#FUNCTIONS-PG-SNAPSHOT)
+antes de admitir trabajos. Una reversión confirmada conserva la biblioteca
+vacía. Una confirmación requiere que sigan coincidiendo los objetos y las
+cuentas. Si ya se publicó el directorio se comprueba sin volver a crearlo.
+
+Ante un estado en curso, antiguo sin constancia, una base distinta o una
+huella alterada, se conserva `/l400/.restore-library` y se bloquea la
+admisión. Conservar el disco y la copia externa, revisar los registros y
+verificar el origen antes de reintentar el IPL con la base correcta. No
+borrar el directorio ni repetir RSTLIB. Si no se puede determinar el
+resultado, recuperar una copia de sistema verificada en un disco aparte.
+Este tratamiento no modifica la retención de `.catalog-pending`.
 
 ### Reinicio e identidad
 
@@ -189,7 +225,7 @@ sin reproducir su journal. La prueba aislada se activa con
 
 ### Actualización con vuelta atrás
 
-1. Para migrar de comandos 103 y catálogo SQL 7 a comandos 113 y catálogo 8,
+1. Para migrar de comandos 103 y catálogo SQL 7 a comandos 116 y catálogo 8,
    conservar la copia verificada y el disco original desconectado. Arrancar
    el medio nuevo de confianza del mismo perfil. La transición admite el
    nivel inicial 0.2.0 con PostgreSQL 19 y sin PTF cargadas o activas.

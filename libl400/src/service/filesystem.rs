@@ -306,7 +306,8 @@ fn commit_using(
     resume_using(root, &mut operation, live_spool)
 }
 pub(crate) fn pending(root: &Path) -> io::Result<bool> {
-    Ok(fs::read_dir(root.join(PENDING))?.next().is_some())
+    Ok(fs::read_dir(root.join(PENDING))?.next().is_some()
+        || super::data_area::backup::mixed::pending(root)?)
 }
 #[cfg(test)]
 fn read_operation(path: &Path) -> io::Result<Operation> {

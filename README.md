@@ -14,11 +14,18 @@ Usar últimas versiones estables verificadas; pins, auditoría y excepciones de
 compatibilidad figuran en [Dependencias](docs/DEPENDENCIES.md).
 
 ```sh
-cargo build --workspace --exclude l400-ebpf --lib --bins --examples
+cargo build --locked --workspace --exclude l400-ebpf --lib --bins --examples
 cargo fmt --all --check
-cargo clippy --workspace --exclude l400-ebpf --all-targets -- -D warnings
-cargo test --workspace --exclude l400-ebpf --no-fail-fast -- --test-threads=1
+cargo clippy --locked --workspace --exclude l400-ebpf --all-targets -- -D warnings
+python3 -B scripts/test/test_workspace.py
+cargo test --locked --workspace --exclude l400-ebpf --doc --no-fail-fast -- --test-threads=1
 ```
+
+El ejecutor `test_workspace.py` genera los insumos nativos C, COBOL y RPG
+y ejecuta en serie las pruebas que abren el catálogo y crean procesos.
+Requiere `cc`, GnuCOBOL con su biblioteca de desarrollo y los compiladores
+del workspace. Para un SDK de COBOL privado usar `L400_COBOL_ROOT` apuntando
+al directorio que contiene `usr/bin/cobc`.
 
 El programa eBPF requiere su toolchain específica. No se incluye en la construcción ordinaria de usuario.
 

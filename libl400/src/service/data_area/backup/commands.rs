@@ -3,7 +3,8 @@
 //! a save is captured or a missing area is restored. No caller paths or SQL
 //! connection strings enter this interface.
 use super::{
-    Summary, absent, bad, capture_locked, files, private_dir, qualified, restore_locked, same_dir,
+    Summary, absent, bad, capture_locked, files, mixed, private_dir, qualified, restore_locked,
+    same_dir,
 };
 use crate::{
     auth::{L400Authority, check_authority_for_identity},
@@ -134,7 +135,7 @@ fn parse(command: &str, args: &[String]) -> io::Result<Selection> {
     })
 }
 
-fn require_all(session: &Session, path: &Path) -> io::Result<()> {
+pub(super) fn require_all(session: &Session, path: &Path) -> io::Result<()> {
     if check_authority_for_identity(path, &session.context.identity, L400Authority::All)
         .map_err(|_| bad(DENIED))?
     {
@@ -288,7 +289,7 @@ fn process(
                 let (lib, name) = qualified(target)?;
                 files::capture(session, lib, Some(name), &path, recheck)
             }
-            "*LIB" => files::capture(session, target, None, &path, recheck),
+            "*LIB" => mixed::capture(session, target, &path, exclusive, recheck),
             _ => Err(bad(USAGE)),
         };
     };
@@ -318,8 +319,25 @@ fn process(
         recheck()?;
         return Ok(Receipt::from(summary));
     }
-    let bytes = super::read_verified(&path, pin, files::MAX_SIZE)?;
-    if bytes.starts_with(files::MAGIC) {
+    let bytes = super::read_verified(&path, pin, mixed::MAX_SIZE)?;
+    if bytes.starts_with(mixed::MAGIC) {
+        if mapping.is_some() {
+            return Err(bad("A mixed save requires the original account bindings"));
+        }
+        let stage = mixed::Staged::decode(&dir, &bytes, selected.revalidate, exclusive)?;
+        let receipt = stage.receipt(pin.clone());
+        recheck()?;
+        if let Some(target) = &selected.target {
+            if *target != receipt.object || selected.kind != "*LIB" {
+                return Err(bad(CHECK));
+            }
+            stage.restore(session, selected.revalidate, recheck)?;
+        }
+        Ok(receipt)
+    } else if bytes.starts_with(files::MAGIC) {
+        if bytes.len() as u64 > files::MAX_SIZE {
+            return Err(bad(CHECK));
+        }
         let package = files::Save::decode(&bytes, selected.revalidate, mapping)?;
         let receipt = package.receipt(pin.clone());
         if let Some(target) = &selected.target {

@@ -4,6 +4,18 @@ use super::{Error, FIRST_MEMBER, Field, Result, name};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Only the PostgreSQL transaction that staged this library may authorize its
+/// publication after a restart. Never carry SQL or connection details in it.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RestoreTransaction {
+    pub cluster: i64,
+    pub database: i64,
+    pub xid: u64,
+}
+
+pub(crate) type PrepareRestore<'a> = dyn Fn(&RestoreTransaction) -> std::io::Result<()> + 'a;
+
 pub(crate) const MAX_FILES: usize = 64;
 pub(crate) const MAX_ROWS: usize = 16_384;
 pub(crate) const MAX_DATA: usize = 16 * 1024 * 1024;
@@ -14,7 +26,7 @@ pub(crate) const MAX_GRANTS: usize = 256;
 #[serde(deny_unknown_fields)]
 pub(crate) struct FileSet {
     pub library: String,
-    // None selects an entire SQL-only library. A single selection is a PF.
+    // None selects every SQL file in a library. A single selection is a PF.
     pub selected: Option<String>,
     pub files: Vec<FileImage>,
 }

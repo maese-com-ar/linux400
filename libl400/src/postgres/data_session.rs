@@ -8,6 +8,12 @@ use crate::{
 use std::sync::Arc;
 
 impl Engine for Database {
+    fn library_restore_committed(
+        &self,
+        tx: &crate::data::transfer::RestoreTransaction,
+    ) -> Result<bool> {
+        Database::library_restore_committed(self, tx)
+    }
     #[cfg(test)]
     fn postgres_fixture_database(&self) -> Option<&Database> {
         Some(self)
@@ -109,12 +115,23 @@ impl JobSession for Job {
     ) -> Result<crate::data::transfer::FileSet> {
         Job::save_files(self, library, selected)
     }
+    fn save_library(&self, library: &str) -> Result<Option<crate::data::transfer::FileSet>> {
+        Job::save_library(self, library)
+    }
+    fn restore_library(
+        &self,
+        snapshot: &crate::data::transfer::FileSet,
+        check: &dyn Fn() -> std::io::Result<()>,
+        prepare: &crate::data::transfer::PrepareRestore<'_>,
+    ) -> Result<()> {
+        Job::restore_files(self, snapshot, check, Some(prepare))
+    }
     fn restore_files(
         &self,
         snapshot: &crate::data::transfer::FileSet,
         check: &dyn Fn() -> std::io::Result<()>,
     ) -> Result<()> {
-        Job::restore_files(self, snapshot, check)
+        Job::restore_files(self, snapshot, check, None)
     }
     fn check_integrity(
         &mut self,

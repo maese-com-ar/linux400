@@ -1,3 +1,14 @@
+## 2026-12-25 UTC · Recuperación de bibliotecas de datos
+
+A las 02:15 UTC se cotejaron de nuevo Rust 1.101.0, 30 dependencias
+directas, 13 locks, cinco referencias de Alpine y once herramientas.
+No hubo diferencias. La prueba con bibliotecas mixtas utilizó PostgreSQL
+19, su consulta de decisiones por XID de 64 bits y el ejecutable musl
+del servicio. La publicación sin reemplazo usa el adaptador de Linux
+ya compartido por el proyecto. El enlazador del SDK musl no exporta la
+función C `renameat2`. Se comprobaron el enlace estático y el uso desde
+el servicio en un contenedor sin red.
+
 ## 2026-12-25 UTC · Distribución de mantenimiento
 
 A las 02:04 y 02:09 UTC se cotejaron 30 dependencias directas, 13 locks,

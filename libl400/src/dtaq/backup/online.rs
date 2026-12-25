@@ -146,6 +146,10 @@ impl<'a> Selected<'a> {
         })
     }
 
+    pub(crate) fn catalog(&self) -> &[CatalogEntry] {
+        &self.loaded.manifest.catalog
+    }
+
     pub(crate) fn target(&self) -> &str {
         &self.loaded.manifest.queue
     }

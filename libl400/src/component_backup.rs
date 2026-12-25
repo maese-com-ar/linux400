@@ -21,7 +21,7 @@ fn invalid(s: impl ToString) -> io::Error {
 fn name(s: &str) -> io::Result<()> {
     crate::object::validate_object_name(s).map_err(invalid)
 }
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CatalogEntry {
     pub(crate) path: String,

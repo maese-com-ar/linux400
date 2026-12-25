@@ -2,6 +2,7 @@
 //! the root lease. Interactive commands also require a catalog writer guard.
 pub(in crate::service) mod commands;
 mod files;
+pub(in crate::service) mod mixed;
 mod remap;
 use super::{Area, Kind, VALUE_ATTR, catalog};
 use crate::{

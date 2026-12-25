@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 115;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 116;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -2070,7 +2070,7 @@ const SAVE_LIBRARY: CommandParameter = CommandParameter {
     name: "LIB",
     type_: "NAME",
     required: true,
-    values: "permanent data library containing only PF and LF",
+    values: "permanent PF, LF, *DTAARA and *DTAQ data library",
     default: "",
 };
 const SAVE_IDENTITY: CommandParameter = CommandParameter {
@@ -4136,13 +4136,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "SAVLIB",
-        text: "Save a complete PostgreSQL data library in a consistent snapshot",
+        text: "Save a complete PF, LF, data area and data queue library",
         authority: "interactive service owner with *ALL",
         parameters: &[SAVE_LIBRARY, SAVE_NAME],
     },
     CommandMetadata {
         name: "RSTLIB",
-        text: "Restore all saved PF and LF into the original empty data library",
+        text: "Restore all members into the original empty data library",
         authority: "interactive service owner with *ALL",
         parameters: &[
             SAVE_LIBRARY,

@@ -57,7 +57,7 @@ def file_saves(runtime, terminal, check):
     with runtime(), closing(terminal()) as admin, closing(terminal("operone")) as peer:
         setup(admin, terminal)
         admin.call("CRTDTAARA", "DTAARA(SAVDATA/MIXED)", "TYPE(*CHAR)", "LEN(8)")
-        admin.call("SAVLIB", LIB, SAVE, succeeds=False)
+        admin.call("SAVLIB", LIB, "SAVF(MIXAREA)")
         admin.call("DLTOBJ", "OBJ(SAVDATA/MIXED)", "OBJTYPE(*DTAARA)", confirm)
         peer.call("SAVLIB", LIB, SAVE, succeeds=False)
         admin.call("SAVOBJ", *args("BYAMOUNT"), SAVE, succeeds=False)
@@ -133,3 +133,85 @@ def file_saves(runtime, terminal, check):
         check("PF and LF retain exact decimals and filtered grants across service restart",
               rows(reader, QUERY) == EXPECTED + [["4", "5", "0.20"]]
               and rows(reader, "SELECT count(*) FROM savdata.byamount") == [["3"]])
+    mixed_saves(runtime, terminal, check)
+
+
+def mixed_saves(runtime, terminal, check):
+    lib, save = "LIB(MIXLIB)", "SAVF(COMBINED)"
+    confirm = "CONFIRM(*YES)"
+    area, queue = "DTAARA(MIXLIB/BAL)", "DTAQ(MIXLIB/PAY)"
+    entries = (("BYAMT", "*FILE"), ("AMT", "*FILE"), ("BAL", "*DTAARA"), ("PAY", "*DTAQ"))
+    select = "SELECT k FROM mixlib.byamt ORDER BY k"
+    with runtime(), closing(terminal()) as admin, closing(terminal("operone")) as peer, \
+            closing(terminal()) as writer:
+        admin.call("CRTLIB", lib)
+        admin.call("GRTOBJAUT", "OBJ(QSYS/MIXLIB)", "OBJTYPE(*LIB)", "USER(*PUBLIC)", "AUT(*USE)")
+        admin.call("CRTPF", "FILE(MIXLIB/AMT)", "FIELDS(K:INT)", "KEY(K)", "UNIQUE(*YES)")
+        admin.call("CRTLF", "FILE(MIXLIB/BYAMT)", "SRCFILE(MIXLIB/AMT)", "KEY(K)")
+        admin.call("STRSQL", "INSERT INTO mixlib.amt(k) VALUES(101),(102)")
+        admin.call("CRTDTAARA", area, "TYPE(*DEC)", "LEN(18 2)", "VALUE(712345.87)")
+        admin.call("CRTDTAQ", queue, "MAXENTRIES(3)", "MAXBYTES(12)")
+        for value in ("00ff80", "cafe"):
+            admin.call("SNDDTAQ", queue, f"DATAHEX('{value}')")
+        for name, kind in entries:
+            admin.call("GRTOBJAUT", f"OBJ(MIXLIB/{name})", f"OBJTYPE({kind})", "USER(OPERONE)", "AUT(*USE)")
+            admin.call("GRTOBJAUT", f"OBJ(MIXLIB/{name})", f"OBJTYPE({kind})", "USER(OPERTWO)", "AUT(*EXCLUDE)")
+        before, = records(peer, "DSPDTAQ", queue)
+        peer.call("SAVLIB", lib, save, succeeds=False)
+        writer.call("STRCMTCTL")
+        writer.call("STRSQL", "UPDATE mixlib.amt SET k=888 WHERE k=101")
+        saved, = records(admin, "SAVLIB", lib, save)
+        writer.call("ROLLBACK")
+        pin = f"SHA256({saved['SHA256']})"
+        check("mixed library saves the matching committed files, area and binary queue without disclosure",
+              saved["OBJECT"] == "MIXLIB" and saved["TYPE"] == "*LIB"
+              and saved["DATA_TYPE"] == "2 objects, 2 files, 2 rows"
+              and "712345" not in json.dumps(saved) and "00ff80" not in json.dumps(saved)
+              and records(admin, "DSPSAVF", save, pin) == [saved]
+              and records(peer, "DSPDTAQ", queue) == [before])
+        admin.call("RSTLIB", lib, save, pin, confirm, succeeds=False)
+        for name, kind in entries:
+            admin.call("DLTOBJ", f"OBJ(MIXLIB/{name})", f"OBJTYPE({kind})", confirm)
+        # A valid outer digest cannot make truncated component bytes valid.
+        truncated = (BASE / "COMBINED.savf").read_bytes()[:-4]
+        path = BASE / "TRUNCMIX.savf"
+        with path.open("xb") as stream:
+            stream.write(truncated)
+        path.chmod(0o600)
+        damaged = ["SAVF(TRUNCMIX)", f"SHA256({sha256(truncated).hexdigest()})"]
+        admin.call("DSPSAVF", *damaged, succeeds=False)
+        admin.call("RSTLIB", lib, *damaged, confirm, succeeds=False)
+        admin.call("CRTPF", "FILE(MIXLIB/BUSY)", "FIELDS(K:INT)")
+        admin.call("RSTLIB", lib, save, pin, confirm, succeeds=False)
+        admin.call("DLTOBJ", "OBJ(MIXLIB/BUSY)", TYPE, confirm)
+        admin.call("RTVDTAARA", area, succeeds=False)
+        admin.call("DSPDTAQ", queue, succeeds=False)
+        admin.call("STRSQL", select, succeeds=False)
+        check("incomplete or conflicting mixed restore leaves both stores unchanged",
+              not Path("/l400/.restore-library").exists() and not list(Path("/l400/MIXLIB").iterdir()))
+        restored, = records(admin, "RSTLIB", lib, save, pin, confirm)
+        if restored != saved:
+            raise AssertionError("Mixed restore receipt differs")
+    with runtime(), closing(terminal()) as admin, closing(terminal("operone")) as peer, \
+            closing(terminal("opertwo")) as denied:
+        denied.call("STRSQL", select, succeeds=False)
+        denied.call("RTVDTAARA", area, succeeds=False)
+        denied.call("DSPDTAQ", queue, succeeds=False)
+        check("one library restore publishes exact data, queue order and rights across restart",
+              rows(peer, select) == [["101"], ["102"]]
+              and peer.call("RTVDTAARA", area)["message"] == "712345.87"
+              and records(peer, "DSPDTAQ", queue)[0]["ID"] == before["ID"]
+              and [records(admin, "RCVDTAQ", queue, "RCVFMT(*HEX)")[0]["DATA_HEX"] for _ in range(2)]
+              == ["00ff80", "cafe"])
+        for name, kind in entries[:2]:
+            admin.call("DLTOBJ", f"OBJ(MIXLIB/{name})", f"OBJTYPE({kind})", confirm)
+        only, = records(admin, "SAVLIB", lib, "SAVF(ONLYFS)")
+        for name, kind in entries[2:]:
+            admin.call("DLTOBJ", f"OBJ(MIXLIB/{name})", f"OBJTYPE({kind})", confirm)
+        admin.call("RSTLIB", lib, "SAVF(ONLYFS)", f"SHA256({only['SHA256']})", confirm, "IDENTITY(*REVALIDATE)")
+        admin.call("CRTMSGF", "MSGF(MIXLIB/EXTRA)")
+        admin.call("SAVLIB", lib, "SAVF(PARTIAL)", succeeds=False)
+        check("a library without SQL rows restores every supported object and rejects unknown members",
+              peer.call("RTVDTAARA", area)["message"] == "712345.87"
+              and records(peer, "DSPDTAQ", queue)[0]["ID"] == before["ID"]
+              and not (BASE / "PARTIAL.savf").exists())

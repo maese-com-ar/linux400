@@ -1,3 +1,40 @@
+## 2026-12-25 UTC · Bibliotecas mixtas F09 y catálogo 116
+
+[SAVLIB y RSTLIB](../BACKUP_RESTORE.md#archivos-y-bibliotecas-de-datos)
+cubren PF, LF, áreas y colas de una misma biblioteca privada. Un tipo
+desconocido impide producir una copia incompleta. Una decisión SQL
+pendiente bloquea el catálogo hasta comprobarla en el servidor de origen.
+Las intenciones retenidas de otras operaciones conservan su tratamiento.
+
+El catálogo 116 tiene 190 comandos y huella
+`5749388b59445ff2957ee76c1e536827bf5e803e92c5eadef15c3334149867af`.
+La migración local de QSYS de 103 a 116 conservó las 173 identidades y
+atributos privados previos. Pasaron 288 pruebas Python y 14 controles
+conjuntos de recuperación sobre PostgreSQL 19 aislado, incluidos COMMIT
+y reversión diferidos. Los scripts de instalación exigen los nueve
+controles nuevos en la próxima imagen. Esa prueba de instalación es
+independiente del ensayo sobre ejecutables de desarrollo.
+
+El intento directo en paralelo con Cargo falló en 14 controles que
+reabren el bloqueo del catálogo y seis pruebas que requieren insumos
+nativos del ejecutor. El README recoge el procedimiento reproducible
+de la RC, que utiliza `scripts/test/test_workspace.py`. Se mantuvo la
+exclusión del catálogo. Formato y Clippy estricto de l400 pasaron.
+
+En el medio full de `5aee5e4e` se comprobaron la consola de ORDAPP, su
+apagado y el retorno al nivel previo después de una interrupción de PTF.
+La actualización desde 103 y catálogo SQL 7 llegó a 115 y SQL 8. Los discos
+de la actualización y de vuelta atrás arrancaron por separado con datos
+coincidentes. La verificación independiente pasó. El control de autoridades
+del snapshot detectó que la prueba esperaba la revisión cero después
+de dos cambios por consola. Conservar el resultado fallido del candidato.
+
+El diagnóstico reducido de latencia del catálogo 114 se repitió sin
+compilaciones simultáneas. El segundo control reprodujo los mismos p95.
+Eco 132×27 dio 12,02 ms, navegación 80×24 dio 8,48 ms y consulta indexada
+dio 123,21 ms. Las seis series cumplieron los límites. El volumen y la
+duración siguen siendo insuficientes para N03–N05.
+
 ## 2026-12-25 UTC · Transferencia de mantenimiento F09
 
 [SERVICE local y remoto](../PTF_FORMAT.md#distribución-service) reemplaza
