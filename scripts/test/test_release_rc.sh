@@ -109,7 +109,7 @@ run_dev_fast() (
             test_alpine_build_inputs test_distribution_toolchain test_container_package_inputs \
             test_live_demo test_ptf_maintenance test_ptf_service test_savsys_transfer \
             test_ci_iso_boot_protocol test_ci_iso_install_protocol test_capacity_protocol test_candidate_review test_recovery_reference \
-            test_rpg_release_gate test_rpg_toolchain_package test_service_tools_driver
+            test_rpg_release_gate test_rpg_toolchain_package test_service_tools_driver test_workday_sheet
     )
     echo "=== Cargo test gate ==="
     # Select test targets explicitly: Cargo's default selection also rebuilds

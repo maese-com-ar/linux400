@@ -1,3 +1,16 @@
+## 2026-12-25 UTC · Preparación de la jornada F12
+
+`candidate_review.py --worksheet` genera una [planilla local](gates/README.md)
+con los 16 recorridos e incidentes por perfil y las dos huellas de medios.
+En Chromium con la red deshabilitada tras la carga se comprobó el borrador
+parcial, el rechazo de otra revisión sin reemplazarlo y su reapertura.
+Se observó el bloqueo de la exportación al exceder los pasos totales y
+la persistencia de 32 resultados fallidos simulados sin huellas. La prueba
+cubrió anchos de 1280 y 380 px. El revisor rechazó el registro sin evidencia.
+Pasaron los 22 casos del revisor y la planilla, incluidos en la serie de
+318 pruebas Python de este entorno. N07 requiere la jornada humana y la
+revisión de los originales para el par de medios correspondiente.
+
 ## 2026-12-25 UTC · Estado real de los trabajos de demostración
 
 El ensayo de desarrollo de `eed3e8e6` mostraba BATCHDEMO fallido sin

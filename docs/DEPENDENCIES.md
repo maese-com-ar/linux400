@@ -1,3 +1,17 @@
+## 2026-12-25 UTC · Planilla de aceptación
+
+El cotejo de las 04:26 UTC verificó Rust 1.101.0, 30 crates directos,
+13 locks, cinco entradas Alpine y once herramientas de medios.
+La generación sólo requiere la biblioteca estándar de Python. La planilla
+es autónoma y no instala paquetes. La prueba usó un entorno privado con
+[Node 26.15.1](https://nodejs.org/dist/index.json),
+[npm 12.2.3](https://registry.npmjs.org/npm/latest),
+[Playwright 1.66.1](https://registry.npmjs.org/playwright/latest) y
+[Chrome 159.0.8154.112](https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json).
+Se usó la versión estable del motor para la CLI 0.1.27 en lugar de su
+referencia preliminar. Las herramientas del navegador no forman parte
+del producto ni de sus dependencias de construcción.
+
 ## 2026-12-25 UTC · Demostración de trabajos
 
 El cotejo de las 03:53 UTC verificó Rust 1.101.0, los 30 crates

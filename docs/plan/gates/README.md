@@ -56,7 +56,7 @@ set -- --full "$FULL" --degraded "$DEGRADED" \
   --capacity-full "$CAP_FULL" --capacity-degraded "$CAP_DEGRADED" \
   --reference-full "$DR_FULL" --reference-degraded "$DR_DEGRADED"
 python3 -B scripts/test/candidate_review.py "$@" --template jornada.json \
-  --operator-notes notas-borrador.md --report revision.json
+  --operator-notes notas-borrador.md --report revision.json --worksheet jornada.html
 ```
 
 El argumento opcional `--operator-notes` crea una copia de la guía del
@@ -64,8 +64,25 @@ operador para revisión. Incluye las huellas de los dos medios y del JSON
 exacto de salida, los resultados técnicos disponibles y la lista de
 pendientes. Preserva las decisiones que le corresponden al responsable.
 Guardar el informe sin reformatear. Usar un directorio privado y nombres
-nuevos para los tres archivos. `--report` guarda el JSON sin sobrescribir una
+nuevos para los archivos. `--report` guarda el JSON sin sobrescribir una
 revisión anterior. Si se omite, se imprime en la salida estándar.
+
+La opción `--worksheet` crea una planilla HTML local para el mismo par
+de imágenes. Abrirla en un navegador con JavaScript. Funciona sin red,
+sin instalar paquetes y sin guardar datos en el navegador. Completar los
+códigos y las dos declaraciones por participante. Los roles iniciales
+son editables hasta asignar recorridos. Para corregir un participante,
+primero desasignar sus recorridos. Indicar el valor cero cuando proceda.
+Un campo vacío sigue pendiente.
+
+**Guardar borrador** descarga un JSON parcial. Comprobar la descarga
+antes de cerrar y conservarla en un directorio privado. **Abrir borrador**
+acepta el JSON original sin huellas de evidencia o uno guardado por la
+planilla para estos medios. **Exportar registro** requiere los 32 recorridos
+documentados y tres responsables distintos por perfil. También registra
+los fallos y la ayuda recibida. Conservar la descarga completa aparte y
+usar su ruta en `--form` en lugar de la plantilla vacía `jornada.json`.
+QA coteja los archivos y el resultado de la evaluación por separado.
 
 Si todavía no terminó la jornada de carga, para cada perfil se puede
 sustituir `--capacity-full "$CAP_FULL"` por

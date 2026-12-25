@@ -237,18 +237,26 @@ def main():
     parser.add_argument("--report", type=Path, help="Write the JSON report to a new file instead of stdout")
     parser.add_argument("--operator-notes", type=Path,
                         help="Write a private operator draft for this exact pair of media")
+    parser.add_argument("--worksheet", type=Path, help="Create a blank offline F12 worksheet for this pair of media")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--workday", type=Path, help="Inspect an independent F12 record")
     group.add_argument("--template", type=Path, help="Create an empty F12 form specific to these media")
     os.umask(0o077)
     try:
         args = parser.parse_args()
-        destinations = [p for p in (args.report, args.operator_notes, args.template) if p is not None]
+        if args.worksheet and args.workday:
+            raise ValueError("Choose a blank worksheet or an observed workday")
+        destinations = [p for p in (args.report, args.operator_notes, args.template, args.worksheet) if p is not None]
         if (any(os.path.lexists(p) or not p.parent.is_dir() for p in destinations)
                 or len({p.resolve() for p in destinations}) != len(destinations)):
             raise ValueError("Choose distinct new files in existing directories")
         result = review(args)
         report = (json.dumps(result, sort_keys=True, indent=2) + "\n").encode("utf-8")
+        if args.worksheet:
+            from workday_sheet import worksheet
+            content = worksheet(result["candidate"])
+            with args.worksheet.open("x", encoding="utf-8", newline="\n") as output:
+                output.write(content)
         if args.operator_notes:
             from operator_notes import draft
             notes = draft(result, hashlib.sha256(report).hexdigest())

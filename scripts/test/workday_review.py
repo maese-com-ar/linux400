@@ -150,16 +150,20 @@ def check_workday(path, candidate, folder):
     return result
 
 
-def bind(form, folder, output):
-    """Fill only empty digests on a copy. QA must supply every human observation."""
-    record, _ = record_snapshot(form)
-    candidate = record["candidate"]
+def validate_candidate(candidate):
     hashes = candidate["media_sha256"]
-    if (set(candidate) != {"version", "source_commit", "media_sha256"} or not candidate["version"]
+    if (set(candidate) != {"version", "source_commit", "media_sha256"}
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", candidate["version"])
             or not re.fullmatch("[0-9a-f]{40}", candidate["source_commit"])
             or set(hashes) != set(PROFILES) or hashes["full"] == hashes["degraded"]
             or not all(re.fullmatch("[0-9a-f]{64}", item) for item in hashes.values())):
         raise ValueError("Expected a form from the review of two distinct media")
+
+
+def bind(form, folder, output):
+    """Fill only empty digests on a copy. QA must supply every human observation."""
+    record, _ = record_snapshot(form)
+    validate_candidate(record["candidate"])
     files = evidence_index(folder)
     for row in record["observations"]:
         value = files[row["profile"], row["task"]]
