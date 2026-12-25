@@ -56,7 +56,7 @@ def select(request, reviewed):
             return dict(denied, reason='invalid ' + key)
     if reviewed.get('revision') != REVISION or reviewed.get('workflow_path') != workflow:
         return dict(denied, reason='unreviewed contract')
-    for key in ('workflow_blob', 'driver_blob', 'selector_blob'):
+    for key in ('workflow_blob', 'driver_blob', 'selector_blob', 'rust_version_blob'):
         value = request.get(key)
         if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{40}', value) or value != reviewed.get(key):
             return dict(denied, reason='unreviewed ' + key)

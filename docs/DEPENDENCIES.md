@@ -1,3 +1,18 @@
+## 2026-12-25 UTC · Herramientas de CI en Oracle
+
+El canal estable de Rust es 1.101.0 para compilador, Cargo y componentes.
+Los dos scripts nativos contrastan el archivo regular `scripts/ci/rust.version`.
+El [auditor](../scripts/dev/audit_dependency_versions.py) incluye su SHA-256 y
+falla ante una diferencia con el canal del proyecto. El selector exige que
+el coordinador haya revisado el blob de la versión junto con los scripts.
+
+Se verificó [actions/checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1)
+en `3d3c42e5aac5ba805825da76410c181273ba90b1`, ya fijado en el workflow.
+Las pruebas locales usaron Git 2.98.0 y [PyYAML 6.0.5](https://pypi.org/project/PyYAML/6.0.5/)
+con Python 3.15.3. El archivo de PyYAML para este SDK privado se cotejó
+con SHA-256 `0ad91b16a4731b59f48a9cf700b05bd47d4d32f12a86ea239c31e7154c435fc6`.
+El entorno del runner ARM continúa sin comprobar.
+
 ## 2026-12-25 UTC · Contratos de pedidos y terminal
 
 La serie del control rápido se ensayó con Rust 1.101.0, GCC 16.2.0,

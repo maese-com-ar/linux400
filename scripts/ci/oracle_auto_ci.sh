@@ -10,18 +10,23 @@ scratch=$3
 [[ "${ORACLE_CI_ROOT_MANIFEST_REVISION:?}" == linux400-auto-native-v1 ]]
 [[ "$(git -C "$source_root" rev-parse HEAD)" == "$approved_sha" ]]
 [[ "${CARGO_BIN:?}" == /* && "${RUSTC_BIN:?}" == /* ]]
+version_file=$(dirname -- "${BASH_SOURCE[0]}")/rust.version
+[[ -f "$version_file" && ! -L "$version_file" ]]
+required_rust=$(<"$version_file")
+[[ "$required_rust" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 compiler_version=$("$RUSTC_BIN" -vV)
-[[ "$(printf '%s\n' "$compiler_version" | sed -n 's/^release: //p')" == 1.99.0 ]]
+[[ "$compiler_version" != *nightly* && "$compiler_version" != *beta* ]]
+[[ "$(printf '%s\n' "$compiler_version" | sed -n 's/^release: //p')" == "$required_rust" ]]
 case "$(printf '%s\n' "$compiler_version" | sed -n 's/^host: //p')" in
   aarch64-unknown-linux-gnu|aarch64-unknown-linux-musl) ;;
   *) printf 'GATE BLOCKED: native ARM64 compiler required\n' >&2; exit 78 ;;
 esac
-[[ "$("$CARGO_BIN" --version)" == 'cargo 1.99.0 '* ]]
+[[ "$("$CARGO_BIN" --version)" == "cargo $required_rust "* ]]
 export RUSTC="$RUSTC_BIN"
 export PATH="$(dirname "$CARGO_BIN"):$PATH"
 cd "$source_root"
 # Only the native qualification gates this profile; product gates cannot pass here.
-export ORACLE_CI_PLATFORM_MANIFEST
+export ORACLE_CI_PLATFORM_MANIFEST PYTHONDONTWRITEBYTECODE=1
 python3 - <<'PYCHECK'
 import json,os,sys
 from pathlib import Path

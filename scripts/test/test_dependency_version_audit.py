@@ -37,7 +37,7 @@ class DependencyVersionAuditTests(unittest.TestCase):
         self.assertFalse(result["openssl"]["current"])
 
 
-    def audit(self, declaration="1.0.154", llvm="231.0.6", change=False, extra=()):
+    def audit(self, declaration="1.0.154", llvm="231.0.6", change=False, extra=(), native="1.99.1"):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "libl400").mkdir()
@@ -59,6 +59,14 @@ class DependencyVersionAuditTests(unittest.TestCase):
             (root / "cl_compiler/Cargo.toml").write_text('[workspace]\nmembers=["clc"]\n')
             (root / "cl_compiler/Cargo.lock").write_text(lock)
             (root / "rust-toolchain.toml").write_text('[toolchain]\nchannel="1.99.1"\n')
+            if native is not None:
+                (root / "scripts/ci").mkdir(parents=True)
+                pin = root / "scripts/ci/rust.version"
+                if native == "symlink":
+                    (root / "elsewhere").write_text("1.99.1\n")
+                    pin.symlink_to(root / "elsewhere")
+                else:
+                    pin.write_text(native + "\n")
             versions = {"serde_json": "1.0.154", "inkwell": "0.11.0", "llvm-sys": "231.0.6"}
 
             def fetch(url):
@@ -99,13 +107,23 @@ class DependencyVersionAuditTests(unittest.TestCase):
         self.assertLessEqual(report["started_at"], report["finished_at"])
         self.assertEqual(set(report["inputs_sha256"]), {
             "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "cl_compiler/Cargo.toml", "cl_compiler/Cargo.lock",
-            "cl_compiler/clc/Cargo.toml", "libl400/Cargo.toml"})
+            "cl_compiler/clc/Cargo.toml", "libl400/Cargo.toml", "scripts/ci/rust.version"})
 
     def test_requested_alpine_check_is_required_and_included_in_exit_status(self):
         code, report = self.audit(extra=("--alpine-cache", "empty"))
         self.assertEqual(code, 1)
         self.assertEqual(report["unresolved"], ["alpine/inputs"])
         self.assertIn("error", report["alpine"]["inputs"])
+
+    def test_native_ci_toolchain_has_to_match_the_workspace_pin(self):
+        for version in ("1.99.0", "1.99.1-nightly", "1.99.1\n1.99.2", "symlink", None):
+            with self.subTest(version=version):
+                code, report = self.audit(native=version)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(report["unresolved"], ["rust"])
+                if version and version != "symlink":
+                    self.assertEqual(report["rust"]["oracle_native_pin"], version)
+                    self.assertIn("scripts/ci/rust.version", report["inputs_sha256"])
 
     def test_old_exact_pin_stays_unresolved(self):
         code, report = self.audit("=1.0.153")

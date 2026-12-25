@@ -1,3 +1,20 @@
+## 2026-12-25 UTC · Contrato de herramientas en Oracle
+
+Los dos scripts de CI exigían Rust 1.99.0. Ahora ambos comprueban
+`scripts/ci/rust.version`, que se distribuye en el checkout parcial y
+debe igualar al canal 1.101.0 de `rust-toolchain.toml`. El selector
+verifica el cuarto blob contra la revisión del coordinador. Los manifiestos
+anteriores quedan pendientes de revisión. No se cambió ningún workflow.
+
+Se corrigió el control desactualizado de los dos trabajos manuales
+adicionales y se comprobaron las restricciones de cada uno. Pasaron
+33 pruebas locales de los scripts, el workflow y la auditoría de versiones.
+El primer ensayo parcial dejó un archivo de bytecode del proceso hijo.
+Tras corregirlo, los nueve casos del checkout parcial pasaron por separado
+con Python 3.14.8 y 3.15.3 y el árbol terminó limpio. Se simularon ARM y
+los compiladores de esos casos. Faltan el aprovisionamiento verificado
+del runner y la aprobación externa correspondiente. No se accedió a Oracle.
+
 ## 2026-12-25 UTC · Contratos de pedidos y recuperación de artefactos
 
 El control rápido incluye ahora nueve módulos de pedidos y trece módulos

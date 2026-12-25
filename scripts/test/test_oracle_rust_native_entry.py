@@ -21,7 +21,7 @@ class EntryTest(unittest.TestCase):
                 p=bin_dir/name;p.write_text('#!/bin/sh\n'+text+'\n');p.chmod(0o700)
             compiler=bin_dir/'rustc-fixture'
             compiler.write_text('''#!/bin/sh
-if [ "$1" = -vV ]; then printf 'release: %s\nhost: %s\n' "${MOCK_RELEASE:-1.99.0}" "${MOCK_HOST:-aarch64-unknown-linux-gnu}"; exit; fi
+if [ "$1" = -vV ]; then printf 'release: %s\nhost: %s\n' "$MOCK_RELEASE" "${MOCK_HOST:-aarch64-unknown-linux-gnu}"; exit; fi
 [ "${MOCK_COMPILE_FAIL:-0}" = 0 ] || exit 17
 while [ "$1" != -o ]; do shift; done
 shift
@@ -29,9 +29,11 @@ printf '#!/bin/sh\nif [ "$1" = --list ]; then printf "policy::tests::exact_types
 chmod 700 "$1"
 ''');compiler.chmod(0o700)
             env={'PATH':str(bin_dir)+':/usr/bin:/bin','ORACLE_CI_SANDBOX_CONTRACT':'linux400-rust-common-v1','RUSTC_BIN':str(compiler)}
+            env['MOCK_RELEASE']=(ENTRY.parent/'rust.version').read_text().strip()
             if case=='sha':sha='0'*40
             if case=='contract':env['ORACLE_CI_SANDBOX_CONTRACT']='invalid'
-            if case=='old-rust':env['MOCK_RELEASE']='1.93.0'
+            if case=='old-rust':env['MOCK_RELEASE']='1.99.0'
+            if case=='preview':env['MOCK_RELEASE']+='-nightly'
             if case=='x86':env['MOCK_HOST']='x86_64-unknown-linux-gnu'
             if case=='compile':env['MOCK_COMPILE_FAIL']='1'
             if case=='test':env['MOCK_TEST_EXIT']='7'
@@ -43,7 +45,7 @@ chmod 700 "$1"
         self.assertIn('qualification=shared-policy-unit-tests-only',result.stdout)
 
     def test_invalid_source_platform_or_failed_compile_test_cannot_succeed(self):
-        for case in ['sha','contract','x86','dirty','compile','test','old-rust']:
+        for case in ['sha','contract','x86','dirty','compile','test','old-rust','preview']:
             with self.subTest(case=case):
                 result=self.run_entry(case);self.assertNotEqual(result.returncode,0)
                 self.assertNotIn('qualification=shared-policy-unit-tests-only',result.stdout)

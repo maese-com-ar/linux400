@@ -16,11 +16,15 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 actual_sha=$(git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$source_root" rev-parse HEAD)
 [[ "$actual_sha" == "$approved_sha" ]]
 [[ -z "$(git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$source_root" status --porcelain --untracked-files=normal)" ]]
+version_file=$(dirname -- "${BASH_SOURCE[0]}")/rust.version
+[[ -f "$version_file" && ! -L "$version_file" ]]
+required_rust=$(<"$version_file")
+[[ "$required_rust" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 version=$("$RUSTC_BIN" -vV)
 printf '%s\n' "$version"
 [[ "$version" != *nightly* && "$version" != *beta* ]]
 release=$(printf '%s\n' "$version" | sed -n 's/^release: //p')
-[[ "$release" == 1.99.0 ]]
+[[ "$release" == "$required_rust" ]]
 host=$(printf '%s\n' "$version" | sed -n 's/^host: //p')
 case "$host" in
   aarch64-unknown-linux-gnu|aarch64-unknown-linux-musl) ;;

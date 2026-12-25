@@ -44,7 +44,8 @@ main conserva antiguo workflow de protección. No main/develop/testing ni rama n
    Scratch se crea con mktemp en RUNNER_TEMP privado, fuera de fuente. No nuevo
    `/usr/local/libexec/oracle-ci-sandbox`, servicio, socket, helper o instalación.
    Entry verifica HEAD exacto y checkout limpio, desactiva hooks/fsmonitor/config
-   global al leer Git, compiler real no proxy rustup y release exacta1.99.0.
+   global al leer Git, compiler real no proxy rustup y release exacta 1.101.0 según `scripts/ci/rust.version`.
+   El coordinador debe revisar también ese archivo junto con el script.
    Compila y ejecuta harness; exit no-cero propaga y logs stdout/stderr se conservan.
    Workflow valida receipt source_sha/native_test_target/qualification/resumen.
    Un entry vacío o fallo no se presenta como tests pasados.
@@ -63,9 +64,9 @@ Child Oracle confirma antes de anunciar readiness o dispatch:
   identificar ajuste exacto para coordinación, no ampliar privilegios desde YAML.
   Parada/timeout limpia árbol/temporal según supervisor existente; checkout necesita
   conectividad GitHub, build/test no necesita red. No firewall/cgroup edits del job.
-- Rust1.99.0 minimal+clippy+rustfmt se provisiona por usuario CI, homes/caches privados,
+- Rust 1.101.0 minimal+clippy+rustfmt se provisiona por usuario CI, homes/caches privados,
   sin paquetes del host ni Docker/sudo nuevos. `RUSTC_BIN` suministrado por configuración
-  del runner apunta al compiler real1.99.0 (p.ej. ruta que entrega rustup which rustc
+  del runner apunta al compilador real 1.101.0 (p.ej. ruta que entrega rustup which rustc
   del usuario tras provisionar); no proxy que descargue por rust-toolchain del repo.
   Confirmar std ARM64, linker/cc/base utils y Node24 del runner para checkout v7.
   No CargoAPT1.93 ni dependencia Cargo en este job. Provisioning no acredita ejecución.
@@ -90,7 +91,7 @@ F05. Un fallo inicial del fixture esperaba receipt antiguo, conservado/corregido
 
 | Área | Estado |
 | --- | --- |
-| Este crate común |4 tests reales x86 cloud; ARM1.99 pendiente de perfil/dispatch |
+| Este crate común |4 tests reales x86 cloud; ARM 1.101.0 pendiente de perfil/dispatch |
 | Userspace ARM/F05/PG |Bloques posteriores, caches/deps/C/attrs/storage y fixture privada; binarios PG no prueban fixture |
 | Cross x86_64-musl |Target/std/linker/C/LLVM propios; ARM nativo no ejecuta ni sustituye producto x86 |
 | Alpine rootfs/ISO/IPL/full |Inputs/boot/plataforma/hardware/capacidades propios; no acreditados por este job |

@@ -22,7 +22,7 @@ scripts/ci/oracle_ci_selector.py is a pure selector. The coordinator must run it
 reviewed copy before runner assignment/setup, using verified GitHub metadata and
 an immutable root-reviewed manifest, never an untrusted repository's selector or
 self-supplied approval. Reviewed contract binds workflow_path plus workflow_blob,
-driver_blob and selector_blob (Git blob IDs), revision linux400-auto-native-v1,
+driver_blob, selector_blob and rust_version_blob (Git blob IDs), revision linux400-auto-native-v1,
 and platform gate arm64-native-ci=qualified. Event/ref/actor/source SHA/run ID,
 attempt/job and revision are validated. Eligibility returns a candidate binding,
 requires_global_lease=true and runner_assignment_allowed=false. It does not
@@ -33,10 +33,12 @@ concurrency is supplementary; a hook after runner setup is insufficient.
 Selector CLI consumes JSON on stdin with request and reviewed objects; outputs
 JSON, exit0 for candidate,78 for denial. request fields:
 event,repository,owner,actor,triggering_actor,deleted,workflow_path,job,revision,
-ref,source_sha,run_id,run_attempt,workflow_blob,driver_blob,selector_blob.
+ref,source_sha,run_id,run_attempt,workflow_blob,driver_blob,selector_blob,rust_version_blob.
+The last field identifies the regular file `scripts/ci/rust.version`.
+Older reviews without this field cannot qualify a changed toolchain.
 run_id/attempt are positive decimal strings, deleted is JSON false, SHA/blobs
-lowercase40hex. reviewed fields: revision,workflow_path,the three blob IDs,gates.
-The coordinator must resolve actual immutable workflow/driver/selector blobs at
+lowercase40hex. reviewed fields: revision,workflow_path,the four blob IDs,gates.
+The coordinator must resolve actual immutable workflow, driver, selector and Rust version blobs at
 the event source SHA, compare the approved revision and enforce the returned exact
 binding. All source code executed remains governed by the trusted-push policy.
 
@@ -44,7 +46,7 @@ binding. All source code executed remains governed by the trusted-push policy.
 
 Entry: bash scripts/ci/oracle_auto_ci.sh SOURCE_ROOT SOURCE_SHA SCRATCH.
 Environment: ORACLE_CI_SANDBOX_CONTRACT and ORACLE_CI_ROOT_MANIFEST_REVISION both
-linux400-auto-native-v1; absolute CARGO_BIN/RUSTC_BIN privateRust1.99.0;
+linux400-auto-native-v1; absolute CARGO_BIN/RUSTC_BIN for private Rust 1.101.0;
 ORACLE_CI_PLATFORM_MANIFEST absolute read-only injected manifest, root-owned,
 non-symlink, not group/world writable, same revision and arm64-native-ci=qualified.
 No other platform qualification is required to run native checks. Missing native
@@ -130,7 +132,7 @@ proposal remains outside .github until separate coordinator approval.
 
 Host readiness/cache checklist:
 
-- Actual private Cargo/rustc1.99.0 absolute binaries, matching cargo-clippy and
+- Actual private Cargo/rustc 1.101.0 absolute binaries, matching cargo-clippy and
   rustfmt in the private bin directory. Driver exports RUSTC and prepends that
   bin directory; host Rust unchanged. Offline source registry/git dependencies
   and toolchain components must cover the candidate Cargo.lock/workspace; no
@@ -140,7 +142,7 @@ Host readiness/cache checklist:
 - Source checkout clean and exact; scratch capacity sufficient within existing
   2GiB/1.5CPU child. Test full profile once to measure peak disk/time/resources;
   do not infer from the old four-test pass. Cache key must include ARM target,
-  Cargo.lock, Rust1.99/profile flags and sources; never reuse x86 product outputs.
+  Cargo.lock, Rust 1.101.0, profile flags and sources; never reuse x86 product outputs.
 - Grouped workspace userspace libs/bins/examples including libl400.a, l400cmd,
   l400-dds/runtime/session/bootstrap, sbmjob, clc/c400c/cob400c, loader, TUI and
   objects/workload examples. Five smokes validate presence and use prebuilt paths.

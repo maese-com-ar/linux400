@@ -21,9 +21,10 @@ class OracleAutomaticContract(unittest.TestCase):
             triggering_actor='andrescastiglia', deleted=False,
             workflow_path=WORKFLOW, job=JOB, revision=REVISION,
             ref=REFS[0], source_sha='a'*40, run_id='123', run_attempt='1',
-            workflow_blob='b'*40, driver_blob='c'*40, selector_blob='d'*40)
+            workflow_blob='b'*40, driver_blob='c'*40, selector_blob='d'*40,
+            rust_version_blob='e'*40)
         reviewed = {key: request[key] for key in ('revision', 'workflow_path',
-                    'workflow_blob', 'driver_blob', 'selector_blob')}
+                    'workflow_blob', 'driver_blob', 'selector_blob', 'rust_version_blob')}
         reviewed['gates'] = {PROFILE: 'qualified'}
         return request, reviewed
 
@@ -45,7 +46,8 @@ class OracleAutomaticContract(unittest.TestCase):
             owner='fork', actor='fork', triggering_actor='fork', deleted=True,
             workflow_path='unreviewed.yml', job='test', revision='old',
             ref='refs/heads/other', source_sha='A'*40, run_id='0', run_attempt='0',
-            workflow_blob='e'*40, driver_blob='e'*40, selector_blob='e'*40)
+            workflow_blob='e'*40, driver_blob='e'*40, selector_blob='e'*40,
+            rust_version_blob='f'*40)
         for key, value in bad.items():
             with self.subTest(key=key):
                 result = select(dict(request, **{key:value}), reviewed)
@@ -53,8 +55,10 @@ class OracleAutomaticContract(unittest.TestCase):
                 self.assertFalse(result['runner_assignment_allowed'])
         self.assertFalse(select(dict(request, event='pull_request'), reviewed)['eligible'])
         self.assertFalse(select(dict(request, deleted=0), reviewed)['eligible'])
-        for key in ('revision', 'workflow_blob', 'driver_blob', 'selector_blob'):
+        for key in ('revision', 'workflow_blob', 'driver_blob', 'selector_blob', 'rust_version_blob'):
             self.assertFalse(select(request, dict(reviewed, **{key:'unreviewed'}))['eligible'])
+            self.assertFalse(select(request, {k:v for k,v in reviewed.items() if k != key})['eligible'])
+            self.assertFalse(select({k:v for k,v in request.items() if k != key}, reviewed)['eligible'])
 
     def test_only_native_qualification_required_but_cannot_qualify_product(self):
         request, reviewed = self.request_and_review()
@@ -103,22 +107,32 @@ class OracleAutomaticContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             scratch = Path(tmp)
             rustc = scratch / 'rustc'
-            rustc.write_text('#!/bin/sh\nprintf "release: 1.99.0\\nhost: aarch64-unknown-linux-gnu\\n"\n')
+            rustc.write_text('#!/bin/sh\nprintf "release: $MOCK_RUST\\nhost: aarch64-unknown-linux-gnu\\n"\n')
             rustc.chmod(0o700)
             cargo = scratch / 'cargo'
             marker = scratch / 'cargo-ran'
-            cargo.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then printf "cargo 1.99.0 (fixture)\\n"; else touch "{marker}"; fi\n')
+            cargo.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then printf "cargo $MOCK_CARGO (fixture)\\n"; else touch "{marker}"; fi\n')
             cargo.chmod(0o700)
             sha = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
             env = dict(os.environ, ORACLE_CI_SANDBOX_CONTRACT='linux400-auto-native-v1',
                        ORACLE_CI_ROOT_MANIFEST_REVISION='linux400-auto-native-v1',
                        ORACLE_CI_PLATFORM_MANIFEST=str(scratch / 'missing.json'),
                        RUSTC_BIN=str(rustc), CARGO_BIN=str(cargo))
-            result = subprocess.run(['bash', str(ROOT / 'scripts/ci/oracle_auto_ci.sh'),
-                                     str(ROOT), sha, str(scratch)], env=env,
-                                    text=True, capture_output=True, check=False)
+            env.pop('PYTHONDONTWRITEBYTECODE', None)
+            env['PYTHONPYCACHEPREFIX'] = str(scratch / 'bytecode')
+            pin = (ROOT / "scripts/ci/rust.version").read_text().strip()
+            command = ['bash', str(ROOT / 'scripts/ci/oracle_auto_ci.sh'), str(ROOT), sha, str(scratch)]
+            for compiler, tool in (("1.99.0", pin), (pin + "-nightly", pin), (pin, "1.99.0"), (pin, pin + "-beta")):
+                with self.subTest(rustc=compiler, cargo=tool):
+                    result = subprocess.run(command, env=dict(env, MOCK_RUST=compiler, MOCK_CARGO=tool),
+                                            text=True, capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertFalse(marker.exists())
+            result = subprocess.run(command, env=dict(env, MOCK_RUST=pin, MOCK_CARGO=pin),
+                                    text=True, capture_output=True, timeout=10)
             self.assertEqual(result.returncode, 78, result.stderr)
             self.assertIn('GATE BLOCKED', result.stderr)
+            self.assertFalse((scratch / 'bytecode').exists())
             self.assertFalse(marker.exists())
 
     def test_smokes_reuse_one_grouped_build_and_exact_terminal_artifact(self):

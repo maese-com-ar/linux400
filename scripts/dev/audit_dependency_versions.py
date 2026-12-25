@@ -186,6 +186,7 @@ def inputs(manifests, alpine, media=False):
     paths = set(manifests)
     paths.update(path.with_name("Cargo.lock") for path in manifests)
     paths.add(Path("rust-toolchain.toml"))
+    paths.add(Path("scripts/ci/rust.version"))
     if alpine:
         paths.update([ALPINE_BASE, *ALPINE_BUILDERS])
     if media:
@@ -242,7 +243,13 @@ def main():
         rust.update(date=document["date"], latest_stable=document["pkg"]["rust"]["version"])
         rust["pin"] = tomllib.loads(Path("rust-toolchain.toml").read_text())["toolchain"]["channel"]
         rust["installed"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
-        rust["current"] = rust["latest_stable"].startswith(rust["pin"] + " ") and rust["installed"].startswith("rustc " + rust["pin"] + " ")
+        native_pin = Path("scripts/ci/rust.version")
+        if native_pin.is_symlink() or not native_pin.is_file():
+            raise ValueError(f"expected a regular file: {native_pin}")
+        rust["oracle_native_pin"] = native_pin.read_text().rstrip("\n")
+        rust["current"] = (rust["latest_stable"].startswith(rust["pin"] + " ")
+                           and rust["installed"].startswith("rustc " + rust["pin"] + " ")
+                           and rust["oracle_native_pin"] == rust["pin"])
     except Exception as error:
         rust["error"] = str(error)
     errors = [c["crate"] for c in crates if "error" in c or not c.get("declarations_current")]

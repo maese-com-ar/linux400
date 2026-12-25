@@ -20,7 +20,9 @@ class OracleSmokeTest(unittest.TestCase):
     def test_explicit_manual_owner_guarded_profiles_with_read_only_permissions(self):
         self.assertEqual(set(self.document['on']), {'workflow_dispatch'})
         self.assertEqual(self.document['permissions'], {'contents':'read'})
-        self.assertEqual(set(self.document['jobs']), {'oracle-rust-native', 'oracle-native'})
+        self.assertEqual(set(self.document['jobs']), {
+            'oracle-rust-native', 'oracle-native', 'oracle-maese-smoke', 'oracle-standard-checks',
+        })
         self.assertIn("inputs.confirmation == 'linux400-arm64-native-reviewed'", self.document['jobs']['oracle-native']['if'])
         self.assertNotIn('linux400-arm64-native-reviewed', self.job['if'])
         self.assertEqual(self.job['runs-on'], ['oracle-linux400', 'infra-prepared'])
@@ -51,6 +53,51 @@ class OracleSmokeTest(unittest.TestCase):
         for forbidden in ['sudo', 'docker', 'checkout', 'curl ', 'wget ', 'eval ', 'secrets.', 'git ', 'cargo ', 'apt-get', 'printenv', 'updateBranchProtection']:
             self.assertNotIn(forbidden, self.script)
         self.assertEqual(subprocess.run(['bash', '-n'], input=self.script, text=True).returncode, 0)
+
+    def test_each_job_is_bound_to_its_repository_confirmation_and_exact_sha(self):
+        confirmations = {
+            'oracle-rust-native': 'linux400-rust-native-reviewed',
+            'oracle-native': 'linux400-arm64-native-reviewed',
+            'oracle-maese-smoke': 'oracle-maese-smoke',
+            'oracle-standard-checks': 'oracle-maese-contracts',
+        }
+        inputs = self.document['on']['workflow_dispatch']['inputs']
+        self.assertCountEqual(inputs['confirmation']['options'], ['not-ready', *confirmations.values()])
+        self.assertEqual(inputs['expected_sha']['required'], 'true')
+        for name, confirmation in confirmations.items():
+            with self.subTest(name=name):
+                job = self.document['jobs'][name]
+                org = confirmation.startswith('oracle-maese-')
+                owner = 'maese-com-ar' if org else 'andrescastiglia'
+                repo = owner + '/linux400'
+                branch = 'refs/heads/wip/cloud-f05-writers-2026-10-08'
+                required = [
+                    "github.event_name == 'workflow_dispatch'", f"github.repository == '{repo}'",
+                    f"github.repository_owner == '{owner}'", "github.actor == 'andrescastiglia'",
+                    "github.triggering_actor == 'andrescastiglia'", f"github.ref == '{branch}'",
+                    f"inputs.confirmation == '{confirmation}'", "inputs.expected_sha != ''",
+                    "github.sha == inputs.expected_sha",
+                ]
+                if org:
+                    required.extend(["github.repository_id == '1197487873'",
+                                     f"github.workflow_ref == '{repo}/.github/workflows/{WORKFLOW.name}@{branch}'"])
+                self.assertCountEqual([part.strip() for part in job['if'].split('&&')], required)
+                self.assertEqual(job.get('permissions', self.document['permissions']), {'contents': 'read'})
+                self.assertEqual(job['runs-on'], ['self-hosted', 'Linux', 'ARM64', 'maese-standard-arm64-v1']
+                                 if org else ['oracle-linux400', 'infra-prepared'])
+                actions = [step for step in job['steps'] if 'uses' in step]
+                if name == 'oracle-maese-smoke':
+                    self.assertEqual(actions, [])
+                    self.assertEqual(len(job['steps']), 1)
+                    self.assertIn('os.geteuid() != 0', job['steps'][0]['run'])
+                    continue
+                self.assertEqual(len(actions), 1)
+                checkout, = actions
+                self.assertEqual(checkout['uses'], 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1')
+                self.assertEqual(checkout['with']['repository'], '${{ github.repository }}' if org else repo)
+                self.assertEqual(checkout['with']['ref'], '${{ github.sha }}' if org else '${{ inputs.expected_sha }}')
+                for option in ('persist-credentials', 'submodules', 'lfs'):
+                    self.assertEqual(checkout['with'][option], 'false')
 
     def run_shell(self, **overrides):
         with tempfile.TemporaryDirectory(prefix='l400-smoke-validation-') as temporary:
