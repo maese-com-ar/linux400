@@ -12,8 +12,8 @@ el primer fallo y el resultado de la repetición con el hash que corresponda.
 | --- | --- | --- |
 | G00–G03 | [Requisitos](../requirements.md), [trabajo](../work_packages.md), matriz R01–R15 y N01–N08, arquitectura D01–D10 y registros técnicos del repositorio. | Ratificar requisitos, presupuestos y decisiones con producto, seguridad, operación y QA. |
 | G04–G08 | Pruebas de servicio y de terminal, usuarios locales, CL, C, COBOL, RPG, ORDAPP, cola, spool y revocación. | Revisar por perfil el alcance de los lenguajes, edición y depuración, autorizaciones, errores y recuperación de trabajos. |
-| G09–G10 | [Ambos medios de `0885105e38a4`](../calificacion-0885105e.md) superaron UEFI, los dos IPL, SSH, restauración funcional, PTF interrumpida, actualización desde `0073ca52aa5a` y retorno. Se verificaron el perfil del menú y el historial de WRKJOB. | Comprobar N06 y revisar con los responsables las evidencias de cada perfil. |
-| G11 | Se conserva la [variabilidad de latencia de las series anteriores](../integracion-20261225.md), incluido el fallo de N04 en 17 horas de `0073ca52aa5a`. | Completar N03–N06 en las dos instalaciones de `0885105e38a4` y revisar los incidentes. |
+| G09–G10 | [Ambos medios de `0885105e38a4`](../calificacion-0885105e.md) superaron UEFI, los dos IPL, SSH, restauración funcional, PTF interrumpida, actualización desde `0073ca52aa5a` y retorno. Se verificaron el perfil del menú y el historial de WRKJOB. | N06 pasó en full. Repetir en degraded tras el fallo de lectura de la pantalla y revisar las evidencias con los responsables. |
+| G11 | Se conserva la [variabilidad de latencia de las series anteriores](../integracion-20261225.md), incluido el fallo de N04 en 17 horas de `0073ca52aa5a`. | Completar N03–N06 en un mismo par de medios actualizado y revisar los incidentes. |
 | G12 | Planilla identificada por commit y dos huellas de ISO, con 32 observaciones vacías. | Jornadas con usuarios independientes y experimentados, registros originales y aceptación expresa. |
 | G13 | Dos inventarios coincidentes en los 248 paquetes de Cargo y verificador offline. | Resolver las 16 declaraciones de licencia comunes y revisar las 29 restricciones transitivas. Obtener aprobaciones, firma y autorización de publicación. Verificar la entrega con un operador independiente. |
 
@@ -151,6 +151,14 @@ conserva el SHA-256 del acta y los recuentos de archivos comprobados y
 contenidos distintos. Cotejar las referencias compartidas con sus autores.
 Se requiere revisión humana del contenido, la experiencia y la independencia
 de los participantes.
+
+En la instalación, la recuperación, la migración y las PTF, el revisor
+reconstruye cada redibujo de terminal hasta la indicación de cursor
+visible. Conserva las celdas que no cambiaron y comprueba en orden
+la sesión, los comandos, los mensajes de éxito y la fila devuelta por
+SQL. Los marcadores aislados en el flujo de bytes son insuficientes.
+Ante un fallo, conservar el informe original y producir otro ensayo en
+un directorio nuevo.
 
 El código 0 sólo indica coherencia de las evidencias verificadas. El código
 1 requiere revisar la lista `pending`. El código 2 indica parámetros o datos

@@ -1,3 +1,39 @@
+## 2026-12-25 UTC · Terminal y medios de recuperación
+
+Al revisar la terminal apareció `kasuari 0.4.14` en el índice oficial.
+Las [notas de versión](https://github.com/ratatui/kasuari/releases/tag/v0.4.14)
+describen el nuevo desempate entre soluciones de distribución de pantalla.
+Se actualizó la dependencia de `ratatui-core 0.1.2` en los tres locks
+afectados. Las dos descargas, para desarrollo y construcción nativa,
+coinciden con el SHA-256 del registro
+`82a1d2c63c83d511300a4f78d20b31379a10a8196501907b3a15fa18b6ed8278`.
+
+```sh
+for manifest in Cargo.toml dspf_tui/Cargo.toml source_tools/Cargo.toml
+do
+  cargo update --manifest-path "$manifest" -p kasuari --precise 0.4.14
+  cargo tree --locked --manifest-path "$manifest" -i kasuari
+done
+```
+
+La siguiente consulta detectó un cambio del índice x86_64 de Alpine
+3.25 en `community`. Se conservó el caché original. En una copia
+independiente se instaló el índice de SHA-256
+`10580989ab771277613bfd7b9a80ea2c417b8586924d362ccb9e95076db75f09`.
+`apk` comprobó ambos índices sin red y las firmas de los cinco paquetes
+de `community`. Las versiones de age, cpio, gnucobol, libcob4 y shadow
+seguían vigentes. El índice de `main` mantuvo
+`08967caab1901336c6c3378bb9130cb275f2bcebe99ba616685adef7dfd469da`.
+
+El inventario de las 16:47 UTC tiene SHA-256
+`946eee70c73ba8804a4a30ad022c473e7f00480234e700d2e7ed4f883d188355`.
+Se cotejaron 61 entradas, 23 manifiestos, 13 locks, los dos destinos
+de Alpine, Berkeley DB, los insumos nativos y las herramientas de
+preparación de las ISO. Las 31 dependencias directas estaban al día.
+Quedan 29 de las 231 combinaciones de paquete y versión con límites
+de sus consumidores. Se conservaron los 81 rechazos de Cargo y el
+[detalle de las restricciones](#restricciones-transitivas).
+
 ## 2026-12-25 UTC · Verificación de imágenes de diario en N06
 
 La comprobación de las 15:11 UTC con PostgreSQL 19.0, Berkeley DB,
@@ -326,6 +362,8 @@ es una comprobación adicional del desarrollo. Se descartó un informe
 con dos tiempos de espera en GNU. En la repetición estricta de las
 08:54 UTC se confirmaron todas las fuentes y las 29 incompatibilidades
 con SHA-256 `ea5750b9a2f2d027900d6c62ba5fc63fe7f9e5f7997d0f0a4485ccb93dc5d151`.
+
+<a id="restricciones-transitivas"></a>
 
 ## 2026-12-25 UTC · Versiones transitivas y rangos de terceros
 

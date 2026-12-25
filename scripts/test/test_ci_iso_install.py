@@ -16,7 +16,7 @@ import subprocess
 import time
 import uuid
 
-from test_ci_iso_boot import guest_arguments, stage_visible, visible_text
+from test_ci_iso_boot import ScreenBuffer, guest_arguments, stage_visible, visible_text
 
 
 def verify_digest(iso, expected):
@@ -134,16 +134,17 @@ def verify_recovery(work, report, require_reference=False):
                           'PASS RSTSYS on a blank disk with both partition tables verified']}
     for name in ['save.log', 'restore.log', 'recovered-boot.log']:
         data = (root / name).read_bytes()
-        text = data.decode(errors='replace').replace('\r', '')
+        text = data.decode(errors='replace')
         if not data or hashlib.sha256(data).hexdigest() != receipt['logs'][name] or 'L400-IMAGE-FAIL' in text:
             raise ValueError('Missing or changed rescue evidence')
         if name == 'recovered-boot.log':
-            if (report['dtaara_marker'] not in text or report['sql_marker'] not in text
+            if (not persistence_visible(text, report)
                     or (report.get('catalog_pool_guid') and catalog_guid(
                         text, require_export=require_reference or 'console' in report) != report['catalog_pool_guid'])):
                 raise ValueError('Missing recovered object, SQL row or catalog')
             continue
         phase = name.split('.')[0]
+        text = text.replace('\r', '')
         if (text.count('L400-IMAGE-OK ') != 1 or receipt[phase]['phase'] != phase
                 or any(item not in text.splitlines() for item in labels[phase])
                 or json.loads(text.split('L400-IMAGE-OK ')[1].splitlines()[0]) != receipt[phase]):
@@ -208,7 +209,7 @@ def verify_maintenance(work, report):
             raise ValueError('Incomplete upgrade or rollback')
         if phase != 'verify':
             serial = read(phase + '-boot.log')
-            if (report['dtaara_marker'] not in serial or report['sql_marker'] not in serial
+            if (not persistence_visible(serial, report)
                     or (report.get('catalog_pool_guid') and catalog_guid(
                         serial, require_export='console' in report) != report['catalog_pool_guid'])):
                 raise ValueError('Missing original system data after maintenance')
@@ -238,12 +239,18 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
             or report['sql_marker'] == report['dtaara_marker']):
         raise ValueError('Missing or mismatched installed persistence evidence')
     for name in ('install.log', 'installed-boot.log', 'installed-reopen.log'):
-        if (not (work / name).is_file() or not (work / name).stat().st_size
-                or report.get('serial_sha256', {}).get(name) != hashlib.sha256((work / name).read_bytes()).hexdigest()):
+        path = work / name
+        data = path.read_bytes() if path.is_file() else b''
+        if not data or report.get('serial_sha256', {}).get(name) != hashlib.sha256(data).hexdigest():
             raise ValueError(f'Missing guest serial evidence: {name}')
-        if name != 'install.log' and (require_kernel or report.get('catalog_pool_guid')):
+        if name == 'install.log':
+            continue
+        serial = data.decode(errors='replace')
+        if not persistence_visible(serial, report, create=name == 'installed-boot.log'):
+            raise ValueError(f'Missing installed command results: {name}')
+        if require_kernel or report.get('catalog_pool_guid'):
             closed = require_console or require_reference or 'console' in report
-            if catalog_guid((work / name).read_text(), require_export=closed) != report.get('catalog_pool_guid'):
+            if catalog_guid(serial, require_export=closed) != report.get('catalog_pool_guid'):
                 raise ValueError("Installed ZFS pool identity changed")
     if require_terminals or 'terminal_sessions' in report:
         verify_terminals(work, report)
@@ -370,9 +377,9 @@ class Guest:
                 return
 
 
-def command_succeeded(serial, command, message, row=None):
+def command_succeeded(serial, command, message, row=None, *, state=None):
     # Match the rendered result, never the typed command or a stale serial frame.
-    screen = visible_text(serial)
+    screen = visible_text(serial, state)
     lines = [line.strip() for line in screen.splitlines() if line.strip()]
     expected = ['CMD: ' + command, 'CPF0000 ' + message]
     if row is not None:
@@ -389,6 +396,40 @@ def runtime_command(guest, command, expected, row=None):
     guest.see('return to main menu', lambda text: stage_visible(text, 'menu'), 30)
 
 
+def persistence_steps(marker, sql_marker, create):
+    """Use the same commands, success messages and SQL rows live and on replay."""
+    yield ('SESSION', 'Session context'), 'Authenticated runtime session on disk-only boot'
+    if create:
+        yield (f'CRTDTAARA DTAARA(QGPL/RCBOOT) TYPE(*CHAR) LEN(12) VALUE({marker})',
+               'Data area created'), 'Created QGPL/RCBOOT via installed runtime'
+        yield ('CRTPF FILE(QGPL/RCSQL)', 'Physical file created'), None
+        yield (f'WRTPFM FILE(QGPL/RCSQL) KEY(BOOT) DATA({sql_marker})',
+               'Record written: RRN(1)'), 'Wrote a distinct marker through the record interface'
+    else:
+        # The new guest has never seen the marker in its serial input.
+        yield ('RTVDTAARA DTAARA(QGPL/RCBOOT)', marker), 'Retrieved original QGPL/RCBOOT value after disk-only restart'
+    stage = 'first boot' if create else 'disk-only restart'
+    yield ("RUNSQL SQL('SELECT trim(data) AS val FROM qgpl.rcsql')",
+           'Query completed', sql_marker), 'SQL returned the record marker on ' + stage
+
+
+def persistence_visible(serial, report, create=False):
+    """Replay each completed redraw in order, preserving cells the TUI reused."""
+    state = ScreenBuffer()
+    start = 0
+    # The terminal makes the cursor visible at the end of each frame.
+    frames = re.finditer(r'\x1b\[\?25h', serial)
+    for request, _ in persistence_steps(report['dtaara_marker'], report['sql_marker'], create):
+        for frame in frames:
+            seen = command_succeeded(serial[start:frame.end()], *request, state=state)
+            start = frame.end()
+            if seen:
+                break
+        else:
+            return False
+    return True
+
+
 def installed_session(guest, marker, sql_marker, create, observed, exercise=None, expected_mode=None):
     guest.see('installed sign-on', lambda text: stage_visible(text, 'sign-on'))
     guest.send(f'QSECOFR\t{guest.password}\r'.encode('ascii'))
@@ -398,23 +439,10 @@ def installed_session(guest, marker, sql_marker, create, observed, exercise=None
             line.endswith(' ' + expected_mode) and 'QSECOFR/QGPL ' in line
             for line in visible_text(text).splitlines()), 15)
         observed('Installed menu shows ' + expected_mode + ' for the authenticated job')
-    runtime_command(guest, 'SESSION', 'Session context')
-    observed('Authenticated runtime session on disk-only boot')
-    if create:
-        runtime_command(guest, f'CRTDTAARA DTAARA(QGPL/RCBOOT) TYPE(*CHAR) LEN(12) VALUE({marker})',
-                        'Data area created')
-        observed('Created QGPL/RCBOOT via installed runtime')
-        runtime_command(guest, 'CRTPF FILE(QGPL/RCSQL)', 'Physical file created')
-        runtime_command(guest, f'WRTPFM FILE(QGPL/RCSQL) KEY(BOOT) DATA({sql_marker})',
-                        'Record written: RRN(1)')
-        observed('Wrote a distinct marker through the record interface')
-    else:
-        # The new guest has never seen the marker in its serial input.
-        runtime_command(guest, 'RTVDTAARA DTAARA(QGPL/RCBOOT)', marker)
-        observed('Retrieved original QGPL/RCBOOT value after disk-only restart')
-    runtime_command(guest, "RUNSQL SQL('SELECT trim(data) AS val FROM qgpl.rcsql')",
-                    'Query completed', sql_marker)
-    observed('SQL returned the record marker on ' + ('first boot' if create else 'disk-only restart'))
+    for request, check in persistence_steps(marker, sql_marker, create):
+        runtime_command(guest, *request)
+        if check:
+            observed(check)
     if exercise:
         exercise()
     guest.send(b'PWRDWNSYS\r')

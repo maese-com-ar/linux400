@@ -1,3 +1,36 @@
+## 2026-12-25 UTC · Persistencia en consola y kasuari 0.4.14
+
+El ensayo de 10 GiB con la sonda `8f2dff88d656` y las dos ISO de
+`0885105e38a4` completó el arranque restaurado. Full superó también
+la revisión offline. En degraded falló la verificación final de la
+fila SQL porque la terminal conservó una celda del cuadro anterior.
+Se mantienen [ambos informes originales](calificacion-0885105e.md).
+
+Ahora se cotejan en orden las mismas respuestas de sesión, área de datos,
+PF y SQL durante la prueba y al revisar los registros de consola. El
+control de cada redibujo incluye el comando, el mensaje de éxito y el
+resultado. La lectura de 28 registros reales reconstruyó las dos filas
+fragmentadas. Se rechazaron 56 variaciones de los marcadores. El ensayo
+fallido conserva su estado y requiere una repetición con los medios nuevos.
+
+La [auditoría de dependencias](../DEPENDENCIES.md) llevó `kasuari` de
+0.4.13 a 0.4.14 en tres locks y actualizó el índice de Alpine para el
+nuevo par de imágenes. Siguen pendientes las 29 versiones transitivas
+con 81 rechazos. Repetir la resolución cuando un consumidor habilite la
+versión estable superior y validar los componentes de la cadena afectada.
+
+Pasaron 446 pruebas de terminal, 18 del adaptador DSPF y 130 de herramientas
+de fuentes. Incluyen las dos geometrías y el menú de referencia. Pasaron
+también el formateo, Clippy con advertencias como errores en los tres
+componentes y 778 pruebas en cada intérprete de Python.
+
+| Registro de laboratorio | SHA-256 |
+| --- | --- |
+| `term186.hVNxTIO3/SHA256SUMS` | `7be003f03655f5bc27ca3c16bef7caeae00edeb598901b60a8e8d932aad75f39` |
+| `screen-replay.XIofNTkf/report` | `0d5ce1909f043c06aecc9e14cf7e300a58126066cb8485e506e95b08421409b2` |
+| `py186b-1798217443.14` | `70f29110fb976d2220e949b94aa090ac7cda6a15d4475f6a59d3f7b27e8d0bdb` |
+| `py186b-1798217443.15` | `c274f598f603c61bb3fbd4a844da1eccb0ae0e35c8bd3f11cc51cbec0eec2e0a` |
+
 ## 2026-12-25 UTC · N06 y el espacio temporal de PostgreSQL
 
 Tras la primera lectura de 10 GiB se agotaron los temporales del

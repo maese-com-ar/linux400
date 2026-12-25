@@ -134,6 +134,41 @@ válida. El informe `journal184-1798211803.json` tiene SHA-256
 El [ensayo de 96 MiB](../BACKUP_RESTORE.md#ensayo-de-pérdida-del-medio-con-10-gib)
 permite repetir esta comprobación en una máquina de desarrollo.
 
+### N06 · Recuperación en otra máquina
+
+La sonda `8f2dff88d656f9dffd0229ef28c8db1aaf6dd637` repitió la
+preparación desde discos vacíos de 48 GiB, con cuatro vCPU y 8 GiB
+en cada arranque. Los dos ensayos conservaron los 163.840 registros,
+sus imágenes y el último commit de la aplicación. El SHA-256 del
+contenido ordenado fue
+`7fe432d50d69d69f252f56f775cddba3e5aa3613540cf9939a4c5544dddb6983`.
+Se rechazaron la huella y la identidad equivocadas antes de escribir
+en el destino. Cada máquina restaurada arrancó sin el medio original.
+
+| Ensayo | RPO en s | RTO en s | Resultado del verificador original |
+| --- | ---: | ---: | --- |
+| `dr-full-rc16-1798211891` | 247,797 | 870,239 | Pasó la ejecución y la revisión offline. |
+| `dr-degr-rc16-1798214479` | 238,103 | 796,179 | Falló la revisión del registro de consola. |
+
+El RPO mide la antigüedad del último commit recuperado al perder el
+disco. El RTO cubre la restauración, el arranque, la aplicación, los
+datos y el diario. Son ensayos de una copia en frío con límites de
+900 y 3.600 segundos respectivamente.
+
+En degraded la terminal mantuvo el sexto carácter de la fila SQL en
+su celda. El lector de la sesión vio el valor completo. La búsqueda
+posterior de doce caracteres en los bytes de consola falló. Ambos
+archivos de resultados conservan su estado original. Las mediciones de
+degraded se conservan para diagnóstico y se exige una repetición completa.
+
+| Archivo | SHA-256 |
+| --- | --- |
+| full · `summary.json` | `f62a8d71e988606c0517b5e3a2e87578a973370d7c81b60b82bb6a720813d740` |
+| full · `recovery/timing.log` | `757288ac1700ddee68a74479debed9a5f2499917b1a5167046370b182a93cdbe` |
+| degraded · `summary.json` | `61289ec200e71c80d791881897aaa4e79e8126b1c12e542cabbcc97475b7e6ab` |
+| degraded · `recovery/timing.log` | `8ff5c05ac8f3c7f6b8b2c3ee12c610737877a529dd2d41e7d0ff597c3a508837` |
+| degraded · `recovery/recovered-boot.log` | `920e85561dac4fae1bf4535fbf924e0014f1665d3c3cd4bdd0868d7eb683d992` |
+
 ## H10 y H11 · Evidencia y decisiones
 
 Se conservaron las dos ISO, los discos originales y los registros

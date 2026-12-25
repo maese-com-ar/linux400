@@ -7,7 +7,7 @@ import shutil
 import uuid
 
 from test_ci_iso_install import (Guest, application_evidence, catalog_guid, disk_only_arguments,
-                                  installed_session)
+                                  installed_session, persistence_visible)
 from test_installed_kernel import digest
 
 
@@ -61,8 +61,9 @@ def verify(work, report, revision, pin):
         if (hashlib.sha256(raw).hexdigest() != receipt['logs'][filename]
                 or b'L400-TEST-FAILED' in raw or b'Kernel panic' in raw):
             raise ValueError('Altered upgrade evidence')
-        text = raw.decode(errors='replace').replace('\r', '')
+        text = raw.decode(errors='replace')
         if filename == 'upgrade.log':
+            text = text.replace('\r', '')
             record = receipt['upgrade']
             if ('L400-IMAGE-FAIL' in text or text.count('L400-IMAGE-OK ') != 1
                     or 'PASS UPDSYS on an independent spare with pending IPL and prior SAVSYS intact' not in text.splitlines()
@@ -70,6 +71,6 @@ def verify(work, report, revision, pin):
                     or record['phase'] != 'upgrade' or record['pin'] != receipt['save']['pin']
                     or record['metadata'] != receipt['save']['metadata']):
                 raise ValueError('Upgrade used an unrelated SAVSYS')
-        elif (report['dtaara_marker'] not in text or report['sql_marker'] not in text
+        elif (not persistence_visible(text, report)
               or (report.get('catalog_pool_guid') and catalog_guid(text) != report['catalog_pool_guid'])):
             raise ValueError('Upgraded machine lacks original data or catalog identity')

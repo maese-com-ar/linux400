@@ -281,10 +281,26 @@ report['console'] = dict(oid=oid, positions=offsets, operations=True, original_d
 key = 'ssh-ed25519 ' + 'A' * 68
 record('install.log', f'Clave de host: {key} Linux400\n')
 from installed_services_probe import FILES, MENU, labels, profile_steps, steps as service_steps
+def persistence(stage):
+    def frame(cmd, message, rows=''):
+        return f'\x1b[2J\x1b[HCommand Entry\r\nCMD: {cmd}\r\nCPF0000 {message}{rows}\x1b[?25h'
+    trace = frame('SESSION', 'Session context')
+    if stage == 'create':
+        trace += frame('CRTDTAARA DTAARA(QGPL/RCBOOT) TYPE(*CHAR) LEN(12) VALUE(AABBCCDDEEFF)', 'Data area created')
+        trace += frame('CRTPF FILE(QGPL/RCSQL)', 'Physical file created')
+        trace += frame('WRTPFM FILE(QGPL/RCSQL) KEY(BOOT) DATA(001122334455)', 'Record written: RRN(1)')
+    else:
+        trace += frame('RTVDTAARA DTAARA(QGPL/RCBOOT)', 'AABBCCDDEEFF')
+    trace += frame("RUNSQL SQL('SELECT trim(data) AS val FROM qgpl.rcsql')",
+                   'Query completed', '\r\nval\r\n001122334455')
+    if os.environ.get('FAKE_DEFECT') == 'unconfirmed-' + stage:
+        trace = trace.replace('CPF0000 Query', 'CPF0001 Query')
+    return trace
+
 report['operator_controls'] = {}
 sessions = report['terminal_sessions'] = {}
 for index, stage in enumerate(['create', 'retrieve']):
-    trace = (directory / FILES[stage]).read_bytes().decode()
+    trace = persistence(stage)
     offsets = report['operator_controls'][stage] = []
     for _, expected in profile_steps(stage):
         trace += '\x1b[2J\x1b[H' + '\r\n'.join(expected)
@@ -318,7 +334,7 @@ checks = dict(save='PASS encrypted SAVSYS after a clean database checkpoint\n',
 for phase in ['save', 'restore']:
     entry = restore[phase] = dict(uuid=str(uuid.uuid4()), phase=phase, metadata=dict(pool_guid=None, disk_bytes=16 * 1024**3), pin='b' * 64)
     (logs / f'{phase}.log').write_text(checks[phase] + 'L400-IMAGE-OK ' + json.dumps(entry) + '\n')
-(logs / 'recovered-boot.log').write_text('AABBCCDDEEFF 001122334455\n')
+(logs / 'recovered-boot.log').write_text(persistence('recovery'))
 def application(receipt, phase):
     checked = ['restored orders', 'authority decisions']
     actual = 'f' * 64 if phase == os.environ.get('FAKE_DEFECT') else 'e' * 64
@@ -342,7 +358,7 @@ for phase in ['interrupt', 'schedule', 'remove']:
     frame = ('\x1b[2J\x1b[HInstalled PTFs\n\rConfirmed level  0.2.' + str(int(active))
              + '\n\rActive PTFs      ' + str(int(active)) + '\n\rF10=Staging'
              + (' PTFVERIFY' if active else ''))
-    text = 'AABBCCDDEEFF 001122334455\n' + frame
+    text = persistence('ptf') + frame
     frames = ptf['screens'][phase] = [len(text)]
     text += '\x1b[2J\x1b[HPTF Staging'
     frames.append(len(text))
@@ -505,6 +521,7 @@ exit "${FAKE_GATE_STATUS:-0}"
         for defect in ("missing", "interrupted", "altered", "missing-log", "changed-log",
                        "duplicate-marker", "wrong-report", "missing-ssh", "changed-ssh", "wrong-key", "reused-job",
                        "changed-console", "lost-recovery", "changed-disk", "changed-recovery", "missing-ptf", "changed-ptf",
+                       "unconfirmed-create", "unconfirmed-retrieve", "unconfirmed-recovery", "unconfirmed-ptf",
                        "compare", "recheck", "wrong-level", "missing-orders", "changed-orders"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)

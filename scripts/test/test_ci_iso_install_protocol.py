@@ -8,7 +8,8 @@ import unittest
 from unittest import mock
 
 from test_ci_iso_install import (
-    Guest, command_succeeded, disk_only_arguments, install_arguments, install_selection, installed_session, verify_digest,
+    Guest, command_succeeded, disk_only_arguments, install_arguments, install_selection, installed_session,
+    persistence_visible, verify_digest,
 )
 
 MARKER = '1ABBCCDDEEFF'
@@ -19,7 +20,14 @@ CREATE = f'CRTDTAARA DTAARA(QGPL/RCBOOT) TYPE(*CHAR) LEN(12) VALUE({MARKER})'
 
 
 def response(command, message):
-    return f'\x1b[2JCommand Entry\r\n CMD: {command}\r\n CPF0000 {message}\r\n'
+    return f'\x1b[2J\x1b[HCommand Entry\r\n CMD: {command}\r\n CPF0000 {message}\r\n'
+
+
+def restored_trace():
+    end = '\x1b[?25h'
+    return (response('SESSION', 'Session context') + end
+            + response(READ, MARKER) + end
+            + response(SELECT, 'Query completed') + f'val\r\n{SQL_MARKER}' + end)
 
 
 class SerialFixture:
@@ -179,6 +187,27 @@ class InstallationProtocolTests(unittest.TestCase):
                       output + '\x1b[2J', output + '\x1b[3;10H0', READ + '\r\n' + MARKER):
             self.assertFalse(command_succeeded(wrong, READ, MARKER))
 
+    def test_replay_matches_incrementally_drawn_results_and_rejects_stale_or_incomplete_frames(self):
+        report = dict(dtaara_marker=MARKER, sql_marker=SQL_MARKER)
+        # Leave the sixth digit on the SQL result row from the preceding
+        # screen. The guest writes only the other eleven digits.
+        trace = restored_trace()
+        sql_start = trace.rindex('\x1b[2J')
+        left, right = SQL_MARKER[:5], SQL_MARKER[6:]
+        kept = '\x1b[5;6H' + SQL_MARKER[5] + '\x1b[?25h'
+        redraw = (trace[:sql_start] + kept
+                  + trace[sql_start:].removeprefix('\x1b[2J').replace(SQL_MARKER, left + '\x1b[5;7H' + right))
+        self.assertNotIn(SQL_MARKER, redraw)
+        self.assertTrue(persistence_visible(redraw + '\x1b[2J', report))
+        end = '\x1b[?25h'
+        for bad in (redraw.replace(kept, ''), redraw.replace(kept, kept + '\x1b[2J'),
+                    redraw.replace('5;7H', '5;8H'), redraw.replace(READ, 'SESSION'),
+                    redraw.replace('CPF0000 Query', 'CPF0001 Query'), redraw.removesuffix(end),
+                    trace.removesuffix(end) + '\x1b[5;1HX' + end, trace[sql_start:] + trace[:sql_start],
+                    MARKER + end + SQL_MARKER + end):
+            with self.subTest(bad=bad):
+                self.assertFalse(persistence_visible(bad, report))
+
     def test_distinct_boot_sessions_return_to_menu_and_shutdown_without_reseeding(self):
         session = response('SESSION', 'Session context')
         create = SerialFixture(session, response(CREATE, 'Data area created'), create=True)
@@ -237,8 +266,11 @@ class InstallationProtocolTests(unittest.TestCase):
             log('upgrade.log', 'PASS UPDSYS on an independent spare with pending IPL and prior SAVSYS intact\n'
                 'L400-IMAGE-OK ' + json.dumps(receipt['upgrade']))
             log('application-recheck.log', 'PASS order\nPASS stock\nL400-APP-OK ' + json.dumps(receipt['recheck']))
-            log('upgrade-boot.log', MARKER + '\n' + SQL_MARKER)
+            log('upgrade-boot.log', restored_trace())
             log('upgrade-reopen.log', SQL_MARKER + '\n' + MARKER)
+            with self.assertRaisesRegex(ValueError, 'lacks original data'):
+                verify(work, report, revision, pin)
+            log('upgrade-reopen.log', restored_trace())
             verify(work, report, revision, pin)
             for phase, key, bad in (
                     ('save', 'pin', '1' * 64), ('restore', 'uuid', receipt['upgrade']['uuid']),
