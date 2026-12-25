@@ -5,6 +5,8 @@ entrega reúne desarrollo, aplicación multiusuario y operación recuperable.
 Incluye todos los perfiles, recuperación en otra máquina y mantenimiento
 firmado con interrupción y vuelta atrás. Se conservan las familias R y los
 escenarios A del plan maestro. Los controles de componente son avances parciales.
+El [corte del 25 de diciembre](integracion-20261225.md) identifica el primer
+par de medios con mediciones N03 y N04 verificadas sobre la misma revisión.
 
 ## 2026-11-13 — corrections after failed global lot47 review
 

@@ -1,3 +1,13 @@
+## 2026-12-25 UTC · Integración del par de medios 0.2.0
+
+El [informe de integración](integracion-20261225.md) conserva los hashes
+de ambos medios, las primeras mediciones N03 y N04 y su revisión conjunta.
+Se usó el candidato `eed3e8e666fa` y el instrumento de carga de
+`1085c7f29ee0`. Las comprobaciones independientes reprodujeron los dos
+rechazos de latencia sin iniciar nuevas máquinas. El revisor reconoce N03
+y deja N04–N06 abiertos. Conservar estos resultados al repetir la carga.
+Los cambios posteriores del runtime requieren una nueva pareja de medios.
+
 ## 2026-12-25 UTC · Contrato de herramientas en Oracle
 
 Los dos scripts de CI exigían Rust 1.99.0. Ahora ambos comprueban

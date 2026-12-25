@@ -6,16 +6,16 @@ técnico favorable permite la revisión de los responsables. La aprobación de
 producto, seguridad, operación y publicación se registra por separado. Conservar
 el primer fallo y el resultado de la repetición con el hash que corresponda.
 
-## Estado del corte del 24 de diciembre de 2026
+## Estado del corte del 25 de diciembre de 2026
 
 | Control | Evidencia disponible | Pendiente |
 | --- | --- | --- |
 | G00–G03 | [Requisitos](../requirements.md), [trabajo](../work_packages.md), matriz R01–R15 y N01–N08, arquitectura D01–D10 y registros técnicos del repositorio. | Ratificar requisitos, presupuestos y decisiones con producto, seguridad, operación y QA. |
 | G04–G08 | Pruebas de servicio y de terminal, usuarios locales, CL, C, COBOL, RPG, ORDAPP, cola, spool y revocación. | Revisar por perfil el alcance de los lenguajes, edición y depuración, autorizaciones, errores y recuperación de trabajos. |
-| G09–G10 | El medio full de `0073ca52aa5a` completó instalación UEFI, dos IPL, SSH, recuperación de aplicación y PTF interrumpido con reversión. | Recertificar con los cambios posteriores. Comprobar discos de referencia y compatibilidad de restauración y actualización en ambos perfiles. |
-| G11 | Hay evidencia por componente y medios previos. Existe verificación cruzada de archivos, identificadores y series. | Dos medios de la misma revisión, resultados de carga y desastre, revisión de incidentes críticos y capacidades pendientes. |
+| G09–G10 | Los dos medios de `eed3e8e666fa` completaron UEFI, dos IPL, SSH, recuperación funcional, PTF interrumpida, actualización desde `0073ca52aa5a` y retorno. | Verificar N06 en ambas instalaciones. Recalificar los cambios posteriores. |
+| G11 | [Primera medición conjunta](../integracion-20261225.md) con N03 en ambos perfiles. Las dos pruebas de 600 segundos excedieron los límites de N04. | Resolver la latencia, completar N05 y N06 en ambos perfiles y revisar incidentes críticos. |
 | G12 | Guion y formulario reproducibles. | Jornadas con usuarios experimentados que no implementaron los recorridos, evidencia original y aceptación expresa. |
-| G13 | Paquetes y copias locales de desarrollo. | Aprobaciones, firma de los medios, publicación autorizada y prueba por un operador independiente desde la entrega. |
+| G13 | Inventarios y verificador offline de los dos medios. | Resolver las 15 declaraciones de licencia comunes, obtener aprobaciones y firma, autorizar la publicación y probar la entrega con un operador independiente. |
 
 ## Procedimiento de verificación técnica
 
