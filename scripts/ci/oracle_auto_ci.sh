@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside the Oracle launcher's disposable ARM64 sandbox.
 set -euo pipefail
+umask 077
 [[ $# == 3 ]] || exit 64
 source_root=$1
 approved_sha=$2
@@ -53,7 +54,10 @@ python3 -B scripts/test/test_live_demo.py
 "$CARGO_BIN" fmt --all -- --check
 "$CARGO_BIN" clippy --offline --locked -j1 -p l400 -p clc -p c400c -p cob400c -p os400-tui -p l400-ebpf-common --all-targets -- -D warnings
 # C, COBOL and RPG reports require the exact compilers and SDK for this checkout.
-python3 -IB scripts/test/test_workspace.py
+runner="python3 -IB $source_root/scripts/ci/oracle_libtest.py"
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="$runner" \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER="$runner" \
+    python3 -IB scripts/test/test_workspace.py
 "$CARGO_BIN" test --offline --locked -j1 --workspace --exclude l400-ebpf --doc -- --test-threads=1
 "$CARGO_BIN" build --offline --locked -j1 --workspace --exclude l400-ebpf --lib --bins --examples
 export L400_TEST_PREBUILT=1 L400_TEST_BIN_DIR="$CARGO_TARGET_DIR/debug"

@@ -21,7 +21,7 @@ REPO = 'maese-com-ar/linux400'
 FLOW = '.github/workflows/oracle-ci.yml'
 PATHS = (FLOW, 'scripts/ci/oracle_auto_ci.sh', 'scripts/ci/oracle_ci_selector.py',
          'scripts/ci/oracle_runner.py', 'scripts/ci/rust.version', 'scripts/test/test_workspace.py',
-         'Cargo.lock', 'source_tools/Cargo.lock')
+         'scripts/ci/oracle_libtest.py', 'Cargo.lock', 'source_tools/Cargo.lock')
 BRANCHES = ['wip/cloud-f05-writers-2026-10-08', 'develop', 'testing', 'main']
 
 

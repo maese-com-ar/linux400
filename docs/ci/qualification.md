@@ -36,7 +36,7 @@ are eligible. Forks, comments and other branch pairs cannot request this job.
 3. The installed [launcher](../../scripts/ci/oracle_runner.py) must match
    the root-owned platform manifest. Supply the per-run checkout, commit
    and runner temporary directory. Keep the workflow, launcher, driver,
-   selector, workspace test driver, Rust pin and both Cargo lock hashes
+   selector, workspace test driver, test runner, Rust pin and both Cargo lock hashes
    under independent review.
    A mismatch requires a new review before admission. Use a private
    writable build area, a global lease and read-only source and vendor
@@ -51,7 +51,10 @@ are eligible. Forks, comments and other branch pairs cannot request this job.
    [pinned ARM64 toolchain](../../scripts/ci/rust.version), one Cargo worker
    and one test thread. Mount GnuCOBOL 3.2 with its development headers
    at `/cobol`. The workspace tests build the C, COBOL and RPG compilers
-   and stage the corresponding runtime libraries. Check the Python contracts, formatting, lint,
+   and stage the corresponding runtime libraries. The [test runner](../../scripts/ci/oracle_libtest.py)
+   lists all library tests and runs groups of up to 24 exact names in
+   separate processes. This releases background database threads between
+   groups. Check the reported counts, Python contracts, formatting, lint,
    unit tests, native build, five smoke scripts and the terminal exercise.
    Save the logs including `native-terminal.json` and `native-profile.json`.
    The native profile reports `promotion_allowed=false`. It supplies only

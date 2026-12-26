@@ -17,7 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts.ci import oracle_ci_selector, oracle_runner
+from scripts.ci import oracle_ci_selector, oracle_libtest, oracle_runner
 
 WORKFLOW = ROOT / '.github/workflows/oracle-ci.yml'
 LAUNCHER = '/usr/local/libexec/linux400-oracle-ci'
@@ -40,6 +40,42 @@ def event(workspace, pr):
         CI_SOURCE_SHA=HEAD if pr else SHA, RUNNER_NAME='oracle-maese',
         RUNNER_OS='Linux', RUNNER_ARCH='ARM64', RUNNER_TEMP=str(workspace / 'tmp'),
     )
+
+
+class NativeTestBatches(unittest.TestCase):
+    binary = '/work/l400-0123456789abcdef'
+    serial = ['--test-threads=1']
+
+    def test_every_case_runs_once_including_the_last_singleton(self):
+        names = [f'queues::case{i}' for i in range(49)]
+        listing = ''.join(f'{name}: test\n' for name in names)
+        def complete(command, **kwargs):
+            count = len(command) - 3
+            return SimpleNamespace(returncode=0, stdout=f'running {count} test' + ('s' if count != 1 else ''))
+        with patch('subprocess.check_output', return_value=listing), \
+                patch('subprocess.run', side_effect=complete) as execute, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(oracle_libtest.run(self.binary, self.serial), 0)
+        calls = [call.args[0] for call in execute.call_args_list]
+        self.assertEqual([len(c) - 3 for c in calls], [24, 24, 1])
+        self.assertEqual([n for c in calls for n in c[3:]], names)
+        self.assertTrue(all(c[:3] == [self.binary, '--exact', *self.serial] for c in calls))
+
+    def test_refuse_incomplete_ambiguous_filtered_or_failing_batches(self):
+        for text in ('', 'a: test\na: test', 'a: benchmark', '--ignored: test'):
+            with self.assertRaises(ValueError):
+                oracle_libtest.inventory(text)
+        with self.assertRaises(ValueError):
+            oracle_libtest.run(self.binary, ['--ignored'])
+        for status, count in ((0, 0), (1, 1)):
+            result = SimpleNamespace(returncode=status, stdout=f'running {count} test')
+            with patch('subprocess.check_output', return_value='a: test'), \
+                    patch('subprocess.run', return_value=result), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertNotEqual(oracle_libtest.run(self.binary, self.serial), 0)
+        with patch('subprocess.call', return_value=14) as execute:
+            self.assertEqual(oracle_libtest.run('clc-0123456789abcdef', self.serial), 14)
+            execute.assert_called_once_with(['clc-0123456789abcdef', *self.serial])
 
 
 class OrganizationCI(unittest.TestCase):
