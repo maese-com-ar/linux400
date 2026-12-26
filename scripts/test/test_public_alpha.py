@@ -91,9 +91,11 @@ class PublicAlpha(unittest.TestCase):
         checksum = alpha.prepare(self.args)
         self.assertEqual({p.name for p in self.args.output.iterdir()}, {'assets', 'repository'})
         files = {p.relative_to(self.repository).as_posix() for p in self.repository.rglob('*') if p.is_file()}
-        self.assertEqual(files, {'README.md', 'manifest.json', 'SPONSORSHIP.md', '.github/FUNDING.yml'})
-        for name in ('SPONSORSHIP.md', '.github/FUNDING.yml'):
+        self.assertEqual(files, {'README.md', 'manifest.json', 'SPONSORSHIP.md', '.github/FUNDING.yml', 'LICENSE', 'NOTICE'})
+        for name in ('SPONSORSHIP.md', '.github/FUNDING.yml', 'LICENSE', 'NOTICE'):
             self.assertEqual((self.repository / name).read_bytes(), (alpha.ROOT / name).read_bytes())
+        self.assertEqual(alpha.digest(self.repository / 'LICENSE'),
+                         'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30')
         self.assertIn('github: [andrescastiglia]', (self.repository / '.github/FUNDING.yml').read_text())
         self.assertIn('https://github.com/sponsors/andrescastiglia', (self.repository / 'SPONSORSHIP.md').read_text())
         hashes = {p.name: alpha.digest(p) for p in self.assets.iterdir()}

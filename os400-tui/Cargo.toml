@@ -1,5 +1,5 @@
 [package]
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 name = "os400-tui"
 version = "0.3.0"
 edition = "2024"

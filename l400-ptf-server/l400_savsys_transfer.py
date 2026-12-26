@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Move one previously verified, encrypted SAVSYS between trusted volumes."""
 import argparse
 from contextlib import contextmanager

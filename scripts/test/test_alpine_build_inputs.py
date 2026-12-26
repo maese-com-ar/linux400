@@ -13,7 +13,7 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'build/build_alpine_base.sh'
 STAGE = SCRIPT.with_name('stage_ci_rootfs.sh')
-NOTICES = ('LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE')
+NOTICES = ('LICENSE', 'NOTICE')
 
 
 class AlpineInputsTests(unittest.TestCase):

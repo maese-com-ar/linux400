@@ -43,7 +43,7 @@ python3 -IB scripts/build/public_alpha.py \
 
 Review the two output directories independently.
 
-- `repository` contains the generated English README, `manifest.json`,
+- `repository` contains the generated English README, `manifest.json`, `LICENSE`, `NOTICE`,
   [sponsorship guide](../../SPONSORSHIP.md) and `.github/FUNDING.yml`.
   Preserve the hidden directory and check the recipient against the guide.
   Compare the source revision, image identity, registry

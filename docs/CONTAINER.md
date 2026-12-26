@@ -5,7 +5,7 @@ Engine, Compose v2, OpenSSH and storage supporting user extended attributes.
 This image runs the Degraded profile. It shares the host kernel. The Full
 kernel policy, ZFS installation, disk recovery and system upgrades require
 the installation media. Both media profiles and the SSH container ship
-the project licenses and notice in `/usr/share/doc/linux400`.
+the project license and notice in `/usr/share/doc/linux400`.
 
 ## Build or select an image
 

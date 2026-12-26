@@ -23,8 +23,8 @@ from private_preview import checkout, publish, validate_candidate
 from release_version import versions
 
 LIMIT = 2_000_000_000
-LOCAL = ('LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE')
-LICENSE = 'MIT OR Apache-2.0'
+LOCAL = ('LICENSE', 'NOTICE')
+LICENSE = 'Apache-2.0'
 APORTS = 'https://gitlab.alpinelinux.org/alpine/aports/-/archive'
 PIN_FILE = Path(__file__).with_name('distribution_sources.json')
 LEAF = re.compile(r'[a-zA-Z0-9_][a-zA-Z0-9@.+_~-]{0,254}')

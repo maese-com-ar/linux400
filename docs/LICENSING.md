@@ -1,9 +1,10 @@
 # Linux/400 distribution inputs
 
-The Linux/400 crates marked `MIT OR Apache-2.0` carry the
-[MIT](../LICENSE-MIT) and [Apache 2.0](../LICENSE-APACHE) texts and
-[project notice](../NOTICE). Each third-party package retains its own
-terms. Review the actual distribution with the owner before publication.
+Original Linux/400 code uses the [Apache License 2.0](../LICENSE).
+All 21 local Rust packages declare `Apache-2.0`. Keep the [project notice](../NOTICE)
+and the complete [upstream license text](https://www.apache.org/licenses/LICENSE-2.0.txt)
+with every distribution. Third-party packages retain their own terms
+and attribution notices.
 
 ## Prepare release archives
 

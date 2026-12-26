@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Transfer a pinned, signed Linux/400 PTF via GitHub Releases, locally or via mutual TLS."""
 import argparse
 import json

@@ -159,6 +159,8 @@ Future signed PTFs use individual [release tags]({releases}) with numeric
 base `{manifest['maintenance_level']}`. Follow the [PTF procedure]({url}/GUIDE.md)
 before loading an update.
 
+Original Linux/400 code uses the [Apache License 2.0](LICENSE).
+Third-party components retain their own terms.
 [Licenses and notices]({url}/linux400-{version}-notices.zip) ·
 [Third-party sources]({url}/linux400-{version}-sources.zip)
 
@@ -279,13 +281,14 @@ def prepare(args):
         preview.save(repository, 'manifest.json', manifest)
         preview.save(repository, 'README.md', readme(manifest))
         (repository / '.github').mkdir()
-        for name in ('.github/FUNDING.yml', 'SPONSORSHIP.md'):
+        for name in ('.github/FUNDING.yml', 'SPONSORSHIP.md', 'LICENSE', 'NOTICE'):
             source = ROOT / name
-            require(source.resolve(strict=True) == source, 'Unexpected sponsorship link')
+            require(source.resolve(strict=True) == source, 'Unexpected repository file link')
             with evidence_file(source) as stream:
-                content = stream.read(8193)
-            require(0 < len(content) <= 8192, 'Invalid sponsorship document')
-            preview.save(repository, name, content.decode('utf-8'))
+                content = stream.read(16385)
+            require(0 < len(content) <= 16384, 'Invalid public repository document')
+            with (repository / name).open('xb') as output:
+                output.write(content)
         preview.publish(stage, destination)
     return hashes['SHA256SUMS']
 

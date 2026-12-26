@@ -82,7 +82,7 @@ class ContainerInputsTests(unittest.TestCase):
         (base / 'profile').write_text('artifact_profile=degraded\n')
         notices = root / 'usr/share/doc/linux400'
         notices.mkdir(parents=True)
-        for filename in ('LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE'):
+        for filename in ('LICENSE', 'NOTICE'):
             (notices / filename).write_bytes((SCRIPT.parents[2] / filename).read_bytes())
             (notices / filename).chmod(0o644)
         for name in ('l400-bootstrap', 'l400-runtime', 'l400-session', 'os400-tui', 'l400cmd'):
@@ -128,8 +128,8 @@ class ContainerInputsTests(unittest.TestCase):
 
     def test_stale_or_missing_notices_stop_both_input_paths_before_docker(self):
         for archive in (False, True):
-            for case, name in [('missing', 'LICENSE-APACHE'), ('changed', 'NOTICE'),
-                               ('unreadable', 'LICENSE-MIT'), ('linked', 'NOTICE')]:
+            for case, name in [('missing', 'LICENSE'), ('changed', 'NOTICE'),
+                               ('unreadable', 'LICENSE'), ('linked', 'NOTICE')]:
                 with self.subTest(case=case, archive=archive), tempfile.TemporaryDirectory() as temporary:
                     directory = Path(temporary)
                     root = self.fixture(directory)

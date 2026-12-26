@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """One independently verified PTF per GitHub release. No implicit 'latest'."""
 import re
 import sys

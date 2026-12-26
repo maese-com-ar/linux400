@@ -155,7 +155,7 @@ COMMAND_BINARIES=(
     DSPDTAQ
 )
 
-DIST_NOTICES=(LICENSE-MIT LICENSE-APACHE NOTICE)
+DIST_NOTICES=(LICENSE NOTICE)
 
 require_distribution_notices() {
     local name path

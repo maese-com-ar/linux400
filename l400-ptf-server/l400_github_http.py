@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Bounded HTTPS requests for signed Linux/400 PTF release assets."""
 from contextlib import closing
 from http.client import HTTPException, HTTPSConnection

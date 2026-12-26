@@ -129,7 +129,7 @@ if release:
     if not safe:
         raise SystemExit('ERROR: SSH login requires the regular 0755 session script.')
 # Check both distribution input paths and the frozen tar consumed by Docker.
-for filename in ('LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE'):
+for filename in ('LICENSE', 'NOTICE'):
     original = Path(sys.argv[5]) / filename
     name = 'usr/share/doc/linux400/' + filename
     if original.is_symlink() or not original.is_file() or not original.stat().st_size:
