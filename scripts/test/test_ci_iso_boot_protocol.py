@@ -62,7 +62,13 @@ class ProtocolTests(unittest.TestCase):
         self.assertFalse(stage_visible("login[12]: qsecofr login on 'ttyS0'", "sign-on"))
         self.assertFalse(stage_visible("Sign On Password", "sign-on"))
         serial = "\x1b[2J\x1b[5;8HSign On\x1b[9;2HPassword\x1b[23;1HEnter=Sign on"
-        self.assertTrue(stage_visible(serial, "sign-on"))
+        self.assertFalse(stage_visible(serial, "sign-on"))
+        self.assertTrue(stage_visible(serial, "sign-on", brand="Linux/400"))
+        current = serial.replace("Sign On", "Waimanu Linux Sign On")
+        self.assertTrue(stage_visible(current, "sign-on"))
+        self.assertFalse(stage_visible(current, "sign-on", brand="Linux/400"))
+        self.assertFalse(observes("demo-menu", "Linux/400 Live PostgreSQL demo", {}))
+        self.assertFalse(observes("menu", "Linux/400 Main Menu Selection or command", {}))
 
     def test_menu_cannot_be_acknowledged_by_echoed_credentials_or_sign_on(self):
         self.assertFalse(stage_visible("QSECOFR\tl400\rSign On", "menu"))
@@ -155,7 +161,7 @@ class ProtocolTests(unittest.TestCase):
                                      native_supplementary_groups=0, native_no_new_privs=True))
 
     def test_live_replay_requires_ordered_byte_offsets_and_exact_screens(self):
-        login = "\x1b[2J\x1b[1;1HSign On Password Enter=Sign on ─"
+        login = "\x1b[2J\x1b[1;1HWaimanu Linux Sign On Password Enter=Sign on ─"
         menu = login + "\x1b[2J\x1b[1;1HWaimanu Linux Main Menu Selection or command"
         with TemporaryDirectory() as root:
             work = Path(root)

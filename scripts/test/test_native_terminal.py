@@ -64,7 +64,7 @@ def observe(binary, evidence):
                         and 'F12=Return' in screen and '*NONEZ4' not in screen)
 
             def form_restored(screen):
-                return (screen.strip().startswith('Sign On\n') and program_edited(screen)
+                return (screen.strip().startswith('Waimanu Linux Sign On\n') and program_edited(screen)
                         and 'F12=Return' not in screen)
 
             text = capture(lambda screen: stage_visible(screen, 'sign-on'))

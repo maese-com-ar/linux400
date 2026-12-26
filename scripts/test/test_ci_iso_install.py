@@ -16,7 +16,11 @@ import subprocess
 import time
 import uuid
 
-from test_ci_iso_boot import ScreenBuffer, guest_arguments, stage_visible, visible_text
+from test_ci_iso_boot import (BRAND, LEGACY_BRAND, ScreenBuffer, form_visible, guest_arguments,
+                              stage_visible, visible_text)
+
+BOOT_LABEL = f'({re.escape(BRAND)}|{re.escape(LEGACY_BRAND)})'
+INSTALL_ENTRY = re.compile(BOOT_LABEL + ' Install')
 
 
 def verify_digest(iso, expected):
@@ -28,20 +32,21 @@ def verify_digest(iso, expected):
         raise ValueError(f'ISO SHA-256 mismatch: expected {expected}, observed {actual}')
 
 
-def install_selection(serial):
-    """Choose Install on both the current menu and prior media with the live demo."""
-    pattern = r"(Waimanu Linux|Linux/400) Install"
-    match = re.search(pattern, serial)
+def install_selection(serial, *, upgrading=False):
+    """Bind the installed and rollback guest labels to the source medium."""
+    match = INSTALL_ENTRY.search(serial)
     if match is None:
         raise ValueError("Unrecognized distribution boot menu before Install")
     before, label = serial[:match.start()], match[1]
-    entries = re.findall(r"(Waimanu Linux|Linux/400) (Live(?: PostgreSQL demo)?|Rescue)", before)
+    entries = re.findall(BOOT_LABEL + r" (Live(?: PostgreSQL demo)?|Rescue)", before)
     menu = [entry for brand, entry in entries if brand == label]
     if len(menu) != len(entries):
         raise ValueError("Mixed distribution boot menu")
-    if not label or menu not in (["Live"], ["Live", "Live PostgreSQL demo"]):
-        raise ValueError("Unrecognized Linux/400 boot menu before Install")
-    return b"\x1b[B" * len(menu) + b"\r"
+    if label != BRAND and not upgrading:
+        raise ValueError("Previous distribution only allowed as the upgrade source")
+    if menu not in (["Live"], ["Live", "Live PostgreSQL demo"]):
+        raise ValueError("Unrecognized distribution boot menu before Install")
+    return label, b"\x1b[B" * len(menu) + b"\r"
 
 
 def catalog_guid(serial, *, require_export=False):
@@ -232,6 +237,29 @@ def verify_maintenance(work, report):
         raise ValueError('Maintenance requires separate rescue boots')
 
 
+def verify_upgrade_displays(work):
+    """Check the source, restored and upgraded boots against the pinned serial evidence."""
+    installer = (work / 'install.log').read_bytes().decode(errors='replace')
+    source, _ = install_selection(installer, upgrading=True)
+    if f'{source} Installation Manager' not in installer or f'=== {source} instalado ===' not in installer:
+        raise ValueError('Upgrade source has inconsistent installation screens')
+    for name, brand in (('installed-boot.log', source), ('installed-reopen.log', source),
+                        ('recovery/recovered-boot.log', source),
+                        ('recovery/upgrade-boot.log', BRAND), ('recovery/upgrade-reopen.log', BRAND)):
+        state = ScreenBuffer()
+        serial = (work / name).read_bytes().decode(errors='replace')
+        start = 0
+        frames = re.finditer(r'\x1b\[\?25h', serial)
+        for stage in ('sign-on', 'menu'):
+            for frame in frames:
+                text = visible_text(serial[start:frame.end()], state)
+                start = frame.end()
+                if form_visible(text, stage, brand=brand):
+                    break
+            else:
+                raise ValueError(f'Missing {brand} {stage} in {name}')
+
+
 def verify_receipt(work, iso, digest, commit, require_kernel=False, require_terminals=False,
                    require_recovery=False, require_maintenance=False, require_console=False,
                    require_reference=False, upgrade=None):
@@ -271,6 +299,7 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
             raise ValueError('Pin the upgrade ISO and source commit to verify this transfer')
         from test_upgrade_ipl import verify
         verify(work, report, *upgrade)
+        verify_upgrade_displays(work)
     if require_maintenance or 'maintenance' in report:
         verify_maintenance(work, report)
 
@@ -395,12 +424,12 @@ def command_succeeded(serial, command, message, row=None, *, state=None):
         lines[i:i + len(expected)] == expected for i in range(len(lines)))
 
 
-def runtime_command(guest, command, expected, row=None):
+def runtime_command(guest, command, expected, row=None, *, brand=BRAND):
     guest.send((command + '\r').encode('ascii'))
     guest.see(command.split()[0] + ' acknowledged by runtime',
               lambda serial: command_succeeded(serial, command, expected, row), 60)
     guest.send(b'\x1b[24~')  # F12
-    guest.see('return to main menu', lambda text: stage_visible(text, 'menu'), 30)
+    guest.see('return to main menu', lambda text: stage_visible(text, 'menu', brand=brand), 30)
 
 
 def persistence_steps(marker, sql_marker, create):
@@ -437,23 +466,23 @@ def persistence_visible(serial, report, create=False):
     return True
 
 
-def installed_session(guest, marker, sql_marker, create, observed, exercise=None, expected_mode=None):
-    guest.see('installed sign-on', lambda text: stage_visible(text, 'sign-on'))
+def installed_session(guest, marker, sql_marker, create, observed, exercise=None, expected_mode=None, *, brand=BRAND):
+    guest.see('installed sign-on', lambda text: stage_visible(text, 'sign-on', brand=brand))
     guest.send(f'QSECOFR\t{guest.password}\r'.encode('ascii'))
-    guest.see('installed main menu', lambda text: stage_visible(text, 'menu'), 60)
+    guest.see('installed main menu', lambda text: stage_visible(text, 'menu', brand=brand), 60)
     if expected_mode:
         guest.see('installed platform mode', lambda text: any(
             line.endswith(' ' + expected_mode) and 'QSECOFR/QGPL ' in line
             for line in visible_text(text).splitlines()), 15)
         observed('Installed menu shows ' + expected_mode + ' for the authenticated job')
     for request, check in persistence_steps(marker, sql_marker, create):
-        runtime_command(guest, *request)
+        runtime_command(guest, *request, brand=brand)
         if check:
             observed(check)
     if exercise:
         exercise()
     guest.send(b'PWRDWNSYS\r')
-    guest.see('poweroff confirmation', lambda text: any('Confirm power down of ' + brand + '?' in visible_text(text) for brand in ('Waimanu Linux', 'Linux/400')), 30)
+    guest.see('poweroff confirmation', lambda text: f'Confirm power down of {brand}?' in visible_text(text), 30)
     guest.send(b'\r')
     guest.poweroff()
     observed('Installed guest powered off via TUI')
@@ -576,9 +605,10 @@ def main():
         with (pair.server(install, work / 'install.log', password)
               if pair else Guest(install, work / 'install.log', password)) as guest:
             evidence['install_argv'] = guest.args
-            guest.see('GRUB install entry', lambda text: any(brand + ' Install' in text for brand in ('Waimanu Linux', 'Linux/400')), 240)
-            guest.send(install_selection(guest.serial))
-            guest.see('disk selection', lambda text: any(brand + ' Installation Manager' in text for brand in ('Waimanu Linux', 'Linux/400'))
+            guest.see('GRUB install entry', INSTALL_ENTRY.search, 240)
+            source_brand, selection = install_selection(guest.serial, upgrading=upgrade is not None)
+            guest.send(selection)
+            guest.see('disk selection', lambda text: f'{source_brand} Installation Manager' in text
                       and 'Ingrese el disco destino' in text
                       and bool(re.search(rf'(?m)^/dev/vda\s+{size}\b', text)))
             observed(f'Installer displayed the new {size} virtio guest disk')
@@ -601,7 +631,7 @@ def main():
                 guest.send(b'\r')
                 guest.see('no SSH by default', lambda text: 'Acceso remoto desactivado.' in text)
             guest.see('successful install and power-off menu',
-                      lambda text: any('=== ' + brand + ' instalado ===' in text for brand in ('Waimanu Linux', 'Linux/400'))
+                      lambda text: f'=== {source_brand} instalado ===' in text
                       and 'Instalacion completada.' in text and '[P]oweroff' in text)
             observed('Installer completed and offered guest poweroff')
             guest.send(b'P\r')
@@ -635,7 +665,7 @@ def main():
                              else 'Trial network confirmed after independent remote connections')
 
                 installed_session(guest, marker, sql_marker, stage == 'create', observed, exercise if pair else None,
-                                  'FULL' if args.require_kernel else 'DEGRADED')
+                                  'FULL' if args.require_kernel else 'DEGRADED', brand=source_brand)
                 if args.require_kernel:
                     guid = catalog_guid(guest.serial, require_export=args.order_console or args.recovery_reference)
                     if evidence.setdefault('catalog_pool_guid', guid) != guid:
@@ -649,10 +679,12 @@ def main():
             from test_system_recovery import exercise as restore_system
             evidence['recovery'] = restore_system(args.upgrade_iso or iso, work, firmware, template,
                                                   args.accel, password, evidence, observed,
-                                                  args.maintenance, reference=args.recovery_reference, upgrade=upgrade)
+                                                  args.maintenance, reference=args.recovery_reference, upgrade=upgrade,
+                                                  source_brand=source_brand)
             if upgrade:
                 from test_upgrade_ipl import verify
                 verify(work, evidence, *upgrade)
+                verify_upgrade_displays(work)
                 observed('Prior and current releases verified with separate boots and identical ORDAPP state')
             verify_recovery(work, evidence, args.recovery_reference)
         elif args.maintenance:

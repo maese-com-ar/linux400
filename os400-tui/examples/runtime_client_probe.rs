@@ -452,7 +452,10 @@ fn library_commands(session: &SessionContext) {
             "*YES".to_string(),
         );
         let review = show(&mut screen, &mut terminal);
-        assert!(review.contains("Confirm restart of Waimanu Linux?"), "{review}");
+        assert!(
+            review.contains("Confirm restart of Waimanu Linux?"),
+            "{review}"
+        );
         assert_eq!(
             screen.handle_key(KeyEvent::from(KeyCode::F(12))).next,
             Some(ScreenId::Back)

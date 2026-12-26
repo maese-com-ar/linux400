@@ -50,6 +50,11 @@ This presentation-only change deliberately retains the previously
 locked and tested dependency graph; it did not run a full distribution
 media or deployment qualification.
 
+The 21:41 UTC repeat included the revised Alpine media inputs. The
+report SHA-256 is
+`38c3f91e5813c8d57e33cb31bfb6488a55e98ed0c74dc3065036b52a84b8db1c`.
+The same two compatible updates remain open. Refresh the corresponding
+offline worker inputs with the lockfiles in the dependency change.
 
 The 2026-12-26 14:21 UTC audit covers the Apache 2.0 project manifests
 and read-only notice inputs to the Alpine builders. The workspace,

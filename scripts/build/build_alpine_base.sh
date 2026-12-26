@@ -156,6 +156,15 @@ COMMAND_BINARIES=(
 )
 
 DIST_NOTICES=(LICENSE NOTICE)
+DIST_LOGO=branding/waimanu-linux.png
+
+require_distribution_logo() {
+    local path="$L400_SRC_DIR/$DIST_LOGO"
+    if [[ ! -f $path || -L $path || ! -s $path || -L $L400_SRC_DIR/branding ]]; then
+        echo "ERROR: expected a regular, nonempty distribution logo: $DIST_LOGO" >&2
+        return 1
+    fi
+}
 
 require_distribution_notices() {
     local name path

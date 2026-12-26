@@ -11,6 +11,7 @@ L400_APK_CACHE="$(realpath -e "$L400_APK_CACHE")"
 export OUTPUT_DIR L400_SRC_DIR
 source "$L400_SRC_DIR/scripts/build/build_alpine_base.sh"
 require_distribution_notices
+require_distribution_logo
 notices=()
 for name in "${DIST_NOTICES[@]}"; do
     notices+=(-v "$L400_SRC_DIR/$name:/src/$name:ro")
@@ -55,6 +56,7 @@ fi
 docker run --pull=never --rm -i --network none --log-driver=none --pids-limit 256 --ulimit nofile=4096:4096 \
     -v "$L400_SRC_DIR/scripts:/src/scripts:ro" -v "$L400_SRC_DIR/examples:/src/examples:ro" \
     -v "$L400_SRC_DIR/libl400/Cargo.toml:/src/libl400/Cargo.toml:ro" \
+    -v "$L400_SRC_DIR/$DIST_LOGO:/src/$DIST_LOGO:ro" \
     "${notices[@]}" \
     -v "$L400_APK_CACHE:/cache:ro" \
     -v "$OUTPUT_DIR/$MINIROOT:/build/$MINIROOT:ro" -v "$USERSPACE_DIR:/build/userspace:ro" \

@@ -18,30 +18,37 @@ identifies two compatible crate updates to resolve separately before a
 new release. Do not apply the new brand to immutable published assets by
 altering their bytes.
 
-## Prepare the public alpha
+The follow-up ran 480 TUI tests and the native PTY probe, including
+F1 and F12. The builders mount the original logo read-only. A new
+installation must show Waimanu Linux. An upgrade test takes the original
+brand from the boot menu and checks it again on rollback. Retain the
+existing catalog migration limits.
 
-The [0.3.0-alpha.1 report](preview-0.3.0-alpha.1.md) identifies the locally
-verified media and Docker archive. Use the exact source and digests in
-that report for further qualification. Keep its results separate from the
-two older jobs below.
+## Published alpha
 
-1. The owner cancelled the old PTF rebuild and RC18 endurance series on
-   2026-12-26 at 13:16 UTC. The interrupted Full run is diagnostic only.
-   The Degraded series did not start. Preserve the logs and both RC18
-   images for upgrade and rollback tests.
-2. Run [Oracle CI](../ci/qualification.md) through the promotion sequence.
-   Build both x86_64 images and the SSH container from the final clean
-   main commit. Verify the public manifest independently of the older
-   preview, which uses the same version label.
-3. Keep physical disks disconnected from test VMs. The alpha excludes
-   24-hour runs. Keep [reference workloads and 10 GiB recovery](gates/qualification.md)
-   and [operator acceptance](gates/exercises.md) open for qualification.
+The [first alpha](https://github.com/maese-com-ar/linux400-releases/releases/tag/release/0.3.0-alpha.1)
+was built from `42d5eb1e`. Its source snapshot `79d83a81` has the
+same Git tree, `cd9d7858197c7c28e4db4505740c9d5613b1ae9f`.
+Use the [published manifest](https://github.com/maese-com-ar/linux400-releases/blob/92aa5d9a95b063184b4b256fcc6a0bd7f8df30c6/manifest.json)
+for the ISO and Docker hashes. The [earlier preview](preview-0.3.0-alpha.1.md)
+has the same version label and separate evidence.
+
+Both profiles passed installation, offline recovery, the signed patch
+cycle, upgrade from RC18 and rollback. The SSH container passed before
+and after reloading the archive and by registry digest. All nine public
+assets were downloaded without credentials and verified. Do not replace
+these artifacts when releasing a new distribution build.
+
+The owner cancelled the old PTF rebuild and RC18 endurance series on
+2026-12-26 at 13:16 UTC. The interrupted Full run is diagnostic only.
+The Degraded endurance series did not start. Preserve the logs and
+both RC18 images. The alpha excludes 24-hour runs. Keep
+[reference workloads and 10 GiB recovery](gates/qualification.md)
+and [operator acceptance](gates/exercises.md) open for qualification.
 
 Oracle run `51968050120` rejected candidate `e24ea223` after two service
-restart failures. A crash before an atomic rename left a private temporary
-file in the interactive log directory. The recovery tests cover both writers,
-committed queue data and the [retained inventory](../CONSOLE.md).
-Keep the rejected build separate from any release evidence.
+restart failures. The corrected build passed Oracle run `51993493602`.
+Keep the rejected build separate from release evidence.
 
 ### Local laboratory paths
 

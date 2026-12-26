@@ -5,6 +5,10 @@ and promotion. Record the merged `main` SHA and use a clean checkout of
 that exact revision for the x86_64 builds. Follow the
 [branch policy](../BRANCHES.md) for remote changes.
 
+The examples below describe the original version identifiers. The
+published alpha predates Waimanu Linux branding. Preserve the published
+tag, versioned image and checksums. Use a fresh version for new media.
+
 ## Prepare the release
 
 1. Build and verify Full and Degraded media plus the SSH container from
@@ -44,7 +48,7 @@ python3 -IB scripts/build/public_alpha.py \
 Review the two output directories independently.
 
 - `repository` contains the generated English README, `manifest.json`, `LICENSE`, `NOTICE`,
-  [sponsorship guide](../../SPONSORSHIP.md) and `.github/FUNDING.yml`.
+  `waimanu-linux.png`, [sponsorship guide](../../SPONSORSHIP.md) and `.github/FUNDING.yml`.
   Preserve the hidden directory and check the recipient against the guide.
   Compare the source revision, image identity, registry
   digest, release tag and asset hashes with the trusted records.

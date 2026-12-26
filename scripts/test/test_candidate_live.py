@@ -35,7 +35,7 @@ class TestCandidateLive(unittest.TestCase):
                       vars_template_sha256="3"*64, offsets=[], checks=[])
         menu = "Waimanu Linux Main Menu Selection or command"
         screens = {"demo-menu": "Waimanu Linux Live PostgreSQL demo",
-                   "sign-on": "Sign On Password Enter=Sign on",
+                   "sign-on": "Waimanu Linux Sign On Password Enter=Sign on",
                    "menu": menu, "menu-after-submit": menu, "menu-before-data": menu,
                    "submitted": "CMD: SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO) CPF0000 Job 7 submitted durably",
                    "active-job": "Work with Active Jobs 7 DBDEMO QSECOFR ACTIVE QBATCH",

@@ -17,6 +17,8 @@ import subprocess
 import time
 
 
+BRAND = "Waimanu Linux"
+LEGACY_BRAND = "Linux/400"
 CSI = re.compile(r"\x1b\[([0-?]*)([ -/]*)([@-~])")
 ESC = re.compile(r"\x1b(?:\](?:[^\x07\x1b]|\x1b(?!\\))*(?:\x07|\x1b\\)|[()][A-Z0-9]|[=>78])")
 
@@ -143,13 +145,19 @@ def visible_text(serial, state=None):
     return state.text()
 
 
-def stage_visible(serial, stage):
-    return form_visible(visible_text(serial), stage)
+def stage_visible(serial, stage, *, brand=BRAND):
+    return form_visible(visible_text(serial), stage, brand=brand)
 
 
-def form_visible(text, stage):
-    required = {"sign-on": ("Sign On", "Password", "Enter=Sign on"),
-                "menu": ("Waimanu Linux Main Menu", "Selection or command")}[stage]
+def form_visible(text, stage, *, brand=BRAND):
+    # The earlier sign-on title was unbranded. It is also a substring of the new title.
+    title = f"{BRAND} Sign On"
+    if stage == "sign-on" and brand == LEGACY_BRAND:
+        if title in text:
+            return False
+        title = "Sign On"
+    required = {"sign-on": (title, "Password", "Enter=Sign on"),
+                "menu": (f"{brand} Main Menu", "Selection or command")}[stage]
     return all(part in text for part in required)
 
 
@@ -179,7 +187,7 @@ DEMO = ("demo-menu", *LOGIN, "submitted", "menu-after-submit", "active-job",
 def observes(label, screen, facts):
     """Match only visible cells. Bind the detail and log to the single submitted job."""
     if label == "demo-menu":
-        return "Waimanu Linux Live PostgreSQL demo" in screen
+        return f"{BRAND} Live PostgreSQL demo" in screen
     if label in LOGIN or label in ("menu-after-submit", "menu-before-data"):
         return form_visible(screen, "sign-on" if label == "sign-on" else "menu")
     if label == "submitted":
