@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 120;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 121;
 
 pub fn builtin_menu(target: &str) -> bool {
     matches!(
@@ -29,6 +29,7 @@ pub fn builtin_menu(target: &str) -> bool {
             | "ORDAPP"
             | "OFFICE"
             | "GENERAL"
+            | "BACKUP"
             | "FILES"
             | "PROGRAM"
             | "COMM"
@@ -73,7 +74,7 @@ impl CommandMetadata {
             | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "CHGSYSVAL"
             | "L400OPS" | "WRKUSRPRF" | "DSPUSRPRF" | "CRTUSRPRF" | "CRTAUTL" | "DSPAUTL"
             | "ADDAUTLE" | "CHGAUTLE" | "RMVAUTLE" | "DLTAUTL" | "CHGUSRPRF" | "DLTUSRPRF"
-            | "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
+            | "WRKSAVF" | "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -105,6 +106,7 @@ impl CommandMetadata {
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
             "DSPPOLICY" => &["DSPPOLICY SCOPE(*RUNTIME)"],
             "L400OPS" => &["L400OPS OP(STATUS)", "L400OPS OP(EVENTS)"],
+            "WRKSAVF" => &["WRKSAVF", "WRKSAVF SAVF(MON1)", "WRKSAVF AFTER(MON1)"],
             "SAVOBJ" => &[
                 "SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(MON1)",
                 "SAVOBJ OBJ(DATA/SALES) OBJTYPE(*FILE) SAVF(TUE1)",
@@ -4155,6 +4157,27 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         ],
     },
     CommandMetadata {
+        name: "WRKSAVF",
+        text: "List private save files for verification or recovery",
+        authority: "interactive service owner with *ALL",
+        parameters: &[
+            CommandParameter {
+                name: "SAVF",
+                type_: "NAME",
+                required: false,
+                values: "*ALL or a local save name",
+                default: "*ALL",
+            },
+            CommandParameter {
+                name: "AFTER",
+                type_: "NAME",
+                required: false,
+                values: "start after this name when SAVF is *ALL",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "SAVOBJ",
         text: "Save a data area, data queue or physical file with its authorities",
         authority: "interactive service owner with *ALL",
@@ -5589,6 +5612,7 @@ mod tests {
         "CRTUSRPRF",
         "CHGUSRPRF",
         "DLTUSRPRF",
+        "WRKSAVF",
         "SAVOBJ",
         "DSPSAVF",
         "RSTOBJ",

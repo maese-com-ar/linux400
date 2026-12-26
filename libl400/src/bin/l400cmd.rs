@@ -40,6 +40,7 @@ const COMMAND_BINARIES: &[&str] = &[
     "CRTUSRPRF",
     "CHGUSRPRF",
     "DLTUSRPRF",
+    "WRKSAVF",
     "SAVOBJ",
     "DSPSAVF",
     "RSTOBJ",
@@ -54,6 +55,8 @@ const COMMAND_BINARIES: &[&str] = &[
     "DLTSPLF",
     "PWRDWNSYS",
     "SBMJOB",
+    "L400DSPCUR",
+    "L400CTLCUR",
     "WRKOBJ",
     "DLTOBJ",
     "CPYOBJ",
@@ -129,7 +132,7 @@ fn runtime_output(command: &str, response: &l400::service::Response) -> String {
     if response.succeeded()
         && matches!(
             command.to_ascii_uppercase().as_str(),
-            "L400DSPSESSIONLOG" | "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS"
+            "WRKSAVF" | "L400DSPSESSIONLOG" | "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS"
         )
     {
         for table in &response.tables {
@@ -237,8 +240,9 @@ impl Invocation {
 
 fn dispatch(command: &str, args: &[String]) -> ExitCode {
     match command {
-        "CRTMNU" | "DSPMNU" | "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM"
-        | "CRTCBLPGM" | "CRTCBLMOD" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
+        "WRKSAVF" | "SAVOBJ" | "SAVLIB" | "RSTOBJ" | "RSTLIB" | "DSPSAVF" | "L400DSPCUR"
+        | "L400CTLCUR" | "CRTMNU" | "DSPMNU" | "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM"
+        | "RMVM" | "CRTCBLPGM" | "CRTCBLMOD" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
         | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "WRKSBS"
         | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS" => {
             eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
@@ -1007,8 +1011,19 @@ fn print_usage(bad_command: Option<&str>) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn subsystem_list_and_detail_need_the_runtime() {
-        for command in ["WRKSBS", "DSPSBS"] {
+    fn subsystem_save_and_scheduler_commands_need_the_runtime() {
+        for command in [
+            "WRKSBS",
+            "DSPSBS",
+            "WRKSAVF",
+            "SAVLIB",
+            "SAVOBJ",
+            "DSPSAVF",
+            "RSTOBJ",
+            "RSTLIB",
+            "L400DSPCUR",
+            "L400CTLCUR",
+        ] {
             assert!(super::COMMAND_BINARIES.contains(&command));
             assert_eq!(
                 super::dispatch(command, &[]),

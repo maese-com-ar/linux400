@@ -625,6 +625,9 @@ impl CommandLine {
                 (fields.len() == 1)
                     .then(|| ScreenResult::with_data(ScreenId::WrkJob, selector.to_string()))
             }
+            "WRKSAVF" if tokens.len() == 1 && self.session.uses_runtime() => {
+                Some(ScreenResult::goto(ScreenId::SaveFiles))
+            }
             "WRKJOBQ" => Some(ScreenResult::with_data(ScreenId::WrkJobQueue, command)),
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
             "WRKOBJ" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),

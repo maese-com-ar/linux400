@@ -264,6 +264,11 @@ def main():
             bootstrap_admin.call("GRTOBJAUT", f"OBJ(QSYS/{library})", "OBJTYPE(*LIB)",
                                  "USER(PROBEOWNER)", "AUT(*ALL)")
         exiting, survivor = NativeSession(1001), NativeSession(65534)
+        inventory = bootstrap_admin.call("WRKSAVF")
+        check("only the interactive service owner can enumerate private saves",
+              inventory["tables"][0]["rows"] == []
+              and all(not other.call("WRKSAVF", succeeds=False).get("tables")
+                      for other in (exiting, survivor)))
         menu = "MENU(QGPL/MYTOOLS)"
         option = json.dumps([dict(number=1, label="My jobs", command="WRKUSRJOB")])
         exiting.call("CRTMNU", menu, "TEXT('My tools')", f"OPTIONS('{option}')")

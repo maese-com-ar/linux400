@@ -91,6 +91,14 @@ def exercise(connect, root, compiler, check):
         blob = (root / ".save-files/APPTEST.savf").read_bytes()
         check("application receipt pins all components including same-name program and PF",
               len(before) == 14 and blob.startswith(HEADER) and saved["SHA256"] == sha256(blob).hexdigest())
+        listing, = records(job, "WRKSAVF", SAVE)
+        check("private inventory reports an unchecked size without supplying the digest",
+              set(listing) == {"SAVF", "MODIFIED_UTC", "BYTES", "STATUS"}
+              and listing["SAVF"] == "APPTEST" and listing["STATUS"] == "UNCHECKED"
+              and listing["BYTES"] == str(len(blob)) and len(listing["MODIFIED_UTC"]) == 19)
+        job.call("WRKSAVF", SAVE, "AFTER(X)", succeeds=False)
+        job.call("WRKSAVF", "SAVF(../APPTEST)", succeeds=False)
+        job.call("DSPSAVF", SAVE, succeeds=False)
         check("inspection verifies all constructors without running application code",
               records(job, "DSPSAVF", SAVE, pin) == [saved] and "ANSWER=" not in json.dumps(saved))
         job.call("RSTLIB", LIB, SAVE, pin, CONFIRM, succeeds=False)

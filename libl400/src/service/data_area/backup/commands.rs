@@ -19,6 +19,16 @@ use std::{
     sync::RwLockWriteGuard,
 };
 
+mod inventory;
+
+fn valid_name(save: &str) -> bool {
+    save.len() <= 10
+        && save.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+        && save
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
 const USAGE: &str =
     "Use F4. Supply a save name and select a permanent object, application or data library.";
 const DENIED: &str =
@@ -28,7 +38,7 @@ const CHECK: &str = "Check the save name, SHA256, library identity, authorities 
 pub(in crate::service) fn handles(command: &str) -> bool {
     matches!(
         command,
-        "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB"
+        "WRKSAVF" | "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB"
     )
 }
 
@@ -55,12 +65,7 @@ fn parse(command: &str, args: &[String]) -> io::Result<Selection> {
         }
     }
     let save = fields.remove("SAVF").ok_or_else(|| bad(USAGE))?;
-    if save.len() > 10
-        || !save.as_bytes()[0].is_ascii_uppercase()
-        || !save
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-    {
+    if !valid_name(&save) {
         return Err(bad(
             "SAVF requires one local name, 1 to 10 letters or digits starting with a letter.",
         ));
@@ -371,6 +376,9 @@ pub(in crate::service) fn execute(
     exclusive: &RwLockWriteGuard<'_, ()>,
 ) -> io::Result<Response> {
     authorize(session, command)?;
+    if command == "WRKSAVF" {
+        return inventory::execute(session, request);
+    }
     let selected = parse(command, &request.arguments)?;
     if session.peer.uid != unsafe { libc::geteuid() }
         && (selected.mapping.is_some() || selected.revalidate || selected.target.is_some())

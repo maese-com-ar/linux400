@@ -135,6 +135,69 @@ fn capture_interrupted_job(session: &SessionContext, number: u64) -> serde_json:
                        "help":detail.contextual_help(), "captures":captures})
 }
 
+fn backup_menu(session: &SessionContext) {
+    use os400_tui::screens::{main_menu::MainMenu, save_files::SaveFiles};
+    let command = |line: &str| {
+        let args = l400::cl::tokenize(line).unwrap();
+        session.execute_runtime(&args[0], &args[1..]).unwrap()
+    };
+    command("CRTLIB LIB(UISAVE)");
+    command("CRTDTAARA DTAARA(UISAVE/PROBE) TYPE(*CHAR) LEN(5) VALUE(IDEAL)");
+    let saved = command("SAVOBJ OBJ(UISAVE/PROBE) OBJTYPE(*DTAARA) SAVF(A000UITEST)");
+    let digest = saved.tables[0].rows[0][4].clone().unwrap();
+    for (w, h) in [(80, 24), (132, 27)] {
+        let mut menu = MainMenu::command_menu("BACKUP", session.clone());
+        key(&mut menu, KeyCode::Char('1'));
+        assert_eq!(
+            menu.handle_key(KeyCode::Enter.into()).next,
+            Some(ScreenId::SaveFiles)
+        );
+        let mut screen = SaveFiles::new(session.clone());
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|frame| screen.render(frame)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        for label in ["WRKSAVF", "A000UITEST", "UNCHECKED", "Modified UTC"] {
+            assert!(text.contains(label), "{label} {text}");
+        }
+        assert!(!text.contains(&digest));
+        for (opt, name) in [('5', "DSPSAVF"), ('6', "RSTOBJ"), ('7', "RSTLIB")] {
+            key(&mut screen, KeyCode::Char(opt));
+            let result = screen.handle_key(KeyCode::Enter.into());
+            assert_eq!(result.next, Some(ScreenId::CommandPrompt));
+            assert_eq!(
+                result.data.as_deref(),
+                Some(format!("{name} SAVF(A000UITEST)").as_str())
+            );
+            let mut prompt =
+                CommandLine::with_command(session.clone(), result.data.as_deref(), true);
+            key(&mut prompt, KeyCode::F(11));
+            terminal.draw(|frame| prompt.render(frame)).unwrap();
+            let prompt_text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect();
+            assert!(
+                prompt_text.contains("A000UITEST") && prompt_text.contains("SHA256"),
+                "{prompt_text}"
+            );
+            assert!(!prompt_text.contains(&digest));
+            key(&mut prompt, KeyCode::F(12));
+        }
+    }
+    command(&format!("DSPSAVF SAVF(A000UITEST) SHA256({digest})"));
+    assert_eq!(command("RTVDTAARA DTAARA(UISAVE/PROBE)").message, "IDEAL");
+    println!("PASS TUI save inventory");
+}
+
 fn menus(session: &SessionContext, profile: &str) {
     use os400_tui::screens::main_menu::MainMenu;
     let command = |line: &str| {
@@ -196,6 +259,7 @@ fn menus(session: &SessionContext, profile: &str) {
     }
     command(&change("MAIN"));
     command("DLTOBJ OBJ(QGPL/TUIMENU) OBJTYPE(*MENU) CONFIRM(*YES)");
+    backup_menu(session);
     session.sign_off();
     println!("PASS TUI menus");
 }

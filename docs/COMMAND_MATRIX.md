@@ -23,9 +23,9 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 120
+## Schema 121
 
-194 commands. L1 (3), L2 (163), L3 (28).
+195 commands. L1 (3), L2 (164), L3 (28).
 
 | Command | Level | Override | Required | Optional |
 | --- | --- | --- | --- | --- |
@@ -215,6 +215,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `WRKOBJ` | L3 | - | - | OBJ FILTER OBJTYPE LIB |
 | `WRKOUTQ` | L2 | - | OUTQ | - |
 | `WRKPOOL` | L2 | - | - | ACTION POOL GEN PARENT PARGEN CPUUS MEMMB HIGHMB PIDS CPUWGT IOWGT JOBQ JOB REVIEW CONFIRM |
+| `WRKSAVF` | L2 | - | - | SAVF AFTER |
 | `WRKSBS` | L2 | - | - | - |
 | `WRKSPLF` | L2 | - | - | OUTQ SPLF JOB |
 | `WRKSYSSTS` | L3 | Job | - | - |

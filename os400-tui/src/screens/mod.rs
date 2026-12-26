@@ -21,6 +21,7 @@ mod pool_console;
 pub mod power_down;
 pub mod ptf_maintenance;
 mod retention_plan;
+pub mod save_files;
 pub mod sign_on;
 mod source_references;
 pub mod spool;
@@ -70,6 +71,7 @@ pub enum ScreenId {
     WorkManagement,
     WrkJob,
     WrkJobQueue,
+    SaveFiles,
     WrkLib,
     ObjectBrowser,
     DataQueueViewer,

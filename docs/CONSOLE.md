@@ -84,6 +84,13 @@ Use an explicit type for `CHKOBJINT`, `CHGOBJD`, `RNMOBJ`, `CPYOBJ` and
 authorities. A source file or another filesystem object still needs a
 distinct pathname.
 
+### Selective recovery
+
+For selective recovery enter `GO BACKUP`. Open `WRKSAVF`, select an
+unchecked row with 5, then supply the original SHA-256 receipt. Options
+6 and 7 open the restore prompts. See [backup and recovery](BACKUP_RESTORE.md)
+before confirming any restore.
+
 ## Jobs and scheduling
 
 ### Submit and inspect

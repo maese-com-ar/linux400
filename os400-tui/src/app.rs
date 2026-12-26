@@ -523,6 +523,9 @@ impl App {
                 data.as_deref().unwrap_or_default(),
                 self.session.clone(),
             )),
+            ScreenId::SaveFiles => Box::new(crate::screens::save_files::SaveFiles::new(
+                self.session.clone(),
+            )),
             ScreenId::WrkJobQueue => Box::new(crate::screens::wrk_jobq::WrkJobQueue::new(
                 data.as_deref(),
                 self.session.clone(),

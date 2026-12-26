@@ -20,6 +20,20 @@ and QUSRSYS cannot be selected. Use a new save name of 1–10 letters or
 digits starting with a letter. The service stores an unencrypted local copy
 in its private `.save-files` directory.
 
+Enter `GO BACKUP` or choose option 9 from `GO GENERAL`. Use option 1
+to list local names, 2 or 3 to save, 4 to verify and 5 or 6 to restore.
+Every change opens a prompt. Check additional fields with F10.
+
+`WRKSAVF` lists up to 128 names at a time. `WRKSAVF SAVF(WEEK1)` selects
+one file. For the next set use the last name, for example
+`WRKSAVF AFTER(WEEK1)`. The interactive list supports F7 and F8 between
+sets, F5 to refresh, 5 to verify, 6 to restore an object and 7 to restore a
+library. The list passes only the local name to the next prompt. It shows
+modification times in UTC. `UNCHECKED` means the name and file metadata
+passed initial checks. `REJECTED` entries cannot be selected. A supervisor
+with `*SAVSYS` may verify a known receipt in its original boot with
+`DSPSAVF`. Listing requires the interactive service owner.
+
 1. Save the object or library. Record the returned 64 hexadecimal digits
    separately for each save. Substitute that value for `DIGEST` below.
 2. Use `DSPSAVF` to validate the contents and identities in temporary storage.

@@ -80,6 +80,7 @@ impl MainMenu {
             "USER" => "User Tasks",
             "ORDAPP" => "Work with Orders",
             "OFFICE" => "Office Tasks",
+            "BACKUP" => "Save and Restore",
             "GENERAL" => "General System Tasks",
             "FILES" => "Files, Libraries, and Folders",
             "PROGRAM" => "Programming",
@@ -148,7 +149,16 @@ impl MainMenu {
                 ("6", "Work with synthetic writers", "WRKWTR"),
                 ("7", "Work with job queue dispatch", "WRKJOBQ"),
                 ("8", "Work with logical pools", "WRKPOOL"),
+                ("9", "Save and restore", "GO BACKUP"),
                 ("90", "Power down system", "PWRDWNSYS"),
+            ],
+            "BACKUP" => vec![
+                ("1", "Work with save files", "WRKSAVF"),
+                ("2", "Save an object", "SAVOBJ"),
+                ("3", "Save an application or data library", "SAVLIB"),
+                ("4", "Verify a save file", "DSPSAVF"),
+                ("5", "Restore a missing object", "RSTOBJ"),
+                ("6", "Restore a library", "RSTLIB"),
             ],
             "FILES" | "CMDOBJ" => vec![
                 ("1", "Work with libraries", "WRKLIB"),
@@ -249,6 +259,10 @@ impl MainMenu {
         match uppercase.as_str() {
             "SIGNOFF" => ScreenResult::goto(ScreenId::SignOn),
             "WRKLIB" => ScreenResult::goto(ScreenId::WrkLib),
+            "WRKSAVF" if self.session.uses_runtime() => ScreenResult::goto(ScreenId::SaveFiles),
+            "SAVOBJ" | "SAVLIB" | "DSPSAVF" | "RSTOBJ" | "RSTLIB" => {
+                ScreenResult::with_data(ScreenId::CommandPrompt, command)
+            }
             "WRKOBJ" => ScreenResult::goto(ScreenId::ObjectBrowser),
             "WRKACTJOB" => ScreenResult::goto(ScreenId::WorkManagement),
             "WRKJOBQ" => ScreenResult::goto(ScreenId::WrkJobQueue),
@@ -492,6 +506,27 @@ mod tests {
             menu.route_command("L400OPS OP(ENDSSH) CONFIRM(*YES)").next,
             Some(ScreenId::CommandLine)
         );
+    }
+    #[test]
+    fn recovery_menu_prompts_before_every_operation() {
+        let root = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(700102, root.path().join("unused.sock"));
+        let mut menu = MainMenu::command_menu("BACKUP", session);
+        assert_eq!(menu.title(), "Save and Restore");
+        menu.command_input.value = "1".into();
+        assert_eq!(
+            menu.handle_key(key(KeyCode::Enter)).next,
+            Some(ScreenId::SaveFiles)
+        );
+        for (i, command) in ["SAVOBJ", "SAVLIB", "DSPSAVF", "RSTOBJ", "RSTLIB"]
+            .iter()
+            .enumerate()
+        {
+            menu.command_input.value = (i + 2).to_string();
+            let result = menu.handle_key(key(KeyCode::Enter));
+            assert_eq!(result.next, Some(ScreenId::CommandPrompt));
+            assert_eq!(result.data.as_deref(), Some(*command));
+        }
     }
     #[test]
     fn system_menu_opens_queue_dispatch_without_executing_it() {

@@ -8,6 +8,18 @@ from command_schema import SCHEMA_ATTR, command_schema, parse_command_schema, st
 
 
 class CommandSchemaTests(unittest.TestCase):
+    def test_media_aliases_match_the_native_dispatcher(self):
+        base = Path(__file__).resolve().parents[2]
+        source = (base / "libl400/src/bin/l400cmd.rs").read_text()
+        names = source.split("const COMMAND_BINARIES: &[&str] = &[", 1)[1].split("];", 1)[0]
+        aliases = [line.strip().strip(',').strip('"') for line in names.splitlines() if line.strip()]
+        self.assertIn("WRKSAVF", aliases)
+        self.assertEqual(len(aliases), len(set(aliases)))
+        for stage in ["build_userspace.sh", "build_alpine_base.sh"]:
+            script = (base / "scripts/build" / stage).read_text()
+            values = script.split("\nCOMMAND_BINARIES=(\n", 1)[1].split("\n)", 1)[0]
+            self.assertCountEqual(aliases, values.split(), stage)
+
     def test_version_comes_from_the_rust_contract(self):
         source = Path(__file__).resolve().parents[2] / "libl400/src/cmd.rs"
         declaration = b"pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = " + command_schema() + b";"
