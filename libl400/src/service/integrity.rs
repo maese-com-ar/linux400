@@ -95,18 +95,25 @@ pub(crate) fn execute(mut job: Option<&mut dyn JobSession>, raw: &str) -> Result
             Some(job) => job.contains_file(&library, name)?,
             None => false,
         };
-        ensure(!(exists && pg), "Object exists in both storage catalogs")?;
+        if exists && pg {
+            ensure(
+                fs_type.as_deref() == Some("*PGM"),
+                "Conflicting storage catalogs",
+            )?;
+            ensure(
+                kind != "*ALL",
+                "More than one object has this name. Specify OBJTYPE",
+            )?;
+        }
+        let database_match = pg && matches!(kind.as_str(), "*ALL" | "*FILE");
         if selector.eq_ignore_ascii_case("*LIBL")
             && kind != "*ALL"
-            && ((pg && kind != "*FILE") || fs_type.as_ref().is_some_and(|seen| seen != &kind))
+            && !database_match
+            && fs_type.as_ref() != Some(&kind)
         {
             continue;
         }
-        if pg {
-            ensure(
-                matches!(kind.as_str(), "*ALL" | "*FILE"),
-                "Object type differs",
-            )?;
+        if database_match {
             return job
                 .as_deref_mut()
                 .ok_or_else(|| failure("Data service unavailable"))?

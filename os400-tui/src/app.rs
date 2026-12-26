@@ -529,7 +529,14 @@ impl App {
             )),
             ScreenId::WrkLib => Box::new(WrkLib::new(self.session.clone())),
             ScreenId::ObjectBrowser => {
-                if let Some(library) = data {
+                if self.session.uses_runtime()
+                    && let Some(filter) = data
+                        .as_deref()
+                        .filter(|text| text.contains(char::is_whitespace))
+                        .and_then(ObjectBrowser::query)
+                {
+                    Box::new(ObjectBrowser::with_filter(filter, self.session.clone()))
+                } else if let Some(library) = data {
                     Box::new(ObjectBrowser::for_library(library, self.session.clone()))
                 } else {
                     Box::new(ObjectBrowser::with_session(self.session.clone()))

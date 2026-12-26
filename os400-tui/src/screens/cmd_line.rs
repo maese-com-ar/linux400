@@ -628,7 +628,11 @@ impl CommandLine {
             }
             "WRKJOBQ" => Some(ScreenResult::with_data(ScreenId::WrkJobQueue, command)),
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
-            "WRKOBJ" => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
+            "WRKOBJ" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
+            "WRKOBJ" if self.session.uses_runtime() => {
+                super::object_browser::ObjectBrowser::query(command)?;
+                Some(ScreenResult::with_data(ScreenId::ObjectBrowser, command))
+            }
             "WRKUSRPRF" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::UserProfiles)),
             "DSPMSG" => Some(ScreenResult::with_data(ScreenId::MessageQueue, command)),
             "DSPDTAQ" => Some(ScreenResult::with_data(ScreenId::DataQueueViewer, command)),
@@ -644,8 +648,20 @@ impl CommandLine {
             "WRKSPLF" | "WRKOUTQ" => Some(ScreenResult::with_data(ScreenId::SpoolOutq, command)),
             "WRKSYSVAL" => Some(ScreenResult::goto(ScreenId::WrkSysVal)),
             "WRKSYSSTS" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),
-            "DSPOBJD" => Some(ScreenResult::with_data(ScreenId::ObjectDetail, command)),
-            "DSPOBJAUT" => Some(ScreenResult::with_data(ScreenId::ObjectAuthority, command)),
+            "DSPOBJD" | "DSPOBJAUT" => {
+                if tokens.len() > 1
+                    && super::object_selector::Selection::from_command(command).is_none()
+                {
+                    self.show_usage_error("Use OBJ(library/name) and optional OBJTYPE(type).");
+                    return Some(ScreenResult::none());
+                }
+                let screen = if action == "DSPOBJD" {
+                    ScreenId::ObjectDetail
+                } else {
+                    ScreenId::ObjectAuthority
+                };
+                Some(ScreenResult::with_data(screen, command))
+            }
             "WRKMBRPDM" => {
                 let file = extract_command_arg(&tokens[1..], "FILE").or_else(|| {
                     tokens

@@ -23,7 +23,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 117
+## Schema 118
 
 192 commands. L1 (5), L2 (159), L3 (28).
 
@@ -41,7 +41,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `CHGJOBQ` | L2 | - | MAXACT | JOBQ OBJID |
 | `CHGLIBL` | L3 | - | - | LIB POSITION |
 | `CHGMBRD` | L2 | - | FILE MBR | TEXT SRCTYPE REVISION |
-| `CHGOBJD` | L3 | - | OBJ | OBJTYPE LIB TEXT OBJATTR |
+| `CHGOBJD` | L3 | - | OBJ | OBJTYPE LIB TEXT OBJATTR OBJID |
 | `CHGOBJOWN` | L2 | - | OBJ OBJTYPE NEWOWN | CUROWNAUT OBJID |
 | `CHGPFM` | L2 | - | FILE MBR | TEXT SRCTYPE REVISION |
 | `CHGSBSD` | L2 | - | SBS MAXACT | - |
@@ -49,10 +49,10 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `CHGSYSVAL` | L2 | - | SYSVAL VALUE REVISION | - |
 | `CHGUSRPRF` | L2 | - | USRPRF UID CONFIRM | STATUS ACTION SPCAUT REVISION |
 | `CHKOBJAUT` | L2 | - | OBJ | LIB OBJTYPE USER AUT |
-| `CHKOBJINT` | L3 | - | OBJ | LIB OBJTYPE REPAIR |
+| `CHKOBJINT` | L3 | - | OBJ | LIB OBJTYPE REPAIR OBJID |
 | `CLRPFM` | L2 | - | FILE | LIB MBR CONFIRM |
 | `CPYMBR` | L2 | - | FILE MBR TOMBR | TOFILE REVISION |
-| `CPYOBJ` | L3 | - | OBJ TOOBJ | LIB TOLIB OBJTYPE DATA |
+| `CPYOBJ` | L3 | - | OBJ TOOBJ | LIB TOLIB OBJTYPE DATA OBJID |
 | `CPYSPLF` | L2 | - | SPLF TOFILE | - |
 | `CPYSRCF` | L2 | - | FROMFILE TOFILE FROMMBR | TOMBR MBROPT TEXT SRCTYPE REVISION TOREVISION |
 | `CRTAUTL` | L2 | - | AUTL | DOMAIN |
@@ -82,7 +82,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `DLTLIB` | L2 | - | LIB | - |
 | `DLTMBR` | L2 | - | FILE MBR | CONFIRM REVISION |
 | `DLTMSGQ` | L2 | - | MSGQ OBJID CONFIRM | - |
-| `DLTOBJ` | L3 | - | OBJ | OBJTYPE LIB CONFIRM |
+| `DLTOBJ` | L3 | - | OBJ | OBJTYPE LIB CONFIRM OBJID |
 | `DLTOUTQ` | L2 | - | OUTQ OBJID CONFIRM | - |
 | `DLTOVR` | L2 | - | FILE LVL | - |
 | `DLTSPLF` | L2 | - | SPLF | FILE CONFIRM |

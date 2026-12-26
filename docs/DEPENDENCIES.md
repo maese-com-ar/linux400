@@ -35,10 +35,10 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
-On 2026-12-26 at 00:41 UTC the complete audit covered 61 inputs, 31 direct
+On 2026-12-26 at 00:53 UTC the complete audit covered 61 inputs, 31 direct
 dependencies, 13 Cargo lockfiles and 231 registry versions. No compatible
 lock changes or unresolved lookups remained. The audit SHA-256 was
-`c9014a3befc3f5055879784a1a3b467baae5711a41c47229b50aa83348d45659`.
+`bbb72879387be9afae71ad063735995d0c2af58f72e007bd3cb817ccd1de6b42`.
 
 | Component | Version checked | Source of truth |
 | --- | --- | --- |

@@ -48,6 +48,18 @@ revoked or the connection fails, recheck the target before proceeding.
 Never resubmit a write merely because the reply was lost. An explicit
 local development session uses different storage and job identifiers.
 
+### Objects with the same name
+
+In a database-backed session a program and a physical or logical database
+file can share a library and name. `WRKOBJ OBJ(APP/SALES)` lists each
+authorized object separately. Select option 5 for details. Use
+`DSPOBJD OBJ(APP/SALES) OBJTYPE(*PGM)` for the program or `OBJTYPE(*FILE)`
+for the file. `CALL` selects the program and record commands select the file.
+Use an explicit type for `CHKOBJINT`, `CHGOBJD`, `RNMOBJ`, `CPYOBJ` and
+`DLTOBJ` when names coincide. Each object retains its own identity and
+authorities. A source file or another filesystem object still needs a
+distinct pathname.
+
 ## Jobs and scheduling
 
 ### Submit and inspect

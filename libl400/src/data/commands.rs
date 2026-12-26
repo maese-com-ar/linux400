@@ -86,9 +86,11 @@ fn authorize_creation(library: &str, file: &str) -> Result<()> {
     {
         return Err(invalid("Authority insufficient for target library"));
     }
-    if path.join(file).exists() {
+    if !crate::object::database_file_target_available(&path.join(file))
+        .map_err(|e| invalid(e.to_string()))?
+    {
         return Err(invalid(
-            "Name occupied by a legacy object; migration required",
+            "Name occupied by an incompatible filesystem object",
         ));
     }
     Ok(())
@@ -143,7 +145,10 @@ fn schema(spec: Option<&String>) -> Result<Vec<Field>> {
 
 pub(crate) fn manages_authority(job: &(impl CatalogLookup + ?Sized), raw: &str) -> Result<bool> {
     let fields = crate::cl::parse_fields(raw).map_err(|e| invalid(e.to_string()))?;
-    if fields.get("OBJTYPE").is_none_or(|value| value != "*FILE") {
+    if fields
+        .get("OBJTYPE")
+        .is_none_or(|value| !value.eq_ignore_ascii_case("*FILE"))
+    {
         return Ok(false);
     }
     let spec = required(&fields, "OBJ")?;
@@ -235,7 +240,7 @@ fn execute_record<B: Operations + ?Sized>(
         command,
         "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT"
     ) {
-        if required(&fields, "OBJTYPE")? != "*FILE" {
+        if !required(&fields, "OBJTYPE")?.eq_ignore_ascii_case("*FILE") {
             return Err(Error::parameter(
                 "Database authorities require OBJTYPE(*FILE)",
             ));

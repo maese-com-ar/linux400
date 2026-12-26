@@ -278,6 +278,7 @@ impl Toolchain {
             && job
                 .contains_file(library, target.file_name().unwrap().to_str().unwrap())
                 .map_err(invalid)?
+            && object_type != "*PGM"
         {
             return Err(invalid("Name occupied by a database file"));
         }

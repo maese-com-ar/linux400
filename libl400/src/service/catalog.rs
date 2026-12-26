@@ -94,14 +94,21 @@ pub(crate) fn execute(
     command: &str,
     raw: &str,
 ) -> Result<CommandOutput> {
-    let fields = crate::cl::parse_fields(raw).map_err(failure)?;
+    let mut fields = crate::cl::parse_fields(raw).map_err(failure)?;
+    if command == "WRKOBJ" {
+        let filter = object::ObjectFilter::parse(&fields).map_err(invalid)?;
+        fields.remove("FILTER");
+        fields.insert("OBJ".into(), filter.name);
+        fields.insert("LIB".into(), filter.library);
+        fields.insert("OBJTYPE".into(), filter.kind);
+    }
     let allowed: &[&str] = match command {
         "WRKOBJ" | "DSPOBJD" => &["OBJ", "LIB", "OBJTYPE"],
         "WRKLIB" => &["LIB"],
         "CRTLIB" => &["LIB", "TEXT"],
-        "CHGOBJD" => &["OBJ", "OBJTYPE", "TEXT", "OBJID"],
+        "CHGOBJD" => &["OBJ", "LIB", "OBJTYPE", "TEXT", "OBJID"],
         "RNMOBJ" => &["OBJ", "OBJTYPE", "NEWNAME", "OBJID"],
-        "DLTOBJ" => &["OBJ", "OBJTYPE", "CONFIRM", "OBJID"],
+        "DLTOBJ" => &["OBJ", "LIB", "OBJTYPE", "CONFIRM", "OBJID"],
         "CPYOBJ" => &["OBJ", "LIB", "OBJTYPE", "OBJID", "TOOBJ", "TOLIB", "DATA"],
         _ => return Err(invalid("Unsupported catalog command")),
     };
@@ -149,6 +156,9 @@ pub(crate) fn execute(
         .map(String::as_str)
         .unwrap_or("*ALL")
         .to_uppercase();
+    if spec.contains('/') && fields.contains_key("LIB") {
+        return Err(invalid("Specify a qualified OBJ or LIB"));
+    }
     let (selector, filter) = spec.split_once('/').unwrap_or((
         fields.get("LIB").map(String::as_str).unwrap_or("*LIBL"),
         &spec,
@@ -184,21 +194,31 @@ pub(crate) fn execute(
         // Provider errors must never silently redirect a mutation.
         let exists = if mutation {
             let fs_type = object::existing_type(&path.join(&filter)).map_err(failure)?;
+            let database = job
+                .as_ref()
+                .map(|db| db.contains_file(&library, &filter))
+                .transpose()?
+                .unwrap_or(false);
+            if database && let Some(kind) = &fs_type {
+                if kind != "*PGM" {
+                    return Err(invalid("Conflicting storage catalogs"));
+                }
+                if objtype == "*ALL" {
+                    return Err(invalid(
+                        "More than one object has this name. Specify OBJTYPE",
+                    ));
+                }
+            }
             fs_type.is_some_and(|t| objtype == "*ALL" || t == objtype)
-                || (matches!(objtype, "*ALL" | "*FILE")
-                    && job
-                        .as_ref()
-                        .map(|db| db.contains_file(&library, &filter))
-                        .transpose()?
-                        .unwrap_or(false))
+                || (database && matches!(objtype, "*ALL" | "*FILE"))
         } else {
             false
         };
-        if let Some(job) = job.as_deref_mut() {
+        if matches!(objtype, "*ALL" | "*FILE")
+            && let Some(job) = job.as_deref_mut()
+        {
             for row in job.catalog_rows(&library, &filter)? {
-                if matches(row[1].as_deref().unwrap_or_default(), &filter)
-                    && (objtype == "*ALL" || objtype == "*FILE")
-                {
+                if matches(row[1].as_deref().unwrap_or_default(), &filter) {
                     rows.push(row);
                 }
             }
@@ -284,12 +304,22 @@ pub(crate) fn execute(
             let path = object::resolve_library_path(&root, target_library)
                 .map_err(failure)?
                 .join(target_name);
-            if path.exists()
-                || job.as_ref().is_some_and(|job| {
-                    job.contains_file(target_library, target_name)
-                        .unwrap_or(true)
-                })
-            {
+            let database_source = job
+                .as_ref()
+                .is_some_and(|job| row[10].as_deref() == Some(job.catalog_backend()));
+            let database_target = job
+                .as_ref()
+                .map(|db| db.contains_file(target_library, target_name))
+                .transpose()?
+                .unwrap_or(false);
+            let available = if database_source {
+                !database_target
+                    && object::database_file_target_available(&path).map_err(failure)?
+            } else {
+                (!database_target || row[2].as_deref() == Some("*PGM"))
+                    && object::existing_type(&path).map_err(failure)?.is_none()
+            };
+            if !available {
                 return Err(invalid(
                     "Copy destination already exists or cannot be checked",
                 ));
@@ -304,10 +334,7 @@ pub(crate) fn execute(
                 "*NO" => false,
                 _ => return Err(invalid("DATA requires *YES or *NO")),
             };
-            if job
-                .as_ref()
-                .is_some_and(|job| row[10].as_deref() == Some(job.catalog_backend()))
-            {
+            if database_source {
                 job.ok_or_else(|| invalid("Data service unavailable"))?
                     .copy_file(
                         library,
@@ -379,6 +406,7 @@ pub(crate) fn execute(
                     object::validate_object_name(&name).map_err(failure)?;
                     if let Some(job) = job.as_ref()
                         && job.contains_file(library, &name)?
+                        && row[2].as_deref() != Some("*PGM")
                     {
                         return Err(invalid("Target occupied by a database file"));
                     }

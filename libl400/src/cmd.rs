@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 117;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 118;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -390,6 +390,14 @@ const ENDJOB_PARAMS: &[CommandParameter] = &[
         default: "*CNTRLD",
     },
 ];
+const OBJECT_TYPES: &str = "*ALL,*PGM,*FILE,*USRPRF,*LIB,*DTAQ,*CMD,*SRVPGM,*OUTQ,*JOBQ,*SPLF,*AUTL,*SAVF,*MSGQ,*SBSD,*DTAARA,*JOBD,*CLS,*RTGE,*MSGF,*MODULE";
+const SELECTED_OBJECT_ID: CommandParameter = CommandParameter {
+    name: "OBJID",
+    type_: "CHAR",
+    required: false,
+    values: "identity from the selected catalog row",
+    default: "",
+};
 const OBJ_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "OBJ",
@@ -402,14 +410,14 @@ const OBJ_PARAMS: &[CommandParameter] = &[
         name: "FILTER",
         type_: "NAME",
         required: false,
-        values: "object filter",
-        default: "*ALL",
+        values: "alternative to OBJ",
+        default: "",
     },
     CommandParameter {
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*ALL,*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -417,7 +425,7 @@ const OBJ_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*ALL",
+        default: "",
     },
 ];
 const OBJ_REQUIRED_PARAMS: &[CommandParameter] = &[
@@ -432,7 +440,7 @@ const OBJ_REQUIRED_PARAMS: &[CommandParameter] = &[
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -440,7 +448,7 @@ const OBJ_REQUIRED_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
 ];
 const OBJ_DELETE_PARAMS: &[CommandParameter] = &[
@@ -455,7 +463,7 @@ const OBJ_DELETE_PARAMS: &[CommandParameter] = &[
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -463,7 +471,7 @@ const OBJ_DELETE_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "CONFIRM",
@@ -472,6 +480,7 @@ const OBJ_DELETE_PARAMS: &[CommandParameter] = &[
         values: "*YES,*NO",
         default: "*NO",
     },
+    SELECTED_OBJECT_ID,
 ];
 const COPY_OBJ_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -493,20 +502,20 @@ const COPY_OBJ_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "source library",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "TOLIB",
         type_: "NAME",
         required: false,
         values: "target library",
-        default: "*CURLIB",
+        default: "",
     },
     CommandParameter {
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -516,6 +525,7 @@ const COPY_OBJ_PARAMS: &[CommandParameter] = &[
         values: "*YES,*NO",
         default: "*YES",
     },
+    SELECTED_OBJECT_ID,
 ];
 const CHANGE_OBJ_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -529,7 +539,7 @@ const CHANGE_OBJ_PARAMS: &[CommandParameter] = &[
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -537,7 +547,7 @@ const CHANGE_OBJ_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "TEXT",
@@ -553,6 +563,7 @@ const CHANGE_OBJ_PARAMS: &[CommandParameter] = &[
         values: "object attribute",
         default: "",
     },
+    SELECTED_OBJECT_ID,
 ];
 const OBJ_AUTH_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -567,13 +578,13 @@ const OBJ_AUTH_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
 ];
@@ -590,22 +601,23 @@ const OBJ_INTEGRITY_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
         name: "REPAIR",
         type_: "CHAR",
         required: false,
-        values: "*YES,*NO",
+        values: "*NO",
         default: "*NO",
     },
+    SELECTED_OBJECT_ID,
 ];
 const AUTH_LIST_DOMAIN: CommandParameter = CommandParameter {
     name: "DOMAIN",
@@ -850,7 +862,7 @@ const RENAME_OBJ_PARAMS: &[CommandParameter] = &[
         name: "OBJID",
         type_: "CHAR",
         required: false,
-        values: "optional reviewed OUTQ identity",
+        values: "identity from the selected catalog row",
         default: "",
     },
 ];
