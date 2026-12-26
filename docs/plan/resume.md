@@ -135,7 +135,11 @@ and live revocation of both log commands. The terminal passed 480 checks
 in the default build and 484 in the optional terminal build. The live
 session probe navigated both screen sizes through the current job,
 details, a bounded log review and refresh. The application upgrade from
-RC18 passed 40 checks against the new command fingerprint.
+RC18 passed 40 checks against the new command fingerprint. The complete
+PostgreSQL 19 matrix passed 543 checks with no blocked cases. The library
+suite passed 2,045 checks and left 61 environment-dependent cases separate.
+The media preflight found both `lsblk` and `findmnt` at 2.42.4 and no
+remaining builder tool differences. Check the actual ISO inventories again.
 
 ### Local terminal interoperability
 

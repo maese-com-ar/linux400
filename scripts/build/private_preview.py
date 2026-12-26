@@ -43,31 +43,59 @@ def directory(path):
     return path
 
 
-def medium(workspace, profile, base, candidate):
+def medium(workspace, profile, base, candidate, *, rc=False, previous=None):
     stage = directory(workspace / profile)
     version = candidate['version']
     commit = candidate['source_commit']
     sha = candidate['media_sha256'][profile]
     iso = stage / f'linux400-{version}-{profile}-x86_64.iso'
-    info, _ = record_snapshot(stage / 'components.json')
-    summary = media_inventory.review(info, profile, version, commit, sha)
+    if rc:
+        location = directory(directory(stage / 'rc-evidence') / version)
+        record, original, _, summary = candidate_review.receipt(location, profile)
+        require(original == iso and record['version'] == version and record['source_commit'] == commit
+                and record['iso_sha256'] == sha and summary is not None and record['inventory'] is not None,
+                f'{profile} RC does not match the supplied preview pins')
+        info = record['inventory']
+        install = directory(location / 'install-qemu')
+        live = record['live']
+    else:
+        info, _ = record_snapshot(stage / 'components.json')
+        summary = media_inventory.review(info, profile, version, commit, sha)
+        install = directory(stage / 'install')
     require(info['runtime_version'] == base and not summary['tools_to_review'],
             f'Check {profile} runtime and tool versions')
     require(not any(token in json.dumps(info) for token in ('/home/', '/tmp/', '/root/', 'PRIVATE KEY')),
             'Unexpected private data in the inventory')
-    install = directory(stage / 'install')
-    verify_receipt(install, iso, sha, commit, require_kernel=profile == 'full',
-                   require_terminals=True, require_recovery=True, require_maintenance=True,
-                   require_console=True)
+    if not rc:
+        verify_receipt(install, iso, sha, commit, require_kernel=profile == 'full',
+                       require_terminals=True, require_recovery=True, require_maintenance=True,
+                       require_console=True)
     installed, report_digest = record_snapshot(install / 'summary.json')
     candidate_review.verify_platform(info['host_tools'], installed)
-    live = candidate_live.review(stage, profile, iso, info, installed)
+    if not rc:
+        live = candidate_live.review(stage, profile, iso, info, installed)
     require(live and (profile == 'full' or 'postgres' in live), 'Missing live boot')
     summary.update(live={k: v['summary_sha256'] for k, v in live.items()},
                    boot_stages=installed['completed_stages'], install_report_sha256=report_digest,
                    kernel_required=profile == 'full', console=True, terminal_dimensions=['80x24', '132x27'],
-                   offline_recovery=True, patch_cycle=True)
+                   offline_recovery=True, patch_cycle=True, rc_gates=rc)
+    if previous:
+        inputs = [directory(stage / 'upgrade'), *previous]
+        result = candidate_review.transition(inputs, profile, info)
+        require(result['before'] == result['rollback'] and result['after']['upgrade'] == 'CONFIRMED'
+                and re.fullmatch('[0-9a-f]{64}', result['application']),
+                f'Incomplete {profile} upgrade or rollback observations')
+        summary['upgrade'] = result
     return iso, info, summary
+
+
+def previous_media(full, degraded):
+    if full is None and degraded is None:
+        return dict(full=None, degraded=None)
+    require(full and degraded and len(full) == len(degraded) == 3
+            and full[2] == degraded[2] and full[1] != degraded[1],
+            'Supply both prior images with independent digests and a common revision')
+    return dict(full=full, degraded=degraded)
 
 
 def terminal(workspace, candidate, image, archive):
@@ -163,11 +191,13 @@ def prepare(args):
     validate_candidate(candidate)
     verification = dict(scope='Private preview. Independent review and release approval pending.',
                         tests={}, platform='linux/amd64', maintenance_level=base)
+    previous = previous_media(args.upgrade_full, args.upgrade_degraded)
     inputs, artifacts = {}, []
     for profile, description in (
             ('full', 'UEFI boot and installation with ZFS and kernel enforcement.'),
             ('degraded', 'UEFI boot and installation with runtime controls and a live PostgreSQL demo.')):
-        iso, inputs[profile], verification['tests'][profile] = medium(workspace, profile, base, candidate)
+        iso, inputs[profile], verification['tests'][profile] = medium(
+            workspace, profile, base, candidate, rc=args.rc, previous=previous[profile])
         artifacts.append((iso, candidate['media_sha256'][profile], profile.title(), description))
     require(all(inputs['full'][k] == inputs['degraded'][k] for k in ('cargo', 'rustc', 'rpg_manifest_sha256')),
             'Mixed toolchains')
@@ -190,6 +220,11 @@ def prepare(args):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--rc', action='store_true',
+                        help='Replay the complete build_release_rc.sh evidence for both profiles')
+    for profile in ('full', 'degraded'):
+        parser.add_argument('--upgrade-' + profile, nargs=3, metavar=('OLD_ISO', 'SHA256', 'COMMIT'),
+                            help='Check the upgrade and rollback from this prior installation image')
     for option in ('workspace', 'output', 'dependencies'):
         parser.add_argument('--' + option, type=Path, required=True)
     for option in ('source-commit', 'full-sha256', 'degraded-sha256', 'image-id', 'archive-sha256',

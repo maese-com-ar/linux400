@@ -13,7 +13,21 @@ the two original directories `full` and `degraded`. Each holds its named
 ISO, `components.json`, `live` and `install`. Degraded also requires
 `live-postgres`. Run the [installed checks](plan/gates/qualification.md)
 with both terminal sizes, order console, recovery and maintenance. Full
-requires the kernel checks. Keep the independent upgrade trial separate.
+requires the kernel checks.
+
+For a complete release candidate use the original
+`rc-evidence/$VERSION` subdirectory under each profile. Supply `--rc` to
+the preview builder. It replays both candidate records, including the
+installed kernel policy on Full and the order exercise on Degraded.
+A missing or mismatched record stops packaging.
+
+Keep each independent upgrade trial under `$WORK/<profile>/upgrade`.
+To include the upgrade and rollback results, append both
+`--upgrade-full "$OLD_FULL_ISO" "$OLD_FULL_SHA" "$OLD_COMMIT"` and
+`--upgrade-degraded "$OLD_DEGRADED_ISO" "$OLD_DEGRADED_SHA" "$OLD_COMMIT"`.
+Obtain these pins from the previous candidate before starting the
+exercise. The verifier compares the application digest and catalog
+levels before and after the change and on the restored system.
 
 Build the [terminal image](CONTAINER.md) from the same Degraded filesystem.
 Set `CONTAINER_IMAGE` to the versioned tag under `acastiglia/linux400`

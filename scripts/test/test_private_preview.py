@@ -105,6 +105,55 @@ class Delivery(unittest.TestCase):
                 self.assertEqual(verify.call_args.kwargs, dict(require_kernel=True, require_terminals=True,
                                  require_recovery=True, require_maintenance=True, require_console=True))
 
+    def test_previous_media_require_independent_pins_for_one_source(self):
+        one = ('older-full.iso', 'a' * 64, 'b' * 40)
+        two = ('older-degraded.iso', 'c' * 64, one[2])
+        self.assertEqual(preview.previous_media(None, None), dict(full=None, degraded=None))
+        self.assertEqual(preview.previous_media(one, two)['degraded'], two)
+        for a, b in [(None, two), (one, None), (one, one), (one, (*two[:2], 'd' * 40))]:
+            with self.subTest(a=a, b=b), self.assertRaises(ValueError):
+                preview.previous_media(a, b)
+
+    def test_complete_gate_and_rollback_use_original_paths_and_external_pins(self):
+        stage = self.root / 'full'
+        rc = stage / 'rc-evidence' / VERSION
+        install = rc / 'install-qemu'
+        install.mkdir(parents=True)
+        (stage / 'upgrade').mkdir()
+        (install / 'summary.json').write_text('{"completed_stages":["installed"]}')
+        iso = stage / f'linux400-{VERSION}-full-x86_64.iso'
+        candidate = dict(version=VERSION, source_commit='1' * 40, media_sha256={'full': ARCHIVE})
+        previous = ('prior.iso', '2' * 64, '3' * 40)
+        info = dict(runtime_version='0.3.0', source_commit=candidate['source_commit'],
+                    iso_sha256=ARCHIVE, host_tools={})
+        record = dict(**info, version=VERSION, inventory=info, live={'login': {'summary_sha256': '4' * 64}})
+        result = dict(before={'commands': 116}, rollback={'commands': 116},
+                      after={'upgrade': 'CONFIRMED'}, application='6' * 64)
+        with (patch.object(preview.candidate_review, 'receipt',
+                           return_value=(record, iso, {}, dict(tools_to_review=[]))) as checked,
+              patch.object(preview.candidate_review, 'verify_platform'),
+              patch.object(preview.candidate_review, 'transition', return_value=result) as transition):
+            def pack():
+                return preview.medium(self.root, 'full', '0.3.0', candidate, rc=True, previous=previous)
+            original, _, summary = pack()
+            self.assertEqual(original, iso)
+            self.assertTrue(summary['rc_gates'])
+            self.assertEqual(summary['upgrade'], result)
+            checked.assert_called_once_with(rc, 'full')
+            transition.assert_called_once_with([stage / 'upgrade', *previous], 'full', info)
+            result['rollback'] = {'commands': 99}
+            with self.assertRaisesRegex(ValueError, 'rollback'):
+                pack()
+            record['source_commit'] = '9' * 40
+            with self.assertRaisesRegex(ValueError, 'preview pins'):
+                pack()
+
+    def test_rc_mode_never_falls_back_to_incomplete_component_checks(self):
+        (self.root / 'full/install').mkdir(parents=True)
+        candidate = dict(version=VERSION, source_commit='1' * 40, media_sha256={'full': ARCHIVE})
+        with self.assertRaises(ValueError):
+            preview.medium(self.root, 'full', '0.3.0', candidate, rc=True)
+
 
 class Exercise(unittest.TestCase):
     def test_ssh_check_requires_independent_exercises_and_matching_inputs(self):
