@@ -14,7 +14,7 @@ use crate::widgets::ellipsize;
 ///
 /// Features:
 /// - Column headers with configurable widths
-/// - Row-level numeric options (like 5250 subfile)
+/// - Numeric options on individual rows
 /// - Selection highlight
 /// - Scroll with page up/down
 /// - Auto-selects first row when non-empty

@@ -3,9 +3,9 @@
 //! No catalog commands or implicit routing are enabled by this module. The
 //! authenticated service must supply the complete reviewed rules and revalidate
 //! current rule/class/subsystem authority before admission and before execution.
-//! Selection happens once; recovery must use the captured decision, never a
-//! fresh selection. Exact printable ASCII matching and 1..=9999 sequences are
-//! Linux/400 choices, not a certified implementation of IBM routing steps.
+//! Select once and reuse the captured decision during recovery.
+//! Linux/400 matches printable ASCII exactly and accepts sequence numbers
+//! from 1 through 9999.
 use super::{DefinitionRef, ExecutionPolicy, QueueBinding, catalog_id, invalid, registry};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io};

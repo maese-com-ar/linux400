@@ -34,15 +34,15 @@ fn resolve_l400_lib_path() -> String {
     String::from("../libl400/target/debug")
 }
 
-/// Compilador de Control Language (CL) nativo de Linux/400
+/// Native Control Language (CL) compiler for Linux/400
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
-    /// Archivo de fuente .clp
+    /// CL source file (.clp)
     #[arg(short, long)]
     input: String,
 
-    /// Nuevo destino final; los objetos existentes nunca se sobrescriben.
+    /// New output path. Existing objects are never overwritten.
     #[arg(short, long)]
     output: String,
 

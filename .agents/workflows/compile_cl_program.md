@@ -1,17 +1,15 @@
 ---
-description: Compilar un script de Control Language (.clp) y enlazarlo con la runtime optimizada (LAM/TBI y DAX habilitables)
+description: Compile a Linux/400 CL source file into a native program
 ---
-Este flujo asume que ya posees un archivo .clp válido. Reemplaza `<CLP_FILE>` con el archivo fuente y `<OUT>` con el nombre final deseado. Asegúrate de estar ejecutando el host con DAX activado o bajo un kernel con LAM/TBI en modo pasivo.
+# Compile a CL program
 
-Paso 1: Usar Cargo directamente para invocar `clc`, el cual enlazará estáticamente los módulos de `libl400.so` embebidos con llamadas locales de memoria.
-// turbo
-```bash
-cd /home/user/Source/os400/cl_compiler
-cargo run --bin clc -- -i <CLP_FILE> -o <OUT>
+[Build the compiler and runtime](build_toolchain.md). From the repository
+root, set `SOURCE` to a trusted CL source and `OUTPUT` to a new file in a
+private directory on a filesystem that supports user attributes.
+
+```sh
+L400_LIB_PATH="$PWD/target/release" ./target/release/clc --input "$SOURCE" --output "$OUTPUT"
 ```
 
-Paso 2: Iniciar el ejecutable permitiendo experimentalmente los punteros etiquetados a nivel proceso (ejemplo de utilidad conceptual, ya que libl400 lo controlará automáticamente en su contexto interno a través de `prctl` en C).
-// turbo
-```bash
-# ./<OUT>
-```
+Use the actual release directory for a custom build target. Compiling a
+local file does not exercise the authenticated service or an installed job.

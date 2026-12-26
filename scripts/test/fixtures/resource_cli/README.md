@@ -1,12 +1,14 @@
-# Artifact-only resource CLI fixtures
+# Linux/400 resource CLI fixtures
 
-Configs target the existing reviewed project sources:
+These configurations reference sources in this repository.
 
-- C: `libl400/src/compiler/service/resources/fixture.c`
-- RPG: `libl400/src/service/activation/binder/rpg/resources/program.rpgle`
-- COBOL: `libl400/src/service/activation/binder/image/resources/cobol/program.cob`
+| Configuration | Source |
+| --- | --- |
+| [C](c.json) | `libl400/src/compiler/service/resources/fixture.c` |
+| [RPG](rpg.json) | `libl400/src/service/activation/binder/rpg/resources/program.rpgle` |
+| [COBOL](cobol.json) | `libl400/src/service/activation/binder/image/resources/cobol/program.cob` |
 
-The a/b digests and object IDs are synthetic placeholders. Compile/build/inspect
-never resolve them or connect to SQL/display resources. These are reproducible
-construction examples, not installable runtime approvals or catalog activation.
-Tests use private temporary output roots and explicit existing compilers only.
+The object IDs and digests are synthetic placeholders. The
+[CLI tests](../../test_resource_languages_cli.py) use temporary outputs
+and existing compilers. Building and inspecting artifacts does not connect
+to SQL or display services, install objects or activate a catalog entry.

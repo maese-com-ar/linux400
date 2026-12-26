@@ -1,4 +1,4 @@
-//! Finite Linux integration budgets, not IBM CPUTIME/MAXTMPSTG/DFTWAIT.
+//! Finite host limits for Linux/400 job execution.
 use super::{ExecutionPolicy, invalid};
 use std::io;
 pub const DEFAULT_SECONDS: u64 = 30;

@@ -41,7 +41,7 @@ impl<'ctx> CodeGenerator<'ctx> {
         }
     }
 
-    /// Generar código para el programa
+    /// Generate code for the program.
     pub fn generate_program(&self, program: &Program) -> Result<(), String> {
         if !program.parameters.is_empty() {
             return Err(

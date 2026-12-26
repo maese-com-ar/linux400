@@ -243,7 +243,7 @@ impl App {
         Ok(())
     }
 
-    /// Render the fixed 5250 display inside the terminal viewport.
+    /// Render the fixed-size Linux/400 screen inside the terminal viewport.
     pub fn render(&mut self, frame: &mut Frame) {
         use crate::screens::classic;
         use crate::style::*;

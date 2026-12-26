@@ -1,409 +1,368 @@
-# Copia y recuperación de Linux/400
+# Linux/400 backup and recovery
 
-## Área de datos con el servicio activo
+Use a selective save for an accidentally lost object in an intact installation.
+Use an independent, encrypted disk image for media loss, system migration or
+recovery of programs and source files. Keep the expected SHA-256 digest and
+a tested recovery procedure off the source disk.
 
-Desde un trabajo interactivo del propietario del servicio, con *ALL sobre
-QSYS, el comando, la biblioteca y el área a guardar, usar F4 o la línea de
-comandos. Terminar primero la transacción del propio trabajo. Otros trabajos
-pueden seguir conectados, incluso con transacciones independientes abiertas.
-El servicio serializa el acceso al catálogo durante la operación.
-La biblioteca y el catálogo deben ser privados (modo `0700`), propiedad
-del servicio. La inicialización crea las nuevas bibliotecas privadas.
-Se conservan los permisos de bibliotecas anteriores, incluida QGPL.
-Si una de ellas no cumple el requisito, el servicio rechaza su guardado.
+## Selective saves
+
+Sign in to an interactive job as the service owner. End that job's SQL
+transaction. The owner needs `*ALL` on QSYS, the commands, the library and
+every selected object. Other jobs can stay connected. The service locks the
+catalog during the operation.
+
+The catalog and library must belong to the service and have mode `0700`.
+Check older libraries, including QGPL, before relying on them. QTEMP, QSYS
+and QUSRSYS cannot be selected. Use a new save name of 1–10 letters or
+digits starting with a letter. The service stores an unencrypted local copy
+in its private `.save-files` directory.
+
+1. Save the object or library. Record the returned 64 hexadecimal digits
+   separately for each save. Substitute that value for `DIGEST` below.
+2. Use `DSPSAVF` to validate the contents and identities in temporary storage.
+   Compare the library, object name, type, permissions and expected data.
+3. Run the restore command only after confirming the loss. The original
+   library must retain its identity and authorities. Existing saves and
+   objects are never overwritten. If a reply is lost, inspect the catalog
+   and save before considering another operation.
+
+### Live data areas
 
 ```text
 SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1)
-DSPSAVF SAVF(LUN1) SHA256(huella)
-RSTOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1) SHA256(huella) CONFIRM(*YES)
+DSPSAVF SAVF(LUN1) SHA256(DIGEST)
+RSTOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1) SHA256(DIGEST) CONFIRM(*YES)
 ```
 
-Registrar los 64 dígitos hexadecimales devueltos por SAVOBJ fuera del disco.
-Sustituir `huella` por ese valor. DSPSAVF materializa una copia temporal y
-valida los metadatos, el valor y los perfiles sin publicar el área. Comparar
-biblioteca, nombre y tipo. Restaurar sólo ante una ausencia comprobada.
-Cotejar DSPOBJD, DSPOBJAUT y RTVDTAARA desde los perfiles correspondientes.
-Ante una respuesta incierta revisar el catálogo y la copia antes de reintentar.
+The service supports `*CHAR`, `*LGL` and `*DEC` data areas with a 1 MiB
+save limit. Compare `DSPOBJD`, `DSPOBJAUT` and `RTVDTAARA` under the
+relevant profiles.
 
-La biblioteca debe conservar identidad y autoridades. El área puede ser
-`*CHAR`, `*LGL` o `*DEC`. Quedan excluidas QTEMP, QSYS y QUSRSYS. SAVF admite
-de una a diez letras o dígitos y empieza por una letra. El archivo local
-permanece en el directorio privado `.save-files`, sin cifrado adicional,
-con un máximo de 1 MiB. No se reemplazan copias ni objetos existentes.
-La pérdida del medio requiere la copia independiente de sistema descrita abajo.
-La prueba `scripts/test/installed_save_probe.py` incluye una copia truncada,
-un trabajo SQL concurrente, denegaciones y la recuperación tras el reinicio.
+### Live data queues
 
-### Colas de datos con el servicio activo
-
-Para guardar una cola FIFO o con clave, detener primero los productores
-y consumidores de esa cola. Dejar terminar las esperas o cancelarlas.
-Se aplican las mismas condiciones de sesión, biblioteca privada y autoridad
-que para el área de datos. Ninguna operación de la copia consume mensajes.
+Stop the queue's producers and consumers. Let waits finish or cancel them.
+The queue must be idle and healthy, with no attached authorization list.
 
 ```text
 SAVOBJ OBJ(PEDIDOS/ENTRADA) OBJTYPE(*DTAQ) SAVF(COLA1)
-DSPSAVF SAVF(COLA1) SHA256(huella)
-RSTOBJ OBJ(PEDIDOS/ENTRADA) OBJTYPE(*DTAQ) SAVF(COLA1) SHA256(huella) CONFIRM(*YES)
+DSPSAVF SAVF(COLA1) SHA256(DIGEST)
+RSTOBJ OBJ(PEDIDOS/ENTRADA) OBJTYPE(*DTAQ) SAVF(COLA1) SHA256(DIGEST) CONFIRM(*YES)
 ```
 
-Conservar la huella por separado. Comparar identidad, modalidad, cantidad
-de entradas, bytes y autoridades. Ejecutar RSTOBJ sólo si falta la cola
-en la biblioteca original. Revisar con DSPDTAQ y DSPOBJAUT antes de reanudar
-el tráfico. RCVDTAQ extrae mensajes y requiere autoridad de cambio.
+The physical save requires the same platform and sled format. It preserves
+FIFO or keyed ordering, order within equal keys, sequence counter, capacity
+and binary data. Limits are 4,096 entries, 8 MiB of payload, 128 files,
+64 MiB of physical data and a 1 MiB manifest. Check identity, queue type,
+entry count, byte count and authorities with `DSPDTAQ` and `DSPOBJAUT` before
+resuming traffic. `RCVDTAQ` consumes messages and requires change authority.
 
-El servicio mantiene el catálogo exclusivo y comprueba que sled esté sano
-y desocupado. La copia privada conserva los límites de capacidad, los datos
-binarios, el orden entre claves iguales y el contador de secuencia. Admite
-hasta 4.096 entradas, 8 MiB de carga útil, 128 archivos, 64 MiB de datos
-físicos y 1 MiB de manifiesto. Se exige el mismo formato de sled y plataforma.
-No se admiten listas de autorización vinculadas. Si la cola sigue ocupada
-o se detecta una inconsistencia, revisar los trabajos y el estado del
-almacenamiento antes de reintentar. Nunca reemplazar una cola existente.
+### Data files and libraries
 
-### Archivos y bibliotecas de datos
+With PostgreSQL configured, save one physical file (PF) including its members,
+or a library containing PFs, logical files (LFs) based on those PFs, permanent
+data areas and idle queues. Stop queue traffic first. An unsupported object
+fails the entire save. File permissions, members and records come from a
+single repeatable-read snapshot.
 
-En el servicio PostgreSQL, SAVOBJ admite un PF con sus miembros. SAVLIB
-admite PF, LF con base en el conjunto, áreas permanentes y colas de datos
-desocupadas. Si encuentra un objeto no admitido rechaza toda la copia.
-El trabajo interactivo debe tener *ALL sobre la biblioteca y cada objeto.
-Detener los productores y consumidores de las colas antes de iniciar.
-El servicio mantiene el bloqueo exclusivo del catálogo. Para los archivos
-lee permisos, miembros y registros en una misma transacción de lectura
-repetible.
+For one missing PF, use its own digest.
 
 ```text
 SAVOBJ OBJ(SAVDATA/OTHER) OBJTYPE(*FILE) SAVF(PF1)
-SAVLIB LIB(SAVDATA) SAVF(WEEK1)
-DSPSAVF SAVF(WEEK1) SHA256(huella)
-RSTLIB LIB(SAVDATA) SAVF(WEEK1) SHA256(huella) CONFIRM(*YES)
+DSPSAVF SAVF(PF1) SHA256(DIGEST)
+RSTOBJ OBJ(SAVDATA/OTHER) OBJTYPE(*FILE) SAVF(PF1) SHA256(DIGEST) CONFIRM(*YES)
 ```
 
-Guardar las huellas de cada copia por separado. Para restaurar sólo el PF
-ausente, usar `RSTOBJ OBJ(SAVDATA/OTHER) OBJTYPE(*FILE) SAVF(PF1) SHA256(huella) CONFIRM(*YES)`
-con la huella de PF1. RSTLIB requiere la biblioteca original vacía, con la
-misma identidad y autoridades, sin archivos renombrados de la selección
-anterior. No retirar objetos para hacer sitio a una copia sin comprobar antes
-el incidente, las dependencias, la vigencia de los datos y la autorización.
-
-RSTLIB reconstruye PF, miembros, claves, LF, vistas y autorizaciones en una
-sola transacción. Se comprueban las definiciones, el contenido exacto y los
-siguientes números de registro antes de confirmar. Cada archivo recibe un
-ID nuevo. Se conserva el historial previo de los objetos eliminados y se
-registran los nuevos efectos y la relación entre generaciones. Comparar
-DSPOBJD, CHKOBJINT, DSPOBJAUT, DSPPFM por miembro y las consultas SQL.
-Verificar desde otro usuario los permisos de lectura y la denegación esperada.
-
-Límites por selección de datos en esta versión del formato L400-FILES-1
-* 64 archivos y 16.384 registros, con 16 MiB de representaciones de fila.
-* 256 miembros y 256 autoridades por archivo.
-* 32 MiB de archivo final para el conjunto PostgreSQL.
-
-El formato L400-LIBRARY-1 incorpora las áreas y colas a la copia. Usa el
-encabezado ASCII terminado en LF y, por componente, un byte de tipo y su
-longitud en cuatro bytes big endian, seguidos de los bytes del componente.
-Las áreas (1) y colas (2) aparecen en orden de nombre. El último componente
-puede ser un conjunto L400-FILES-1 (3). Rigen los límites de cada formato,
-un máximo de 64 objetos contando los archivos y 96 MiB en total. Las
-bibliotecas sólo de archivos conservan L400-FILES-1. Ambos formatos
-requieren el servicio PostgreSQL configurado. Para programas, fuentes u
-otros recursos sin códec selectivo, usar SAVSYS.
-
-En DSPSAVF y RSTLIB, la validación reconstruye las áreas y colas bajo un
-directorio privado. Hace falta espacio para esa generación y las copias
-temporales. Se conservan los identificadores, permisos y datos de esas
-áreas y colas. Se exige la biblioteca original vacía, modo 0700 y sin
-cambios de propietario ni de autoridad. No se admite MAPUSER con este
-formato mixto.
-
-Antes del COMMIT el servicio registra el directorio preparado, las
-identidades, las huellas, el clúster, la base y el identificador de
-transacción de 64 bits. Bloquea el acceso al catálogo mientras está
-pendiente la decisión. Tras confirmar, publica todos los objetos preparados
-con un único cambio de nombre. Al reiniciar consulta el
-[estado de la transacción PostgreSQL](https://www.postgresql.org/docs/current/functions-info.html#FUNCTIONS-PG-SNAPSHOT)
-antes de admitir trabajos. Una reversión confirmada conserva la biblioteca
-vacía. Una confirmación requiere que sigan coincidiendo los objetos y las
-cuentas. Si ya se publicó el directorio se comprueba sin volver a crearlo.
-
-Ante un estado en curso, antiguo sin constancia, una base distinta o una
-huella alterada, se conserva `/l400/.restore-library` y se bloquea la
-admisión. Conservar el disco y la copia externa, revisar los registros y
-verificar el origen antes de reintentar el IPL con la base correcta. No
-borrar el directorio ni repetir RSTLIB. Si no se puede determinar el
-resultado, recuperar una copia de sistema verificada en un disco aparte.
-Este tratamiento no modifica la retención de `.catalog-pending`.
-
-### Reinicio e identidad
-
-Las copias locales se verifican en el mismo arranque por defecto.
-Tras un IPL, indicar `IDENTITY(*REVALIDATE)` tanto en DSPSAVF como en
-RSTOBJ o RSTLIB. Se admite el cambio de identificador volátil de arranque
-con el mismo espacio de usuarios, mapas UID/GID, perfiles y grupos. Las
-herramientas en frío conservan su contrato original. La validación no
-permite cambiar propietarios ni transferir permisos a otra cuenta.
-
-### Recuperar permisos de un perfil que cambió de UID
-
-Para un operador registrado otra vez con el **mismo nombre**, cotejar
-el UID anterior en el registro de origen y el nuevo con `WRKUSRPRF`.
-En este ejemplo OPER01 pasó de 42010 a 42011. Usar la huella del archivo
-original. El propietario interactivo del servicio debe conservar *ALL sobre
-QSYS, los comandos de recuperación y la biblioteca de destino.
+For a library, confirm that the original container is empty and that
+no selected files have been renamed. Never remove objects just to make
+room for a restore. Check dependencies, data currency and authorization.
 
 ```text
-DSPSAVF SAVF(LUN1) SHA256(huella) IDENTITY(*MAPUID) MAPUSER(OPER01:42010:42011)
-RSTOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1) SHA256(huella) IDENTITY(*MAPUID) MAPUSER(OPER01:42010:42011) CONFIRM(*YES)
+SAVLIB LIB(SAVDATA) SAVF(WEEK1)
+DSPSAVF SAVF(WEEK1) SHA256(DIGEST)
+RSTLIB LIB(SAVDATA) SAVF(WEEK1) SHA256(DIGEST) CONFIRM(*YES)
 ```
 
-1. Revisar el objeto, perfil y ambos UID en la consulta. Se admite un solo
-   perfil por copia, con UID y grupo primario privado de igual número entre
-   1000 y 59999. Los números anteriores deben estar libres. Se comprueba
-   la identidad de la cuenta de destino, su acceso instalado y la igualdad
-   de grupos adicionales, espacio de usuarios y mapas de identificadores.
-2. Se pueden trasladar permisos privados *USE o *CHANGE de un área,
-   una cola, un PF o
-   los PF y LF de una biblioteca de datos. Para `RSTLIB` usar los mismos
-   dos parámetros. No se reasignan propietarios, permisos de la biblioteca,
-   grupos, *ALL, *EXCLUDE, *PUBLIC ni autorizaciones por lista. Tampoco se
-   reescriben actores históricos. Una colisión impide publicar el destino.
-3. Comprobar con `DSPOBJAUT`, lectura y una operación denegada. La huella
-   corresponde siempre al archivo sin modificar. En el directorio privado
-   `.save-files`, los comprobantes `.mapuid-*` registran operador, trabajo,
-   destino, huella y asignación. Si falta el cierre `RESTORED` o figura
-   `REVIEW`, inspeccionar el estado del destino antes de volver a actuar.
+`RSTLIB` rebuilds files, keys, members, views and permissions in one
+transaction. It checks definitions, exact contents and next relative record
+numbers before commit. Files receive new IDs with links to prior history.
+Areas and queues keep their IDs, permissions and data. Allow space for a
+private staged generation and temporary copies during inspection and restore.
 
-La restauración completa `RSTSYS` y las copias en frío mantienen sus
-identidades originales. Este procedimiento se limita a copias selectivas
-comprobadas por el servicio.
+| Save format | Contents and limits |
+| --- | --- |
+| `L400-FILES-1` | Up to 64 files, 16,384 records, 16 MiB of row images and 32 MiB total. Up to 256 members and 256 authorities per file. |
+| `L400-LIBRARY-1` | Up to 64 objects including files and 96 MiB total. Individual component limits still apply. No `MAPUSER`. |
 
-## Disco completo desde la consola de rescate
+File-only libraries use `L400-FILES-1`. Mixed saves have an LF-terminated
+ASCII header. Each component starts with a type byte and a four-byte
+big-endian length. Data areas (1) and queues (2) appear in name order.
+An optional file set (3) comes last.
 
-Esta operación trabaja sin red y con los servicios detenidos. La copia contiene
-todo el disco GPT creado por el instalador, incluida la partición EFI, el
-sistema ext4, el clúster PostgreSQL 19, el catálogo y, cuando corresponde, la
-partición ZFS. Incluye claves de equipo y bloques libres. Tratar la copia y la
-identidad privada como material confidencial. Conservarlas por separado.
+After restore, check `DSPOBJD`, `CHKOBJINT`, `DSPOBJAUT`, `DSPPFM` for each
+member, and SQL results. Test both allowed reads and expected denials
+from another account.
 
-1. Preparar en un equipo de confianza una identidad de recuperación con
-   `age-keygen` 1.4.0. Conservar la clave privada fuera del servidor. Para
-   guardar sólo se precisa la clave pública `age1pq1…`. Preparar un volumen
-   ext4 independiente con etiqueta `L400SAVE`, espacio suficiente y directorio
-   raíz de UID 0 sin escritura de grupo u otros. Usar un volumen por generación.
-2. Apagar con `PWRDWNSYS`. Iniciar el medio de confianza en modo de rescate y
-   elegir la opción 4. Confirmar disco y volumen por su tamaño y nombre en la
-   lista. `SAVSYS` exige PostgreSQL detenido y, en full, el pool exportado.
-   Conserva `linux400.savsys.age` sin reemplazar una copia anterior. Registrar
-   la huella SHA-256 mostrada en un registro de confianza separado.
-3. Con `VERIFICAR`, introducir la huella y la línea privada
-   `AGE-SECRET-KEY-PQ-1…` cuando la consola oculte la entrada. Esta operación
-   lee la copia completa sin necesitar disco de destino.
-4. Desconectar el disco de origen. En la máquina de recuperación, arrancar el
-   mismo medio de rescate, conectar el volumen y seleccionar `RSTSYS`. Se
-   requiere un disco nuevo, completamente a cero, de igual tamaño y sector.
-   Revisar el inventario antes de confirmar. No se borra el disco de destino.
-   Si se interrumpe la escritura, retirar el disco parcial y usar otro vacío.
-5. Tras una lectura de control satisfactoria, desconectar el volumen e iniciar
-   sólo el disco recuperado. Verificar el IPL, los usuarios, el catálogo, los
-   trabajos pendientes y los datos SQL. La réplica conserva UID, GUID e
-   identidades del original. Nunca usar simultáneamente ambas instalaciones.
+#### Interrupted library restore
 
-El medio actual escribe el formato v2. Cada bloque de hasta 4 MiB forma una
-trama Zstandard independiente o una marca de ceros. El lector limita la
-ventana de descompresión y comprueba el tamaño exacto de cada bloque. Conserva
-la lectura de v1 con zlib. Un medio de rescate v1 no lee v2. Conservar la ISO
-usada para guardar, junto con su huella, y ensayar la recuperación antes de
-retirar una generación anterior.
+Before commit the service records the staging directory, identities,
+digests, cluster, database and 64-bit transaction ID. It blocks catalog
+access pending a decision and publishes the prepared directory with one
+rename after commit. On startup it checks the database outcome before
+admitting jobs. A confirmed rollback leaves the library empty. A commit
+requires matching accounts and objects, including any already published.
 
-En ambas versiones age cifra el inventario, los bloques y el SHA-256 del
-inventario y contenido original. El límite es 16 TiB con sectores de 512 o 4096 bytes.
-La restauración comprueba la huella, autentica y recorre todo el contenido antes
-de escribir. Repite la lectura autenticada, sincroniza y coteja los datos
-escritos antes de publicar las tablas GPT. El volumen se abre en sólo lectura
-sin reproducir su journal. La prueba aislada se activa con
-`test_ci_iso_install.py --system-recovery`.
+If the outcome is pending or unavailable, the database differs or a digest
+changes, preserve the disk, `/l400/.restore-library`, `.catalog-pending` and
+the external backup. Review logs and verify the original database before
+another IPL. **Do not delete the staging directory or repeat `RSTLIB`.**
+If the outcome cannot be determined, restore a verified system image to a
+separate disk.
 
-### Transferencia opcional de una copia cifrada
+### Identity after an IPL
 
-La estación externa mueve únicamente `linux400.savsys.age`. El rescate
-permanece desconectado. Ejecutar primero `VERIFICAR` en el equipo de
-rescate y conservar por separado el tamaño exacto en bytes y la huella
-SHA-256 que registró `SAVSYS`. No llevar la clave privada de recuperación
-a las estaciones. Usar una generación por volumen y evitar escrituras
-durante la lectura.
+Selective saves default to the current boot. After an IPL, add
+`IDENTITY(*REVALIDATE)` to both `DSPSAVF` and `RSTOBJ` or `RSTLIB`.
+The user namespace, UID/GID maps, profiles and groups must match.
 
-La herramienta forma parte del paquete de usuarios. Para prepararla desde
-las fuentes en Linux se necesitan Python con TLS 1.3 y `renameat2`. Usar
-rutas absolutas de confianza con propietario igual al usuario efectivo y
-sin escritura de terceros. La copia debe ser un archivo regular privado de
-un solo enlace. Para el volumen L400SAVE de rescate se requiere UID 0.
-Un volumen intermedio puede pertenecer al operador de la estación.
+### Restoring authority after a UID change
+
+For a re-registered profile with the same name, check the original UID in
+the source records and the new UID with `WRKUSRPRF`. Use the unchanged
+save digest. This example maps OPER01 from 42010 to 42011.
+
+```text
+DSPSAVF SAVF(LUN1) SHA256(DIGEST) IDENTITY(*MAPUID) MAPUSER(OPER01:42010:42011)
+RSTOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(LUN1) SHA256(DIGEST) IDENTITY(*MAPUID) MAPUSER(OPER01:42010:42011) CONFIRM(*YES)
+```
+
+- Compare the object, profile and both UIDs before confirming. One profile
+  is allowed per save. Each UID must match its private primary GID in
+  1000–59999. The old IDs must be unused. The service checks installed
+  access, supplementary groups, namespace and identifier maps.
+- Only private `*USE` and `*CHANGE` grants on an area, queue, PF or file-only
+  library's PFs and LFs qualify. Supply both parameters to `RSTLIB` as well.
+  Ownership, library grants, groups, `*ALL`, `*EXCLUDE`, `*PUBLIC`, list
+  authorities and historical actors cannot be mapped. Collisions block restore.
+- Verify `DSPOBJAUT`, an authorized read and an expected denial. Private
+  `.save-files/.mapuid-*` receipts record operator, job, target, digest and
+  mapping. Inspect the target if `RESTORED` is missing or `REVIEW` appears.
+
+Cold component restores and `RSTSYS` retain the original identities.
+
+## Full disk recovery
+
+Rescue runs offline with services stopped. The image includes the entire
+installer-created GPT disk, EFI, ext4, PostgreSQL 19, catalog, optional ZFS,
+machine keys and free blocks. Protect the image and keep its private key
+separate.
+
+1. On a trusted machine generate a recovery identity with `age-keygen` 1.4.0.
+   Keep the private key off the server. Saving requires only the public
+   `age1pq1…` recipient. Prepare a separate ext4 volume labeled `L400SAVE`
+   with enough space, root directory owned by UID 0 and no group or other
+   write access. Use one volume per generation.
+2. Shut down with `PWRDWNSYS`. Boot trusted rescue media and select option 4.
+   Check the disk and volume names and sizes. `SAVSYS` requires PostgreSQL
+   stopped and, on full, the pool exported. It creates `linux400.savsys.age`
+   without replacement. Record the displayed SHA-256 separately.
+3. Select `VERIFICAR`. Supply the digest and enter `AGE-SECRET-KEY-PQ-1…` at
+   the hidden prompt. This authenticates the entire backup without a target.
+4. Disconnect the source disk. Boot the same rescue media, attach the backup
+   volume and select `RSTSYS`. Review the inventory before confirming. Use a
+   completely zeroed disk with identical capacity and sector size. Rescue
+   never erases a target to prepare it. After interrupted writes, set the
+   partial disk aside and use a fresh one.
+5. After successful readback, disconnect the backup volume. Boot the restored
+   disk alone. Check IPL, users, catalog, pending jobs and SQL data. UIDs,
+   GUIDs and machine identities match the original. **Never run both copies
+   simultaneously.**
+
+Keep the rescue ISO and its digest. Test recovery before retiring an older
+generation. Current media write v2 images using separate Zstandard frames
+of up to 4 MiB or zero markers, with bounded decompression and exact length
+checks. They can read zlib v1 images. Older v1 media cannot read v2.
+
+Both formats encrypt the inventory, blocks and original inventory/content
+digest with age. Disk size is limited to 16 TiB with 512- or 4096-byte
+sectors. Rescue opens the volume read-only without journal replay, checks
+the external digest and authenticates all data before writing. It repeats
+the authenticated read, synchronizes and verifies the written data, then
+publishes the GPT tables last.
+
+### Encrypted backup transfer
+
+Keep rescue offline. First run `VERIFICAR` and record the exact encrypted
+file size and trusted `SAVSYS` digest separately. Transfer only
+`linux400.savsys.age`. Keep the recovery key off both stations and prevent
+writes to the source during transfer.
+
+Use the packaged utility or build it on Linux with Python, TLS 1.3 and
+`renameat2`. Use trusted absolute paths owned by the effective user and
+protected from third-party writes. The image must be a private regular file
+with one link. Rescue volumes require UID 0. A transit volume can belong
+to the station operator.
 
 ```bash
 umask 077
 python3 -I -B scripts/build/build_ptf_server.py --tool savsys ./l400-savsys-transfer
-expected=(--sha256 "$HUELLA_SAVSYS" --size "$BYTES_SAVSYS")
-./l400-savsys-transfer copy "${expected[@]}" --volume "$FUENTE" --output "$DESTINO"
+expected=(--sha256 "$SAVSYS_SHA256" --size "$SAVSYS_BYTES")
+./l400-savsys-transfer copy "${expected[@]}" --volume "$SOURCE" --output "$DESTINATION"
 ```
 
-Para la transferencia remota, preparar dos certificados y una CA específica
-según el [procedimiento de SERVICE](PTF_FORMAT.md#distribución-service).
-Separar las identidades de las utilizadas para mantenimiento de PTF.
-Acordar por otra vía las huellas de los certificados en DER, la IP literal
-del emisor y el puerto. Definir `expected` con los mismos valores en los
-dos equipos. Ejecutar una sola vez en el emisor.
+For network transfer, follow the [SERVICE certificate procedure](PTF_FORMAT.md#service-distribution)
+with a dedicated CA and separate sender and recipient identities. Exchange
+the DER certificate fingerprints, literal sender IP and port independently.
+Set the same `expected` array at both ends. Start the sender for one transfer.
 
 ```bash
-./l400-savsys-transfer serve "${expected[@]}" --volume "$FUENTE" \
-  --address "$IP" --port "$PUERTO" --ca "$CA" --cert "$CERT_EMISOR" \
-  --key "$CLAVE_TLS_EMISOR" --peer-sha256 "$DER_RECEPTOR"
+./l400-savsys-transfer serve "${expected[@]}" --volume "$SOURCE" \
+  --address "$IP" --port "$PORT" --ca "$CA" --cert "$SENDER_CERT" \
+  --key "$SENDER_KEY" --peer-sha256 "$RECIPIENT_DER_SHA256"
 ```
 
-En el receptor, elegir un directorio vacío con espacio para la copia.
+Choose an empty destination with sufficient space on the recipient.
 
 ```bash
-./l400-savsys-transfer fetch "${expected[@]}" --output "$DESTINO" \
-  --address "$IP" --port "$PUERTO" --ca "$CA" --cert "$CERT_RECEPTOR" \
-  --key "$CLAVE_TLS_RECEPTOR" --peer-sha256 "$DER_EMISOR"
+./l400-savsys-transfer fetch "${expected[@]}" --output "$DESTINATION" \
+  --address "$IP" --port "$PORT" --ca "$CA" --cert "$RECIPIENT_CERT" \
+  --key "$RECIPIENT_KEY" --peer-sha256 "$SENDER_DER_SHA256"
 ```
 
-El canal exige TLS 1.3 con autenticación mutua y ALPN `l400-savsys/1`.
-Los extremos cotejan tamaño y huella antes del envío. La lectura usa bloques
-de hasta 1 MiB. `SENT` registra el envío. Exigir además `COPIED` en el
-receptor tras la lectura de control y la publicación sin reemplazo.
-Ante un corte revisar el volumen, incluidos los directorios temporales
-`.receiving-*`. Una copia previa o parcial exige revisión antes de elegir
-otro destino. Conservar ambos recibos con el registro de la generación.
-El estado `UNVERIFIED` obliga a comprobar la recuperación con `VERIFICAR`
-en la consola aislada antes de utilizar `RSTSYS`.
+The protocol uses mutual TLS 1.3, ALPN `l400-savsys/1`, an initial size
+and digest check, and chunks up to 1 MiB. Keep both receipts. Require
+`SENT` on the sender and `COPIED` after readback and publication without
+replacement on the recipient. Inspect prior or partial copies and
+`.receiving-*` directories after interruption. Recovery status stays
+`UNVERIFIED` until you run `VERIFICAR` in isolated rescue before `RSTSYS`.
 
-El ensayo `python3 -B scripts/test/test_savsys_transfer.py --age-bin /usr/bin`
-crea una identidad temporal, cifra una imagen de prueba, la transfiere por
-loopback, la restaura en un archivo nuevo y compara todos los bytes.
-
-### Actualización con vuelta atrás
-
-1. Para migrar de comandos 103 y catálogo SQL 7 a comandos 116 y catálogo 8,
-   conservar la copia verificada y el disco original desconectado. Arrancar
-   el medio nuevo de confianza del mismo perfil. La transición admite el
-   nivel inicial 0.2.0 con PostgreSQL 19 y sin PTF cargadas o activas.
-2. En la opción 4 elegir `UPDSYS`, indicar el volumen de copia y un disco
-   vacío del mismo tamaño y sector. Ingresar la huella guardada y la clave
-   privada. Cotejar el inventario y confirmar la operación con el nombre
-   exacto del destino. La actualización incluye el software de Linux/400,
-   sus compiladores y el catálogo. Conserva la base Alpine, EFI y kernel.
-3. Desconectar el volumen. Iniciar únicamente el disco actualizado. Esperar
-   la confirmación automática del primer IPL, comprobar con `DSPCMD` y
-   `WRKSYSSTS` y verificar una lectura y un informe de la aplicación.
-   Repetir el IPL antes de habilitar la operación normal.
-4. Ante un fallo, desconectar el disco parcial. Arrancar el original o
-   usar `RSTSYS` con otro disco nuevo y la copia anterior. El retroceso
-   pierde los cambios posteriores a la copia. Consultar los
-   [controles de la transición](architecture/D13G-upgrade.md).
-
-### Ensayo de pérdida del medio con 10 GiB
-
-Para una instalación nueva con ZFS el instalador deja 6 GiB para el sistema
-y PostgreSQL en discos de hasta 16 GiB. A partir de allí asigna 1 GiB más
-a la raíz por cada 2 GiB adicionales. El catálogo recibe el resto después
-de la EFI. Las particiones de equipos ya instalados se conservan.
-
-El siguiente ensayo usa sólo discos privados creados por QEMU con una ISO
-generada a partir del commit indicado. Ejecutar como usuario sin privilegios
-con KVM, al menos 40 GiB libres en disco y memoria disponible para los 8 GiB
-del invitado además de la que necesita el anfitrión. Ejecutar un perfil
-por vez y separar el ensayo de las compilaciones intensivas. Se retiró
-`L400_TEST_FILE_RAM=1` tras observar una amplificación de escrituras
-al recuperar páginas de memoria de la VM bajo presión. Dejar esa variable
-sin definir. QEMU utiliza RAM anónima y los discos privados de datos
-usan `cache=none` sobre almacenamiento compatible con E/S directa. Se conserva
-el vaciado solicitado por el invitado y se evita duplicar las páginas de
-datos en la caché del anfitrión. El soporte de instalación, la EFI y el
-canal de identidad en memoria conservan su configuración original.
-
-El supervisor comprueba en paralelo el montaje, GUID y salud del pool,
-`xattr=sa` y el estado del loader. Cada consulta tiene un límite de ocho
-segundos. La renovación completa debe terminar en menos de diez segundos.
-Una muestra incompleta o tardía sigue invalidando la verificación. Para
-comparar el journal con el PF se extraen juntos la clave y el contenido
-de cada imagen. Se cotejan todos los registros en ambos equipos.
-La consulta de sólo lectura compara miembro, RRN y contenido por la
-clave única del PF. Antes de contar claves distintas se conservan sólo
-la clave, la longitud y el resultado de la comparación. El límite local
-de temporales de 64 MiB rige durante esa consulta. Agotar el espacio
-invalida el intento antes de avanzar al siguiente paso.
-
-Para comprobar el verificador de manera independiente, usar los binarios
-de la imagen y PostgreSQL 19 en un directorio privado. La prueba crea
-dos clústeres temporales por socket Unix. En un catálogo aparte ensaya
-96 MiB de imágenes y altera el diario sintético al final.
+The loopback test encrypts, transfers, restores and compares a temporary image.
 
 ```sh
-python3 -B scripts/test/test_postgresql_backup_local.py --bin-dir "$BIN" \
-  --postgres-bin-dir "$PG_BIN" --evidence "$EVIDENCIA/backup-local.json"
+python3 -B scripts/test/test_savsys_transfer.py --age-bin /usr/bin
 ```
+
+### Upgrade with rollback
+
+1. Retain a verified image and disconnect the original disk. Boot trusted
+   new media of the same profile. The supported source is 0.2.0 with
+   PostgreSQL 19, command level 103, SQL catalog 7 and no loaded or active
+   PTFs. The target levels are 116 and 8.
+2. Select option 4, `UPDSYS`. Choose the backup and a blank disk of identical
+   size and sector geometry. Enter the recorded digest and private key.
+   Review the inventory and confirm the exact target name. The upgrade
+   replaces Linux/400 software, compilers and catalog while retaining the
+   Alpine base, EFI and kernel.
+3. Remove the backup volume. Boot only the upgraded disk. Wait for automatic
+   first-IPL confirmation. Check `DSPCMD`, `WRKSYSSTS`, an application read
+   and a report. Repeat IPL before returning to service.
+4. On failure disconnect the partial target. Boot the original or use
+   `RSTSYS` with another blank disk and the previous backup. Rolling back
+   loses changes made after that backup.
+
+## 10 GiB media loss drill
+
+Run one profile at a time as an unprivileged KVM user. Reserve 4 vCPUs,
+8 GiB of guest RAM plus host memory and at least 40 GiB free on storage
+supporting direct I/O. Leave `L400_TEST_FILE_RAM` unset. Avoid concurrent
+heavy builds. QEMU uses private data disks with `cache=none`.
 
 ```sh
 python3 -B scripts/test/test_ci_iso_install.py --accel kvm --require-kernel \
   --recovery-reference --iso "$ISO" --iso-sha256 "$SHA256" \
-  --source-commit "$COMMIT" --work-dir "$EVIDENCIA"
+  --source-commit "$COMMIT" --work-dir "$EVIDENCE"
 ```
 
-Para el perfil degradado se omite `--require-kernel`. Para reevaluar
-la evidencia se agrega `--verify-only` al mismo comando. La prueba normal
-de mantenimiento usa su propio disco de 16 GiB.
+Omit `--require-kernel` for degraded. Append `--verify-only` to recheck
+recorded evidence. Run a separate `--system-recovery` test on the same
+media to exercise ORDAPP compilation and operation. Both are required.
 
-Con 4 vCPU y 8 GiB, instalar en 48 GiB y comprobar dos IPL. En una copia
-de trabajo verificar antes de la carga que el volumen tenga al menos 20 GiB
-y disponga de 16 GiB libres. La generación previa del conjunto puede durar
-hasta cuatro horas y se interrumpe con menos de 1 GiB libre. Preparar
-un área decimal, dos operadores, una cola, un receptor
-de diario y 163.840 registros de 65.536 bytes. Cada escritura abarca
-hasta 32 registros y cada lectura hasta 64. Se cambia de trabajo tras
-128 operaciones confirmadas para acotar el historial de cada uno. La
-verificación conserva el orden global de las claves. Si PostgreSQL agota el
-tiempo de una escritura, se cierra el trabajo y se comprueba desde otra
-conexión de sólo lectura que no quedan backend ni transacción preparada.
-El ensayo compara la secuencia completa de claves, el tamaño del diario
-y las imágenes del lote. Un lote confirmado se conserva. Sólo si se prueba
-su ausencia en ambos almacenes se divide en dos rangos menores y se abre
-un trabajo nuevo. Ante cualquier ambigüedad, error de transporte sin
-respuesta o más de tres incidentes, el ensayo se interrumpe. Esta regla
-se aplica al generador de datos sintéticos de un único escritor. Los
-comandos del operador mantienen la prohibición de repetición automática.
+- Install on a 48 GiB disk and check two IPLs. New ZFS installations reserve
+  6 GiB for the root and PostgreSQL up to 16 GiB of disk, then add 1 GiB
+  per additional 2 GiB. The catalog receives the space left after EFI and
+  root. Existing partitions stay unchanged.
+- On a working copy, check for at least 20 GiB on the database volume and
+  16 GiB free. Preparation has a four-hour limit and stops below 1 GiB free.
+  Create two operators, a decimal data area, a queue, a journal receiver and
+  163,840 records of 65,536 bytes. Write up to 32 rows or read up to 64 per
+  batch. Rotate jobs after 128 confirmed operations.
+- Only the single-writer synthetic generator may subdivide a timed-out write.
+  Close the job, verify no backend or prepared transaction remains, and
+  compare the key sequence, journal size and batch images from a separate
+  read-only connection. Keep committed batches. Split a batch only after
+  proving its absence in both stores. Abort on ambiguity, lost replies or
+  more than three incidents. Never automatically replay operator commands.
+- Compare ordered keys, members, record numbers, contents, every journal
+  image and the final commit marker on both systems. Record logical bytes
+  and physical database size separately. The comparison has a 64 MiB
+  temporary-file limit. For full, mount, pool GUID, health, `xattr=sa` and
+  loader checks have eight seconds each and must refresh together in under
+  ten seconds. Missing or late evidence fails validation.
+- Save to a separate 32 GiB volume. After rescue shutdown discard only the
+  populated working copy and verify the unchanged base disk digest. Restore
+  to a blank disk using the backup read-only and a separate in-memory key
+  device. Compare recorded timings with the original clocks and results.
+- Require RPO ≤ 900 seconds from the last committed UTC marker to observed
+  media loss. Require RTO ≤ 3,600 seconds on a monotonic clock from loss to
+  successful application and data checks after independent IPL. These
+  measurements cover cold recovery only.
 
-La compilación y operación
-de ORDAPP se comprueban aparte con `--system-recovery` sobre el mismo medio.
-Ambos ensayos son necesarios para la calificación completa. Medir
-los bytes lógicos y el tamaño físico de la base por separado. Cotejar el
-contenido ordenado, cada imagen del diario y el último marcador confirmado.
-Guardar en un volumen independiente de 32 GiB. Después de apagar la máquina
-de rescate se elimina sólo la copia de trabajo que contenía los datos.
-El disco base sin ese conjunto se conserva y se comprueba su huella.
+For an independent check of the verifier, use the image binaries and
+PostgreSQL 19 in a private directory. The test uses two temporary clusters
+over Unix sockets and tests journal corruption with 96 MiB of images.
 
-La restauración recibe un disco en blanco y el volumen de copia en sólo
-lectura. La identidad de recuperación viaja en un dispositivo de memoria
-independiente. El RPO se estima desde la marca UTC escrita dentro de la
-última transacción hasta la pérdida observada del medio. El RTO utiliza
-reloj monotónico desde la pérdida hasta la comprobación de aplicación y
-datos tras el IPL independiente. Se exigen como máximo 900 y 3.600 segundos,
-respectivamente. El registro de tiempos se coteja con los relojes originales
-y los resultados de ambos sistemas. Esta medición acota una copia en frío.
-No demuestra una periodicidad operativa de respaldo bajo carga continua.
+```sh
+python3 -B scripts/test/test_postgresql_backup_local.py --bin-dir "$BIN" \
+  --postgres-bin-dir "$PG_BIN" --evidence "$EVIDENCE/backup-local.json"
+```
 
-Para restauraciones lógicas ver [PostgreSQL](architecture/D04C-postgresql-backup.md),
-[spool](architecture/D05AS-quiescent-spool-backup.md),
-[colas](architecture/D05AY-quiescent-dtaq-backup.md) y
-[mensajes](architecture/D05BC-quiescent-message-backup.md).
+## Component tools
 
-## Compatibilidad con archivos locales del prototipo
+Use `capture`, `verify` and `restore` on trusted private local paths.
+These tools cover one component each. They cannot establish a consistent
+system-wide recovery point.
 
-La API Rust heredada `l400::backup` usa `/var/lib/l400/savf` y acepta
-`LOCAL` o `*LOCAL` como origen o destino. Los demás dispositivos se
-rechazan antes de abrir archivos. Las copias de esa API son independientes
-del directorio privado `.save-files` del servicio autenticado.
+### PostgreSQL snapshot
 
-El instalador funciona sin cuentas de almacenamiento externas. Las copias
-anteriores permanecen en su ubicación original. Antes de retirar un
-almacenamiento externo, conservar los archivos y comprobar su recuperación
-en un entorno separado.
+Restore only a trusted dump to an isolated, empty staging database. Use
+matching client and server major versions with private socket configuration.
+The defaults are 300 seconds per tool and 1 GiB. Adjust `--seconds` up to
+3,600 and `--max-bytes` up to 64 GiB for capture and restore when needed.
+
+```sh
+l400-pg-backup capture --config "$SOURCE_CONFIG" --output "$PACKAGE"
+l400-pg-backup verify --input "$PACKAGE"
+l400-pg-backup restore --config "$STAGING_CONFIG" --input "$PACKAGE"
+```
+
+Check content, schema and sequence safety before use. Keep the target
+isolated if final validation fails. Supply filesystem objects and accounts
+separately.
+
+### Offline component recovery
+
+Stop the runtime and direct writers. Resolve outstanding claims and stop
+spool writers before capture. Preserve the returned digest independently.
+Restore to an absent target with matching identities and catalog. Inspect
+uncertain publication outcomes before any further action.
+
+```sh
+l400-spool-backup capture --root "$SOURCE_ROOT" --output "$PACKAGE"
+l400-spool-backup verify --input "$PACKAGE" --sha256 "$REVIEWED_SHA256"
+l400-spool-backup restore --root "$TARGET_ROOT" --input "$PACKAGE" --sha256 "$REVIEWED_SHA256"
+```
+
+The same pattern applies to the other offline tools. Use the following
+options only for reviewed missing components. Recreating a library shell
+restores only the selected contents.
+
+| Tool | Additional capture argument | Optional restore scope |
+| --- | --- | --- |
+| `l400-spool-backup` | None | `--restore-queues` for captured output queues. Add `--restore-libraries` for missing private containers. |
+| `l400-message-backup` | None | `--restore-msgq`, `--restore-msgf` and `--restore-libraries` for referenced private objects. QSYS must match. |
+| `l400-dtaara-backup` | `--area LIB/AREA` | `--restore-library` for the captured private library and area |
+| `l400-dtaq-backup` | `--queue LIB/QUEUE` | `--restore-library` for the captured private library and queue |
+
+The legacy Rust `l400::backup` API accepts only `LOCAL` or `*LOCAL` under
+`/var/lib/l400/savf`. It is independent of authenticated `.save-files`.
+Preserve and test older copies in isolation before retiring their storage.

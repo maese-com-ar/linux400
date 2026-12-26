@@ -7,7 +7,7 @@ pub mod db;
 #[unsafe(no_mangle)]
 /// # Safety
 ///
-/// `msg` debe ser un puntero C válido terminado en NUL, o `NULL`.
+/// `msg` must be null or point to a valid NUL-terminated C string for the entire call.
 pub unsafe extern "C" fn l400_sndpgmmsg(
     msg: *const libc::c_char,
     _tousr: *const libc::c_char,

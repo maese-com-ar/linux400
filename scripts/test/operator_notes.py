@@ -19,67 +19,67 @@ def draft(review, review_sha256):
     commit = token(candidate["source_commit"], r"[a-f0-9]{40}")
     digest = token(f"L400-REVIEW-SHA256 {review_sha256}", r"L400-REVIEW-SHA256 [a-f0-9]{64}")
     missing = ", ".join(token(item, r"(?:full/|degraded/)?[A-Za-z0-9-]{1,64}") for item in review["pending"])
-    lines = ["## Datos comprobados del candidato", "",
-             f"Versión {version} del commit {commit}.",
-             "Huella del informe de verificación", "", digest, "",
-             "Estos datos corresponden al laboratorio. La aceptación y la publicación",
-             "requieren una decisión de los responsables.", "",
-             "### Pendientes del informe", "", missing or "El informe no registra controles pendientes.", ""]
+    lines = ["## Verified candidate details", "",
+             f"Version {version} from commit {commit}.",
+             "Review report SHA-256", "", digest, "",
+             "These results cover the lab tests. Acceptance and publication",
+             "require separate decisions by the responsible owners.", "",
+             "### Outstanding checks", "", missing or "The report lists no outstanding checks.", ""]
     if audit := review.get("dependency_audit"):
         pin = token(audit["sha256"], r"[a-f0-9]{64}")
         checked = token(audit["checked_at"], r"[0-9T:.+-]{19,40}")
         rust = token(audit["rust"], r"[0-9]+\.[0-9]+\.[0-9]+")
-        lines.extend(["### Dependencias verificadas", "",
-                      f"Consulta de versiones del {checked}. SHA-256 del informe {pin}.",
-                      f"Rust {rust}, {int(audit['direct'])} crates directos y {int(audit['locks'])} archivos de bloqueo.",
-                      f"Se cotejaron {int(audit['registry'])} versiones del registro. "
-                      f"Versiones pendientes de adaptación {len(audit['requires_adaptation'])}.", ""])
+        lines.extend(["### Dependency audit", "",
+                      f"Versions checked at {checked}. Audit report SHA-256 {pin}.",
+                      f"Rust {rust}, {int(audit['direct'])} direct crates and {int(audit['locks'])} lockfiles.",
+                      f"The audit checked {int(audit['registry'])} registry versions. "
+                      f"Versions requiring adaptation — {len(audit['requires_adaptation'])}.", ""])
     licenses = {}
     for profile in ("full", "degraded"):
         record = review["profiles"][profile]
         pin = token(candidate["media_sha256"][profile], r"[a-f0-9]{64}")
-        lines.extend([f"### Perfil `{profile}`", "", f"La ISO tiene SHA-256 {pin}.", ""])
+        lines.extend([f"### Profile `{profile}`", "", f"ISO SHA-256 {pin}.", ""])
         if profile == "full":
-            lines.append("Se verificaron BPF LSM, BTF, cgroups v2 y el catálogo ZFS.")
+            lines.append("The checks covered BPF LSM, BTF, cgroups v2 and the ZFS catalog.")
         elif record.get("application_snapshot"):
-            lines.append("Se verificó la aplicación en contenedor y sobre el disco instalado sin BPF LSM.")
+            lines.append("The application ran in a container and on the installed disk without BPF LSM.")
         else:
-            lines.append("Falta el segundo ensayo de aplicación sobre el disco degradado.")
+            lines.append("The second application test on the installed degraded disk is missing.")
         components = record["components"]
         if components:
             counts = components["counts"]
-            lines.append(f"El inventario registra {int(counts['cargo'])} paquetes Cargo, "
-                         f"{int(counts['userspace'])} del sistema, {int(counts['kernel_inputs'])} del núcleo "
-                         f"y {int(counts['builder'])} de construcción.")
+            lines.append(f"The inventory lists {int(counts['cargo'])} Cargo packages, "
+                         f"{int(counts['userspace'])} userspace packages, {int(counts['kernel_inputs'])} kernel inputs "
+                         f"and {int(counts['builder'])} build packages.")
             for component in components["licenses_to_review"]:
                 key = token(component, r"[a-z_]+/[A-Za-z0-9_+.~-]+@[A-Za-z0-9_+.~-]+")
                 licenses.setdefault(key, []).append(profile)
         if upgrade := record.get("upgrade"):
             old = token(upgrade["source_commit"], r"[a-f0-9]{40}")
             source = token(upgrade["iso_sha256"], r"[a-f0-9]{64}")
-            lines.extend(["", f"Se ensayaron la actualización y la vuelta al commit {old}.",
-                          f"La ISO de partida tiene SHA-256 {source}."])
+            lines.extend(["", f"The upgrade test included rollback to commit {old}.",
+                          f"Previous ISO SHA-256 {source}."])
         if load := record.get("load"):
-            lines.extend(["", f"El ensayo solicitó {int(record['requested_seconds'])} s de carga mixta "
-                          f"y registró {int(load['transactions'])} transacciones.",
-                          "Los tiempos p95 locales se expresan en milisegundos.", "",
-                          "| Eco 80 | Eco 132 | Navegación 80 | Navegación 132 | Consulta | Listado |",
+            lines.extend(["", f"The test requested {int(record['requested_seconds'])} s of mixed load "
+                          f"and recorded {int(load['transactions'])} transactions.",
+                          "Local p95 times are in milliseconds.", "",
+                          "| Echo 80 | Echo 132 | Navigation 80 | Navigation 132 | Query | Listing |",
                           "| --- | --- | --- | --- | --- | --- |"])
             metrics = ("echo80", "echo132", "navigation80", "navigation132", "indexed", "listing")
             lines.append("| " + " | ".join(f"{load['p95_ms'][k]:.6f}" for k in metrics) + " |")
         if recovery := record.get("disaster"):
-            lines.extend(["", "En la recuperación de 10 GiB se midieron "
-                          f"{int(recovery['rpo_us']) / 10**6:.6f} s de RPO "
-                          f"y {int(recovery['rto_ns']) / 10**9:.9f} s de RTO."])
+            lines.extend(["", "The 10 GiB recovery test measured "
+                          f"an RPO of {int(recovery['rpo_us']) / 10**6:.6f} s "
+                          f"and an RTO of {int(recovery['rto_ns']) / 10**9:.9f} s."])
         lines.append("")
     if licenses:
-        lines.extend(["### Declaraciones de licencia pendientes", "",
-                      "| Componente | Perfiles |", "| --- | --- |"])
+        lines.extend(["### License declarations awaiting review", "",
+                      "| Component | Profiles |", "| --- | --- |"])
         for name, profiles in sorted(licenses.items()):
             lines.append(f"| {name} | {', '.join(profiles)} |")
         lines.append("")
     guide = GUIDE.read_text(encoding="utf-8")
-    mark = "| Dato de versión | Registro del responsable |"
+    mark = "| Release detail | Owner's record |"
     if guide.count(mark) != 1:
         raise ValueError("Missing operator guide table")
-    return guide.replace(mark, "\n".join(lines + ["## Decisiones del responsable", "", mark]))
+    return guide.replace(mark, "\n".join(lines + ["## Release owner decisions", "", mark]))

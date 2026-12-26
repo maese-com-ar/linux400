@@ -43,8 +43,8 @@ impl RpgReportBindings {
             .collect::<io::Result<Vec<_>>>()?;
         Ok(Self { header, details })
     }
-    /// Collect the declared output structures of one successful execution in
-    /// caller-declared order. This is not IBM WRITE or a cataloged printer device.
+    /// Collect output structures from one successful run in the order
+    /// declared by the caller. Collection performs no printer I/O.
     pub fn collect(
         &self,
         execution: &Execution,

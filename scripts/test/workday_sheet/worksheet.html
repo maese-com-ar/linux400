@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src '<!--STYLE_HASH-->'; script-src '<!--SCRIPT_HASH-->'">
-<title>Jornada de aceptación · Linux/400</title>
+<title>Acceptance worksheet · Linux/400</title>
 <style><!--CSS--></style>
 </head>
 <body>
@@ -12,43 +12,43 @@
   <div class="brand">Linux<span>/</span>400 <span class="label">QA</span></div>
   <div class="actions">
     <input id="file" hidden type="file" accept=".json,application/json">
-    <button id="open">Abrir borrador</button>
-    <button id="save">Guardar borrador</button>
-    <button id="export" class="primary">Exportar registro</button>
+    <button id="open">Open draft</button>
+    <button id="save">Save draft</button>
+    <button id="export" class="primary">Export record</button>
   </div>
 </div></header>
 <main class="wrap">
-  <noscript>Para completar esta planilla local, abrí el archivo con JavaScript habilitado.</noscript>
+  <noscript>Enable JavaScript to complete this offline worksheet.</noscript>
   <div class="row intro">
-    <div><h1>Jornada de aceptación</h1>
+    <div><h1>Acceptance worksheet</h1>
       <details>
-        <summary id="version">Ver imágenes</summary>
+        <summary id="version">View images</summary>
         <dl id="media"></dl>
       </details>
     </div>
     <div id="meter"><label for="progress" id="total"></label><progress id="progress" max="32" value="0"></progress></div>
   </div>
-  <nav aria-label="Secciones">
-    <button id="team">Participantes</button>
+  <nav aria-label="Sections">
+    <button id="team">Participants</button>
     <button id="degraded">Degraded <span></span></button>
     <button id="full">Full <span></span></button>
   </nav>
   <p id="notice" role="status" aria-live="polite"></p>
   <div id="people" class="panel">
     <div class="row">
-      <h2>Equipo de evaluación</h2>
-      <button id="add">+ Agregar participante</button>
+      <h2>Evaluation team</h2>
+      <button id="add">+ Add participant</button>
     </div>
-    <p>Cada perfil requiere al menos tres personas con experiencia en AS/400 o IBM i, independientes del desarrollo. Usá códigos como P001. Omití nombres, datos personales y credenciales.</p>
+    <p>Assign at least three different people per profile. Each must have prior experience in their assigned roles and be independent of the development of the workflows under test. Use codes such as P001. Omit names, personal data and credentials.</p>
     <div id="roster"></div>
     <div class="row end">
       <span id="readiness"></span>
-      <button class="primary" id="begin">Ir a los recorridos →</button>
+      <button class="primary" id="begin">Start exercises →</button>
     </div>
   </div>
   <div id="tasks" hidden>
-    <aside aria-label="Lista de recorridos">
-      <select id="compact" aria-label="Elegir recorrido"></select>
+    <aside aria-label="Exercise list">
+      <select id="compact" aria-label="Select exercise"></select>
       <div id="list"></div>
     </aside>
     <section class="panel" id="entry" aria-labelledby="name">
@@ -58,15 +58,15 @@
       </div>
       <h2 id="name" tabindex="-1"></h2>
       <p id="direction"></p>
-      <label>Responsable del recorrido<select id="operator"></select></label>
-      <p id="missing" hidden>Completá los datos de un participante con este rol.</p>
+      <label>Responsible participant<select id="operator"></select></label>
+      <p id="missing" hidden>Complete the details of a participant with this role.</p>
       <div id="numbers"></div>
       <div id="answers"></div>
-      <p class="hint">Conservá la evidencia depurada aparte con el nombre <code id="filename"></code>. Incluí geometría, teclas y diferencias observadas. QA vincula las huellas después.</p>
-      <div class="row"><button id="back">← Anterior</button><button id="next" class="primary">Siguiente →</button></div>
+      <p class="hint">Save sanitized evidence separately as <code id="filename"></code>. Include terminal size, keys and observed differences. QA adds the file digests later.</p>
+      <div class="row"><button id="back">← Previous</button><button id="next" class="primary">Next →</button></div>
     </section>
   </div>
-  <footer>Esta planilla funciona sin conexión. Guardá un borrador antes de cerrar. El registro documenta lo observado, incluso los fallos. La aceptación requiere una revisión independiente.</footer>
+  <footer>This worksheet works offline. Save a draft before closing. Record all observations, including failures. Acceptance requires independent review.</footer>
 </main>
 <script><!--JS--></script>
 </body>

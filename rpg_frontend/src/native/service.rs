@@ -1,4 +1,4 @@
-//! Typed module contract for linked local service procedures, not an IBM ABI.
+//! Typed module interface for linked Linux/400 service procedures.
 //! The binder owns residence/authority. No discovery, loading or authentication.
 use super::*;
 use crate::ExecutionLimits;

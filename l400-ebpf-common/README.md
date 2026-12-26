@@ -1,9 +1,10 @@
-# Contrato compartido Linux/400
+# Linux/400 shared policy definitions
 
-Biblioteca `no_std` utilizada por el runtime, el loader y los programas eBPF.
+The runtime, loader and eBPF programs share this `no_std` crate. It defines
+object types, policy versions, counters and authority checks.
 
-Centraliza los tipos de objetos, versión y configuración de política, identificadores de contadores y parser de autoridades. La política v2 compara el nombre completo de cada tipo; los prefijos históricos no conceden acceso.
+When adding a type, update `VALID_OBJ_TYPES`, catalog validation, access
+rules and tests together. Match the complete type name.
 
-Las autoridades distinguen proyecciones UID y GID, propietario y público. El parser por bytes y el acumulador de precedencia se comparten entre las pruebas de usuario y los callbacks del kernel.
-
-Al incorporar un tipo, actualizar `VALID_OBJ_TYPES`, la validación del catálogo, sus reglas de acceso y las pruebas correspondientes. El [contrato de la política](../docs/architecture/kernel-policy.md) define el alcance vigente y los pendientes de calificación.
+Run `cargo test --locked -p l400-ebpf-common` from the repository root.
+See the [kernel overview](../docs/KERNEL.md).

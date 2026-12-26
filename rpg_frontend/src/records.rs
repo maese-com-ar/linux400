@@ -3,7 +3,7 @@ use l400_format_bindings::RecordBinding;
 use l400_prtf::{DataType, DecimalType, Values};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Structural binding to one qualified DS, not a native/ILE memory layout.
+/// Bind one qualified data structure by field structure, independent of native memory layout.
 #[derive(Debug, Clone)]
 pub struct RecordAdapter {
     structure: String,

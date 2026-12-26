@@ -57,7 +57,7 @@ class TestCandidate(unittest.TestCase):
         previous = dict(iso_sha256="d"*64, source_commit="e"*40)
         result["profiles"]["degraded"].update(upgrade=previous)
         partial = draft(result, "f"*64)
-        self.assertIn("Falta el segundo ensayo", partial)
+        self.assertIn("The second application test on the installed degraded disk is missing.", partial)
         self.assertIn("degraded/N05", partial)
         self.assertIn("N07", partial)
         self.assertIn("d"*64, partial)
@@ -65,22 +65,41 @@ class TestCandidate(unittest.TestCase):
         self.assertEqual(partial.count("cargo/l400@0.2.0"), 1)
         self.assertNotIn("PRIVATE-CODE", partial)
         self.assertNotIn("/private-machine", partial)
-        self.assertIn("pendiente de aceptación", partial)
-        self.assertNotIn("s de RPO", partial)
+        self.assertIn("pending acceptance", partial)
+        self.assertNotIn("RPO", partial)
+        self.assertNotIn("RTO", partial)
         stats = dict.fromkeys(("echo80", "echo132", "navigation80", "navigation132", "indexed", "listing"), 5.001)
         result["profiles"]["degraded"].update(application_snapshot={"disk_sha256": "x"*64}, requested_seconds=600,
                                               load=dict(p95_ms=stats, transactions=21),
                                               disaster=dict(rpo_us=1000001, rto_ns=60000000001))
         measured = draft(result, "f"*64)
         self.assertIn("5.001", measured)
-        self.assertIn("1.000001 s de RPO", measured)
-        self.assertIn("60.000000001 s de RTO", measured)
-        self.assertIn("solicitó 600 s", measured)
-        self.assertNotIn("Falta el segundo ensayo", measured)
+        self.assertIn("RPO of 1.000001 s", measured)
+        self.assertIn("RTO of 60.000000001 s", measured)
+        self.assertIn("requested 600 s", measured)
+        self.assertNotIn("The second application test on the installed degraded disk is missing.", measured)
         self.assertNotIn("x"*64, measured)
         components["licenses_to_review"] = ["cargo/l400@0.2.0\n| other |"]
         with self.assertRaises(ValueError):
             draft(result, "f"*64)
+
+    def test_operator_draft_inserts_the_review_before_one_owner_table(self):
+        from operator_notes import GUIDE, draft
+        result = dict(candidate=self.candidate, pending=[],
+                      profiles={p: {"components": None} for p in PROFILES})
+        marker = "| Release detail | Owner's record |"
+        guide = GUIDE.read_text(encoding="utf-8")
+        self.assertEqual(guide.count(marker), 1)
+        notes = draft(result, "f"*64)
+        self.assertEqual(notes.count(marker), 1)
+        self.assertLess(notes.index("## Verified candidate details"), notes.index(marker))
+        self.assertTrue(notes.endswith(marker + guide.split(marker)[1]))
+        self.assertIn("The report lists no outstanding checks.", notes)
+        for altered in (guide.replace(marker, ""), guide + marker):
+            with patch("operator_notes.GUIDE") as source:
+                source.read_text.return_value = altered
+                with self.assertRaisesRegex(ValueError, "Missing operator guide table"):
+                    draft(result, "f"*64)
 
     def test_operator_draft_binds_the_emitted_report_and_never_overwrites(self):
         import io
@@ -97,7 +116,8 @@ class TestCandidate(unittest.TestCase):
                     patch.object(sys, "stdout", SimpleNamespace(buffer=stream)):
                 self.assertEqual(review.main(), 1)
                 self.assertEqual(json.loads(stream.getvalue()), result)
-                self.assertIn(sha256(stream.getvalue()).hexdigest(), output.read_text())
+                pins = [line for line in output.read_text().splitlines() if "L400-REVIEW-SHA256" in line]
+                self.assertEqual(pins, [f"`L400-REVIEW-SHA256 {sha256(stream.getvalue()).hexdigest()}`"])
                 original = output.read_bytes()
                 with patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as error:
                     review.main()
@@ -135,7 +155,7 @@ class TestCandidate(unittest.TestCase):
             self.assertIn("N08-dependencies", result["pending"])
             notes = draft(result, "c"*64)
             self.assertIn("b"*64, notes)
-            self.assertIn("Versiones pendientes de adaptación 1", notes)
+            self.assertIn("Versions requiring adaptation — 1", notes)
             self.assertNotIn("private.json", notes)
             status["requires_adaptation"] = []
             self.assertNotIn("N08-dependencies", review.review(args)["pending"])

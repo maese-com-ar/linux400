@@ -53,10 +53,10 @@ pub unsafe extern "C" fn l400_status_matches_cpf(filter: *const c_char) -> bool 
         .is_ok_and(status_matches_cpf)
 }
 
-/// Envía un mensaje del programa (SNDPGMMSG) a la salida estándar/log del sistema.
+/// Write a UTF-8 program message to standard output with the SNDPGMMSG prefix.
 ///
 /// # Safety
-/// `msg` debe ser un puntero válido a una cadena C terminada en NUL durante toda la llamada.
+/// `msg` must be null or point to a valid NUL-terminated C string for the entire call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn l400_sndpgmmsg(msg: *const c_char) {
     if msg.is_null() {

@@ -31,8 +31,8 @@ pub(crate) unsafe fn renameat2(
     }
 }
 
-/// Un buffer alineado para operaciones de I/O directo (O_DIRECT).
-/// Garantiza alineación a 4096 bytes para máxima compatibilidad con FS Linux y ZFS.
+/// A buffer for direct I/O with `O_DIRECT`.
+/// The allocation uses 4096-byte alignment and rounds the length up to a multiple of 4096.
 pub struct AlignedBuffer {
     ptr: *mut u8,
     layout: Layout,

@@ -1,4 +1,4 @@
-/* Generated own borrowed service binding: C ABI2, not IBM ABI. */
+/* Generated Linux/400 borrowed service binding for C ABI2. */
 #ifndef L400_SERVICE_BORROWED_OWN_IMPORT_909814073f22b98e_H
 #define L400_SERVICE_BORROWED_OWN_IMPORT_909814073f22b98e_H
 #ifdef OWN_IMPORT_BORROWED_BINDING_DEFINED

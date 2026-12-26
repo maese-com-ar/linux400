@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Own-UID source record dates/sequences; no IBM format/full/ISO qualification."""
+"""Check source record dates and sequence numbers under the current user ID."""
 import argparse
 from datetime import datetime, timezone
 import hashlib

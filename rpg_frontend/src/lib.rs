@@ -292,7 +292,7 @@ impl Program {
         rust_backend::emit_borrowed_service(self, exports)
     }
     /// Emit explicit native procedure exports with private resident globals.
-    /// Reference formals are independent value-result snapshots, not an ILE ABI.
+    /// Each reference parameter uses an independent value-result snapshot.
     pub fn emit_service_module(&self, exports: &[&str]) -> Result<String, Diagnostic> {
         rust_backend::emit_service(self, exports)
     }

@@ -1,11 +1,12 @@
-//! Lowest qualifying binary key then FIFO; no IBM collation or application exactly-once claim.
+//! Select the lowest matching binary key and use FIFO order within that key.
+//! Applications remain responsible for handling duplicate effects.
 use super::*;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, OnceLock},
 };
 pub(super) const KEY_LENGTH: &str = "user.l400.dtaq.keylen";
-/// Binary byte order of the product, not IBM/EBCDIC collation equivalence.
+/// Compare key bytes lexicographically without applying a character collation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyOrder {
     Eq,

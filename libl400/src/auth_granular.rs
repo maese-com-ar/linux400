@@ -58,7 +58,7 @@ impl Grant {
         }
     }
 
-    /// IBM's *OBJOPR + *ADD queue grant, with no data read or reply right.
+    /// Grant `*OBJOPR` and `*ADD` on the queue without granting read or reply access.
     pub fn message_sender() -> Self {
         Self {
             version: 1,

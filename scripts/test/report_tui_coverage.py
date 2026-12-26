@@ -9,7 +9,7 @@ import subprocess
 
 
 def test_executables(log, bin_dir):
-    """Resolve exactly the test harnesses printed by cargo test -p os400-tui."""
+    """Resolve the test harnesses Cargo reported for the terminal package."""
     root = bin_dir.resolve()
     found = {}
     for line in log.splitlines():

@@ -188,7 +188,7 @@ fn header(export: &Export, prefix: &str, alias: Option<&str>) -> Result<String, 
     let has = u8::from(export.result.is_some());
     let symbol = &export.native_symbol;
     let mut text = format!(
-        r#"/* Generated own resource binding: C ABI3, not IBM/ILE ABI. */
+        r#"/* Generated Linux/400 resource binding for C ABI3. */
 #ifndef L400_SERVICE_RESOURCES_{upper}_{key}_H
 #define L400_SERVICE_RESOURCES_{upper}_{key}_H
 #ifdef {upper}_RESOURCES_BINDING_DEFINED

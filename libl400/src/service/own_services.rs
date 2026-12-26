@@ -95,7 +95,7 @@ impl ReviewedServices {
 const MAGIC: &[u8] = b"L400RESOURCEPGM3\n";
 pub(super) const ATTRIBUTE: &str = "RSPGM3";
 pub(super) const SERVICE_ATTRIBUTE: &str = "SRVRES3";
-/// Local native-service application entry, not a general IBM *PGM/ILE or ELF.
+/// Application entry for the local native service format.
 /// Data pins cannot approve code. Execution retains the caller job/SQL context.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

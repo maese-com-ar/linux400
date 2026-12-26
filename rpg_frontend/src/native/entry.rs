@@ -16,8 +16,8 @@ pub struct Bindings {
     results: Vec<(String, Symbol)>,
 }
 impl Bindings {
-    /// These are explicit global/qualified-field bindings, not an IBM DCL-PI or
-    /// object identity. Missing argv values retain the program's ordinary INZ.
+    /// Bind named globals and qualified fields explicitly. Missing arguments
+    /// retain the program's `INZ` values. Bindings carry no object identity.
     pub fn for_program(
         program: &Program,
         parameters: &[&str],

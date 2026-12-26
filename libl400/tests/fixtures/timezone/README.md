@@ -1,1 +1,10 @@
-Deterministic TZif parser fixtures captured from the installed IANA-derived dataset. See provenance.json for source, version and SHA256. These bytes verify offsets/DST without requiring or trusting mutable CI host files. Production resolver uses protected /usr/share/zoneinfo and rejects writable files; native tests exercise that path separately. Time-zone data is public-domain IANA data: https://data.iana.org/time-zones/tz-link.html . No tzdata package installation or host permissions changed.
+# Linux/400 time zone fixtures
+
+These TZif files were captured from the installed IANA-derived time zone
+database. [provenance.json](provenance.json) records the source, dataset
+version and SHA-256 of each file. The time zone data is public domain.
+See the [IANA time zone database](https://data.iana.org/time-zones/tz-link.html).
+
+Scheduler tests use these inputs for repeatable offset and daylight saving
+checks. The production resolver reads protected files under
+`/usr/share/zoneinfo` and rejects writable inputs.

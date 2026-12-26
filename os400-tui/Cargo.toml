@@ -2,7 +2,7 @@
 name = "os400-tui"
 version = "0.2.0"
 edition = "2024"
-description = "OS/400-style Green Screen TUI for Linux/400"
+description = "Interactive Linux/400 terminal console"
 
 [dependencies]
 clc = { path = "../cl_compiler/clc" }

@@ -194,7 +194,7 @@ impl Config {
     }
 }
 
-/// Explicit native free-RPG output snapshots, not IBM WRITE or a printer device.
+/// Capture named output structures from a native free-form RPG program without printer I/O.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rpg {

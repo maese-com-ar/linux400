@@ -1,101 +1,133 @@
-# D07AL — DDS/PRTF: formatos e informe de texto aislado
+# Record, display and printer formats
 
-Parcial de F07/R10/A07 del [plan original](../plan/implementation_plan.md).
-`prtf_compiler` contiene la biblioteca Rust `l400-prtf`, sin dependencias externas.
-Analiza una definición declarativa y genera páginas y totales en memoria. No
-crea objetos, comandos CRTPRTF, procesos, jobs, historial ni spool; no integra
-todavía C/CL/COBOL/RPG, el catálogo o el instalador. No acepta A07/G07 completos.
+## Source and catalog
 
-## Fuente DDS admitida
+For fixed-column DDS, use sequence numbers or spaces in 1–5, `A` in 6,
+`*` in 7 for comments, specification type in 17, name in 19–28, length
+or precision in 30–34, data type in 35 and decimals in 36–37. Keywords
+start in column 45. A format starts with `R`. Check diagnostics by line
+and column. Unknown constructs must not disappear during compilation.
 
-Referencias de IBM: [entradas posicionales](https://www.ibm.com/docs/en/i/7.5.0?topic=dpf-positional-entries-printer-files-positions-1-through-44),
-[ubicación de campos](https://www.ibm.com/docs/en/i/7.4.0?topic=44-location-printer-files-positions-39-through)
-y [PAGNBR](https://www.ibm.com/docs/en/i/7.4.0?topic=80-pagnbr-page-number-keyword-in-printer-files).
-Son referencias de sintaxis; no se promete compatibilidad general de fuentes,
-buffers binarios, ejecución WRITE ni dispositivos IBM. Las páginas 7.6 consultadas
-devolvieron HTTP 403; no se reintentaron por otra vía. El alcance contractual es
-la siguiente lista explícita, no toda la referencia.
+[Data definitions](../../libl400/src/dds.rs) allow one record format, up to
+256 fields, 65,536 source bytes and 1,024 bytes per line. `A` fields can have
+1–32,766 characters. `P` and `S` represent exact logical decimals with
+1–63 digits and an explicit scale. `L`, `T` and `Z` are date, time and
+timestamp with length and decimals blank. Specify `ALWNULL` for nullable
+fields. `K` declares key components, optionally `DESCEND`. A PF may require
+`UNIQUE`. An LF supplies `PFILE` and explicit keys, inheriting the base
+fields. The recorded source names the original base. The live link follows
+its object identity. See [data access](data.md).
 
-Fuente ASCII de hasta 65536 bytes, líneas de hasta 132 columnas, LF o CRLF.
-Las columnas 81–132 son una extensión de entrada Linux/400. Se admite numeración
-decimal/espacios en 1–5; `A` en 6 y comentarios con `*` en 7. Se rechazan tabs,
-controles y Unicode, también en comentarios. Nombres de 1–10 caracteres `A-Z`,
-`0-9`, `_`, comenzando por letra; no hay conversión implícita de nombres.
+`l400-dds --input balances.dds --kind pf --file QGPL/BALANCES --check`
+can test local grammar. Creation requires a service
+connection and a second check of the definition, dependencies and authority.
+The service commits PF/LF source and definition together. For display and
+printer objects, capture an authorized source member, validate its format
+and publish the compiled `*FILE`. Inspect the result before binding.
 
-| Entrada | Columnas / contrato |
-| --- | --- |
-| Formato | `R` en 17, nombre en 19–28; resto en blanco. Hasta 32 formatos distintos y no vacíos. |
-| Campo | 17 en blanco, nombre en 19–28, longitud/precisión en 30–34, tipo en 35, decimales en 36–37, uso `O` o blanco en 38. Hasta 128 campos por formato. |
-| Posición | Línea explícita en 39–41 y columna explícita en 42–44, ambas 1–255. Sin posición relativa ni implícita. |
-| Carácter | Tipo `A`, longitud 1–255 y decimales en blanco. |
-| Decimal | Tipo `S`, precisión 1–31 y escala explícita 0–precisión. Es un tipo lógico decimal, no una ABI zoned. |
-| Constante | Sin nombre, longitud, tipo, decimales ni uso; literal entre apóstrofes desde 45. Un apóstrofe se duplica. No puede estar vacía. |
-| Número de página | Campo sin nombre/tipo/longitud/decimales/uso con `PAGNBR` desde 45. Reserva cuatro columnas. |
-
-Cada construcción ajena al subconjunto falla con línea, columna y causa. Se
-rechazan indicadores/condicionamiento, referencias, continuaciones, keywords de
-archivo/registro, SPACE/SKIP, edición EDTCDE/EDTWRD, tipos adicionales, AFP,
-gráficos y atributos de impresora. No se ignoran sufijos desconocidos. Los campos
-no pueden superponerse ni salir de la columna 255, considerando su ancho de texto.
-El parser PF/LF existente no cambia.
-
-## Modelo y plan de informe Linux/400
-
-`parse(&str)` devuelve un `PrinterFile` validado e inspeccionable. El `ReportPlan`
-selecciona formatos distintos de cabecera opcional, detalle obligatorio y total
-opcional, tamaño de página y vínculos `SumBinding { source, target }`. Es una API
-propia: los roles, las sumas y el apilado de bloques **no son keywords DDS IBM**.
-
-`render(definition, plan, header_values, rows)` recibe mapas de strings. Los
-campos deben coincidir exactamente: faltantes o extras fallan. Las coordenadas
-de cada formato definen un bloque independiente; el plan coloca su origen en la
-página. Repite la cabecera y apila bloques de detalle en orden de entrada, sin
-partirlos. El bloque de total aparece una sola vez al final y puede ocupar una
-página nueva, con cabecera repetida. No implementa el cursor de impresión,
-overflow/indicadores ni posicionamiento de WRITE de IBM i.
-
-Se validan todas las filas y sumas antes de producir el resultado. No se devuelve
-una página parcial ante un error. Límites: 10000 filas, 256 páginas y 1048576
-celdas de texto; páginas de 1–255 líneas/columnas. Un bloque que no cabe bajo la
-cabecera se rechaza. El informe vacío produce una página y, si se declara, total
-cero. No añade una página vacía al terminar justo en el límite.
-
-Carácter: ASCII imprimible, alineado a izquierda, sin truncamiento. Decimal:
-string canónico, punto fijo y escala exacta; sin `+`, exponentes, espacios,
-ceros iniciales, redondeo ni cero negativo. Se admiten negativos. Se suman
-coeficientes `i128` con control de overflow; fuente y destino deben ser decimales
-de igual escala. El destino puede tener mayor precisión. El total final que no
-cabe se rechaza; no se limita cada subtotal intermedio a la precisión del destino.
-
-El renderizador de texto reserva signo y punto: `max(1, precisión-escala) + escala
-+ (escala>0) + 1` columnas. Imprime punto decimal y signo sólo si es negativo,
-alineado a derecha. Es una presentación Linux/400; no edición DDS implícita ni
-representación packed/zoned. PAGNBR se muestra a derecha en cuatro columnas.
-
-`Report` conserva páginas numeradas, filas y totales exactos. Cada página tiene
-la altura declarada; sus líneas no conservan espacios finales. `Report::text()`
-termina cada página con LF y separa páginas con FF seguido de LF. No entrega esos
-bytes a ningún destino externo.
-
-La integración [D11O](D11O-ordapp-memory-ui-report.md) comparte coeficientes
-tipados mediante `Field::decimal_value` y `decimal_text`. Ambos usan la precisión
-y escala del campo compilado; rechazan tipos no decimales y overflow. No añaden
-un parser monetario ni redondeo en la aplicación.
-
-## Ejemplo y verificación aislada
-
-`prtf_compiler/examples/ordapp.dds` define HEADER, DETAIL y TOTAL. El ejemplo
-`ordapp_preview` aporta diez filas sintéticas de 0.10, dos páginas y total 1.00.
-No lee datos operativos de ORDAPP ni reutiliza stock/estado de ORDDEMO.
-
-```sh
-cargo test --manifest-path prtf_compiler/Cargo.toml --offline
-cargo run --manifest-path prtf_compiler/Cargo.toml --offline --example ordapp_preview
+```text
+CRTPRTF FILE(ORDAPP/REPORT) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(REPORT)
+L400DSPPRT PRTF(ORDAPP/REPORT)
+CRTDSPF FILE(ORDAPP/DISPLAY) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(DISPLAY)
+L400DSPDSP DSPF(ORDAPP/DISPLAY)
 ```
 
-La biblioteca tiene workspace propio para verificar únicamente este componente,
-sin compilar o ejecutar el servicio ni los cinco archivos F09 pendientes. No se
-altera el workspace/toolchain/dependencias del runtime. Falta integración futura
-de fuentes catalogadas/CRTPRTF, productores multilenguaje y spool/retención/destino
-real, así como aceptación instalada A07. Esta separación no resuelve ni reintenta
-el ensayo de recuperación del historial detenido por el servicio.
+[Compiled descriptions](../../format_file/src/lib.rs) use `L400FMTFILE1`.
+In-memory preflight bounds files and references to 256 each and manifests
+to 262,144 bytes. A matching layout settles structural compatibility.
+Check catalog identity, current authority and source provenance separately.
+
+## Display and printer layout
+
+The [layout parser](../../prtf_compiler/src/parser.rs) uses printable ASCII,
+LF or CRLF, up to 65,536 bytes, 132 columns per line, 32 distinct nonempty
+formats and 128 fields per format. A name begins with an uppercase letter,
+then uppercase letters, digits or underscore, up to ten characters. Use
+explicit line 39–41 and column 42–44, both 1–255. Reject overlap and output
+beyond column 255, accounting for the full rendered width.
+
+| Item | Required representation |
+| --- | --- |
+| Character | `A`, length 1–255 and blank decimals. Left align without truncation. |
+| Decimal | `S`, 1–31 digits and explicit scale 0 through precision. Fixed-point canonical text, no exponent, leading plus, superfluous zeros, negative zero or rounding. |
+| Constant | Blank name, type, length, decimals and usage. Quote nonempty text with apostrophes and double embedded apostrophes. |
+| Printer-only page number | `PAGNBR` on an unnamed field with blank type, length, decimals and usage. Four right-aligned columns. |
+| Usage in column 38 | Printer output uses `O` or blank. Named display fields require `I`, `O` or `B`. |
+
+For a decimal, reserve `max(1, precision − scale) + scale + (scale > 0) + 1`
+columns, including space for the sign. Display the sign only when negative.
+`Field::decimal_value` and `decimal_text` use the compiled scale and reject
+overflow. A logical decimal alone specifies no packed binary layout.
+
+## Printer files and report publication
+
+[ReportPlan](../../prtf_compiler/src/render.rs) selects a mandatory detail
+format, optional header and total, page size and explicit sum bindings.
+The roles use distinct formats. Include exactly the declared field names.
+Use equal decimal scales on both ends of a sum. Accumulate checked `i128`
+coefficients and validate the final target precision.
+
+Pages have 1–255 lines and columns. Repeat the header, place whole details
+in input order and add the total once, starting a new page if necessary.
+Reject any block that cannot fit below the header. An empty report still
+has one page and zero totals where declared. The limits are 10,000 rows,
+256 pages and 1,048,576 text cells. Validate the complete report before
+returning it. Strip trailing spaces per line, end pages with LF and separate
+them with FF followed by LF.
+
+The pure renderer does no I/O. [Report collection](../../libl400/src/report_spool.rs)
+checks the cataloged plan and typed header/detail buffers. Its input budget
+is 4 MiB and spool payload limit is 65,536 bytes. A valid rendered result
+can still exceed the output limit. Bind publication to the request and
+[output queue](messaging.md). A native report producer, including the RPG
+`PRTFPGM2` profile, cannot certify printer delivery.
+
+## Display session and language buffers
+
+[DisplayPlan](../../dspf_compiler/src/lib.rs) selects a main format for
+24×80 or 27×132 and optionally a distinct subfile format, first row, page
+size and capacity. Position complete row blocks without overlap. Validate
+editable fields on all pages, including hidden drafts. Full conditional
+DDS, general `SFLCTL` behavior and implicit device control remain outside
+this layout contract.
+
+Declare `CF01`–`CF24` or `CA01`–`CA24` on the main record or a dedicated
+continuation. Each declaration may name an indicator 01–99 and a label.
+Once keys are declared, only those declarations apply. Without a table,
+F1, F3 and F12 retain help, exit and cancel behavior.
+
+- A CF response validates and transfers the complete submission. On error,
+  preserve edits and focus the first rejected field.
+- A CA response discards local drafts without calling the data validator.
+  It returns the key and optional indicator without field data. The caller's
+  input record must remain untouched.
+- Each completed exchange has one response. Repeated or released keyboard
+  events must not produce a second action.
+
+[Record bindings](../../format_bindings/src/lib.rs) encode `L4T1`, a
+little-endian 16-bit schema length, canonical ASCII `L400TXT1` schema and
+one slot per named field in declaration order. Each slot begins with a
+little-endian 16-bit used length and has a fixed width with zero padding.
+Preserve trailing spaces within the used bytes. Compare the complete schema
+and exact record size, at most 65,535 bytes, before copying. Constants and
+page numbers occupy no slots.
+
+[The exchange](../../libl400/src/display_exchange.rs) binds the program
+record to a single cataloged display. The [byte transport](../../libl400/src/display_transport.rs)
+carries framed events on the authenticated caller's existing channel.
+The format codec cannot create a session or bypass display authority.
+
+## Checks
+
+```sh
+cargo test --locked --manifest-path prtf_compiler/Cargo.toml
+cargo run --locked --manifest-path prtf_compiler/Cargo.toml --example ordapp_preview
+cargo test --locked --manifest-path dspf_compiler/Cargo.toml
+cargo test --locked --manifest-path format_bindings/Cargo.toml
+cargo test --locked --manifest-path format_file/Cargo.toml
+```
+
+The preview uses synthetic rows. Use `scripts/test/test_dds_compiler.py`
+for syntax and `scripts/test/test_runtime_database.py --dds` for database
+effects. For application evidence, follow the [order example](orders.md)
+through display validation, transaction and retained output.

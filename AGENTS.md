@@ -2,7 +2,7 @@
 
 ## Project
 
-Linux/400 is an OS/400-style object model on Linux backed by ZFS xattrs, an eBPF LSM, and an authenticated local runtime. Direct `*FILE`/`*DTAQ` APIs use sled; the configured PostgreSQL service shares SQL and record transactions. Refer to:
+Linux/400 implements an object catalog, an authenticated local runtime and optional kernel enforcement on Linux. Direct `*FILE`/`*DTAQ` APIs default to sled and the configured PostgreSQL service shares SQL and record transactions. Refer to:
 - `docs/KERNEL.md` for the project vision and target experience
 - `docs/PROJECT.md` for current implementation status
 - `docs/plan/implementation_plan.md` for the roadmap and gap analysis
@@ -17,7 +17,7 @@ Linux/400 is an OS/400-style object model on Linux backed by ZFS xattrs, an eBPF
 - `cl_compiler/clc/` - CL compiler with the shared invocation grammar and optional LLVM backend
 - `c400_compiler/` - C frontend that builds native `*PGM` objects
 - `cob400_compiler/` - GnuCOBOL frontend that builds native `*PGM` objects
-- `os400-tui/` - OS/400-style green-screen TUI
+- Terminal workspace member (Cargo selector `'*-tui'`) - interactive Linux/400 console
 
 ## Remote branch organization
 
@@ -62,7 +62,7 @@ from the root. Check its external tools, images and OS packages against their
 stable upstreams too. Review Cargo's constrained versions even when the audit
 passes. Record dated evidence and outstanding exceptions in `docs/DEPENDENCIES.md`.
 For the optional Berkeley DB backend, include `--berkeleydb`. Use the
-[private SDK and opt-in test](scripts/README.md#berkeley-db-opcional).
+[private SDK and opt-in test](docs/DEVELOPMENT.md#optional-berkeley-db).
 For development containers, PostgreSQL test images, LLVM or bpf-linker,
 also use `--native-inputs`. It checks both SDK architectures, the Rust
 toolchain in Docker and the Ubuntu and PostgreSQL image digests.
@@ -77,10 +77,10 @@ Use targeted Cargo commands from the repository root. Plain `cargo build` pulls 
 
 ```bash
 # eBPF (requires BPF toolchain)
-cd l400-ebpf && cargo build --target bpfel-unknown-none --release
+cargo +nightly build --locked -Z build-std=core -p l400-ebpf --target bpfel-unknown-none --release
 ```
 
-`os400-tui` is now part of validated test gates; include in `cargo test -p os400-tui` runs.
+Include the terminal package in the test gate. The quoted Cargo selector below matches it in the root workspace.
 
 ## Test Commands
 
@@ -88,7 +88,7 @@ cd l400-ebpf && cargo build --target bpfel-unknown-none --release
 # Core library and toolchain
 cargo test -p l400
 cargo test -p clc
-cargo test -p os400-tui
+cargo test --locked -p '*-tui'
 cargo test -p l400 test_pf
 cargo test -p l400 db::tests::test_name -- --exact
 
@@ -142,7 +142,7 @@ sudo ./test_e2e_zfs.sh
 - `l400-ebpf/` enforces object-type policy in the kernel.
 - `l400-loader/` attaches the eBPF hooks and persists loader status for support/reporting flows.
 - `clc`, `c400c` and `cob400c` produce native Linux binaries cataloged as `*PGM`; service CALL preserves the calling job and transaction.
-- `os400-tui/` provides the green-screen interface for workload and system views.
+- The terminal workspace member provides the green-screen interface for workload and system views.
 
 ## Key Conventions
 
@@ -150,18 +150,7 @@ sudo ./test_e2e_zfs.sh
 
 `user.l400.objtype` is the authoritative object-type boundary. If you add a new object type, update `l400-ebpf-common/src/lib.rs` because both `libl400` validation and the eBPF allowlist depend on it.
 
-```rust
-pub const VALID_OBJ_TYPES: &[L400ObjType] = &[
-    L400ObjType { prefix: *b"*PGM", name: "*PGM" },
-    L400ObjType { prefix: *b"*FIL", name: "*FILE" },
-    L400ObjType { prefix: *b"*USR", name: "*USRPRF" },
-    L400ObjType { prefix: *b"*LIB", name: "*LIB" },
-    L400ObjType { prefix: *b"*DTA", name: "*DTAQ" },
-    L400ObjType { prefix: *b"*CMD", name: "*CMD" },
-    L400ObjType { prefix: *b"*SRV", name: "*SRVPGM" },
-    L400ObjType { prefix: *b"*OUT", name: "*OUTQ" },
-];
-```
+Use the complete [type table](l400-ebpf-common/src/lib.rs). Some types share a shorter prefix. Check the full value when validating identity.
 
 ### Runtime Storage Names
 
@@ -176,5 +165,5 @@ pub const VALID_OBJ_TYPES: &[L400ObjType] = &[
 
 - `cl_compiler/clc` links against the top-level `libl400`, not `cl_compiler/libl400`.
 - `l400-ebpf-common/` is `#![no_std]`; keep it limited to shared core types/constants.
-- `l400-loader` expects the compiled eBPF artifact at `../l400-ebpf/target/bpfel-unknown-none/release/l400-ebpf`.
+- `l400-loader` checks several [artifact locations](l400-loader/src/main.rs), including `/opt/l400/hooks/l400-ebpf` on installed systems.
 - Prefer paths relative to the current repo root. Some older scripts/docs still contain historical absolute paths.

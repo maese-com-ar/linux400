@@ -1,4 +1,4 @@
-/* Generated formal service binding; same-host C ABI1, not IBM ABI. */
+/* Generated Linux/400 service binding for same-host C ABI1. */
 #ifndef L400_SERVICE_CRD_SVC_df188ebf9110235a_H
 #define L400_SERVICE_CRD_SVC_df188ebf9110235a_H
 #ifdef CRD_SVC_SERVICE_BINDING_DEFINED

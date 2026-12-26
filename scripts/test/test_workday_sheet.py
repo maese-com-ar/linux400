@@ -33,6 +33,18 @@ class Worksheet(unittest.TestCase):
         self.assertEqual(set(values["directions"]), set(TASKS))
         self.assertNotIn("/*FORM*/", content)
 
+    def test_english_worksheet_uses_the_exercise_guide_and_preserves_record_ids(self):
+        self.assertEqual(sheet.GUIDE.name, "exercises.md")
+        content = sheet.worksheet(self.candidate)
+        self.assertIn('<html lang="en">', content)
+        for action in ("Open draft", "Save draft", "Export record"):
+            self.assertIn(f">{action}</button>", content)
+        directions = sheet.instructions(sheet.GUIDE.read_text(encoding="utf-8"))
+        self.assertEqual(list(directions), list(TASKS))
+        self.assertIn("blank disk", directions["A01"])
+        self.assertIn("interrupted maintenance", directions["A10-corte"])
+        self.assertEqual(set(TASKS.values()), {"operacion", "programacion", "seguridad"})
+
     def test_only_fixed_inline_content_is_permitted(self):
         content = sheet.worksheet(self.candidate)
         self.assertIn("default-src 'none'; base-uri 'none'; form-action 'none'", content)

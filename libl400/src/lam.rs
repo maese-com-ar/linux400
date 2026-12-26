@@ -210,7 +210,7 @@ pub fn is_lam_enabled() -> bool {
     *LAM_ENABLED.get().unwrap_or(&false)
 }
 
-/// Convierte un tipo de objeto OS/400 (ej. "*PGM") a un ID numérico predefinido para usar en LAM.
+/// Return the LAM tag for a Linux/400 object type such as `*PGM`, or 99 for an unknown type.
 pub fn tag_for_objtype(objtype: &str) -> u16 {
     match objtype {
         "*PGM" => 1,
@@ -225,7 +225,7 @@ pub fn tag_for_objtype(objtype: &str) -> u16 {
     }
 }
 
-/// Convierte el tag LAM (bits 48-63) a un string con el tipo de objeto.
+/// Return the object type for a LAM tag, or `*UNKNOWN` for an unrecognized tag.
 pub fn objtype_from_tag(tag: u16) -> &'static str {
     match tag {
         1 => "*PGM",

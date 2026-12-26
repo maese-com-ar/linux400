@@ -21,7 +21,8 @@ uint32_t l400_service_cobol_resources_call_v1(const l400_service_cobol_resources
    On error caller frame bytes are intact, previous native effects may remain.
    Host and linkage are borrowed only for this synchronous entry on the runtime
    thread. No pointer retention, globals, lookup, init/tidy, credentials or SQL.
-   Only own reviewed linked modules, canonical text, not IBM ABI or C isolation. */
+   Use only reviewed local modules and canonical text. The host provides
+   no isolation from linked C code. */
 #ifdef __cplusplus
 }
 #endif

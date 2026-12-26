@@ -808,7 +808,7 @@ pub fn open_object_direct(path: &Path) -> Result<fs::File, ObjectError> {
     Ok(file)
 }
 
-/// Valida que un buffer cumpla con los requisitos de alineación de O_DIRECT.
+/// Check that a buffer meets the alignment requirements of `O_DIRECT`.
 pub fn validate_alignment(buffer: &[u8], alignment: usize) -> bool {
     (buffer.as_ptr() as usize).is_multiple_of(alignment) && buffer.len().is_multiple_of(512)
 }

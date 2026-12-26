@@ -12,7 +12,7 @@ pub mod rpg_descriptor;
 pub mod service;
 
 pub const CL_MODULE_ABI: &str = "l400-cl-text-v1";
-/// Describes the configured GnuCOBOL native convention, not a portable ILE ABI.
+/// Native calling convention specific to the configured GnuCOBOL toolchain.
 pub const COBOL_MODULE_ABI: &str = "gnucobol-native";
 
 pub fn cl_module_entry(value: &str) -> Result<String, String> {

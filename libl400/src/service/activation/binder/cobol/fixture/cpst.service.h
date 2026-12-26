@@ -1,4 +1,4 @@
-/* Generated formal service binding; same-host C ABI1, not IBM ABI. */
+/* Generated Linux/400 service binding for same-host C ABI1. */
 #ifndef L400_SERVICE_CPST_SVC_342e420ed400d0ea_H
 #define L400_SERVICE_CPST_SVC_342e420ed400d0ea_H
 #ifdef CPST_SVC_SERVICE_BINDING_DEFINED
