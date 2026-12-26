@@ -29,6 +29,13 @@ pub(in crate::service) use cobol_records::entry::Selection as CobolContext2;
 
 pub(super) const MAX_PROGRAM: u64 = crate::compiler::MAX_NATIVE_PROGRAM;
 const MAX_DIAGNOSTICS: u64 = 128 * 1024;
+
+pub(super) fn verify_saved_module(reference: &str, expected: &[u8]) -> io::Result<()> {
+    if !reference.contains('/') || modules::capture(reference.to_owned(), true)?.bytes != expected {
+        return Err(invalid("Saved module generation changed"));
+    }
+    Ok(())
+}
 struct CompileInputs<'a> {
     group: Option<&'a super::job_cgroup::Group>,
     source: &'a str,

@@ -24,13 +24,13 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "CHKOBJINT" | "WRKMBRPDM" | "DSPCMD" | "WRKCMD"
         | "WRKACTJOB" | "WRKJOB" | "WRKUSRJOB" | "WRKJOBQ" | "L400WRKSBS" | "L400DSPSBS"
         | "WRKSBS" | "DSPSBS" | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL" | "WRKSYSSTS"
-        | "DSPPOLICY" | "DSPAUD" => Inspect,
+        | "DSPPOLICY" | "DSPAUD" | "GO" | "DSPMNU" => Inspect,
         // These commands use the caller's original catalog handle or the
         // filesystem. None of them can use the parked SQL facade for data.
         "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => Authority,
         name if super::catalog::autl::handles(name) => Authority,
-        "CRTLIB" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ" | "CRTDTAQ" | "SNDDTAQ"
-        | "RCVDTAQ" | "DSPDTAQ" => Catalog,
+        "CRTLIB" | "CRTMNU" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ" | "CRTDTAQ"
+        | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" => Catalog,
         // These observers deliberately use a committed read-only snapshot.
         // Do not end the original job's transaction to inspect the journal.
         "L400DSPJRN" => Inspect,

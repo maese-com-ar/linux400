@@ -23,6 +23,16 @@ pub(super) struct Manifest {
     pub entries: Vec<Entry>,
 }
 impl Manifest {
+    pub(super) fn decode(bytes: &[u8]) -> io::Result<Self> {
+        if bytes.len() > 65536 {
+            return Err(invalid("Binding directory exceeds 64 KiB"));
+        }
+        let manifest: Self = serde_json::from_slice(bytes).map_err(invalid)?;
+        if manifest.bytes()? != bytes {
+            return Err(invalid("Noncanonical binding directory"));
+        }
+        Ok(manifest)
+    }
     fn validate(&self) -> io::Result<()> {
         if self.format != "L400BNDDIR1" || self.entries.is_empty() || self.entries.len() > 8 {
             return Err(invalid(
@@ -138,11 +148,7 @@ fn service(session: &Session, reference: &str) -> io::Result<Entry> {
 pub(super) fn inspect(session: &Session, name: &str, live: bool) -> io::Result<Manifest> {
     let path = catalog::path(session, name)?;
     let bytes = catalog::capture(session, &path, "*FILE", ATTR)?;
-    if bytes.len() > 65536 {
-        return Err(invalid("Binding directory exceeds64KiB"));
-    }
-    let m: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    m.validate()?;
+    let m = Manifest::decode(&bytes)?;
     if live {
         for e in &m.entries {
             if service(session, &e.reference)? != *e {

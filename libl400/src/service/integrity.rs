@@ -153,7 +153,10 @@ pub(crate) fn execute(mut job: Option<&mut dyn JobSession>, raw: &str) -> Result
     Err(failure("Object not found"))
 }
 
-fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Result<Report> {
+pub(super) fn check_filesystem(
+    path: &std::path::Path,
+    object: &object::L400Object,
+) -> Result<Report> {
     let mut report = Report::default();
     if object.objtype == "*FILE" && object.attribute.as_deref() == Some("SRC") {
         let project = super::source::catalog::snapshot(path)?;
@@ -198,8 +201,12 @@ fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Resu
     ensure(
         matches!(
             object.objtype.as_str(),
-            "*LIB" | "*PGM" | "*SRVPGM" | "*CMD" | "*AUTL" | "*MENU"
-        ),
+            "*LIB" | "*PGM" | "*MODULE" | "*SRVPGM" | "*CMD" | "*AUTL" | "*MENU"
+        ) || (object.objtype == "*FILE"
+            && matches!(
+                object.attribute.as_deref(),
+                Some("PRTF" | "DSPF" | "BNDDIR" | "SRVPKG" | "SRVIMG" | "SRVRES3")
+            )),
         "Content verification unavailable for this object type",
     )?;
     let read = |key: &str| -> Result<String> {
@@ -257,7 +264,82 @@ fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Resu
         "Manifest and runtime/kernel projections agree",
     );
     let metadata = path.symlink_metadata()?;
-    if object.objtype == "*MENU" {
+    let kind = object.objtype.as_str();
+    let attribute = object.attribute.as_deref().unwrap_or("");
+    if matches!(
+        (kind, attribute),
+        ("*FILE", "BNDDIR" | "SRVPKG" | "SRVIMG" | "SRVRES3")
+            | ("*SRVPGM", "SRVPKG" | "SRVIMG" | "SRVRES3")
+            | ("*PGM", "RSPGM3")
+    ) {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        ensure(
+            metadata.is_file()
+                && metadata.nlink() == 1
+                && metadata.mode() & 0o111 == 0
+                && read(object::L400_SIZE_ATTR)?
+                    .parse::<u64>()
+                    .map_err(failure)?
+                    == metadata.len(),
+            "Invalid service object",
+        )?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let bytes =
+            crate::persistence::read_bounded(file, crate::compiler::MAX_NATIVE_MODULE as u64)?;
+        match attribute {
+            "BNDDIR" => {
+                super::binding_directory::Manifest::decode(&bytes)?;
+            }
+            "RSPGM3" => {
+                super::own_services::Program::decode(&bytes).map_err(failure)?;
+            }
+            _ => {
+                super::service_program::Construction::decode(attribute, &bytes)?;
+            }
+        }
+        if xattr::get(path, crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR)?.is_some() {
+            crate::storage::verify_toolchain_manifest(path).map_err(failure)?;
+        }
+        report.pass(
+            "CONTENT",
+            "Checked service definition and format without loading code",
+        );
+    } else if object.objtype == "*FILE" {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        ensure(
+            metadata.is_file()
+                && metadata.nlink() == 1
+                && read(object::L400_SIZE_ATTR)?
+                    .parse::<u64>()
+                    .map_err(failure)?
+                    == metadata.len(),
+            "Format size or file type differs",
+        )?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let bytes =
+            crate::persistence::read_bounded(file, l400_format_file::MAX_MANIFEST_BYTES as u64)?;
+        let model = crate::report_spool::CompiledFile::from_manifest(&bytes).map_err(failure)?;
+        let name = format!(
+            "{}/{}",
+            object
+                .library
+                .as_deref()
+                .ok_or_else(|| failure("Format library missing"))?,
+            object.name
+        );
+        ensure(
+            model.file().to_string() == name
+                && Some(model.attribute()) == object.attribute.as_deref(),
+            "Unexpected display or printer file definition",
+        )?;
+        report.pass("CONTENT", "Canonical format, file name and type");
+    } else if object.objtype == "*MENU" {
         super::menu::verify(path)?;
         ensure(
             read(object::L400_SIZE_ATTR)?

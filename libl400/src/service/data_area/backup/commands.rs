@@ -20,7 +20,7 @@ use std::{
 };
 
 const USAGE: &str =
-    "Use F4. Supply a save name and select a permanent object or a PostgreSQL data library.";
+    "Use F4. Supply a save name and select a permanent object, application or data library.";
 const DENIED: &str =
     "Use the interactive service owner with *ALL on QSYS, the command and the selected objects.";
 const CHECK: &str = "Check the save name, SHA256, library identity, authorities and target absence. Review effects before retrying.";
@@ -320,7 +320,7 @@ fn process(
         return Ok(Receipt::from(summary));
     }
     let bytes = super::read_verified(&path, pin, mixed::MAX_SIZE)?;
-    if bytes.starts_with(mixed::MAGIC) {
+    if bytes.starts_with(mixed::MAGIC) || bytes.starts_with(mixed::APPLICATION_MAGIC) {
         if mapping.is_some() {
             return Err(bad("A mixed save requires the original account bindings"));
         }

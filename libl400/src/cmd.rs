@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 119;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 120;
 
 pub fn builtin_menu(target: &str) -> bool {
     matches!(
@@ -2116,7 +2116,7 @@ const SAVE_LIBRARY: CommandParameter = CommandParameter {
     name: "LIB",
     type_: "NAME",
     required: true,
-    values: "permanent PF, LF, *DTAARA and *DTAQ data library",
+    values: "permanent application or data library with supported objects",
     default: "",
 };
 const SAVE_IDENTITY: CommandParameter = CommandParameter {
@@ -4182,13 +4182,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "SAVLIB",
-        text: "Save a complete PF, LF, data area and data queue library",
+        text: "Save an application or data library including programs and sources",
         authority: "interactive service owner with *ALL",
         parameters: &[SAVE_LIBRARY, SAVE_NAME],
     },
     CommandMetadata {
         name: "RSTLIB",
-        text: "Restore all members into the original empty data library",
+        text: "Restore all supported members into the original empty library",
         authority: "interactive service owner with *ALL",
         parameters: &[
             SAVE_LIBRARY,

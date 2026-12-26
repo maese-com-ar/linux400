@@ -8,6 +8,7 @@ use crate::{
 };
 use std::{collections::BTreeSet, os::unix::fs::DirBuilderExt, sync::RwLockWriteGuard};
 
+mod application;
 mod intent;
 pub(in crate::service) use intent::{pending, reconcile};
 
@@ -16,6 +17,8 @@ pub(super) const MAX_SIZE: u64 = 96 * 1024 * 1024;
 const AREA: u8 = 1;
 const QUEUE: u8 = 2;
 const SQL: u8 = 3;
+const APPLICATION: u8 = 4;
+pub(super) const APPLICATION_MAGIC: &[u8] = b"L400-LIBRARY-2\n";
 
 fn check_name(name: &str) -> io::Result<()> {
     crate::object::validate_object_name(name).map_err(bad)?;
@@ -39,6 +42,8 @@ fn inventory(session: &Session, lib: &str) -> io::Result<BTreeMap<String, (u8, V
         let tag = match xattr::get(&path, "user.l400.objtype")?.as_deref() {
             Some(b"*DTAARA") if kind.is_file() => AREA,
             Some(b"*DTAQ") if kind.is_dir() => QUEUE,
+            Some(b"*MENU" | b"*PGM" | b"*MODULE" | b"*SRVPGM") if kind.is_file() => APPLICATION,
+            Some(b"*FILE") if kind.is_file() || kind.is_dir() => APPLICATION,
             _ => return Err(bad("Unsupported library member")),
         };
         commands::require_all(session, &path)?;
@@ -72,6 +77,7 @@ fn next(input: &mut &[u8]) -> io::Result<(u8, Vec<u8>)> {
         AREA => LIMIT,
         QUEUE => 66 * 1024 * 1024,
         SQL => files::MAX_SIZE,
+        APPLICATION => application::LIMIT,
         _ => return Err(bad("Invalid library component")),
     };
     let len = u32::from_be_bytes(*length) as usize;
@@ -102,10 +108,21 @@ fn receipt(
     }
 }
 
-fn selection(members: &BTreeSet<String>, files: &FileSet) -> io::Result<()> {
+fn selection(entries: &[CatalogEntry], files: &FileSet) -> io::Result<()> {
+    // One program may share a name with a database file. All other overlaps
+    // remain invalid, including file formats and source projects.
+    let mut members = BTreeSet::new();
+    for item in entries.iter().skip(1) {
+        if item.attributes.get("user.l400.objtype").map(Vec::as_slice) != Some(b"*PGM") {
+            members.insert(qualified(&item.path)?.1);
+        }
+    }
     if files.selected.is_some()
-        || files.files.len() + members.len() > MAX_FILES
-        || files.files.iter().any(|file| members.contains(&file.name))
+        || files.files.len() + entries.len().saturating_sub(1) > MAX_FILES
+        || files
+            .files
+            .iter()
+            .any(|file| members.contains(file.name.as_str()))
     {
         return Err(bad("Incomplete, oversized or overlapping selection"));
     }
@@ -134,7 +151,14 @@ pub(super) fn capture(
     let temp = crate::component_backup::private_stage()
         .prefix(".capture-")
         .tempdir_in(parent)?;
-    let mut bytes = MAGIC.to_vec();
+    let application = members.values().any(|(tag, _)| *tag == APPLICATION);
+    let mut bytes = if application {
+        APPLICATION_MAGIC
+    } else {
+        MAGIC
+    }
+    .to_vec();
+    let mut app_digests = BTreeMap::new();
     for (name, (tag, _)) in &members {
         let target = format!("{lib}/{name}");
         let part = temp.path().join("component");
@@ -146,19 +170,51 @@ pub(super) fn capture(
             QUEUE => {
                 queues::capture(root, &target, &part, exclusive, &guard)?;
             }
+            APPLICATION => {
+                let data = application::capture(root, &library, name)?;
+                app_digests.insert(name.clone(), digest(&data));
+                append(&mut bytes, *tag, &data)?;
+                continue;
+            }
             _ => return Err(bad("Unknown component")),
         }
         append(&mut bytes, *tag, &fs::read(&part)?)?;
         fs::remove_file(part)?;
     }
     let files = if let Some(snapshot) = job.save_library(lib).map_err(bad)? {
-        selection(&members.keys().cloned().collect(), &snapshot)?;
+        if snapshot.files.len() + members.len() > MAX_FILES {
+            return Err(bad("Too many library members"));
+        }
         let (package, data) = files::encode(library.clone(), None, snapshot)?;
         append(&mut bytes, SQL, &data)?;
         Some(package)
     } else {
         None
     };
+    if application {
+        // Validate the complete envelope, including mixed namespace collisions,
+        // before returning a receipt. Each component has its own bounded decoder.
+        let verified = Staged::decode(parent, &bytes, false, exclusive)?;
+        if verified.library != library || verified.names.len() != members.len() {
+            return Err(bad(
+                "Application inventory differs from the saved generation",
+            ));
+        }
+        for (name, expected) in app_digests {
+            guard()?;
+            if digest(&application::capture(root, &library, &name)?) != expected {
+                return Err(bad("Application member changed before publication"));
+            }
+        }
+    } else if files.as_ref().is_some_and(|package| {
+        package
+            .snapshot
+            .files
+            .iter()
+            .any(|f| members.contains_key(&f.name))
+    }) {
+        return Err(bad("Overlapping library selection"));
+    }
     let mut staged = tempfile::NamedTempFile::new_in(parent)?;
     staged
         .as_file()
@@ -257,10 +313,16 @@ impl Staged {
         revalidate: bool,
         exclusive: &RwLockWriteGuard<'_, ()>,
     ) -> io::Result<Self> {
+        let application = bytes.starts_with(APPLICATION_MAGIC);
         let mut remaining = bytes
-            .strip_prefix(MAGIC)
+            .strip_prefix(if application {
+                APPLICATION_MAGIC
+            } else {
+                MAGIC
+            })
             .ok_or_else(|| bad("Bad library header"))?;
         let mut out = None;
+        let mut found_application = false;
         while !remaining.is_empty() {
             let (tag, data) = next(&mut remaining)?;
             match tag {
@@ -285,6 +347,12 @@ impl Staged {
                     let stage = Self::register(&mut out, parent, queue.catalog())?;
                     queue.restore(stage.root.path(), || Ok(()))?;
                 }
+                APPLICATION if application => {
+                    let (app, payload) = application::Application::decode(&data, revalidate)?;
+                    let stage = Self::register(&mut out, parent, &app.catalog)?;
+                    app.stage(stage.root.path(), payload)?;
+                    found_application = true;
+                }
                 SQL if remaining.is_empty() => {
                     let stage = out
                         .as_mut()
@@ -293,13 +361,20 @@ impl Staged {
                     if package.library != stage.library {
                         return Err(bad("Different library in file snapshot"));
                     }
-                    selection(&stage.names, &package.snapshot)?;
+                    selection(&stage.entries, &package.snapshot)?;
                     stage.files = Some(package);
                 }
                 _ => return Err(bad("Unexpected library member")),
             }
         }
-        out.ok_or_else(|| bad("Empty library envelope"))
+        if found_application != application {
+            return Err(bad("Missing application component"));
+        }
+        let stage = out.ok_or_else(|| bad("Empty library envelope"))?;
+        if application {
+            application::verify_bindings(stage.root.path(), &stage.entries)?;
+        }
+        Ok(stage)
     }
 
     pub(super) fn receipt(&self, sha256: String) -> commands::Receipt {

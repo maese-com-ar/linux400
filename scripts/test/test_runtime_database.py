@@ -496,6 +496,8 @@ def main():
                 if args.call:
                     from runtime_catalog_pairs import exercise as exercise_pairs
                     exercise_pairs(first, check)
+                    from runtime_application_save_probe import exercise as exercise_application_save
+                    exercise_application_save(connect, root, toolchain / "c400c", check)
             structured = first.call("STRSQL", "SELECT E'a\\tb\\nc' AS value, NULL::text AS absent", structured=True)
             check("structured results preserve separators and null", structured["tables"][0]["rows"], [["a\tb\nc", None]])
             if args.clients:

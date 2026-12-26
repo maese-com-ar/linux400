@@ -1,9 +1,11 @@
 # Linux/400 backup and recovery
 
 Use a selective save for an accidentally lost object in an intact installation.
-Use an independent, encrypted disk image for media loss, system migration or
-recovery of programs and source files. Keep the expected SHA-256 digest and
-a tested recovery procedure off the source disk.
+Use a library save to recover a supported application in its original library.
+Use an independent, encrypted disk image for media loss and system migration.
+Keep the expected SHA-256 digest and a tested recovery procedure off the
+source disk. Only accept program bytes from a trusted backup. The digest
+detects a changed file when compared with the original independent receipt.
 
 ## Selective saves
 
@@ -61,7 +63,7 @@ resuming traffic. `RCVDTAQ` consumes messages and requires change authority.
 
 With PostgreSQL configured, save one physical file (PF) including its members,
 or a library containing PFs, logical files (LFs) based on those PFs, permanent
-data areas and idle queues. Stop queue traffic first. An unsupported object
+data areas, idle queues and supported application objects. Stop queue traffic first. An unsupported object
 fails the entire save. File permissions, members and records come from a
 single repeatable-read snapshot.
 
@@ -93,11 +95,37 @@ private staged generation and temporary copies during inspection and restore.
 | --- | --- |
 | `L400-FILES-1` | Up to 64 files, 16,384 records, 16 MiB of row images and 32 MiB total. Up to 256 members and 256 authorities per file. |
 | `L400-LIBRARY-1` | Up to 64 objects including files and 96 MiB total. Individual component limits still apply. No `MAPUSER`. |
+| `L400-LIBRARY-2` | Same aggregate limits as version 1. Each application component fits within 64 MiB including a header of at most 16 MiB. No `MAPUSER`. |
 
 File-only libraries use `L400-FILES-1`. Mixed saves have an LF-terminated
 ASCII header. Each component starts with a type byte and a four-byte
 big-endian length. Data areas (1) and queues (2) appear in name order.
-An optional file set (3) comes last.
+An optional file set (3) comes last. Application libraries add component
+type 4 to the same name order and require a version 2 reader.
+
+#### Application libraries
+
+Use the same three library commands above. The service saves the whole
+library or fails the request. It accepts the following managed formats.
+
+- Source projects with member names, descriptions, types and text.
+- CL job plans, managed native programs, C, CL and COBOL modules.
+- Compiled display and printer definitions, menus and binding directories.
+- Validated service packages and images, service programs and resource
+  program definitions with their pinned local service dependencies.
+
+A program and a data file may share a name. Filesystem objects retain their
+identities. External service pins, unknown attributes, unsupported layouts
+and attached authorization lists on application objects stop the save.
+The service rebuilds and reads back a private catalog to check the component
+bytes and bindings. Inspection and restore never invoke application code.
+Review runtime admission, external data, menu targets and dependencies such
+as dynamic calls separately before restarting work.
+
+Each type 4 payload starts with the four-byte big-endian size of a canonical
+JSON header, followed by the header and the component bytes. The header
+includes the original platform, account bindings, metadata and content
+digests. Source projects preserve individual member digests and attributes.
 
 After restore, check `DSPOBJD`, `CHKOBJINT`, `DSPOBJAUT`, `DSPPFM` for each
 member, and SQL results. Test both allowed reads and expected denials

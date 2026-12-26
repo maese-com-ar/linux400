@@ -50,3 +50,27 @@ The [dependency audit](../DEPENDENCIES.md) identified 29 transitive versions
 held by parent requirements. Update those consumers or adapt the affected
 interfaces and repeat the relevant gates. See [history](history.md) for
 older investigations and original evidence.
+
+## Application library recovery
+
+On 2026-12-26 the local PostgreSQL 19 matrix passed 461 checks with no
+blocked cases. The application drill restored 14 objects, including a program
+and data file with the same name. It checked six damaged envelopes, rebuilt
+a program from its restored source and module, and resolved a service through
+the original binding directory. A separate disposable cluster exercised
+aborted and committed votes, interrupted publication, a changed staged menu
+and two restarts. All 26 local checks passed, including menu inspection
+within an open transaction. See [selective saves](../BACKUP_RESTORE.md).
+
+Use a private build of the runtime, bootstrap, CL and C compilers, and
+the runtime library in the same directory. Run as an ordinary user.
+
+```sh
+python3 -B scripts/test/test_application_restore_local.py \
+  --bin-dir target/debug --postgres-bin-dir "$PG_BIN" \
+  --evidence target/restore-application.json
+```
+
+Repeat this drill on each installed profile. The local fixture uses the
+original account and boot. It does not establish recovery after media loss
+or recovery to an arbitrary journal position.

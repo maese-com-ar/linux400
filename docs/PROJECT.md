@@ -15,7 +15,7 @@ Independent acceptance and release authorization remain open.
 | Work management | Jobs, queues, subsystem routing, messages, writers and spool records. Recovery must distinguish pending work from uncertain external effects. See [jobs](architecture/jobs.md). |
 | Development | CL, C, COBOL and RPG tools, source members, record and display formats, printer output and service bindings. Supported constructs vary by tool. See [languages](architecture/languages.md). |
 | Application | Order entry, search, stock, journal checks, concurrent sessions and batch close. See [order processing](architecture/orders.md). |
-| Operations | Local saves, checked restore, offline recovery, signed maintenance and rollback. See [recovery](BACKUP_RESTORE.md) and [updates](PTF_FORMAT.md). |
+| Operations | Selective object and application library saves, checked restore, offline recovery, signed maintenance and rollback. See [recovery](BACKUP_RESTORE.md) and [updates](PTF_FORMAT.md). |
 
 ## Evidence by revision
 
