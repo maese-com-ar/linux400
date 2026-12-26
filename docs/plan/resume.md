@@ -223,3 +223,21 @@ python3 -B scripts/test/test_application_restore_local.py \
 Repeat this drill on each installed profile. The local fixture uses the
 original account and boot. It does not establish recovery after media loss
 or recovery to an arbitrary journal position.
+
+## Preview release checks
+
+The PostgreSQL 19 service matrix passed 545 checks on the application
+recovery revision. The first two attempts stopped on a missing DDS binary
+and an interrupted COBOL link. Rebuilding the test binaries and running
+the matrix separately completed all cases. The optional Berkeley DB SDK
+passed 41 checks and the sled adapter passed 101. Six native compiler
+profiles and 198 language tests passed. A second read matched the hashes
+of all 198 test logs and 62 supporting files.
+
+The Full build at `0d39b2a1` failed the release gate. All 862 Python
+tests passed. Of the Rust tests, 2,723 passed, 62 were ignored and the
+RPG transport test expected command schema 123 instead of 130. Preserve
+this attempt as diagnostic evidence. The [transport check](../../libl400/tests/rpg_transport.rs)
+now verifies the three required parameters and compares the advertised
+source formats and default with the compiler's entry descriptor. Repeat
+the complete build and installation checks for both profiles.
