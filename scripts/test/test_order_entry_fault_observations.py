@@ -11,7 +11,7 @@ def worker(number,pid,state='Running',result=None):
          'PROCESS_OBSERVATION':'CURRENT','DATABASE_CONTEXT':'POSTGRESQL',
          'SESSION_ID':f'{number:032x}','COMMAND':'CALL fixed-fixture','JOBQ':'OWNQ'}
 
-def proof():
+def proof(*,races_only=False):
  state={k:[] for k in QUERIES};state['ids']={n:'fake-'+n for n in OBJECTS}
  p={'contract':CONTRACT,'result':'PASS','runtime_peer':{'pid':100,'uid':1000,'gid':1000},
     'peer_history':[{'pid':100,'uid':1000,'gid':1000}],'initial_snapshot':copy.deepcopy(state),
@@ -37,6 +37,9 @@ def proof():
   r['logs']={j['NUMBER']:marker(ops[i]) if i==0 or both else failures[0] for i,j in enumerate(r['terminal'])}
   p['races'].append(r);p['steps'].append({'kind':'race','index':index})
   p['jobs'] += [durable(j) for j in r['terminal']];p['job_logs'].update(r['logs'])
+ if races_only:
+  p.update(contract=RACE_CONTRACT,commands=[],snapshot=state)
+  return p
  for phase in ['BEFORE','AFTER']:
   tag='JB' if phase=='BEFORE' else 'JA'
   for suffix in ['EDIT','CAN','CLO']:fixture(op('PUT',tag+suffix,'JC1',0,'JSA:2'))
@@ -62,6 +65,28 @@ class FaultEvidence(unittest.TestCase):
  def verify(self,peer=None):
   reopened(self.p,peer or {'pid':101,'uid':1000,'gid':1000},self.p['snapshot'],self.p['jobs'],self.p['job_logs'])
  def test_complete_synthetic_coverage_validates_offline(self):self.verify()
+ def test_reopen_requires_the_requested_contract(self):
+  def verify(p,only):
+   reopened(p,{'pid':101,'uid':1000,'gid':1000},p['snapshot'],p['jobs'],p['job_logs'],races_only=only)
+  races=proof(races_only=True)
+  verify(races,True)
+  with self.assertRaises(ValueError):verify(races,False)
+  with self.assertRaises(ValueError):verify(self.p,True)
+  races['contract']=CONTRACT
+  with self.assertRaises(ValueError):verify(races,False)
+  self.p['contract']=RACE_CONTRACT
+  self.p['commands']=[]
+  with self.assertRaises(ValueError):verify(self.p,True)
+ def test_races_require_complete_results_without_worker_control(self):
+  for field in ('jobs','races','steps','commands','cuts','job_logs'):
+   with self.subTest(field):
+    p=proof(races_only=True)
+    if field=='commands':p[field].append({'command':'ENDJOB'})
+    elif field=='cuts':p[field].append(self.p['cuts'][0])
+    elif field=='job_logs':p[field]['1000']='altered'
+    else:p[field].pop()
+    with self.assertRaises(ValueError):
+     reopened(p,{'pid':101,'uid':1000,'gid':1000},p['snapshot'],p['jobs'],p['job_logs'],races_only=True)
  def test_replaced_job_or_control_session_cannot_be_accepted(self):
   for job in (self.p['cuts'][0]['control_identity'], self.p['races'][0]['terminal'][0]):
    original=job['SESSION_ID']

@@ -120,18 +120,21 @@ def main():
     parser.add_argument("--order-close", action="store_true", help="Compile D11C and run D11D against this isolated PostgreSQL fixture, including runtime/database crash reopen")
     parser.add_argument("--order-close-concurrency", action="store_true", help="Also require the independent D11D two-worker overlap case; requires --order-close")
     parser.add_argument("--order-entry", action="store_true", help="Compile consolidated D11G/H/I ORDAPP and exercise lifecycle plus three real reopen phases in this isolated fixture")
-    parser.add_argument("--order-entry-faults", action="store_true", help="D11P native races and worker cuts before/after COMMIT; requires --order-entry and exact candidate")
-    parser.add_argument("--order-entry-candidate", help="Exact 40-hex business source commit, required with --order-entry-faults")
+    order_matrix = parser.add_mutually_exclusive_group()
+    order_matrix.add_argument("--order-entry-races", action="store_true", help="Two-worker order races without forced worker termination")
+    order_matrix.add_argument("--order-entry-faults", action="store_true", help="D11P native races and worker cuts before/after COMMIT; requires --order-entry and exact candidate")
+    parser.add_argument("--order-entry-candidate", help="Exact 40-hex business source commit, required with --order-entry-races or --order-entry-faults")
     parser.add_argument("--retention-only", action="store_true",
                         help="Check job isolation, disconnect rollback and retained QTEMP after runtime crash only")
     args = parser.parse_args()
     if args.retention_only and any(value is True for key, value in vars(args).items() if key != "retention_only"):
         parser.error("--retention-only cannot be combined with other scenarios")
-    if args.order_entry_faults and (not args.order_entry or args.order_entry_candidate is None):
-        parser.error("--order-entry-faults requires --order-entry and --order-entry-candidate")
-    if args.order_entry_candidate and not args.order_entry_faults:
-        parser.error("--order-entry-candidate requires --order-entry-faults")
-    if args.order_entry_faults:
+    matrix = "races" if args.order_entry_races else "faults" if args.order_entry_faults else None
+    if matrix and (not args.order_entry or args.order_entry_candidate is None):
+        parser.error(f"--order-entry-{matrix} requires --order-entry and --order-entry-candidate")
+    if args.order_entry_candidate is not None and not matrix:
+        parser.error("--order-entry-candidate requires --order-entry-races or --order-entry-faults")
+    if matrix:
         from order_entry_fault_sources import source_manifest
         source_manifest(Path(__file__).resolve().parents[2], args.order_entry_candidate)
     if args.order_entry and (not args.call or args.evidence is None):
@@ -147,7 +150,7 @@ def main():
     if args.evidence:
         try:
             check_order_outputs(args.evidence, entry=args.order_entry,
-                                faults=args.order_entry_faults, close=args.order_close)
+                                faults=args.order_entry_faults, races=args.order_entry_races, close=args.order_close)
         except argparse.ArgumentTypeError as error:
             parser.error(str(error))
         args.evidence.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -667,7 +670,7 @@ def main():
                     last_entry_evidence = target
                 order_entry_phase("initial")
                 first, second = refresh_entry_observers("initial-lifecycle")
-                if args.order_entry_faults:
+                if matrix:
                     # Hash only public build artifacts; never database config,
                     # session environment or credentials. Same files on reopen.
                     import hashlib
@@ -684,35 +687,37 @@ def main():
                     with entry_fault_manifest.open("x") as manifest:
                         json.dump({"commit": args.order_entry_candidate, "files": artifact_hashes}, manifest, indent=2)
                     sid, qid = prepare_workers(runtime_socket, first, "OAPROBES", "OAPROBEQ")
-                    entry["faults"] = {"phases": [], "candidate_manifest": str(entry_fault_manifest),
+                    entry[matrix] = {"phases": [], "candidate_manifest": str(entry_fault_manifest),
                                        "private_batch_objects": {"sbs": sid, "jobq": qid, "max_active": 2},
                                        "scope": "New logical batch objects in this disposable root; host services and execution limits unchanged"}
-                    initial_fault_evidence = args.evidence.with_name(args.evidence.stem + "-order-entry-faults-initial.json")
-                    last_fault_evidence = None
-                    def order_entry_fault_phase(label, previous=None):
-                        nonlocal last_fault_evidence
-                        target = args.evidence.with_name(args.evidence.stem + "-order-entry-faults-" + label + ".json")
+                    from order_entry_fault_support import CONTRACT, RACE_CONTRACT
+                    expected_contract = RACE_CONTRACT if args.order_entry_races else CONTRACT
+                    last_matrix_evidence = None
+                    def order_entry_matrix_phase(label, previous=None):
+                        nonlocal last_matrix_evidence
+                        target = args.evidence.with_name(f"{args.evidence.stem}-order-entry-{matrix}-{label}.json")
                         argv = ["python3", str(entry_repository / "scripts/test/test_order_entry_faults.py"),
                                 "--runtime-socket", str(runtime_socket), "--evidence", str(target),
                                 "--candidate", args.order_entry_candidate, "--candidate-manifest", str(entry_fault_manifest),
-                                "--jobq", "OAPROBEQ"]
+                                "--jobq", "OAPROBEQ", "--races-only" if args.order_entry_races else "--include-cuts"]
                         if previous is not None:
                             argv += ["--verify-restart", str(previous)]
                         with target.with_suffix(".log").open("x") as log:
-                            # Aggregate40-worker matrix; individual execution/SQL/lock limits stay intact.
+                            # Aggregate matrix; individual execution/SQL/lock limits stay intact.
                             result = subprocess.run(argv, env=entry_env, stdout=log, stderr=subprocess.STDOUT, timeout=900)
-                        entry["faults"]["phases"].append({"phase": label, "exit": result.returncode, "evidence": str(target)})
+                        entry[matrix]["phases"].append({"phase": label, "exit": result.returncode, "evidence": str(target)})
                         if result.returncode:
-                            raise AssertionError(f"order-entry faults {label} failed; inspect {target}, no retry")
+                            raise AssertionError(f"order-entry {matrix} {label} failed; inspect {target}, no retry")
                         report = json.loads(target.read_text())
-                        check("order-entry faults " + label + " candidate evidence", report["result"] == "PASS" and report["contract"] == "order-entry-faults-v3")
-                        last_fault_evidence = target
+                        check(f"order-entry {matrix} {label} candidate evidence",
+                              report["result"] == "PASS" and report["contract"] == expected_contract)
+                        last_matrix_evidence = target
                     for observer in (first, second):
                         observer.call("STRCMTCTL")
                         observer.call("ROLLBACK")
                         observer.close()
-                    order_entry_fault_phase("initial")
-                    first, second = refresh_entry_observers("initial-fault-matrix")
+                    order_entry_matrix_phase("initial")
+                    first, second = refresh_entry_observers("initial-race-matrix" if args.order_entry_races else "initial-fault-matrix")
 
             first.call("CRTPF", "FILE(QGPL/ACCOUNTS)", "FIELDS(ID:CHAR:12,TEAM:CHAR:8,BAL:DEC:31:2)", "KEY(ID)", "UNIQUE(*YES)")
             first.call("CRTPF", "FILE(QGPL/ENTRIES)")
@@ -875,8 +880,8 @@ def main():
             if args.order_close:
                 order_close_phase("orderly-reopen", initial_application_evidence)
             if args.order_entry:
-                if args.order_entry_faults:
-                    order_entry_fault_phase("orderly-reopen", last_fault_evidence)
+                if matrix:
+                    order_entry_matrix_phase("orderly-reopen", last_matrix_evidence)
                 else:
                     order_entry_phase("orderly-reopen", last_entry_evidence)
             if args.journal_receivers:
@@ -926,8 +931,8 @@ def main():
             if args.order_close:
                 order_close_phase("runtime-crash-reopen", initial_application_evidence)
             if args.order_entry:
-                if args.order_entry_faults:
-                    order_entry_fault_phase("runtime-crash-reopen", last_fault_evidence)
+                if matrix:
+                    order_entry_matrix_phase("runtime-crash-reopen", last_matrix_evidence)
                 else:
                     order_entry_phase("runtime-crash-reopen", last_entry_evidence)
             check("runtime crash preserves commit and rolls back active job", "77.77" in recovered.sql("SELECT bal FROM qgpl.accounts") and "55.55" not in recovered.sql("SELECT bal FROM qgpl.accounts"))
@@ -959,8 +964,8 @@ def main():
             if args.order_close:
                 order_close_phase("database-crash-reopen", initial_application_evidence)
             if args.order_entry:
-                if args.order_entry_faults:
-                    order_entry_fault_phase("database-crash-reopen", last_fault_evidence)
+                if matrix:
+                    order_entry_matrix_phase("database-crash-reopen", last_matrix_evidence)
                 else:
                     order_entry_phase("database-crash-reopen", last_entry_evidence)
             if args.journal_receivers:

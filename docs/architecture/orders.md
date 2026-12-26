@@ -74,16 +74,31 @@ present. Preserve the failed observation when repeating a trial.
 
 ## Evidence and limits
 
-With matching release binaries, a disposable database and a fresh evidence
-directory, the integration checks use these commands.
+Use matching release binaries, a disposable database and a fresh evidence
+directory. Set `candidate` to the full Git commit that produced the binaries.
+The [database fixture](../../scripts/test/test_runtime_database.py) checks
+the production sources and hashes the runtime, compilers and library. It
+reopens the database after an orderly stop and after isolated runtime and
+database failures.
 
 ```sh
 python3 -B scripts/test/test_runtime_database.py --bin-dir "$sdk" --call \
-  --order-entry --order-entry-faults --order-entry-candidate "$(git rev-parse HEAD)" \
-  --evidence "$new/entry.json"
+  --order-entry --order-entry-races --order-entry-candidate "$candidate" \
+  --evidence "$new/races.json"
 python3 -B scripts/test/test_runtime_database.py --bin-dir "$sdk" --call \
   --cobol --order-close --order-close-concurrency --evidence "$new/close.json"
 ```
+
+The race exercise starts 22 workers in 11 pairs. It checks overlap,
+transaction results, inventory, job identities and logs. It never requests
+worker termination. Its receipts use `order-entry-races-v1`.
+
+The separate failure exercise uses `--order-entry-faults` in place of
+`--order-entry-races` and needs a new output path. Run it only in a
+disposable fixture where immediate termination of its own native workers
+is authorized. It requires the same 11 pairs and 18 further jobs interrupted
+before and after commit. Only this full exercise can produce
+`order-entry-faults-v3`. The two receipts cannot substitute for one another.
 
 For historical comparison, the PostgreSQL 19 run on business sources
 `e37bd871049aa72eec842c86504b49334ab2e5c4` reported 11 races with
