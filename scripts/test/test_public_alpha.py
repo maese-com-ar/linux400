@@ -54,6 +54,7 @@ class PublicAlpha(unittest.TestCase):
         (self.args.preview / 'compose.yaml').write_bytes((alpha.ROOT / 'compose.yaml').read_bytes())
         for name in ('operator-review.html', 'README.md', 'index.html', 'verify_terminal_archive.py'):
             (self.args.preview / name).write_text('QA-only')
+        (self.args.preview / 'waimanu-linux.svg').write_bytes((alpha.ROOT / 'branding/waimanu-linux.svg').read_bytes())
         self.refresh()
         alpha.build_ptf_server.build(self.args.tools / 'l400-ptf-server')
         (self.args.tools / 'l400-ptf-create').write_bytes(b'validator')
@@ -91,7 +92,7 @@ class PublicAlpha(unittest.TestCase):
         checksum = alpha.prepare(self.args)
         self.assertEqual({p.name for p in self.args.output.iterdir()}, {'assets', 'repository'})
         files = {p.relative_to(self.repository).as_posix() for p in self.repository.rglob('*') if p.is_file()}
-        self.assertEqual(files, {'README.md', 'manifest.json', 'SPONSORSHIP.md', '.github/FUNDING.yml', 'LICENSE', 'NOTICE'})
+        self.assertEqual(files, {'README.md', 'GUIDE.md', 'manifest.json', 'SPONSORSHIP.md', '.github/FUNDING.yml', 'LICENSE', 'NOTICE', 'waimanu-linux.svg'})
         for name in ('SPONSORSHIP.md', '.github/FUNDING.yml', 'LICENSE', 'NOTICE'):
             self.assertEqual((self.repository / name).read_bytes(), (alpha.ROOT / name).read_bytes())
         self.assertEqual(alpha.digest(self.repository / 'LICENSE'),
@@ -113,10 +114,22 @@ class PublicAlpha(unittest.TestCase):
         self.assertEqual(data['docker']['image_id'], IMAGE)
         readme = (self.repository / 'README.md').read_text()
         self.assertIn('](SPONSORSHIP.md)', readme)
+        self.assertIn('src="waimanu-linux.svg"', readme)
+        self.assertEqual((self.repository / 'waimanu-linux.svg').read_bytes(),
+                         (alpha.ROOT / 'branding/waimanu-linux.svg').read_bytes())
         for profile in alpha.PROFILES:
             self.assertIn('https://github.com/maese-com-ar/linux400-releases/releases/download/'
                           f'release%2F{VERSION}/{alpha.iso(VERSION, profile)}', readme)
         guide = (self.assets / 'GUIDE.md').read_text()
+        self.assertIn('](GUIDE.md)', readme)
+        self.assertEqual((self.repository / 'GUIDE.md').read_bytes(), (self.assets / 'GUIDE.md').read_bytes())
+        for material in (readme, guide, (self.repository / 'SPONSORSHIP.md').read_text()):
+            self.assertIn('Waimanu Linux® distribution', material.splitlines()[0])
+            self.assertNotRegex(material, r'Waimanu Linux(?!® distribution)')
+            self.assertEqual(material.rstrip().splitlines()[-1],
+                             'Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.')
+        for material in (readme, guide):
+            self.assertTrue(material.startswith(f'# Waimanu Linux® distribution {VERSION}'))
         self.assertIn('github-fetch', guide)
         self.assertIn('acastiglia/linux400@' + REGISTRY, guide)
         self.assertIn('-p 2222 alice@127.0.0.1', guide)
@@ -129,6 +142,11 @@ class PublicAlpha(unittest.TestCase):
         self.assertEqual(alpha.prepare(self.args), checksum)
         for name in files:
             self.assertEqual((self.repository / name).read_bytes(), (self.args.output / 'repository' / name).read_bytes())
+
+    def test_preview_cannot_replace_the_documentation_logo_even_with_new_checksums(self):
+        (self.args.preview / 'waimanu-linux.svg').write_text('<svg/>')
+        self.refresh()
+        self.reject()
 
     def test_wrong_revision_registry_digest_or_platform(self):
         for data in [dict(source_commit='4' * 40), dict(docker_digest='preview'),

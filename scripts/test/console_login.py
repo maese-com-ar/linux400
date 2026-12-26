@@ -89,10 +89,10 @@ def inspect(root, expected=None):
 
 
 def boot_menu(config, profile):
-    expected = [("Linux/400 Live", ["l400.live=1"])]
+    expected = [("Waimanu Linux Live", ["l400.live=1"])]
     if profile in ("degraded", "dev"):
-        expected.append(("Linux/400 Live PostgreSQL demo (ephemeral)", ["l400.live=1", "l400.demo=postgres"]))
-    expected.extend([("Linux/400 Install", ["l400.install=1"]), ("Linux/400 Rescue", ["l400.rescue=1"])])
+        expected.append(("Waimanu Linux Live PostgreSQL demo (ephemeral)", ["l400.live=1", "l400.demo=postgres"]))
+    expected.extend([("Waimanu Linux Install", ["l400.install=1"]), ("Waimanu Linux Rescue", ["l400.rescue=1"])])
     require(re.findall(r"^\s*set default=(.*)$", config, re.M) == ["0"], "Unexpected GRUB default")
     entries = re.split(r"(?m)^\s*menuentry\s+", config)[1:]
     require(len(entries) == len(expected), "Boot entries differ from the packaged profile")

@@ -1,4 +1,6 @@
-# Linux/400 project status
+# Project status
+
+**Waimanu Linux® distribution**
 
 **Experimental alpha.** The [public distribution](https://github.com/maese-com-ar/linux400-releases)
 identifies each release by source commit, ISO checksums and container digest.
@@ -61,3 +63,5 @@ No independent operational fidelity score has been established.
 The [development plan](plan/implementation_plan.md) gives the exit criteria.
 The [checkpoint](plan/resume.md) identifies where to resume. A build, a CI
 result or a signed file alone cannot close the acceptance review.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -1,4 +1,6 @@
-# Linux/400 repository guidance
+# Repository guidance
+
+**Waimanu Linux® distribution**
 
 Use the following four guides to locate the applicable contract. Cite the
 relevant section for changes to behavior, platform requirements, commands
@@ -13,3 +15,5 @@ the corresponding repository tests.
 Check persistent storage, bootstrap and policy changes against the installed
 system. Document and justify deviations in the change or pull request.
 Follow [repository instructions](../AGENTS.md) for permissions and workflow.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

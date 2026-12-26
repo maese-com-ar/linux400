@@ -20,6 +20,8 @@ class AlpineInputsTests(unittest.TestCase):
     def test_local_media_preserves_the_guest_kernel_and_live_boot_checks(self):
         media = SCRIPT.with_name('build_alpine_media.sh').read_text()
         self.assertIn('require_distribution_notices', media)
+        self.assertIn('require_distribution_logo', media)
+        self.assertIn('-v "$L400_SRC_DIR/$DIST_LOGO:/src/$DIST_LOGO:ro"', media.split('docker run ', 1)[1])
         self.assertIn('for name in "${DIST_NOTICES[@]}"', media)
         self.assertIn('notices+=(-v "$L400_SRC_DIR/$name:/src/$name:ro")', media)
         self.assertIn('"${notices[@]}"', media.split('docker run ', 1)[1])
@@ -88,7 +90,7 @@ test -s "$2/lib/modules/$3/modules.order"
             self.assertEqual(args[-3:], ['sha256:' + 'a' * 64, 'sh', '-eu'])
             mounts = [args[i+1] for i, arg in enumerate(args) if arg == '-v']
             self.assertTrue(mounts and all(mount.endswith(':ro') for mount in mounts))
-            for name in NOTICES:
+            for name in (*NOTICES, 'branding/waimanu-linux.png'):
                 self.assertIn(f'{SCRIPT.parents[2]}/{name}:/src/{name}:ro', mounts)
             before, after = (root / 'script').read_text().split('bash /src/scripts/build/build_alpine_base.sh')
             self.assertLess(before.index(' upgrade --no-self-upgrade'), before.index('apk add '))

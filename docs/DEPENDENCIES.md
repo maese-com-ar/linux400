@@ -1,5 +1,7 @@
 # Dependency policy and audit
 
+**Waimanu Linux® distribution**
+
 Use stable releases and the repository lockfiles. Keep the kernel program's
 specialized compiler separate from the stable user-space toolchain. Review
 the relevant native packages, SDKs and images whenever a component changes.
@@ -34,6 +36,27 @@ Index metadata alone cannot establish the signatures of the installed
 packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
+
+The distribution branding change was audited on 2026-12-26 at 21:32 UTC
+with `--check-locks --alpine-cache <private-cache> --media-tools`. The
+report SHA-256 is
+`19d13220e33accb8d68d07d00fd7ae32e11e8a01625d1f83bd40dc6dc0dc9fbb`.
+Both Alpine 3.25.1 minirootfs targets, the pinned builder digest, both
+cached x86_64 APK indexes, seven media-tool pins and Rust 1.101.0 matched
+upstream. Cargo now accepts newer `async-trait` (0.1.92 → 0.1.95)
+and `proc-macro2` (1.0.109 → 1.0.112), affecting nine lockfiles;
+29 existing constrained versions remain. The auditor does not return
+a latest-dependency pass. Update these two compatible crate versions in
+a separate coherent dependency change and re-run the complete gates.
+This presentation-only change deliberately retains the previously
+locked and tested dependency graph; it did not run a full distribution
+media or deployment qualification.
+
+The 21:41 UTC repeat included the revised Alpine media inputs. The
+report SHA-256 is
+`38c3f91e5813c8d57e33cb31bfb6488a55e98ed0c74dc3065036b52a84b8db1c`.
+The same two compatible updates remain open. Refresh the corresponding
+offline worker inputs with the lockfiles in the dependency change.
 
 The 2026-12-26 14:21 UTC audit covers the Apache 2.0 project manifests
 and read-only notice inputs to the Alpine builders. The workspace,
@@ -187,3 +210,5 @@ and repeat the audit. Do not override a version range to silence the check.
   APK indexes and media hashes. Never substitute the report from a later
   checkout. The [historical index](plan/history.md) identifies earlier
   compatibility tests and dependency decisions.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

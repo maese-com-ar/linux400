@@ -1,5 +1,7 @@
 # Order entry and close
 
+**Waimanu Linux® distribution**
+
 Two applications exercise related contracts with independent data.
 [ORDAPP](../../examples/order_entry/) covers customer orders, inventory and
 reports. [ORDDEMO](../../examples/order_close/) is a small batch close with
@@ -112,3 +114,5 @@ The same-UID concurrency run cannot establish cross-profile authority or
 installed usability. Repeat the console and failure paths on the exact
 candidate using `scripts/test/test_ci_iso_install.py --order-console`
 and the [installed qualification](installed-capacity.md) procedure.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

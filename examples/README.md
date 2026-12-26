@@ -1,4 +1,6 @@
-# Linux/400 examples
+# Examples
+
+**Waimanu Linux® distribution**
 
 | Example | What to try |
 | --- | --- |
@@ -9,3 +11,5 @@
 | [Native RPG report](native_rpg_report/report.rpgle) | Inspect the report header, detail lines and packed decimal fields. |
 
 Use disposable data and separate test libraries for installed examples.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

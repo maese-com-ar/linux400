@@ -1,5 +1,7 @@
 # Record, display and printer formats
 
+**Waimanu Linux® distribution**
+
 ## Source and catalog
 
 For fixed-column DDS, use sequence numbers or spaces in 1–5, `A` in 6,
@@ -131,3 +133,5 @@ The preview uses synthetic rows. Use `scripts/test/test_dds_compiler.py`
 for syntax and `scripts/test/test_runtime_database.py --dds` for database
 effects. For application evidence, follow the [order example](orders.md)
 through display validation, transaction and retained output.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

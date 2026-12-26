@@ -1,5 +1,7 @@
 # Requirements and verification matrix
 
+**Waimanu Linux® distribution**
+
 Use the [requirements](requirements.md) for pass conditions. The links
 below identify the responsible area and representative checks in this
 revision. They are a test plan. Record results for each commit and profile
@@ -42,3 +44,5 @@ Run installed probes only through their designated harness on disposable
 systems. Keep skipped tests, negative evidence, first failures and reruns
 visible. A unit test cannot replace an installed exercise. A generated
 review records eligibility for a decision. Approval remains with its owner.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

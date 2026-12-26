@@ -1,4 +1,6 @@
-# Linux/400 CI qualification
+# CI qualification
+
+**Waimanu Linux® distribution**
 
 ## Check the contracts locally
 
@@ -155,3 +157,5 @@ tries the private bind only when the native procfs path is absent. The open
 descriptor must identify a read-only bind of the kernel boot ID in the
 runner's own mount table. Copies, symlinks and ambiguous records fail.
 Verify this inside the runner without logging the UUID or widening access.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -1,5 +1,7 @@
 # Service programs and call boundaries
 
+**Waimanu Linux® distribution**
+
 A program enters through the [authenticated runtime](runtime.md). A service
 program exposes named procedures to a caller. Publishing a package, binding
 an import and admitting executable code are separate decisions. Trace each
@@ -98,3 +100,5 @@ and image identities when running `qualify_service_tools.py` and
 `qualify_native_languages.py`. Use `installed_services_probe.py` for the
 actual installed path. New graphs, runtimes and target architectures each
 need their own admission and qualification.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

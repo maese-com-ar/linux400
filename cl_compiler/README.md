@@ -1,4 +1,6 @@
-# Linux/400 Control Language compiler
+# Control Language compiler
+
+**Waimanu Linux® distribution**
 
 [clc](clc/) parses CL source and builds native programs using the C backend
 by default. Use `--input` for the source and `--output` for a new program
@@ -13,3 +15,5 @@ cargo run --locked -p clc -- --help
 
 See the [CL examples](../examples/cl/) and the
 [CRTCLPGM command](../docs/COMMAND_MATRIX.md).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

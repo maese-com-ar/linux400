@@ -1,15 +1,20 @@
 """Verify the published Markdown and the command reference against the working tree."""
 import argparse
+import base64
 from collections import Counter
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 from urllib.parse import unquote, urlsplit
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 MATRIX = ROOT / "docs/COMMAND_MATRIX.md"
 MARK = "<!-- generated from cmd.rs -->"
+BRAND = "Waimanu Linux® distribution"
+TRADEMARK = "Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries."
+LOGO = Path("branding/waimanu-linux.svg")
 # The interface guide uses the same metadata as the job, without linking the runtime.
 PROBE = """
 mod cmd;
@@ -46,6 +51,32 @@ def command_reference():
     for name, level, override, required, optional in rows:
         table.append(f"| `{name}` | {level} | {override} | {required or '-'} | {optional or '-'} |")
     return "\n".join(table) + "\n"
+
+
+def check_branding(path, body):
+    # Preserve literal boot menu labels as they appear on the console.
+    prose = re.sub(r"`[^`\n]+`", "", body)
+    if BRAND not in "\n".join(body.splitlines()[:8]):
+        yield f"{path.relative_to(ROOT)}: missing prominent distribution name"
+    if re.search(r"Waimanu Linux(?!® distribution\b)", prose, re.I):
+        yield f"{path.relative_to(ROOT)}: use {BRAND} in prose"
+    if body.count(TRADEMARK) != 1 or not body.rstrip().endswith("\n\n" + TRADEMARK):
+        yield f"{path.relative_to(ROOT)}: missing or duplicate final trademark notice"
+    if path == ROOT / "README.md" and f'src="{LOGO.as_posix()}"' not in body:
+        yield f"README.md: use {LOGO} for the publication logo"
+
+
+def check_logo():
+    svg = ET.parse(ROOT / LOGO).getroot()
+    ns = "{http://www.w3.org/2000/svg}"
+    href = "{http://www.w3.org/1999/xlink}href"
+    original = (ROOT / LOGO.with_suffix(".png")).read_bytes()
+    data = "data:image/png;base64," + base64.b64encode(original).decode("ascii")
+    if ([node.tag for node in svg] != [ns + tag for tag in ("title", "desc", "image", "text")]
+            or svg[0].text != BRAND or svg[1].text != TRADEMARK
+            or svg[2].get(href) != data or svg[3].text != "®"
+            or (svg[3].get("x"), svg[3].get("y")) != ("576", "923")):
+        yield f"{LOGO}: expected the original image, registered mark and attribution"
 
 
 def files():
@@ -123,8 +154,8 @@ def main():
     current = MATRIX.read_text()
     if current.count(MARK) != 1:
         raise ValueError("Missing or duplicated command table marker")
-    expected = current.split(MARK)[0] + MARK + "\n\n" + command_reference()
-    issues = []
+    expected = current.split(MARK)[0] + MARK + "\n\n" + command_reference() + "\n" + TRADEMARK + "\n"
+    issues = list(check_logo())
     if current != expected:
         if args.update_commands:
             MATRIX.write_text(expected)
@@ -139,6 +170,7 @@ def main():
         if match := OLD_NAMES.search(body):
             number = body.count("\n", 0, match.start()) + 1
             issues.append(f"{path.relative_to(ROOT)}:{number}: obsolete product name")
+        issues.extend(check_branding(path, body))
         issues.extend(check_links(path, body, anchors))
         issues.extend(check_examples(path, body))
     if issues:

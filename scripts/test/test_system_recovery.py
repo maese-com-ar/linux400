@@ -14,6 +14,7 @@ import tempfile
 import uuid
 
 import recovery_reference as reference_run
+from test_ci_iso_boot import BRAND
 from test_ci_iso_install import Guest, catalog_guid, disk_only_arguments, installed_session
 from test_installed_kernel import SHIM, digest
 
@@ -127,7 +128,7 @@ def transfer(iso, source, stage, accel, logs, pool, *, reference=False, upgrade=
 
 
 def exercise(iso, work, firmware, template, accel, password, report, observed, maintenance=False, *,
-             reference=False, upgrade=None):
+             reference=False, upgrade=None, source_brand=BRAND):
     from test_application_recovery import observe
     logs = work / 'recovery'
     logs.mkdir(mode=0o700)
@@ -156,7 +157,8 @@ def exercise(iso, work, firmware, template, accel, password, report, observed, m
         argv += ['-uuid', results['machine']]
         with Guest(argv, logs / 'recovered-boot.log', password) as restored:
             installed_session(restored, report['dtaara_marker'], report['sql_marker'], False, observed,
-                              expected_mode='FULL' if report.get('catalog_pool_guid') else 'DEGRADED')
+                              expected_mode='FULL' if report.get('catalog_pool_guid') else 'DEGRADED',
+                              brand=source_brand)
             if metadata['pool_guid'] and catalog_guid(restored.serial) != metadata['pool_guid']:
                 raise ValueError('Recovered session opened an unrelated ZFS pool')
         observed('Another VM with fresh UEFI variables booted the restored disk alone and read both records')

@@ -1,4 +1,6 @@
-# Linux/400 operator notes
+# Operator notes
+
+**Waimanu Linux® distribution**
 
 This draft is **pending acceptance**. Complete the release details and remove
 this instruction before handover. The final notes and accompanying manuals
@@ -32,7 +34,7 @@ Stop commissioning if the effective profile differs from the agreed one.
 ## Install on a blank disk
 
 1. Disconnect data and backup disks. Boot in x86_64 UEFI mode and choose
-   **Linux/400 Install**. Verify the target by device name and capacity.
+   `Waimanu Linux Install`. Verify the target by device name and capacity.
    Cancel if uncertain. Enter `INSTALL` only to erase the approved blank disk.
 2. Set and confirm the QSECOFR password. Check UTC time and create individual
    operator profiles. For remote terminals, follow the SSH enrollment steps
@@ -83,3 +85,5 @@ shutdown with the team and use `PWRDWNSYS`.
 An independent operator records the steps completed without builder assistance
 and any missing instructions. Security, data loss or recovery failures block
 acceptance until the affected test passes on a documented repeat.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

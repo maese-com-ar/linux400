@@ -1,4 +1,6 @@
-# Linux/400 record bindings
+# Record bindings
+
+**Waimanu Linux® distribution**
 
 `l400-format-bindgen` reads DDS from standard input and writes C or COBOL
 bindings for a display or printer format. Select `dspf-response` for
@@ -14,3 +16,5 @@ cargo test --locked --manifest-path format_bindings/Cargo.toml
 
 Validate the completed record before passing it to a consumer.
 See the [compiled format examples](../format_file/).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

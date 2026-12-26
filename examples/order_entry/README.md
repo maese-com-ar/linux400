@@ -1,4 +1,6 @@
-# Linux/400 order entry
+# Order entry
+
+**Waimanu Linux® distribution**
 
 The `ORDAPP` example combines a display file, RPG price calculations,
 CL and C programs, stock updates and batch reports.
@@ -28,3 +30,5 @@ cargo run --locked -p l400 --bin l400-order-entry-demo -- \
 
 See the [operator guide](../../docs/OPERACION.md) for permissions, reports
 and recovery. The [in-memory example](../order_entry_memory/) runs separately.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.
