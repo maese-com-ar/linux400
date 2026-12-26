@@ -35,12 +35,13 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
-The 2026-12-26 13:28 UTC audit includes the dual licenses and the
-read-only notice inputs to the Alpine builders. All 61 inputs, 31
+The 2026-12-26 14:21 UTC audit covers the Apache 2.0 project manifests
+and read-only notice inputs to the Alpine builders. The workspace,
+display terminal and source tools now lock `kasuari` 0.4.15. All 61 inputs, 31
 direct dependencies, 13 lockfiles and 231 registry versions were
 checked again. No lookups remained unresolved. The 29 constrained
 versions below remain open. The audit SHA-256 was
-`6a6ac946beec705910561f9c82b9823fe7a89d28f07b0e516c5346e759e56114`.
+`ecc5a0e2a3b5fbe4a412ac4f718af2937de799c760cc455e8e07800d60cf55e9`.
 The isolated Oracle worker uses Rust 1.101.0 for aarch64 from the
 stable release manifest, GnuCOBOL 3.2 and attr 2.6.0. Ubuntu package
 hashes were checked against the signed index before extraction.
