@@ -63,6 +63,10 @@ An admitted batch job can outlive its submitting connection.
   The screen rechecks eligibility at confirmation. An accepted request
   does not establish that a process has exited.
 - `WRKJOB JOB(77)` shows job details. F11 and F12 cycle through tabs.
+  Use `WRKJOB JOB(000077/OPERATOR/CLOSE)` to require a matching job number,
+  user and name. The same selector works with `DSPJOBLOG`, `HLDJOB`,
+  `RLSJOB`, `CHGJOB`, `ENDJOB` and `RCVJOB`. A mismatched qualifier stops the
+  operation. The number is the durable submission number, independent of PID.
   CPU time and estimated RSS are observations. **Database** reflects the
   worker's database at job start. **Log** includes commands, outcomes and
   potentially incomplete intentions. **Spool** checks the original job,
@@ -96,10 +100,11 @@ L400ADDJOBQE JOBQ(QSYS/MYJOBQ) OBJID(queue_id) SBS(QSYS/MYSBS) SBSID(sbs_id) MAX
 ```
 
 Registration starts the subsystem in stopped state and the queue on hold.
-`MAXACT` accepts 1–64. Use `L400WRKSBS` and Enter to inspect visible
-registered queues, or `L400DSPSBS SBS(QSYS/MYSBS) OBJID(sbs_id)` for a
+`MAXACT` accepts 1–64. Use `WRKSBS` and Enter to inspect visible
+registered queues, or `DSPSBS SBS(QSYS/MYSBS) OBJID(sbs_id)` for a
 reviewed identity. Omit `OBJID` for an initial inquiry. Counts include
 only authorized bindings. The configured maximum describes capacity.
+The existing `L400WRKSBS` and `L400DSPSBS` names remain available.
 
 Submit with `JOBQ(MYJOBQ)`. Both `STRSBS SBS(MYSBS)` and
 `RLSJOBQ JOBQ(MYJOBQ)` are required for dispatch. The worker rechecks

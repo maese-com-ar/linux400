@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 mod lifecycle;
+mod selector;
+pub use selector::JobSelector;
 
 /// A user selector filters visibility; it never grants job authority.
 #[derive(Clone, Debug, PartialEq, Eq)]

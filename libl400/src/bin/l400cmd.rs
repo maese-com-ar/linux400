@@ -23,6 +23,8 @@ const COMMAND_BINARIES: &[&str] = &[
     "DSPJOBLOG",
     "WRKJOB",
     "WRKJOBQ",
+    "WRKSBS",
+    "DSPSBS",
     "HLDJOB",
     "RLSJOB",
     "ENDJOB",
@@ -122,7 +124,12 @@ const COMMAND_BINARIES: &[&str] = &[
 
 fn runtime_output(command: &str, response: &l400::service::Response) -> String {
     let mut output = format!("{} {}", response.code, response.message);
-    if response.succeeded() && command.eq_ignore_ascii_case("L400DSPSESSIONLOG") {
+    if response.succeeded()
+        && matches!(
+            command.to_ascii_uppercase().as_str(),
+            "L400DSPSESSIONLOG" | "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS"
+        )
+    {
         for table in &response.tables {
             output.push('\n');
             output.push_str(&table.display());
@@ -230,7 +237,7 @@ fn dispatch(command: &str, args: &[String]) -> ExitCode {
     match command {
         "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM" | "CRTCBLPGM" | "CRTCBLMOD"
         | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
-        | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" => {
+        | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS" => {
             eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
             ExitCode::from(1)
         }
@@ -996,6 +1003,16 @@ fn print_usage(bad_command: Option<&str>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn subsystem_list_and_detail_need_the_runtime() {
+        for command in ["WRKSBS", "DSPSBS"] {
+            assert!(super::COMMAND_BINARIES.contains(&command));
+            assert_eq!(
+                super::dispatch(command, &[]),
+                std::process::ExitCode::from(1)
+            );
+        }
+    }
     #[test]
     fn pending_priority_cli_is_listed_and_requires_the_runtime() {
         assert!(super::COMMAND_BINARIES.contains(&"CHGJOB"));

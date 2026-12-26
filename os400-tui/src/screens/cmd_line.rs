@@ -619,9 +619,12 @@ impl CommandLine {
                 // Route only the exact service query. Keep other forms on
                 // the command path so no extra parameter can be discarded.
                 let fields = l400::cl::parse_fields(&tokens[1]).ok()?;
-                let number = fields.get("JOB")?.parse::<u64>().ok()?;
-                (number != 0 && fields.len() == 1)
-                    .then(|| ScreenResult::with_data(ScreenId::WrkJob, number.to_string()))
+                let selector = fields
+                    .get("JOB")?
+                    .parse::<l400::service::JobSelector>()
+                    .ok()?;
+                (fields.len() == 1)
+                    .then(|| ScreenResult::with_data(ScreenId::WrkJob, selector.to_string()))
             }
             "WRKJOBQ" => Some(ScreenResult::with_data(ScreenId::WrkJobQueue, command)),
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
@@ -634,7 +637,7 @@ impl CommandLine {
             "DSPAUD" => Some(ScreenResult::with_data(ScreenId::PolicyAudit, command)),
             "DSPCMD" | "WRKCMD" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),
             "DSPPFM" => Some(ScreenResult::with_data(ScreenId::DspPfm, command)),
-            "L400WRKSBS" | "L400DSPSBS" => {
+            "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS" => {
                 Some(ScreenResult::with_data(ScreenId::BatchRegistry, command))
             }
             "WRKWTR" | "L400DSPWTR" => Some(ScreenResult::with_data(ScreenId::Writers, command)),

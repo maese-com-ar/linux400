@@ -23,9 +23,9 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 116
+## Schema 117
 
-190 commands. L1 (5), L2 (157), L3 (28).
+192 commands. L1 (5), L2 (159), L3 (28).
 
 | Command | Level | Override | Required | Optional |
 | --- | --- | --- | --- | --- |
@@ -110,6 +110,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `DSPPGM` | L2 | - | PGM | DETAIL |
 | `DSPPOLICY` | L2 | - | - | SCOPE |
 | `DSPSAVF` | L2 | - | SAVF SHA256 | IDENTITY MAPUSER |
+| `DSPSBS` | L2 | - | SBS | OBJID |
 | `DSPSPLF` | L2 | - | SPLF | FILE OUTQID KEY DETAIL |
 | `DSPSRVPGM` | L2 | - | SRVPGM | - |
 | `DSPUSRPRF` | L2 | - | USRPRF | - |
@@ -212,6 +213,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `WRKOBJ` | L3 | - | - | OBJ FILTER OBJTYPE LIB |
 | `WRKOUTQ` | L2 | - | OUTQ | - |
 | `WRKPOOL` | L2 | - | - | ACTION POOL GEN PARENT PARGEN CPUUS MEMMB HIGHMB PIDS CPUWGT IOWGT JOBQ JOB REVIEW CONFIRM |
+| `WRKSBS` | L2 | - | - | - |
 | `WRKSPLF` | L2 | - | - | OUTQ SPLF JOB |
 | `WRKSYSSTS` | L3 | Job | - | - |
 | `WRKSYSVAL` | L3 | - | - | - |

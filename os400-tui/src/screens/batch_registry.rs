@@ -121,14 +121,17 @@ impl BatchRegistry {
             let tokens =
                 crate::cl_parser::checked_command(&self.command).map_err(|e| e.to_string())?;
             let command = tokens[0].to_ascii_uppercase();
-            if !matches!(command.as_str(), "L400WRKSBS" | "L400DSPSBS") {
+            if !matches!(
+                command.as_str(),
+                "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS"
+            ) {
                 return Err("Read-only registry command required".into());
             }
             let response = self.session.execute_runtime(&command, &tokens[1..])?;
             if !response.succeeded() {
                 return Err(format!("{} {}", response.code, response.message));
             }
-            let detailed = command == "L400DSPSBS";
+            let detailed = matches!(command.as_str(), "L400DSPSBS" | "DSPSBS");
             if response.tables.len() != if detailed { 2 } else { 1 } {
                 return Err("Invalid registry table count".into());
             }
@@ -206,7 +209,7 @@ impl Screen for BatchRegistry {
                 Constraint::Length(2),
             ])
             .split(super::screen_area(frame));
-        classic::title(frame, parts[0], "L400WRKSBS", "Registered Subsystems");
+        classic::title(frame, parts[0], "WRKSBS", "Registered Subsystems");
         if self.help {
             frame.render_widget(Paragraph::new("Read-only registered identities. Enter displays the selected subsystem and authorized queues. F5 revalidates identity and rights; errors clear stale data. Missing, changed or excluded objects are omitted from the list. No legacy adoption, dispatch or recovery acknowledgement. F12 returns from detail or exits.").style(STYLE_NORMAL).wrap(Wrap{trim:false}),parts[1]);
         } else if self.detail.is_some() {

@@ -23,7 +23,8 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
     Some(match command {
         "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "CHKOBJINT" | "WRKMBRPDM" | "DSPCMD" | "WRKCMD"
         | "WRKACTJOB" | "WRKJOB" | "WRKUSRJOB" | "WRKJOBQ" | "L400WRKSBS" | "L400DSPSBS"
-        | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL" | "WRKSYSSTS" | "DSPPOLICY" | "DSPAUD" => Inspect,
+        | "WRKSBS" | "DSPSBS" | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL" | "WRKSYSSTS"
+        | "DSPPOLICY" | "DSPAUD" => Inspect,
         // These commands use the caller's original catalog handle or the
         // filesystem. None of them can use the parked SQL facade for data.
         "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => Authority,

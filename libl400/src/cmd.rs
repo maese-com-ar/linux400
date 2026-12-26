@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 116;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 117;
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
@@ -38,22 +38,21 @@ impl CommandMetadata {
             | "RCVMSG" | "DSPMSG" | "L400DSPMDE" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG"
             | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR"
             | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD"
-            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD"
-            | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE"
-            | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER"
-            | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "WRKPOOL" | "L400CRTRTG"
-            | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
-            | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
-            | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT"
-            | "L400DSPJRN" | "L400JRNRCV" | "CRTPRTF" | "CRTDSPF" | "L400DSPDSP" | "L400DSPPRT"
-            | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
-            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ"
-            | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG"
-            | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF" | "DSPUSRPRF" | "CRTUSRPRF"
-            | "CRTAUTL" | "DSPAUTL" | "ADDAUTLE" | "CHGAUTLE" | "RMVAUTLE" | "DLTAUTL"
-            | "CHGUSRPRF" | "DLTUSRPRF" | "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => {
-                "L2"
-            }
+            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS"
+            | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
+            | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR"
+            | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "WRKPOOL"
+            | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD"
+            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
+            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG"
+            | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "CRTPRTF" | "CRTDSPF"
+            | "L400DSPDSP" | "L400DSPPRT" | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ"
+            | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL"
+            | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
+            | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF"
+            | "DSPUSRPRF" | "CRTUSRPRF" | "CRTAUTL" | "DSPAUTL" | "ADDAUTLE" | "CHGAUTLE"
+            | "RMVAUTLE" | "DLTAUTL" | "CHGUSRPRF" | "DLTUSRPRF" | "SAVOBJ" | "DSPSAVF"
+            | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -4658,6 +4657,18 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: LEGACY_RECOVERY_PARAMS,
     },
     CommandMetadata {
+        name: "WRKSBS",
+        text: "Display authorized pinned subsystem registry",
+        authority: "*USE",
+        parameters: NO_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPSBS",
+        text: "Display reviewed subsystem and authorized queue associations",
+        authority: "*USE",
+        parameters: BATCH_SBS_DISPLAY_PARAMS,
+    },
+    CommandMetadata {
         name: "L400WRKSBS",
         text: "Display authorized pinned subsystem registry",
         authority: "*USE",
@@ -5454,6 +5465,8 @@ mod tests {
         "WRKJOB",
         "WRKJOBQ",
         "WRKPOOL",
+        "WRKSBS",
+        "DSPSBS",
         "L400WRKSBS",
         "L400DSPSBS",
         "L400DSPCUR",

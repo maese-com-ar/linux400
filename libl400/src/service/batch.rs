@@ -58,8 +58,8 @@ fn command_parameters(command: &str) -> &'static [&'static str] {
         "L400DSPBUD" => &["SCOPE", "OBJ", "OBJID", "UID"],
         "L400DSPLEG" => &["JOB"],
         "L400RCVLEG" => &["JOB", "LIBID", "REVIEW", "CONFIRM"],
-        "L400WRKSBS" => &[],
-        "L400DSPSBS" => &["SBS", "OBJID"],
+        "L400WRKSBS" | "WRKSBS" => &[],
+        "L400DSPSBS" | "DSPSBS" => &["SBS", "OBJID"],
         "SBMJOB" => &[
             "CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA", "AT", "TIMEZONE", "FOLD", "MISSED",
             "GRACE", "REPEAT", "COUNT", "WINDOW",
@@ -1108,6 +1108,8 @@ impl Manager {
                 | "WRKUSRJOB"
                 | "WRKJOB"
                 | "WRKJOBQ"
+                | "WRKSBS"
+                | "DSPSBS"
                 | "L400WRKSBS"
                 | "L400DSPSBS"
                 | "L400DSPLEG"
@@ -1197,6 +1199,18 @@ impl Manager {
             super::command_catalog::authorize_compiled(session, &command)?;
         }
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
+        if matches!(
+            command.as_str(),
+            "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS"
+        ) {
+            for arg in &request.arguments {
+                if crate::cl::named_argument(arg).map_err(invalid)?.is_none() {
+                    return Err(invalid(
+                        "Use SBS and OBJID keywords for a subsystem detail request",
+                    ));
+                }
+            }
+        }
         let allowed = command_parameters(&command);
         if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
             return Err(invalid("Unsupported scheduler parameter"));
@@ -1238,7 +1252,10 @@ impl Manager {
         if matches!(command.as_str(), "L400DSPLEG" | "L400RCVLEG") {
             return legacy::command(session, &mut store, &command, &fields);
         }
-        if matches!(command.as_str(), "L400WRKSBS" | "L400DSPSBS") {
+        if matches!(
+            command.as_str(),
+            "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS"
+        ) {
             return registry::command(session, store.snapshot()?, &command, &fields);
         }
         if command == "SBMJOB" {
@@ -1494,16 +1511,19 @@ impl Manager {
                     .is_ok())
         };
         if matches!(command.as_str(), "WRKACTJOB" | "WRKUSRJOB" | "WRKJOB") {
-            let number = fields
+            let selection = fields
                 .get("JOB")
-                .map(|text| text.parse::<u64>().map_err(invalid))
+                .map(|text| text.parse::<super::JobSelector>())
                 .transpose()?;
+            let number = selection.as_ref().map(super::JobSelector::number);
             let snapshot = store.snapshot()?;
             let jobs: Vec<_> = snapshot
                 .jobs
                 .values()
                 .filter(|job| {
-                    number.is_none_or(|number| number == job.number)
+                    selection
+                        .as_ref()
+                        .is_none_or(|s| s.matches(job.number, &job.context.profile, &job.name))
                         && admin(job)
                         && (command != "WRKUSRJOB"
                             || user_uid.is_none_or(|uid| job.context.uid == uid))
@@ -1736,15 +1756,16 @@ impl Manager {
             }
             return Ok(response);
         }
-        let number = fields
+        let selection = fields
             .get("JOB")
             .ok_or_else(|| invalid("Persistent JOB number is required; PID is not a job identity"))?
-            .parse::<u64>()
-            .map_err(invalid)?;
+            .parse::<super::JobSelector>()?;
+        let number = selection.number();
         let job = store
             .snapshot()?
             .jobs
             .get(&number)
+            .filter(|job| selection.matches(job.number, &job.context.profile, &job.name))
             .cloned()
             .ok_or_else(|| invalid("Unknown job"))?;
         if !admin(&job) {
@@ -3374,6 +3395,24 @@ int main(int argc, char **argv) {
                 .jobs
                 .is_empty()
         );
+    }
+    #[test]
+    fn qualified_job_controls_reject_stale_names_before_effect() {
+        let (_root, manager, session) = fixture();
+        let n = submit(&manager, &session, "TRUE");
+        let job = manager.witness_job(n).unwrap();
+        let qualified = format!("JOB({n:06}/{}/{})", job.context.profile, job.name);
+        let wrong = format!("JOB({n:06}/{}/WRONG)", job.context.profile);
+        for command in ["WRKJOB", "HLDJOB", "RLSJOB", "ENDJOB", "DSPJOBLOG"] {
+            assert!(request(&manager, &session, command, &wrong).is_err());
+        }
+        assert_eq!(state(&manager, n), JobState::Queued);
+        let view = request(&manager, &session, "WRKJOB", &qualified).unwrap();
+        assert_eq!(view.tables[0].rows.len(), 1);
+        request(&manager, &session, "HLDJOB", &qualified).unwrap();
+        assert_eq!(state(&manager, n), JobState::Held);
+        request(&manager, &session, "RLSJOB", &qualified).unwrap();
+        assert_eq!(state(&manager, n), JobState::Queued);
     }
     #[test]
     fn authenticated_job_lists_distinguish_current_user_active_and_history() {

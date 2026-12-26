@@ -11,7 +11,12 @@ Install rustup with the [pinned toolchain](../rust-toolchain.toml), a C compiler
 linker, development headers, pkg-config, Python 3.11 or later and OpenSSL.
 Run the [dependency checks](DEPENDENCIES.md) before changing a component.
 
+Test fixtures include private catalogs and operator-owned backups. Set
+the shell creation mask before running Cargo so new directories pass those
+checks even when the host normally allows group writes.
+
 ```sh
+umask 077
 cargo build --locked --workspace --exclude l400-ebpf --lib --bins --examples
 cargo fmt --all --check
 cargo clippy --locked -p l400 --all-targets -- -D warnings

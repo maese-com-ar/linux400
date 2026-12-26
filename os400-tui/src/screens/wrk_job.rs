@@ -24,6 +24,7 @@ enum JobTab {
 
 pub struct WrkJob {
     pid: u64,
+    selector: Option<l400::service::JobSelector>,
     job: Option<WorkloadJob>,
     tab: JobTab,
     scroll: usize,
@@ -59,19 +60,32 @@ fn lifecycle_lines(response: &l400::service::Response) -> Vec<String> {
 
 impl WrkJob {
     pub fn new(pid: u64) -> Self {
-        Self::create(pid, None)
+        Self::create(pid, None, None)
     }
     pub fn with_session(number: u64, session: SessionContext) -> Self {
-        Self::create(number, Some(session))
+        Self::create(number, Some(session), None)
+    }
+    pub fn selected(value: &str, session: SessionContext) -> Self {
+        let selector = value.parse::<l400::service::JobSelector>().ok();
+        Self::create(
+            selector.as_ref().map_or(0, |s| s.number()),
+            Some(session),
+            selector,
+        )
     }
     fn authenticated(&self) -> bool {
         self.session
             .as_ref()
             .is_some_and(SessionContext::uses_runtime)
     }
-    fn create(pid: u64, session: Option<SessionContext>) -> Self {
+    fn create(
+        pid: u64,
+        session: Option<SessionContext>,
+        selector: Option<l400::service::JobSelector>,
+    ) -> Self {
         let mut screen = Self {
             pid,
+            selector,
             job: None,
             tab: JobTab::Detail,
             scroll: 0,
@@ -105,17 +119,28 @@ impl WrkJob {
         self.durable = None;
         let session = self.session.as_ref().unwrap().clone();
         let result = (|| -> Result<Vec<String>, String> {
-            let response = session.execute_runtime("WRKJOB", &[format!("JOB({})", self.pid)])?;
+            let reference = self
+                .selector
+                .as_ref()
+                .map_or_else(|| self.pid.to_string(), ToString::to_string);
+            let response = session.execute_runtime("WRKJOB", &[format!("JOB({reference})")])?;
             let response_of_job = &response;
             let mut jobs =
                 l400::service::JobView::decode(&response).map_err(|error| error.to_string())?;
-            if jobs.len() != 1 || jobs[0].number != self.pid {
+            if jobs.len() != 1
+                || jobs[0].number != self.pid
+                || self
+                    .selector
+                    .as_ref()
+                    .is_some_and(|s| !s.matches(jobs[0].number, &jobs[0].user, &jobs[0].name))
+            {
                 return Err("Runtime returned another job identity".into());
             }
             let job = jobs.remove(0);
             let lines = match self.tab {
                 JobTab::Detail => {
                     let mut lines = vec![
+                        format!("Job        : {}", job.qualified_name()),
                         format!("Number     : {}", job.number),
                         format!("Name       : {}", job.name),
                         format!("User       : {}", job.user),

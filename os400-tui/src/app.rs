@@ -519,10 +519,8 @@ impl App {
                 data.as_deref(),
                 self.session.clone(),
             )),
-            ScreenId::WrkJob => Box::new(WrkJob::with_session(
-                data.as_deref()
-                    .and_then(|value| value.parse::<u64>().ok())
-                    .unwrap_or_default(),
+            ScreenId::WrkJob => Box::new(WrkJob::selected(
+                data.as_deref().unwrap_or_default(),
                 self.session.clone(),
             )),
             ScreenId::WrkJobQueue => Box::new(crate::screens::wrk_jobq::WrkJobQueue::new(

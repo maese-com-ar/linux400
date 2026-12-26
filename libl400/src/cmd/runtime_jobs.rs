@@ -3,9 +3,9 @@ use super::{CommandMetadata, CommandParameter, SUBMIT_JOB_PARAMS, command_metada
 
 const NUMBER: CommandParameter = CommandParameter {
     name: "JOB",
-    type_: "DEC",
+    type_: "CHAR",
     required: true,
-    values: "durable job number 1..18446744073709551615; never a process ID",
+    values: "durable job number or number/user/name; never a process ID",
     default: "",
 };
 const JOB: &[CommandParameter] = &[NUMBER];
@@ -302,7 +302,7 @@ mod tests {
         let runtime = runtime_command_metadata("ENDJOB").unwrap();
         assert_eq!(runtime.parameter_names(), ["JOB", "OPTION"]);
         assert!(runtime.parameters[0].required);
-        assert_eq!(runtime.parameters[0].type_, "DEC");
+        assert_eq!(runtime.parameters[0].type_, "CHAR");
         assert_eq!(runtime.parameters[1].default, "*CNTRLD");
         assert!(command_metadata("ENDJOB").unwrap().examples()[0].contains("PID("));
         assert!(!runtime_command_examples("ENDJOB")[0].contains("PID("));
