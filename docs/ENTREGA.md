@@ -4,6 +4,65 @@ The handover binds both media profiles, source revision, operator notes,
 manuals and transfer tools to a technical review. Preparation, signing,
 acceptance and publication approval are separate decisions.
 
+## Private evaluation
+
+Use the [local preview builder](../scripts/build/private_preview.py) for
+an unsigned preliminary build on Linux. Use a clean checkout of the tested
+revision. Keep the build tree outside the checkout. Under `$WORK`, keep
+the two original directories `full` and `degraded`. Each holds its named
+ISO, `components.json`, `live` and `install`. Degraded also requires
+`live-postgres`. Run the [installed checks](plan/gates/qualification.md)
+with both terminal sizes, order console, recovery and maintenance. Full
+requires the kernel checks. Keep the independent upgrade trial separate.
+
+Build the [terminal image](CONTAINER.md) from the same Degraded filesystem.
+Set `CONTAINER_IMAGE` to the versioned tag under `acastiglia/linux400`
+and `OUTPUT_DIR` to `$WORK/container`. Reserve both local tags for this test.
+On an isolated test engine, first exercise the local version tag. Export
+both tags together and preserve the original image ID and archive digest.
+Use a fresh engine or ensure that local tags can be replaced safely before
+loading. The tests use disposable Compose projects and erase their own
+volumes. They do not require a registry login.
+
+```sh
+set -euo pipefail
+set -o noclobber
+umask 077
+VERSION=$(python3 -IB scripts/build/release_version.py)
+IMAGE=acastiglia/linux400
+FOLDER="$WORK/container"
+ARCHIVE="$FOLDER/linux400-$VERSION-ssh-amd64.docker.tar.gz"
+IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$IMAGE:$VERSION")
+L400_CONTAINER_TEST_IMAGE="$IMAGE:$VERSION" L400_CONTAINER_TEST_RECEIPT="$FOLDER/built.json" \
+  python3 -IB scripts/test/test_container_ssh.py -v
+docker image tag "$IMAGE:$VERSION" "$IMAGE:preview"
+docker image save "$IMAGE:$VERSION" "$IMAGE:preview" | gzip -n > "$ARCHIVE"
+ARCHIVE_SHA=$(sha256sum < "$ARCHIVE" | cut -d ' ' -f1)
+python3 -IB scripts/build/verify_terminal_archive.py --archive "$ARCHIVE" \
+  --sha256 "$ARCHIVE_SHA" --image-id "$IMAGE_ID" --source-commit "$COMMIT" --version "$VERSION"
+docker image load --input "$ARCHIVE"
+L400_CONTAINER_TEST_IMAGE="$IMAGE:preview" L400_CONTAINER_TEST_RECEIPT="$FOLDER/reloaded.json" \
+  L400_CONTAINER_TEST_ARCHIVE_SHA256="$ARCHIVE_SHA" python3 -IB scripts/test/test_container_ssh.py -v
+```
+
+Supply the recorded Git revision, separate ISO digests, matching
+[audit and digest](DEPENDENCIES.md) and a new private output directory.
+The builder replays the live and installation evidence, compares the
+image identities and test sources and checks the copies against the pins.
+
+```sh
+python3 -IB scripts/build/private_preview.py --workspace "$WORK" --output "$OUTPUT" \
+  --source-commit "$COMMIT" --full-sha256 "$FULL_SHA" --degraded-sha256 "$DEGRADED_SHA" \
+  --image-id "$IMAGE_ID" --archive-sha256 "$ARCHIVE_SHA" \
+  --dependencies "$AUDIT" --dependencies-sha256 "$AUDIT_SHA"
+```
+
+Keep the printed digest separately. Open `index.html` locally and check
+`SHA256SUMS` before use. The folder includes both ISOs, the SSH image,
+component inventories, setup instructions and an empty operator worksheet.
+No private test logs or credentials are included. A preview cannot establish
+reference capacity, independent acceptance, licensing or publication approval.
+
 ## Prepare the package
 
 1. Preserve the tested installations and original evidence directories

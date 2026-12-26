@@ -31,8 +31,10 @@ uncompressed tar with paths relative to the image root.
 
 The integration test uses temporary keys and a private Compose project. Two
 operators use 80×24 and 132×27 terminals. Each checks command prompts,
-diagnostic help, operator and recovery menus, queue views and a private
-`QTEMP` object. One selects a UTC commit from a journal receiver and
+diagnostic help, operator and recovery menus, queue views, member selection
+and a private `QTEMP` object. Both step through a compiled program and test
+loss of debug authority. One recovers from requesting a record lock before
+starting commitment control, selects a UTC commit from a journal receiver and
 recovers a separate copy of the first row. Signing off one operator must
 preserve the other's session and retire only the first job's private data.
 After restart, key rotation and container replacement the test checks the
@@ -42,6 +44,9 @@ administrative logins, incorrect keys and the retired key. It removes
 only the temporary project and its volumes.
 
 ## Verify an offline preview
+
+See [private evaluation](ENTREGA.md#private-evaluation) for the two
+independent SSH exercises and the procedure for packaging both media.
 
 Use the separately recorded checksum of `SHA256SUMS` to check the delivery
 before running any supplied tool. Inspect the candidate revision, version,

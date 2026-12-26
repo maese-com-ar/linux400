@@ -14,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from terminal_client import Screen
+from container_receipt import Exercise
 
 F1, F4, F10, F11, F12 = b'\x1bOP', b'\x1bOS', b'\x1b[21~', b'\x1b[23~', b'\x1b[24~'
 F5, F6 = b'\x1b[15~', b'\x1b[17~'
@@ -115,6 +116,37 @@ def journal_review(screen):
         press(F12, title)
 
 
+def selections(screen, admin, user):
+    """Keep the exact selection, job and authorization during a refresh."""
+    def press(keys, *required):
+        screen.send(keys)
+        return screen.see(str(required), lambda text: all(item in text for item in required))
+
+    source = 'FILE(QGPL/DEVSRC)'
+    member = 'INV' + user.upper()
+    for key, name in [(b'WRKMBRPDM FILE(QGPL/DEVSRC) MBR(INV*)\r', 'INVOICE'), (F5, member)]:
+        if key == F5:
+            admin('ADDPFM', source, f'MBR({member})', 'SRCTYPE(CLP)')
+        rows = press(key, 'Work with Members Using PDM', 'INV*', name)
+        if 'OUTSIDE' in rows:
+            raise AssertionError('Member selection was widened')
+    press(F12, MAIN)
+    view = press(b"WRKLIB LIB('QGPL')\r", 'Work with Libraries', 'QGPL', 'Bottom')
+    if any(line.strip() == 'QSYS' for line in view.splitlines()):
+        raise AssertionError('Library selection was widened')
+    press(F12, MAIN)
+    if user == 'alice':
+        request = b'DSPPFM FILE(CASHBOOK) LIB(QGPL) LOCK(*UPDATE)\r'
+        press(request, 'DSPPFM', 'CPF0001', '25P01', 'commitment control')
+        press(F1, 'Cause:', 'Recovery:', 'STRCMTCTL', 'ROLLBACK')
+        press(F12, 'DSPPFM', '25P01')
+        press(F12, MAIN)
+        screen.execute('STRCMTCTL', 'Commitment control started')
+        press(request, 'QGPL/CASHBOOK', 'LOCK(*UPDATE)', 'FIRST', 'SECOND')
+        press(F12, MAIN)
+        screen.execute('ROLLBACK', 'Changes rolled back')
+
+
 INVOICE = 'QGPL/INVOICE'
 PROGRAM = (f'OBJ({INVOICE})', 'OBJTYPE(*PGM)')
 
@@ -169,6 +201,9 @@ def debug_invoice(screen, admin, user):
 @unittest.skipUnless(os.environ.get('L400_CONTAINER_TEST_IMAGE'), 'Set L400_CONTAINER_TEST_IMAGE to a local image')
 class ContainerSSH(unittest.TestCase):
     def test_multiuser_restart_and_replacement(self):
+        proof = Exercise(os.environ['L400_CONTAINER_TEST_IMAGE'],
+                         os.environ.get('L400_CONTAINER_TEST_RECEIPT'),
+                         os.environ.get('L400_CONTAINER_TEST_ARCHIVE_SHA256'))
         with tempfile.TemporaryDirectory() as work, ExitStack() as cleanup:
             directory = Path(work)
             keys = directory / 'keys'
@@ -237,6 +272,7 @@ class ContainerSSH(unittest.TestCase):
                                      lambda s: MAIN in s and 'CPF9802' in s and title not in s)
                         navigation(view)
                         if not restored:
+                            selections(view, admin, user)
                             debug_invoice(view, admin, user)
                         if not restored and user == 'alice':
                             journal_review(view)
@@ -280,12 +316,14 @@ class ContainerSSH(unittest.TestCase):
             start = ['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '120']
             cleanup.callback(compose, 'down', '--volumes')
             compose(*start)
+            proof.observe(compose)
             host = guest('cat', '/etc/l400/ssh_host_ed25519_key.pub')
             (directory / 'known_hosts').write_text(f'[127.0.0.1]:{port} {host}')
             admin('CRTMNU', f'MENU({menu})', f"TEXT('{title}')",
                   """OPTIONS('[{"number":1,"label":"Display my jobs","command":"WRKACTJOB"}]')""")
             admin('GRTOBJAUT', *target, 'AUT(*USE)')
             prepare_invoice(admin, guest)
+            admin('ADDPFM', 'FILE(QGPL/DEVSRC)', 'MBR(OUTSIDE)', 'SRCTYPE(CLP)')
             self.assertEqual(sql('SHOW track_commit_timestamp'), 'on')
             admin('CRTPF', 'FILE(QGPL/CASHBOOK)')
             for value in ['FIRST', 'SECOND']:
@@ -298,15 +336,18 @@ class ContainerSSH(unittest.TestCase):
             sql('CREATE TABLE public.restart_proof(k int PRIMARY KEY); INSERT INTO public.restart_proof VALUES (400)')
             compose('stop')
             compose(*start, '--no-recreate')
+            proof.observe(compose)
             compose('stop')
             subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', directory / 'replacement'],
                            check=True)
             (directory / 'replacement.pub').replace(keys / 'alice.pub')
             compose(*start, '--force-recreate')
+            proof.observe(compose)
             self.assertEqual(guest('cat', '/etc/l400/ssh_host_ed25519_key.pub'), host)
             self.assertEqual(sql('SELECT k FROM public.restart_proof'), '400')
             guest('test', '-d', '/l400/PERSIST')
             exercise('replacement')
+        proof.finish()
 
 
 if __name__ == '__main__':
