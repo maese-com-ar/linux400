@@ -23,6 +23,12 @@ two older jobs below.
    24-hour runs. Keep [reference workloads and 10 GiB recovery](gates/qualification.md)
    and [operator acceptance](gates/exercises.md) open for qualification.
 
+Oracle run `51968050120` rejected candidate `e24ea223` after two service
+restart failures. A crash before an atomic rename left a private temporary
+file in the interactive log directory. The recovery tests cover both writers,
+committed queue data and the [retained inventory](../CONSOLE.md).
+Keep the rejected build separate from any release evidence.
+
 ### Local laboratory paths
 
 These paths describe a single workstation. Use the [build procedure](../DEVELOPMENT.md)
