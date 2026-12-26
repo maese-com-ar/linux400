@@ -48,7 +48,7 @@ pub use job_queue_budget_view::JobQueueBudgetView;
 mod job_view;
 pub use job_queue_view::JobQueueView;
 mod message_file;
-pub use job_view::{JobPriorityView, JobSelector, JobUserFilter, JobView};
+pub use job_view::{ActiveJobQuery, JobPriorityView, JobSelector, JobUserFilter, JobView};
 mod job_wait_view;
 pub use job_wait_view::JobWaitView;
 mod binding_directory;

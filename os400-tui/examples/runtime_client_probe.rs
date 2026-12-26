@@ -306,7 +306,11 @@ fn main() {
             assert!(pages[1].contains("SQL TRANSACTION OUTCOME") && pages[1].contains("unknown"));
             lifecycle.push(serde_json::json!({"width":width,"height":height,"pages":pages}));
         }
-        let mut screen = WorkManagement::with_command(Some("WRKACTJOB"), session.clone());
+        let query = format!(
+            "WRKACTJOB SBS(QBATCHSBS) USER(*CURRENT) JOB({}) SEQ(*CPU)",
+            job.qualified_name()
+        );
+        let mut screen = WorkManagement::with_command(Some(&query), session.clone());
         let mut captures = vec![];
         for (width, height) in [(80, 24), (132, 27)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();

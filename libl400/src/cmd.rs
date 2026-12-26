@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 121;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 122;
 
 pub fn builtin_menu(target: &str) -> bool {
     matches!(

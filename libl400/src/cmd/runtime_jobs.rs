@@ -1,6 +1,43 @@
 //! Authenticated scheduler projections; direct legacy definitions stay intact.
 use super::{CommandMetadata, CommandParameter, SUBMIT_JOB_PARAMS, command_metadata};
 
+const ACTIVE: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SBS",
+        type_: "CHAR",
+        required: false,
+        default: "*ALL",
+        values: "*ALL, registered LIB/SBS or a QSYS subsystem",
+    },
+    CommandParameter {
+        name: "USER",
+        type_: "CHAR",
+        required: false,
+        default: "*ALL",
+        values: "*ALL, *CURRENT or an authenticated profile",
+    },
+    CommandParameter {
+        name: "JOB",
+        type_: "CHAR",
+        required: false,
+        default: "*ALL",
+        values: "*ALL, name, number or number/user/name",
+    },
+    CommandParameter {
+        name: "SEQ",
+        type_: "CHAR",
+        required: false,
+        default: "*JOBNBR",
+        values: "*JOBNBR,*JOB,*USER,*SBS,*STATUS,*CPU,*STG",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: false,
+        default: "",
+        values: "optional exact identity of the selected subsystem",
+    },
+];
 const NUMBER: CommandParameter = CommandParameter {
     name: "JOB",
     type_: "CHAR",
@@ -172,9 +209,9 @@ pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
             metadata.authority = "current CMD USE; current queue/subsystem pins and USE; own UID/profile or queue ALL";
         }
         "WRKACTJOB" => {
-            metadata.text = "Work with authorized active durable attempts";
-            metadata.authority = "own job or current JOBQ *ALL";
-            metadata.parameters = &[];
+            metadata.text = "Work with active jobs by subsystem, user, job and sequence";
+            metadata.authority = "own job or current JOBQ *ALL and selected subsystem *USE";
+            metadata.parameters = ACTIVE;
         }
         "WRKJOB" | "HLDJOB" | "RLSJOB" => {
             metadata.text = match metadata.name {
@@ -206,7 +243,10 @@ pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
 pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
     match name.trim().to_ascii_uppercase().as_str() {
         "CHGJOB" => &["CHGJOB JOB(1) JOBPTY(10)"],
-        "WRKACTJOB" => &["WRKACTJOB"],
+        "WRKACTJOB" => &[
+            "WRKACTJOB",
+            "WRKACTJOB SBS(QBATCHSBS) USER(*CURRENT) SEQ(*CPU)",
+        ],
         "WRKJOB" => &["WRKJOB JOB(1)"],
         "HLDJOB" => &["HLDJOB JOB(1)"],
         "RLSJOB" => &["RLSJOB JOB(1)"],
@@ -287,11 +327,11 @@ mod tests {
                 .parameter_names()
                 .contains(&"PID")
         );
-        assert!(
+        assert_eq!(
             runtime_command_metadata("WRKACTJOB")
                 .unwrap()
-                .parameters
-                .is_empty()
+                .parameter_names(),
+            ["SBS", "USER", "JOB", "SEQ", "OBJID"]
         );
         assert!(
             command_metadata("ENDJOB")

@@ -4,7 +4,7 @@ use crate::scheduler::Snapshot;
 use crate::service::ResultTable;
 use std::collections::BTreeMap;
 
-fn subsystem(session: &Session, snapshot: &Snapshot, name: &str) -> io::Result<String> {
+pub(super) fn subsystem(session: &Session, snapshot: &Snapshot, name: &str) -> io::Result<String> {
     if crate::identity::account_identity(session.peer.uid, session.peer.gid)?
         != session.context.identity
     {

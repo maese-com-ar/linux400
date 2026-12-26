@@ -197,7 +197,13 @@ impl BatchRegistry {
 }
 impl Screen for BatchRegistry {
     fn contextual_help(&self) -> Vec<String> {
-        vec!["Enter displays the selected registered subsystem and authorized queues. F5 rechecks the captured identity and current rights; F12 returns, F3 exits.".into(), "Read-only authenticated runtime view. Missing, replaced or excluded objects are omitted. Errors clear cached metadata; no registration, dispatch, legacy adoption or recovery acknowledgement.".into()]
+        vec![
+            "Enter displays a registered subsystem and its authorized queues.".into(),
+            "F6 opens active jobs for the same subsystem identity. Job authority still applies."
+                .into(),
+            "F5 checks current rights and identity. F12 returns and F3 exits.".into(),
+            "Unavailable or replaced objects are omitted. Errors clear previous results.".into(),
+        ]
     }
     fn render(&mut self, frame: &mut Frame) {
         let parts = Layout::default()
@@ -211,7 +217,12 @@ impl Screen for BatchRegistry {
             .split(super::screen_area(frame));
         classic::title(frame, parts[0], "WRKSBS", "Registered Subsystems");
         if self.help {
-            frame.render_widget(Paragraph::new("Read-only registered identities. Enter displays the selected subsystem and authorized queues. F5 revalidates identity and rights; errors clear stale data. Missing, changed or excluded objects are omitted from the list. No legacy adoption, dispatch or recovery acknowledgement. F12 returns from detail or exits.").style(STYLE_NORMAL).wrap(Wrap{trim:false}),parts[1]);
+            frame.render_widget(
+                Paragraph::new(self.contextual_help().join("\n"))
+                    .style(STYLE_NORMAL)
+                    .wrap(Wrap { trim: false }),
+                parts[1],
+            );
         } else if self.detail.is_some() {
             frame.render_widget(
                 Paragraph::new(self.lines.join("\n"))
@@ -230,7 +241,8 @@ impl Screen for BatchRegistry {
             parts[2],
         );
         frame.render_widget(
-            Paragraph::new("Enter=Detail F1=Help F5=Refresh F12=Back F3=Exit").style(STYLE_NORMAL),
+            Paragraph::new("Enter=Detail F1=Help F5=Refresh F6=Active jobs F12=Back F3=Exit")
+                .style(STYLE_NORMAL),
             parts[3],
         );
     }
@@ -244,6 +256,22 @@ impl Screen for BatchRegistry {
             }
             KeyCode::F(12) => return ScreenResult::back(),
             KeyCode::F(5) => self.refresh(),
+            KeyCode::F(6) if !self.help => {
+                if let Some(row) = self
+                    .detail
+                    .as_ref()
+                    .or_else(|| self.table.selected().and_then(|i| self.rows.get(i)))
+                {
+                    return ScreenResult::with_data(
+                        super::ScreenId::WorkManagement,
+                        format!(
+                            "WRKACTJOB SBS({}) OBJID({})",
+                            l400::cl::quote_value(&row[0]),
+                            l400::cl::quote_value(&row[1])
+                        ),
+                    );
+                }
+            }
             KeyCode::Enter if self.detail.is_none() => {
                 if let Some(r) = self.table.selected().and_then(|i| self.rows.get(i)) {
                     self.command = format!(
@@ -326,7 +354,15 @@ mod tests {
             status("CPF0001", "Authority insufficient"),
         ]);
         let mut view = BatchRegistry::new(None, session);
+        let active = view.handle_key(KeyCode::F(6).into());
+        assert_eq!(active.next, Some(super::super::ScreenId::WorkManagement));
+        let tokens = l400::cl::tokenize(&active.data.clone().unwrap()).unwrap();
+        assert_eq!(tokens[0], "WRKACTJOB");
+        let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).unwrap();
+        assert_eq!(fields["OBJID"], "stable-id");
+        assert_eq!(fields["SBS"], "QSYS/QBATCHSBS");
         view.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(view.handle_key(KeyCode::F(6).into()).data, active.data);
         for (w, h) in [(80, 24), (132, 27)] {
             let s = text(&mut view, w, h);
             assert!(
@@ -337,6 +373,7 @@ mod tests {
         }
         view.handle_key(KeyEvent::from(KeyCode::F(5)));
         assert!(view.detail.is_none() && view.rows.is_empty() && view.lines.is_empty());
+        assert!(view.handle_key(KeyCode::F(6).into()).next.is_none());
         for (w, h) in [(80, 24), (132, 27)] {
             let s = text(&mut view, w, h);
             assert!(!s.contains("stable-id") && !s.contains("queue-id"));

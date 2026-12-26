@@ -100,7 +100,15 @@ authenticated user is fixed. Record the returned durable job number.
 The command line also supports job descriptions, routing and scheduling.
 An admitted batch job can outlive its submitting connection.
 
-- `WRKACTJOB` lists active work. `WRKUSRJOB USER(*CURRENT)` or
+- `WRKACTJOB` lists active batch jobs. Filter by `SBS`, `USER` and `JOB`.
+  A bare subsystem name selects QSYS. Use a name, number or
+  `number/user/name` for the job. Only jobs already visible to the
+  authenticated user qualify. F4 reopens the query and F5 retains its filters.
+  Use `SEQ(*JOBNBR)`, `*SBS`, `*USER`, `*JOB` or `*STATUS` for ascending order.
+  `SEQ(*CPU)` sorts by cumulative process CPU milliseconds and `SEQ(*STG)`
+  by estimated resident KiB. Both put the largest observation first and
+  unavailable samples last. F11 shows the selected process measurements.
+- `WRKUSRJOB USER(*CURRENT)` or
   `WRKUSRJOB USER(*ALL)` includes authorized pending work and history.
   Use 3 to hold, 6 to release, 4 to request termination and 8 for detail.
   The screen rechecks eligibility at confirmation. An accepted request
@@ -147,6 +155,14 @@ Registration starts the subsystem in stopped state and the queue on hold.
 registered queues, or `DSPSBS SBS(QSYS/MYSBS) OBJID(sbs_id)` for a
 reviewed identity. Omit `OBJID` for an initial inquiry. Counts include
 only authorized bindings. The configured maximum describes capacity.
+Press F6 on the list or detail to filter active jobs by that subsystem and
+its captured object ID. A replacement with the same name fails the query.
+
+```text
+WRKACTJOB SBS(QBATCHSBS) USER(*CURRENT) SEQ(*CPU)
+WRKACTJOB JOB(000077/OPERATOR/CLOSE) SEQ(*STG)
+```
+
 The existing `L400WRKSBS` and `L400DSPSBS` names remain available.
 
 Submit with `JOBQ(MYJOBQ)`. Both `STRSBS SBS(MYSBS)` and

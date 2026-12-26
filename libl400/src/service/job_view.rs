@@ -4,6 +4,8 @@ use crate::scheduler::JobState;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
+mod active;
+pub use active::ActiveJobQuery;
 mod lifecycle;
 mod selector;
 pub use selector::JobSelector;

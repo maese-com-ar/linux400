@@ -183,7 +183,7 @@ fn producer_paths_remain_single_argv_values_never_shell_or_environment() {
 #[test]
 fn metadata_exposes_only_the_supported_program_contract_and_existing_authority() {
     let m = cmd::runtime_command_metadata(rpg::COMMAND).unwrap();
-    assert_eq!(cmd::COMMAND_METADATA_SCHEMA_VERSION, 121);
+    assert_eq!(cmd::COMMAND_METADATA_SCHEMA_VERSION, 122);
     assert_eq!(m.authority, "*CHANGE");
     assert_eq!(m.status(), "partial");
     let names = m.parameters.iter().map(|p| p.name).collect::<Vec<_>>();

@@ -23,7 +23,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 121
+## Schema 122
 
 195 commands. L1 (3), L2 (164), L3 (28).
 
@@ -206,7 +206,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `STRSBS` | L2 | - | SBS | - |
 | `STRSEU` | L1 | - | FILE MBR | - |
 | `STRSQL` | L2 | - | - | STMT |
-| `WRKACTJOB` | L3 | Job | - | - |
+| `WRKACTJOB` | L3 | Job | - | SBS USER JOB SEQ OBJID |
 | `WRKCMD` | L3 | - | - | CMD AUTH STATUS |
 | `WRKJOB` | L3 | Job | JOB | - |
 | `WRKJOBQ` | L3 | Job | - | JOBQ |

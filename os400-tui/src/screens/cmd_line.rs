@@ -1728,9 +1728,19 @@ mod tests {
         assert!(!help.contains("PID("));
         command.command = "WRKACTJOB".into();
         command.start_prompt();
-        assert!(command.prompt_fields.is_empty());
+        assert_eq!(
+            command
+                .prompt_fields
+                .iter()
+                .map(|p| p.name)
+                .collect::<Vec<_>>(),
+            ["SBS", "USER", "JOB", "SEQ", "OBJID"]
+        );
         assert!(command.finish_prompt());
-        assert_eq!(command.command, "WRKACTJOB");
+        assert_eq!(
+            command.command,
+            "WRKACTJOB SBS(*ALL) USER(*ALL) JOB(*ALL) SEQ(*JOBNBR)"
+        );
         let mut legacy = CommandLine::with_session(SessionContext::new(700100));
         legacy.command = "ENDJOB".into();
         legacy.start_prompt();
