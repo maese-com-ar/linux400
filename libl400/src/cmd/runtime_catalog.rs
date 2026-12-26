@@ -37,6 +37,17 @@ const OBJ_ID: P = P {
 };
 const CONFIRM: P = field("CONFIRM", "*NO,*YES", true, "*NO");
 const LIBRARY: P = field("LIB", "Library of an unqualified file", false, "");
+const CREATE_COMMAND: &[P] = &[
+    P {
+        name: "CMD",
+        type_: "CHAR",
+        required: true,
+        values: "LIB/COMMAND",
+        default: "",
+    },
+    super::PGM_PARAMS[0],
+    TEXT,
+];
 const CREATE_PF: &[P] = &[
     FILE,
     LIBRARY,
@@ -98,6 +109,11 @@ const REVOKE: &[P] = &[
 
 pub(super) fn project(mut m: CommandMetadata) -> CommandMetadata {
     m.parameters = match m.name {
+        "CRTCMD" => {
+            m.text = "Bind an application command to a native program in its library";
+            m.authority = "Library *CHANGE, CALL and program *USE";
+            CREATE_COMMAND
+        }
         "CRTLIB" => &[LIB, TEXT],
         "ADDLIBLE" => &[LIB, POSITION],
         "CHGLIBL" => &[P {

@@ -1843,7 +1843,10 @@ mod tests {
         xattr::set(&dir, "user.l400.objtype", b"*LIB").unwrap();
         xattr::set(&dir, ID_ATTR, b"reviewed").unwrap();
         assert!(apply(root.path(), &action).is_err());
-        assert_ne!(original.metadata().unwrap().ino(), dir.metadata().unwrap().ino());
+        assert_ne!(
+            original.metadata().unwrap().ino(),
+            dir.metadata().unwrap().ino()
+        );
     }
 
     #[test]

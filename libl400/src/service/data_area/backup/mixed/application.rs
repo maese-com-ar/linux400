@@ -94,6 +94,7 @@ fn shape(item: &CatalogEntry) -> io::Result<()> {
         | ("*FILE", "DSPF" | "PRTF" | "BNDDIR", false)
         | ("*PGM", "RSPGM3", false)
         | ("*FILE" | "*SRVPGM", "SRVPKG" | "SRVIMG" | "SRVRES3", false)
+        | ("*CMD", service::user_command::ATTRIBUTE, false)
         | ("*MENU", "MENU", false) => 0o600,
         _ => return Err(bad("Unsupported application member type or format")),
     };
@@ -117,7 +118,9 @@ fn validate_file(path: &Path, item: &CatalogEntry, input: &File, data: &[u8]) ->
         | ("*FILE" | "*SRVPGM", "SRVPKG" | "SRVIMG" | "SRVRES3") => {}
         ("*PGM", _) => service::program_view::verify_broker_image(input, data)?,
         ("*MODULE", _) => service::compile::verify_saved_module(&item.path, data)?,
-        ("*FILE", "PRTF" | "DSPF") | ("*MENU", "MENU") => {}
+        ("*FILE", "PRTF" | "DSPF")
+        | ("*MENU", "MENU")
+        | ("*CMD", service::user_command::ATTRIBUTE) => {}
         _ => return Err(bad("Unexpected application object")),
     }
     Ok(())
@@ -358,6 +361,10 @@ pub(super) fn verify_bindings(root: &Path, entries: &[CatalogEntry]) -> io::Resu
     for item in entries.iter().skip(1) {
         let kind = attr(item, crate::zfs::L400_OBJTYPE_ATTR)?;
         let attribute = attr(item, object::L400_OBJATTR_ATTR)?;
+        if (kind, attribute) == ("*CMD", service::user_command::ATTRIBUTE) {
+            service::user_command::verify_binding(&root.join(&item.path))?;
+            continue;
+        }
         if !matches!(
             (kind, attribute),
             ("*SRVPGM", _) | ("*FILE", "BNDDIR") | ("*PGM", "RSPGM3")

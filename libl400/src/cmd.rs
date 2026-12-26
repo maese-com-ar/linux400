@@ -23,6 +23,33 @@ pub struct CommandMetadata {
 
 pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 123;
 
+/// Application commands are always qualified, including when their
+/// short name is also a shared command. QSYS remains the compiled catalog.
+pub fn application_command(spec: &str) -> Option<(&str, &str)> {
+    let (library, name) = spec.split_once('/')?;
+    if matches!(library, "QSYS" | "QTEMP") || library.len() > 10 || name.len() > 10 {
+        return None;
+    }
+    for part in [library, name] {
+        if part.is_empty()
+            || part.starts_with('.')
+            || !part
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b"_-.@#$".contains(&b))
+        {
+            return None;
+        }
+    }
+    Some((library, name))
+}
+
+pub const APPLICATION_COMMAND: CommandMetadata = CommandMetadata {
+    name: "*CMD",
+    text: "Call the native program bound to this command",
+    authority: "*USE on library, command, CALL and program",
+    parameters: &[CALL_PARAMS[1]],
+};
+
 pub fn builtin_menu(target: &str) -> bool {
     matches!(
         target,

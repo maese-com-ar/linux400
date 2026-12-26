@@ -124,6 +124,18 @@ fn image(
     library: Option<&str>,
     retained: bool,
 ) -> io::Result<Arc<File>> {
+    pinned_image(cache, root, program, library, retained, None)
+}
+
+fn pinned_image(
+    cache: &mut Images,
+    root: &Path,
+    program: &str,
+    library: Option<&str>,
+    retained: bool,
+    expected: Option<&str>,
+) -> io::Result<Arc<File>> {
+    use xattr::FileExt;
     let path =
         object::resolve_typed_object_path(root, program, library, "*PGM").map_err(invalid)?;
     let parent = path
@@ -141,6 +153,13 @@ fn image(
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&path)?;
+    if let Some(id) = expected
+        && input.get_xattr(object::L400_ID_ATTR)?.as_deref() != Some(id.as_bytes())
+    {
+        return Err(invalid(
+            "Program identity changed. Review the application command.",
+        ));
+    }
     let meta = input.metadata()?;
     if !meta.is_file()
         || meta.nlink() != 1
@@ -219,6 +238,10 @@ fn image(
     let image = Arc::new(image);
     cache.0.push((key, Arc::downgrade(&image)));
     Ok(image)
+}
+
+pub(super) fn admit_application(root: &Path, program: &str, id: &str) -> io::Result<()> {
+    pinned_image(&mut Images::default(), root, program, None, true, Some(id)).map(|_| ())
 }
 
 pub(super) fn admit(root: &Path, program: &str, library: Option<&str>) -> io::Result<()> {
@@ -419,12 +442,22 @@ pub(super) fn execute_with_resources(
     guard: Option<&KernelGuard>,
     resources: &mut super::own_services::Job,
 ) -> io::Result<String> {
+    execute_program(session, arguments, lock, guard, resources, None)
+}
+
+pub(super) fn execute_program(
+    session: &mut Session,
+    arguments: &[String],
+    lock: &RwLock<()>,
+    guard: Option<&KernelGuard>,
+    resources: &mut super::own_services::Job,
+    command: Option<&str>,
+) -> io::Result<String> {
     if session.call_depth >= 16 {
         return Err(invalid("Maximum CALL nesting depth is 16"));
     }
-    let (program, library, values) = parameters(arguments)?;
     let retained = resources.bound() || session.resource_job.is_some();
-    let executable = {
+    let (program, values, executable) = {
         let _locked = lock
             .try_read()
             .map_err(|_| invalid("Catalog is in use; retry CALL"))?;
@@ -436,6 +469,8 @@ pub(super) fn execute_with_resources(
         }
         if retained {
             resources.check_parked_job(session)?;
+        }
+        if retained || command.is_some() {
             super::command_catalog::authorize_compiled(session, "CALL")?;
         }
         super::batch::definitions::verify(session)?;
@@ -444,15 +479,24 @@ pub(super) fn execute_with_resources(
         }
         let context = session.context.clone();
         crate::context::with_context(&context, || {
-            image(
+            // Keep binding resolution, authority, and descriptor admission under
+            // the same read lock. Only the sealed image leaves this scope.
+            let bound = command
+                .map(|name| super::user_command::invocation(session, name, arguments))
+                .transpose()?;
+            let (program, library, values) =
+                parameters(bound.as_ref().map_or(arguments, |(args, _)| args))?;
+            let executable = pinned_image(
                 &mut session.images,
                 &context.root,
                 &program,
                 library.as_deref(),
-                retained,
+                retained || bound.is_some(),
+                bound.as_ref().map(|(_, id)| id.as_str()),
             )
-        })
-        .map_err(|error| invalid(format!("Program admission failed: {error}")))?
+            .map_err(|error| invalid(format!("Program admission failed: {error}")))?;
+            Ok::<_, io::Error>((program, values, executable))
+        })?
     };
     let elapsed = elapsed_seconds(session)?;
     session.call_depth += 1;

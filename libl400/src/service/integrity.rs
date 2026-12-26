@@ -147,7 +147,15 @@ pub(crate) fn execute(mut job: Option<&mut dyn JobSession>, raw: &str) -> Result
                 }),
                 "Object identity changed; refresh the catalog",
             )?;
-            return Ok(check_filesystem(&path, &object)?.output());
+            let mut report = check_filesystem(&path, &object)?;
+            if object.objtype == "*CMD"
+                && object.attribute.as_deref() == Some(super::user_command::ATTRIBUTE)
+            {
+                super::user_command::verify_binding(&path)
+                    .map_err(|_| failure("Application command binding unavailable"))?;
+                report.pass("BINDING", "Same-library program identity");
+            }
+            return Ok(report.output());
         }
     }
     Err(failure("Object not found"))
@@ -339,6 +347,11 @@ pub(super) fn check_filesystem(
             "Unexpected display or printer file definition",
         )?;
         report.pass("CONTENT", "Canonical format, file name and type");
+    } else if object.objtype == "*CMD"
+        && object.attribute.as_deref() == Some(super::user_command::ATTRIBUTE)
+    {
+        super::user_command::verify(path)?;
+        report.pass("CONTENT", "Canonical application command");
     } else if object.objtype == "*MENU" {
         super::menu::verify(path)?;
         ensure(

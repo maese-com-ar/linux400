@@ -70,12 +70,32 @@ def exercise(connect, root, compiler, check):
         job.call("CRTCLPGM", PGM, "SRCFILE(APPSAVE/SOURCE)", "SRCMBR(HELLO)", "L400CTX(*JOB)")
         source(job, "MATH", "C", "int double_amount(int v) {return v*2;}\n")
         job.call("CRTCMOD", "MODULE(APPSAVE/MATH)", "SRCFILE(APPSAVE/SOURCE)", "SRCMBR(MATH)")
-        source(job, "CALC", "C", '#include <stdio.h>\nint double_amount(int);\nint main(void) {printf("ANSWER=%d\\n",double_amount(21)); return 0;}\n')
+        source(job, "CALC", "C", '#include <stdio.h>\nint double_amount(int);\nint main(int argc, char **argv) {printf("ANSWER=%d\\n",double_amount(21)); if(argc==3) printf("[%s][%s]\\n",argv[1],argv[2]); return 0;}\n')
         job.call("CRTPGM", "PGM(APPSAVE/CALC)", "SRCFILE(APPSAVE/SOURCE)", "SRCMBR(CALC)", "MODULE(APPSAVE/MATH)")
+        command = "APPSAVE/DOUBLE"
+        selector = f"CMD({command})"
+        target = "PGM(APPSAVE/CALC)"
+        for args in [
+            (selector,), (selector, PGM), (selector, "PGM(QGPL/CALC)"),
+            ("CMD(QSYS/CALL)", target), ("CMD(QTEMP/TEST)", target),
+            (selector, target, "SHELL(*YES)"), (selector, target, target),
+        ]:
+            job.call("CRTCMD", *args, succeeds=False)
+        job.call("CRTCMD", selector, target, "TEXT('Double the order')")
+        job.call("CRTCMD", selector, target, succeeds=False)
+        defined, = records(job, "DSPCMD", selector)
+        check("qualified application command and prefix inventory expose only the authorized program",
+              defined["CMD"] == "DOUBLE" and target in defined["TEXT"]
+              and records(job, "WRKCMD", "CMD(APPSAVE/D*)") == [defined]
+              and not records(job, "WRKCMD", "CMD(APPSAVE/*ALL)", "AUTH(*CHANGE)"))
+        check("application binding preserves quoted character parameters",
+              "[two words][O'Brien]" in job.call(command, "PARM('two words' 'O''Brien')")["message"])
+        for args in [(PGM,), ("PARM(A)", "PARM(B)"), ("PARM(A) LIB(QGPL)",), ("DSPMODE(*CHANNEL)",)]:
+            job.call(command, *args, succeeds=False)
         examples = Path(__file__).resolve().parents[2] / "examples/order_entry_memory"
-        for name, command in [("DISPLAY", "CRTDSPF"), ("REPORT", "CRTPRTF")]:
+        for name, compiler_command in [("DISPLAY", "CRTDSPF"), ("REPORT", "CRTPRTF")]:
             source(job, name, "DDS", (examples / (name.lower() + ".dds")).read_text())
-            job.call(command, f"FILE(APPSAVE/{name})", "SRCFILE(APPSAVE/SOURCE)", f"SRCMBR({name})")
+            job.call(compiler_command, f"FILE(APPSAVE/{name})", "SRCFILE(APPSAVE/SOURCE)", f"SRCMBR({name})")
         options = json.dumps([dict(number=1, label="Run report", command="CALL PGM(APPSAVE/RUN)")])
         job.call("CRTMNU", "MENU(APPSAVE/TOOLS)", "TEXT('Application')", f"OPTIONS('{options}')")
         job.call("CRTPF", FILE, "FIELDS(K:INT)", "KEY(K)")
@@ -90,7 +110,7 @@ def exercise(connect, root, compiler, check):
         pin = "SHA256(" + saved["SHA256"] + ")"
         blob = (root / ".save-files/APPTEST.savf").read_bytes()
         check("application receipt pins all components including same-name program and PF",
-              len(before) == 14 and blob.startswith(HEADER) and saved["SHA256"] == sha256(blob).hexdigest())
+              len(before) == 15 and blob.startswith(HEADER) and saved["SHA256"] == sha256(blob).hexdigest())
         listing, = records(job, "WRKSAVF", SAVE)
         check("private inventory reports an unchecked size without supplying the digest",
               set(listing) == {"SAVF", "MODIFIED_UTC", "BYTES", "STATUS"}
@@ -104,7 +124,7 @@ def exercise(connect, root, compiler, check):
         job.call("RSTLIB", LIB, SAVE, pin, CONFIRM, succeeds=False)
         for name in ["BYKEY", "RUN"]:
             job.call("DLTOBJ", f"OBJ(APPSAVE/{name})", "OBJTYPE(*FILE)", CONFIRM)
-        for name, kind in [("WAIT", "*DTAQ"), ("FLAG", "*DTAARA"), ("RUN", "*PGM"), ("CALC", "*PGM"), ("MATH", "*MODULE"), ("TOOLS", "*MENU")]:
+        for name, kind in [("DOUBLE", "*CMD"), ("WAIT", "*DTAQ"), ("FLAG", "*DTAARA"), ("RUN", "*PGM"), ("CALC", "*PGM"), ("MATH", "*MODULE"), ("TOOLS", "*MENU")]:
             job.call("DLTOBJ", f"OBJ(APPSAVE/{name})", f"OBJTYPE({kind})", CONFIRM)
         # Simulate losses only in this private fixture.
         # Keep the prior bytes outside the catalog until the test is complete.
@@ -143,6 +163,8 @@ def exercise(connect, root, compiler, check):
         check("menu retains its program target", records(job, "GO", "MENU(APPSAVE/TOOLS)")[0]["COMMAND"],"CALL PGM(APPSAVE/RUN)")
         check("restored CL program executes separately from same-name data",
               "RESTORED-APP" in job.call("CALL", PGM)["message"] and rows(job, "SELECT k FROM appsave.run") == [["37"]])
+        check("restored application command resolves its original program",
+              defined == records(job, "DSPCMD", selector)[0] and "ANSWER=42" in job.call(command)["message"])
         check("restored native program retains its module binding",
               "ANSWER=42" in job.call("CALL", "PGM(APPSAVE/CALC)")["message"])
         job.call("CRTPGM", "PGM(APPSAVE/REBUILD)", "SRCFILE(APPSAVE/SOURCE)", "SRCMBR(CALC)", "MODULE(APPSAVE/MATH)")
@@ -151,6 +173,19 @@ def exercise(connect, root, compiler, check):
         check("area and queue contents survive one library publication",
               job.call("RTVDTAARA", "DTAARA(APPSAVE/FLAG)")["message"] == "TEST"
               and "TEST" in job.call("RCVDTAQ", "DTAQ(APPSAVE/WAIT)")["message"])
+
+        job.call("DLTOBJ", "OBJ(APPSAVE/CALC)", "OBJTYPE(*PGM)", CONFIRM)
+        job.call("CRTPGM", target, "SRCFILE(APPSAVE/SOURCE)", "SRCMBR(CALC)", "MODULE(APPSAVE/MATH)")
+        job.call(command, succeeds=False)
+        job.call("DSPCMD", selector, succeeds=False)
+        job.call("CHKOBJINT", "OBJ(APPSAVE/DOUBLE)", "OBJTYPE(*CMD)", succeeds=False)
+        job.call("SAVLIB", LIB, "SAVF(STALECMD)", succeeds=False)
+        check("recompiling the target under the old name cannot repoint an existing command",
+              not records(job, "WRKCMD", "CMD(APPSAVE/*ALL)") and "ANSWER=42" in job.call("CALL", target)["message"])
+        job.call("DLTOBJ", "OBJ(APPSAVE/DOUBLE)", "OBJTYPE(*CMD)", CONFIRM)
+        job.call("CRTCMD", selector, target)
+        check("explicit recreation binds the replacement",
+              "ANSWER=42" in job.call(command)["message"] and records(job, "DSPCMD", selector)[0]["ID"] != defined["ID"])
 
 
 def damaged(blob):
@@ -167,10 +202,15 @@ def damaged(blob):
             header = json.loads(part[4:split])
             payload = part[split:]
             name = header["catalog"][1]["path"]
-            if name in {"APPSAVE/CALC", "APPSAVE/SOURCE", "APPSAVE/LINKS", "APPSAVE/TOOLS"}:
+            if name in {"APPSAVE/CALC", "APPSAVE/SOURCE", "APPSAVE/LINKS", "APPSAVE/TOOLS", "APPSAVE/DOUBLE"}:
                 if name.endswith("LINKS"):
                     binding = json.loads(payload)
                     binding["entries"][0]["object_id"] = "0" * 32
+                    payload = json.dumps(binding, separators=(",", ":")).encode()
+                    header["catalog"][1]["content"] = sha256(payload).hexdigest()
+                elif name.endswith("DOUBLE"):
+                    binding = json.loads(payload)
+                    binding["object_id"] = "0" * 32
                     payload = json.dumps(binding, separators=(",", ":")).encode()
                     header["catalog"][1]["content"] = sha256(payload).hexdigest()
                 elif name.endswith("TOOLS"):

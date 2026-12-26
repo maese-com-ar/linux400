@@ -801,7 +801,10 @@ pub(super) fn native_identity(session: &Session) -> io::Result<()> {
 /// queries and admission epochs are safe; publication may query the data engine.
 pub(super) fn allowed_while_bound(request: &super::Request) -> bool {
     let name = request.command.trim().to_ascii_uppercase();
-    if crate::embedded_sql::commands::handles(&name) || data::context_command(&name) {
+    if crate::embedded_sql::commands::handles(&name)
+        || data::context_command(&name)
+        || crate::cmd::application_command(&name).is_some()
+    {
         return true;
     }
     match name.as_str() {

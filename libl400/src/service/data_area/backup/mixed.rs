@@ -42,7 +42,9 @@ fn inventory(session: &Session, lib: &str) -> io::Result<BTreeMap<String, (u8, V
         let tag = match xattr::get(&path, "user.l400.objtype")?.as_deref() {
             Some(b"*DTAARA") if kind.is_file() => AREA,
             Some(b"*DTAQ") if kind.is_dir() => QUEUE,
-            Some(b"*MENU" | b"*PGM" | b"*MODULE" | b"*SRVPGM") if kind.is_file() => APPLICATION,
+            Some(b"*CMD" | b"*MENU" | b"*PGM" | b"*MODULE" | b"*SRVPGM") if kind.is_file() => {
+                APPLICATION
+            }
             Some(b"*FILE") if kind.is_file() || kind.is_dir() => APPLICATION,
             _ => return Err(bad("Unsupported library member")),
         };

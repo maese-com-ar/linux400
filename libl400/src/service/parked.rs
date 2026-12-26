@@ -29,8 +29,8 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         // filesystem. None of them can use the parked SQL facade for data.
         "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => Authority,
         name if super::catalog::autl::handles(name) => Authority,
-        "CRTLIB" | "DLTLIB" | "CRTMNU" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ" | "CRTDTAQ"
-        | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" => Catalog,
+        "CRTLIB" | "DLTLIB" | "CRTCMD" | "CRTMNU" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ"
+        | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" => Catalog,
         // These observers deliberately use a committed read-only snapshot.
         // Do not end the original job's transaction to inspect the journal.
         "L400DSPJRN" => Inspect,

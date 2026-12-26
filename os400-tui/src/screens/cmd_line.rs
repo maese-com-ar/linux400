@@ -845,7 +845,9 @@ impl CommandLine {
 
     fn prompt_metadata(&self, command: &str) -> Option<l400::CommandMetadata> {
         if self.session.uses_runtime() {
-            l400::cmd::runtime_command_metadata(command)
+            l400::cmd::runtime_command_metadata(command).or_else(|| {
+                l400::cmd::application_command(command).map(|_| l400::cmd::APPLICATION_COMMAND)
+            })
         } else {
             l400::command_metadata(command).copied()
         }

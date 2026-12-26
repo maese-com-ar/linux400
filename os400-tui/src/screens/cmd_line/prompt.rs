@@ -391,6 +391,35 @@ mod tests {
     }
 
     #[test]
+    fn application_command_prompt_keeps_qualified_name_and_quoted_arguments() {
+        for (w, h) in [(80, 24), (132, 27)] {
+            let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+            let original = "APP/SHOW PARM('two words' 'O''Brien')";
+            let mut screen = CommandLine::with_command(
+                SessionContext::with_runtime(8, "unused".into()),
+                Some(original),
+                true,
+            );
+            key(&mut screen, KeyCode::F(11));
+            let frame = draw(&mut screen, &mut terminal);
+            assert!(frame.contains("PARM"));
+            assert!(screen.finish_prompt());
+            assert_eq!(screen.command, original);
+        }
+        for bad in [
+            "QSYS/SHOW",
+            "QTEMP/SHOW",
+            "APP/../PROGRAM",
+            "APP/*",
+            "/A",
+            "B/",
+            "APP/LONGCOMMAND",
+        ] {
+            assert!(l400::cmd::application_command(bad).is_none());
+        }
+    }
+
+    #[test]
     fn prompt_modes_are_lossless_in_both_geometries() {
         for (w, h) in [(80, 24), (132, 27)] {
             let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();

@@ -125,6 +125,8 @@ library or fails the request. It accepts the following managed formats.
 - Source projects with member names, descriptions, types and text.
 - CL job plans, managed native programs, C, CL and COBOL modules.
 - Compiled display and printer definitions, menus and binding directories.
+- [Application commands](CONSOLE.md#application-commands) and their original
+  native programs. A missing or changed program identity stops the operation.
 - Validated service packages and images, service programs and resource
   program definitions with their pinned local service dependencies.
 

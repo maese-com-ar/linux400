@@ -72,6 +72,32 @@ access and identity again when selecting a number. Use `INLMNU(MAIN)` to
 reset the preference. The profile change requires a separate command and
 cannot be combined with password, status or special authority changes.
 
+### Application commands
+
+An operator with change authority on a persistent library can bind a
+private command to a managed native program in that library. Use distinct
+names of up to ten characters. The example assumes an existing report
+program that takes two character arguments.
+
+```text
+CRTCMD CMD(APP/SHOW) PGM(APP/REPORT) TEXT('Order report')
+WRKCMD CMD(APP/SH*)
+DSPCMD CMD(APP/SHOW)
+CHKOBJINT OBJ(APP/SHOW) OBJTYPE(*CMD)
+APP/SHOW PARM('Open orders' 'North')
+```
+
+Enter the qualified name and press F4 to edit the optional `PARM` list.
+Shared commands keep their unqualified names. The job checks current
+access to the library, the command, `CALL` and the program. It never
+adopts the owner's authority. Only managed native CL, C, COBOL and RPG
+images are supported. Use `CALL` for a job plan or terminal channel.
+
+An application command retains the original program identity. A replacement
+with the same name cannot receive a call until you review the new program
+and recreate the command. Include the program in the same library save.
+Check grants again after recreation.
+
 ### Libraries and records
 
 Use `WRKLIB` to review the authorized inventory. Option 2 changes the

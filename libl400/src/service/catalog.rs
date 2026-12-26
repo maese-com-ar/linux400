@@ -398,6 +398,14 @@ pub(crate) fn execute(
                 if super::filesystem::object_id(&source)? != id {
                     return Err(invalid("Source identity changed; refresh the catalog"));
                 }
+                if row[2].as_deref() == Some("*CMD")
+                    && row[3].as_deref() == Some(super::user_command::ATTRIBUTE)
+                    && target_library != library
+                {
+                    return Err(invalid(
+                        "Create the command against the intended program in that library",
+                    ));
+                }
                 if row[2].as_deref() == Some("*DTAARA") {
                     super::filesystem::copy_data_area(&root, &source, &path)?;
                 } else if row[2].as_deref() == Some("*MSGF") {
@@ -442,6 +450,14 @@ pub(crate) fn execute(
             }
             if command == "CHGOBJD" {
                 validate_text(value)?;
+                if row[2].as_deref() == Some("*CMD")
+                    && row[3].as_deref() == Some(super::user_command::ATTRIBUTE)
+                    && (value.trim().is_empty() || value.chars().any(char::is_control))
+                {
+                    return Err(invalid(
+                        "Application command TEXT requires printable characters",
+                    ));
+                }
                 super::filesystem::change_text_as_original(&root, &path, id, library, value)?;
             } else {
                 if !matches!(

@@ -44,6 +44,7 @@ pub(crate) mod data_area;
 mod data_queue_wait;
 mod job_queue_budget_view;
 mod job_queue_view;
+mod user_command;
 pub use job_queue_budget_view::JobQueueBudgetView;
 mod job_view;
 pub use job_queue_view::JobQueueView;
@@ -1688,6 +1689,10 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            "CRTCMD" => {
+                crate::context::with_context(&self.context, || user_command::create(self, &request))
+                    .unwrap_or_else(|error| Response::status("CPF0001", error))
+            }
             name if matches!(name, "GO" | "DSPMNU" | "CRTMNU")
                 || (name == "CHGUSRPRF"
                     && crate::cl::parse_fields(&raw).is_ok_and(|f| f.contains_key("INLMNU"))) =>
@@ -2203,6 +2208,8 @@ fn execute_request_with_resources_scoped(
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
     {
         command.as_str()
+    } else if crate::cmd::application_command(&command).is_some() {
+        "USERCMD"
     } else {
         "INVALID"
     };
@@ -2651,6 +2658,20 @@ fn execute_request_inner(
             response
         };
     }
+    if crate::cmd::application_command(&command).is_some() {
+        let result = call::execute_program(
+            session,
+            &request.arguments,
+            catalog_lock,
+            kernel_guard,
+            resources,
+            Some(&command),
+        );
+        return Response {
+            session: Some(session.info()),
+            ..call::completion(result)
+        };
+    }
     if request.command.trim().eq_ignore_ascii_case("CALL") {
         if let Some(response) = own_services::cl_job::candidate(
             resources,
@@ -2714,6 +2735,7 @@ fn execute_request_inner(
                 | "CRTLF"
                 | "CRTDTAQ"
                 | "CRTDTAARA"
+                | "CRTCMD"
                 | "CRTMNU"
                 | "CRTMSGF"
                 | "CRTMSGQ"

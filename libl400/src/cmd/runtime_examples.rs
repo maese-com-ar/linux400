@@ -31,7 +31,7 @@ pub(super) fn additional(name: &str) -> &'static [&'static str] {
         "CRTBNDDIR" => &["CRTBNDDIR BNDDIR(APP/UTILS) ENTRY(APP/TAX)"],
         "CRTCBLPGM" => &["CRTCBLPGM PGM(APP/CALC) SRCFILE(APP/QCBLSRC) SRCMBR(CALC) SRCFMT(*FREE)"],
         "CRTCLPGM" => &["CRTCLPGM PGM(APP/START) SRCFILE(APP/QCLSRC) SRCMBR(START)"],
-        "CRTCMD" => &["CRTCMD CMD(SHOW) LIB(APP) TEXT('Show orders')"],
+        "CRTCMD" => &["CRTCMD CMD(APP/SHOW) PGM(APP/REPORT) TEXT('Show orders')"],
         "CRTDTAARA" => &["CRTDTAARA DTAARA(APP/STATE) TYPE(*CHAR) LEN(20) VALUE('Open')"],
         "CRTDTAQ" => &["CRTDTAQ DTAQ(APP/EVENTS) SEQ(*FIFO)"],
         "CRTLF" => &["CRTLF FILE(APP/BYKEY) SRCFILE(APP/ORDERS) KEY(ID)"],
