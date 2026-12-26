@@ -1,13 +1,13 @@
 //! Actual generated RPG body compiled by the existing build script. Storage
 //! replies are explicitly scripted; this is native parity, not engine acceptance.
+use l400_format_bindings::{Kind, RecordBinding};
 use l400_rpg_frontend::{
     Diagnostic, ExecutionLimits,
     io::{
-        IoProgram, FileStatus, Operation,
+        FileStatus, IoProgram, Operation,
         port::{File, Port, Reply, Request},
     },
 };
-use l400_format_bindings::{Kind, RecordBinding};
 use std::collections::BTreeMap;
 struct Script {
     row: Vec<u8>,
