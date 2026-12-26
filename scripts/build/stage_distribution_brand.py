@@ -3,11 +3,15 @@
 from pathlib import Path
 import argparse
 import os
+import sys
 import tempfile
 
+SOURCE = Path(__file__).resolve().parents[2]
+# The builder runs Python with -I; explicitly admit this checkout's helper
+# directory rather than relying on the current directory or PYTHONPATH.
+sys.path.insert(0, str(SOURCE / 'scripts/build'))
 from release_version import versions
 
-SOURCE = Path(__file__).resolve().parents[2]
 LOGO = SOURCE / 'branding/waimanu-linux.png'
 HOME = 'https://github.com/maese-com-ar/linux400-releases'
 
