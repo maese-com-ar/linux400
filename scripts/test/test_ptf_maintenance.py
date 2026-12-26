@@ -65,7 +65,7 @@ class SignedPackageFixture(unittest.TestCase):
             return {'package.tar.gz': archive.read_bytes(), 'public.pem': self.public.read_bytes(), 'signature': signed}
 
 
-class PtfLifecycle(SignedPackageFixture):
+class InstalledFixture(SignedPackageFixture):
     def setUp(self):
         tree = tempfile.TemporaryDirectory(dir=self.work)
         self.addCleanup(tree.cleanup)
@@ -113,6 +113,8 @@ class PtfLifecycle(SignedPackageFixture):
             for filename in (FIRST, SECOND):
                 self.assertEqual((self.bin / filename).read_bytes(), self.binaries[revision])
 
+
+class PtfLifecycle(InstalledFixture):
     def test_wrong_key_bad_signature_and_modified_archive_never_load(self):
         with self.open() as state:
             with self.assertRaisesRegex(ValueError, 'unknown or revoked'):

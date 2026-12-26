@@ -14,7 +14,7 @@ use crate::widgets::ellipsize;
 ///
 /// Features:
 /// - Column headers with configurable widths
-/// - Row-level numeric options (like 5250 subfile)
+/// - Numeric options on individual rows
 /// - Selection highlight
 /// - Scroll with page up/down
 /// - Auto-selects first row when non-empty
@@ -26,6 +26,8 @@ pub struct SubfileTable {
     title: Option<String>,
     options: Vec<String>,
     page_size: usize,
+    #[cfg(feature = "terminal-5250")]
+    device_area: Rect,
 }
 
 impl SubfileTable {
@@ -38,6 +40,8 @@ impl SubfileTable {
             title: None,
             options: Vec::new(),
             page_size: 10,
+            #[cfg(feature = "terminal-5250")]
+            device_area: Rect::default(),
         }
     }
 
@@ -215,7 +219,49 @@ impl SubfileTable {
         }
     }
 
+    #[cfg(feature = "terminal-5250")]
+    pub(crate) fn device_fields(&self) -> Vec<crate::app::block::Input> {
+        let area = self.device_area;
+        if area.height < 3
+            || area.width < 4
+            || self.headers.first().is_none_or(|h| h != "Opt")
+            || self.widths.first().is_none_or(|width| *width < 2)
+        {
+            return Vec::new();
+        }
+        let first = self.selected().unwrap_or(0) / self.page_size * self.page_size;
+        self.options
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(self.page_size)
+            .map(|(id, value)| crate::app::block::Input {
+                id,
+                numeric: true,
+                row: area.y + 2 + (id - first) as u16,
+                col: area.x + 2,
+                width: 2,
+                cursor: (self.selected() == Some(id)).then_some(value.len()),
+                value: value.clone(),
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "terminal-5250")]
+    pub(crate) fn device_edit(&mut self, id: usize, value: Option<&str>, focus: bool) {
+        if let Some(value) = value {
+            self.options[id] = value.trim().into();
+        }
+        if focus {
+            self.select(id);
+        }
+    }
+
     pub fn render(&mut self, frame: &mut Frame, area: Rect) {
+        #[cfg(feature = "terminal-5250")]
+        {
+            self.device_area = area;
+        }
         if area.height < 3 || area.width == 0 {
             return;
         }

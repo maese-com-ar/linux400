@@ -246,7 +246,9 @@ pub struct SpoolView {
     session: SessionContext,
     queue: Option<String>,
     filter: Option<u64>,
-    job_scope: Option<u64>,
+    job_scope: Option<l400::service::JobSelector>,
+    queue_id: Option<String>,
+    invalid_query: bool,
     input: InputField,
     choosing: bool,
     rows: Vec<Row>,
@@ -263,6 +265,8 @@ impl SpoolView {
             queue: None,
             filter: None,
             job_scope: None,
+            queue_id: None,
+            invalid_query: false,
             input: InputField::new("OUTQ (empty=all authorized)", 255).uppercase(),
             choosing: false,
             rows: vec![],
@@ -284,20 +288,28 @@ impl SpoolView {
                 let fields = l400::cl::parse_fields(args).map_err(|e| e.to_string())?;
                 if fields
                     .keys()
-                    .any(|k| !matches!(k.as_str(), "OUTQ" | "SPLF" | "JOB"))
+                    .any(|k| !matches!(k.as_str(), "OUTQ" | "SPLF" | "JOB" | "OUTQID"))
                 {
                     return Err("Unsupported spool view parameter".into());
                 }
                 s.queue = fields.get("OUTQ").cloned();
+                if let Some(id) = fields.get("OUTQID") {
+                    l400::scheduler::registry::Reference::new(s.queue.as_deref().unwrap_or(""), id)
+                        .map_err(|e| e.to_string())?;
+                    s.queue_id = Some(id.clone());
+                }
                 s.filter = fields
                     .get("SPLF")
                     .map(|n| n.parse::<u64>().map_err(|e| e.to_string()))
                     .transpose()?;
                 s.job_scope = fields
                     .get("JOB")
-                    .map(|n| n.parse::<u64>().map_err(|e| e.to_string()))
+                    .map(|n| {
+                        n.parse::<l400::service::JobSelector>()
+                            .map_err(|e| e.to_string())
+                    })
                     .transpose()?;
-                if s.job_scope.is_some() && command != "WRKSPLF" || s.job_scope == Some(0) {
+                if s.job_scope.is_some() && command != "WRKSPLF" {
                     return Err(
                         "Positive durable JOB selector is available only for WRKSPLF".into(),
                     );
@@ -312,19 +324,25 @@ impl SpoolView {
         match result {
             Ok(()) if !s.choosing => s.refresh(),
             Ok(()) => s.status = "Specify OUTQ; service authority applies.".into(),
-            Err(e) => s.fail(e),
+            Err(e) => {
+                s.invalid_query = true;
+                s.fail(e)
+            }
         }
         s
     }
-    fn args(&self) -> Vec<String> {
+    fn args(&self, file: Option<u64>) -> Vec<String> {
         let mut args = vec![];
         if let Some(q) = &self.queue {
             args.push(format!("OUTQ({})", l400::cl::quote_value(q)));
         }
-        if let Some(n) = self.filter {
+        if let Some(id) = &self.queue_id {
+            args.push(format!("OUTQID({})", l400::cl::quote_value(id)));
+        }
+        if let Some(n) = file.or(self.filter) {
             args.push(format!("SPLF({n})"));
         }
-        if let Some(n) = self.job_scope {
+        if let Some(n) = &self.job_scope {
             args.push(format!("JOB({n})"));
         }
         args
@@ -355,18 +373,32 @@ impl SpoolView {
         );
     }
     fn refresh(&mut self) {
+        if self.invalid_query {
+            return;
+        }
         self.pending.clear();
         self.modal = None;
         match self
             .session
-            .execute_runtime("WRKSPLF", &self.args())
+            .execute_runtime("WRKSPLF", &self.args(None))
             .and_then(|r| Row::decode(&r))
             .and_then(|rows| {
                 if self
                     .job_scope
-                    .is_some_and(|n| rows.iter().any(|r| r.job != Some(n)))
+                    .as_ref()
+                    .is_some_and(|n| rows.iter().any(|r| r.job != Some(n.number())))
                 {
                     Err("Runtime returned spool from another job".into())
+                } else if self.queue_id.as_ref().is_some_and(|id| {
+                    rows.iter()
+                        .any(|r| &r.queue_id != id || Some(&r.queue) != self.queue.as_ref())
+                }) {
+                    Err("Runtime returned spool from another queue".into())
+                } else if self
+                    .filter
+                    .is_some_and(|n| rows.iter().any(|r| r.number != n))
+                {
+                    Err("Runtime returned a different spool number".into())
                 } else {
                     Ok(rows)
                 }
@@ -383,10 +415,7 @@ impl SpoolView {
         }
     }
     fn current(&self, row: &Row, mutation: bool) -> Result<Row, String> {
-        let mut args = vec![format!("SPLF({})", row.number)];
-        if let Some(n) = self.job_scope {
-            args.push(format!("JOB({n})"));
-        }
+        let args = self.args(Some(row.number));
         let response = self.session.execute_runtime("WRKSPLF", &args)?;
         let rows = Row::decode(&response)?;
         if rows.len() != 1 || !row.origin(&rows[0]) || mutation && row != &rows[0] {
@@ -522,6 +551,15 @@ impl SpoolView {
     }
 }
 impl Screen for SpoolView {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        (!self.choosing && self.modal.is_none()).then_some(&mut self.table)
+    }
+
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn activate(&mut self) -> ScreenResult {
         if !self.choosing && self.modal.is_none() && !self.table.has_options() {
             self.refresh();
@@ -611,7 +649,7 @@ impl Screen for SpoolView {
                 self.advance();
             }
             KeyCode::F(5) => self.refresh(),
-            KeyCode::F(6) => {
+            KeyCode::F(6) if self.queue_id.is_none() && !self.invalid_query => {
                 self.input.value = self.queue.clone().unwrap_or_default();
                 self.input.cursor = self.input.value.len();
                 self.choosing = true;
@@ -725,6 +763,8 @@ impl Screen for SpoolView {
                 "F1=Help F10=Apply F12=Cancel"
             } else if self.modal.is_some() {
                 "F1=Help F5=Reload F12=Continue/cancel Esc=Cancel batch"
+            } else if self.invalid_query || self.queue_id.is_some() {
+                "F1=Help F3=Back F5=Refresh F12=Return"
             } else {
                 "F1=Help F3=Back F5=Refresh F6=OUTQ filter"
             },
@@ -794,6 +834,38 @@ mod tests {
         let requests = worker.join().unwrap();
         assert_eq!(requests.len(), 2);
         assert!(requests.iter().all(|r| r.arguments == ["JOB(7)"]));
+    }
+    #[test]
+    fn pinned_selector_cannot_drift_on_refresh_or_navigation() {
+        let first = || {
+            let mut response = rows(&[1]);
+            response.tables[0].rows[0][4] = Some("7".into());
+            response
+        };
+        let mut changed = first();
+        changed.tables[0].rows[0][7] = Some("new-queue".into());
+        let (_root, session, worker) = server(vec![first(), first(), changed]);
+        let mut screen = SpoolView::new(
+            Some("WRKSPLF OUTQ(QSYS/FIXOUTQ) OUTQID(fixed-queue-id) JOB(7/COMPILEUSER/BATCH)"),
+            session,
+        );
+        assert_eq!(screen.rows.len(), 1);
+        screen.handle_key(KeyCode::F(6).into());
+        assert!(!screen.choosing);
+        assert!(screen.current(&screen.rows[0], true).is_ok());
+        screen.refresh();
+        assert!(screen.rows.is_empty() && screen.status.contains("another queue"));
+        let requests = worker.join().unwrap();
+        assert!(requests.iter().all(|r| {
+            r.arguments.iter().any(|v| v.contains("fixed-queue-id"))
+                && r.arguments
+                    .iter()
+                    .any(|v| v == "JOB(000007/COMPILEUSER/BATCH)")
+        }));
+        assert!(requests[1].arguments.contains(&"SPLF(1)".into()));
+        let mut invalid = SpoolView::new(Some("WRKSPLF OUTQID(bad)"), SessionContext::new(99));
+        invalid.handle_key(KeyCode::F(6).into());
+        assert!(invalid.invalid_query && !invalid.choosing);
     }
     fn rows(numbers: &[u64]) -> Response {
         Response {

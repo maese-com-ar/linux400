@@ -1,8 +1,12 @@
 [package]
+license = "Apache-2.0"
 name = "l400"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 build = "build.rs"
+
+[package.metadata.linux400]
+release = "0.3.0-alpha.1"
 
 [lib]
 crate-type = ["staticlib", "rlib"]

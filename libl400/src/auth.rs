@@ -215,7 +215,7 @@ pub(crate) fn get_group_authorities(path: &Path) -> Result<GroupAuthorities, Aut
     Ok(groups)
 }
 
-/// Lee las autorizaciones de un objeto (formato "USER:PERM,PUBLIC:PERM")
+/// Read the object authority entries stored as `USER:PERM,PUBLIC:PERM`.
 pub fn get_object_authorities(path: &Path) -> Result<HashMap<String, L400Authority>, AuthError> {
     if crate::service::authority::active(path)? {
         return Err(AuthError::InvalidManifest(
@@ -266,7 +266,7 @@ fn validate_profile(profile: &str) -> Result<(), AuthError> {
     Ok(())
 }
 
-/// Guarda las autorizaciones en un objeto
+/// Store the authority entries on the object.
 pub fn set_object_authorities(
     path: &Path,
     auths: &HashMap<String, L400Authority>,
@@ -406,7 +406,7 @@ pub(crate) fn uid_for_profile(
     Ok(uid.trim().parse::<u32>().ok().map(|uid| uid.to_string()))
 }
 
-/// Otorga un permiso específico a un usuario sobre un objeto
+/// Grant a user explicit authority over an object.
 pub fn grant_object_authority(
     path: &Path,
     user: &str,
@@ -419,7 +419,7 @@ pub fn grant_object_authority(
     Ok(())
 }
 
-/// Revoca los permisos específicos de un usuario sobre un objeto
+/// Remove the user's explicit authority entry for the object.
 pub fn revoke_object_authority(path: &Path, user: &str) -> Result<(), AuthError> {
     let mut auths = get_object_authorities(path)?;
     validate_profile(user)?;
@@ -429,7 +429,7 @@ pub fn revoke_object_authority(path: &Path, user: &str) -> Result<(), AuthError>
     Ok(())
 }
 
-/// Chequea si un usuario tiene al menos el permiso requerido
+/// Check whether a user has the required authority for an object.
 pub fn check_authority(
     path: &Path,
     user: &str,

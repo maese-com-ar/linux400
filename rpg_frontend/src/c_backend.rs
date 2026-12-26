@@ -32,8 +32,19 @@ fn prefix(name: &str) -> Result<(), Diagnostic> {
     validate_c_prefix(name).map_err(|e| fail(Span::START, e.to_string()))
 }
 pub(crate) fn module(program: &Program, name: &str) -> Result<String, Diagnostic> {
+    module_profile(program, name, false)
+}
+pub(crate) fn module_profile(
+    program: &Program,
+    name: &str,
+    inspection: bool,
+) -> Result<String, Diagnostic> {
     prefix(name)?;
-    let mut out = program.emit_rust_module()?;
+    let mut out = if inspection {
+        crate::rust_backend::emit_inspection(program)?
+    } else {
+        program.emit_rust_module()?
+    };
     writeln!(out,"\n/// # Safety\n/// Follow the caller-owned span/alias contract in l400_rpg_v1.h.\n#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn {name}_invoke(call: *const native::c::Call) -> u32 {{\n    unsafe {{ native::c::invoke(program, call) }}\n}}").unwrap();
     Ok(out)
 }

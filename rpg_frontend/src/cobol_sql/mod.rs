@@ -320,7 +320,7 @@ impl CobolSqlProgram {
         Ok(entry)
     }
     /// The existing GnuCOBOL profile passes its LINKAGE pointer by reference.
-    /// Not a general IBM/ILE or cross-compiler calling convention.
+    /// The calling convention is specific to this compiler profile.
     pub fn c_header(&self) -> Result<String, Diagnostic> {
         let entry = self.c_entry_symbol()?;
         let namespace = self.prefix.to_ascii_lowercase().replace('-', "_");

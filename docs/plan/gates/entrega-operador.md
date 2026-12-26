@@ -1,100 +1,85 @@
-# Linux/400 · Notas y guía de operación
+# Linux/400 operator notes
 
-Estado de esta copia de trabajo **pendiente de aceptación**. Antes de
-entregarla, completar los datos de esta versión y retirar esta instrucción.
-Las notas verificadas deben permitir trabajar sin acceder al repositorio.
+This draft is **pending acceptance**. Complete the release details and remove
+this instruction before handover. The final notes and accompanying manuals
+must be usable without access to the repository.
 
-| Dato de versión | Registro del responsable |
+| Release detail | Owner's record |
 | --- | --- |
-| Versión, commit, nivel inicial de PTF y cambios | Pendiente |
-| Medio full, SHA-256, hardware comprobado y restricciones | Pendiente |
-| Medio degraded, SHA-256, controles ausentes y usos admitidos | Pendiente |
-| Versiones de origen admitidas y procedimiento de retorno ensayado | Pendiente |
-| Incidencias conocidas y alcance de los lenguajes | Pendiente |
-| Licencias, avisos y acceso a fuentes de componentes | Pendiente |
-| Autorización, canal de avisos y período de soporte | Pendiente |
-| Responsables y suplentes de operación, guardia y seguridad | Pendiente |
-| Retención de copias, receptores de journal, auditoría y spool | Pendiente |
-| Frecuencia de restauración de prueba y último resultado | Pendiente |
+| Version, commit, initial PTF level and changes | Pending |
+| Full ISO, SHA-256, tested hardware and restrictions | Pending |
+| Degraded ISO, SHA-256, unavailable controls and permitted uses | Pending |
+| Supported source versions and tested rollback procedure | Pending |
+| Known issues and language support | Pending |
+| Licenses, notices and access to component sources | Pending |
+| Authorization, notification channel and support period | Pending |
+| Operations, on-call and security contacts and deputies | Pending |
+| Retention of backups, journal receivers, audit records and spool files | Pending |
+| Restore drill frequency and most recent result | Pending |
 
-## Antes de instalar
+## Before installation
 
-Comprobar la entrega con el verificador recibido por el canal de confianza.
-Comparar los identificadores de los medios y la plataforma con el registro
-autorizado. Si falta una comprobación, conservar el original y consultar a
-soporte. La carpeta de cada perfil incluye `SHA256SUMS`, una ISO, el
-cargador EFI, el kernel, el initramfs y el inventario de componentes en
-`artifacts`. Usar la ISO del perfil autorizado. El perfil de desarrollo
-sirve para pruebas de componentes.
+Use the verifier supplied through the trusted channel. Follow
+`docs/ENTREGA.md` and compare the media and platform against the authorized
+record. Stop on missing or conflicting evidence. Keep the original and
+contact support. Each profile includes `SHA256SUMS` and five artifacts,
+the ISO, EFI loader, kernel, initramfs and component inventory.
 
-El perfil full exige BPF LSM activo, BTF, cgroups v2 y catálogo ZFS con
-`xattr=sa`. El perfil degraded anuncia las capacidades ausentes. Si el
-perfil al arrancar difiere del previsto, detener la puesta en servicio.
+Use only the approved profile. Full requires active BPF LSM, BTF, cgroups v2
+and a ZFS catalog with `xattr=sa`. Degraded reports unavailable controls.
+Stop commissioning if the effective profile differs from the agreed one.
 
-## Instalación en disco vacío
+## Install on a blank disk
 
-1. Separar discos con datos y copias. Arrancar en UEFI x86_64 y elegir
-   **Linux/400 Install**. Identificar el disco por nombre y tamaño. Si hay
-   ambigüedad, cancelar. Escribir `INSTALL` únicamente para confirmar el
-   borrado del disco vacío autorizado.
-2. Elegir y repetir la clave de QSECOFR. Verificar la hora UTC. Crear
-   operadores personales y configurar los accesos remotos necesarios según
-   `docs/architecture/ssh-terminal-entry.md`. Registrar por separado la
-   clave pública del equipo para comprobarla en la primera conexión.
-3. Al terminar, elegir P, retirar la ISO y arrancar sólo desde disco.
-   Ingresar en la consola, comprobar el perfil en la barra, abrir
-   `WRKSYSSTS` y consultar `WRKPTF`. Verificar el ingreso de otro operador
-   y el acceso a la biblioteca prevista. Cerrar su sesión con `SIGNOFF`.
+1. Disconnect data and backup disks. Boot in x86_64 UEFI mode and choose
+   **Linux/400 Install**. Verify the target by device name and capacity.
+   Cancel if uncertain. Enter `INSTALL` only to erase the approved blank disk.
+2. Set and confirm the QSECOFR password. Check UTC time and create individual
+   operator profiles. For remote terminals, follow the SSH enrollment steps
+   in `docs/OPERACION.md`. Keep the host key fingerprint separately and verify
+   it before the first connection.
+3. Select P to power off, remove the ISO and boot from disk. Sign in locally,
+   check the profile and run `WRKSYSSTS` and `WRKPTF`. Verify another
+   operator's sign-on and library access. End the session with `SIGNOFF`.
 
-## Durante el turno
+## During a shift
 
-- **Operación**. Revisar `WRKACTJOB`, los mensajes de QSYSOPR, las colas de
-  trabajos y las salidas. Ante una espera, identificar el titular y el
-  último efecto confirmado antes de liberar o volver a enviar un trabajo.
-  Ver `docs/OPERACION.md` y `docs/CONSOLE.md`.
-- **Seguridad**. Usar las instrucciones de perfiles y permisos de
-  `docs/OPERACION.md`. Confirmar con otra sesión el efecto de una concesión
-  y de su revocación. Registrar el resultado sin contraseñas ni datos de
-  clientes. Conservar los identificadores de objeto y trabajo.
-- **Programación**. Revisar los comandos y formatos con F1 y F4.
-  Los README de `examples/order_entry` y `examples/order_close` acompañan
-  las fuentes de la aplicación. Usar datos de ensayo aislados para verificar
-  la entrada de pedidos, totales, movimiento de stock y un único informe
-  de cierre. Conservar la evidencia de compilación y de corrección de
-  errores. F5 actualiza, F12 cancela o regresa y F3 sale de la función.
+- **Operations** — Review `WRKACTJOB`, QSYSOPR messages, job queues and
+  output. Identify the owner and last confirmed effect before releasing
+  or resubmitting a waiting job. Consult `docs/OPERACION.md` and `docs/CONSOLE.md`.
+- **Security** — Confirm grants and revocations from a second session.
+  Record object and job IDs. Exclude passwords and customer data.
+- **Programming** — Use F1 for help and F4 for parameters. Check the
+  examples in `examples/order_entry` and `examples/order_close` with isolated
+  data. Verify totals, stock movements and one closing report. Keep build
+  diagnostics and corrections. F5 refreshes, F12 cancels or returns and F3 exits.
 
-## Recuperación, mantenimiento y soporte
+## Recovery and maintenance
 
-- Revisar espacio, estado de los trabajos y último commit comprobado.
-  Ejecutar las copias y la restauración selectiva según las secciones
-  vigentes de `docs/BACKUP_RESTORE.md`. Para recuperar un disco, usar
-  **Disco completo desde la consola de rescate**. Conservar identidad,
-  huella y copia cifrada por separado. Nunca encender a la vez dos equipos
-  con las identidades clonadas. La referencia histórica de Phase 4 queda
-  fuera del procedimiento operativo.
-- Guardar copias y journal fuera del disco protegido. Antes de vencer una
-  generación, confirmar que otra generación completa, sus receptores y las
-  claves correspondientes se pueden restaurar. Registrar en cada ensayo
-  el último commit perdido o recuperado, tiempo hasta volver a operar,
-  autoridades, stock, diario y salidas. Repetir después de actualizar el
-  sistema o cambiar claves de recuperación y con la frecuencia acordada.
-- Ante un aviso de seguridad comprobar en `WRKPTF` los niveles afectados.
-  Seguridad valida el origen y revocaciones. Operación ensaya el cambio
-  y la vuelta atrás en una copia. Seguir `docs/PTF_FORMAT.md` desde rescate.
-  Para actualizar la aplicación consultar `docs/architecture/D13G-upgrade.md`.
-  Conservar intacto el disco de origen hasta verificar el reemplazo.
-- Para rotar una clave de distribución, validar la nueva huella por el
-  canal independiente y ensayar la nueva firma antes de retirar la anterior.
-  En caso de compromiso revocar la clave, aislar entregas afectadas y volver
-  a verificar desde una fuente confiable. Las políticas de PTF y los
-  destinatarios de copias se administran por separado.
-- Si falla el IPL, el acceso o una actualización, conservar el primer fallo.
-  Obtener versión, perfil, nivel y estado mediante `GO PROBLEM`, opción 6,
-  cuando la consola esté disponible. Entregar sólo el diagnóstico revisado
-  al responsable de guardia. No enviar claves, respaldos ni discos crudos.
-  Coordinar el cierre del turno y usar `PWRDWNSYS`.
+- Check storage, jobs and the last confirmed transaction. Follow
+  `docs/BACKUP_RESTORE.md` for selective or whole-disk recovery. Store backups
+  and journal receivers off the protected disk. Separate encrypted copies,
+  keys and trusted digests. Never run two machines with cloned identities.
+- Before retiring a backup, verify that another complete generation, its
+  receivers and keys can restore service. Record lost or recovered commits,
+  recovery time, authorities, stock, journal and output. Repeat after system
+  or key changes and at the agreed interval.
+- Check affected levels in `WRKPTF`. Security verifies origin and revocations.
+  Operations tests the change and rollback on a replica. Follow
+  `docs/PTF_FORMAT.md` for rescue maintenance. For a system upgrade, keep
+  the original disk disconnected and intact until the replacement is verified.
+- Verify new distribution keys through an independent channel. Test the new
+  signature before retiring the old key. If compromised, revoke the key,
+  isolate affected packages and verify them again from a trusted source.
+  Keep distribution, PTF and backup policies separate.
 
-El operador que realiza la recepción registra los pasos ejecutados sin
-ayuda del constructor y cualquier instrucción que faltó. Las excepciones
-de seguridad, pérdida de datos o imposibilidad de recuperación impiden
-aceptar la entrega hasta repetir la prueba afectada.
+## Escalation and handover
+
+Preserve the first failure. If the console is available, use `GO PROBLEM`
+option 6 to collect diagnostics. Send only reviewed information to the
+on-call contact. Exclude keys, backups and raw disk images. Coordinate
+shutdown with the team and use `PWRDWNSYS`.
+
+An independent operator records the steps completed without builder assistance
+and any missing instructions. Security, data loss or recovery failures block
+acceptance until the affected test passes on a documented repeat.

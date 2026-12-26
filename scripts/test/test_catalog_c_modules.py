@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real own-UID CRTCMOD and explicit catalog static binding, not full ILE/installed QA."""
+"""Test CRTCMOD and explicit static catalog binding under the current user ID."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib

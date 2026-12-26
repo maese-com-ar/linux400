@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Shared TLS and atomic publication for one-shot maintenance transfers."""
 from contextlib import contextmanager
 import ctypes

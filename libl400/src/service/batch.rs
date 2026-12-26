@@ -58,8 +58,8 @@ fn command_parameters(command: &str) -> &'static [&'static str] {
         "L400DSPBUD" => &["SCOPE", "OBJ", "OBJID", "UID"],
         "L400DSPLEG" => &["JOB"],
         "L400RCVLEG" => &["JOB", "LIBID", "REVIEW", "CONFIRM"],
-        "L400WRKSBS" => &[],
-        "L400DSPSBS" => &["SBS", "OBJID"],
+        "L400WRKSBS" | "WRKSBS" => &[],
+        "L400DSPSBS" | "DSPSBS" => &["SBS", "OBJID"],
         "SBMJOB" => &[
             "CMD", "JOB", "JOBQ", "JOBPTY", "JOBD", "RTGDTA", "AT", "TIMEZONE", "FOLD", "MISSED",
             "GRACE", "REPEAT", "COUNT", "WINDOW",
@@ -69,12 +69,13 @@ fn command_parameters(command: &str) -> &'static [&'static str] {
         "CHGJOBQ" => &["JOBQ", "MAXACT", "OBJID"],
         "STRSBS" | "ENDSBS" => &["SBS"],
         "CHGSBSD" => &["SBS", "MAXACT"],
-        "WRKACTJOB" => &[],
+        "WRKACTJOB" => &["SBS", "USER", "JOB", "SEQ", "OBJID", "TYPE"],
+        "WRKJOB" => &["JOB", "TYPE", "SESSION"],
         "WRKUSRJOB" => &["USER"],
         "ENDJOB" => &["JOB", "OPTION"],
         "CHGJOB" => &["JOB", "JOBPTY"],
         "RCVJOB" => &["JOB", "CONFIRM"],
-        "DSPJOBLOG" => &["JOB", "FROM", "MAXENT"],
+        "DSPJOBLOG" => &["JOB", "FROM", "MAXENT", "TYPE", "SESSION"],
         _ => &["JOB"],
     }
 }
@@ -904,6 +905,35 @@ pub(super) struct Manager {
     root: std::path::PathBuf,
 }
 impl Manager {
+    pub(super) fn uses_library(&self, library: &str) -> io::Result<bool> {
+        let store = self
+            .store
+            .try_lock()
+            .map_err(|_| invalid("Scheduler busy. Retry DLTLIB."))?;
+        let state = store.snapshot()?;
+        let selected = |context: &crate::scheduler::JobContext| {
+            context.current_library.eq_ignore_ascii_case(library)
+                || context
+                    .library_list
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(library))
+        };
+        Ok(state.jobs.values().any(|job| {
+            matches!(
+                job.state,
+                JobState::Queued
+                    | JobState::Held
+                    | JobState::Starting
+                    | JobState::Running
+                    | JobState::RunningHeld
+                    | JobState::Ending
+            ) && selected(&job.context)
+        }) || state.cursors.values().any(|cursor| {
+            cursor.status != crate::scheduler::cursors::Status::Cancelled
+                && selected(&cursor.template.admission.context)
+        }))
+    }
+
     /// Read-only actual scheduler record for an explicitly configured fixture.
     #[cfg(test)]
     pub(super) fn witness_ending(
@@ -1108,6 +1138,8 @@ impl Manager {
                 | "WRKUSRJOB"
                 | "WRKJOB"
                 | "WRKJOBQ"
+                | "WRKSBS"
+                | "DSPSBS"
                 | "L400WRKSBS"
                 | "L400DSPSBS"
                 | "L400DSPLEG"
@@ -1193,10 +1225,43 @@ impl Manager {
         }
         crate::cl::validate_arguments(&request.arguments).map_err(invalid)?;
         let command = request.command.trim().to_ascii_uppercase();
-        if matches!(command.as_str(), "DSPJOBLOG" | "CHGJOB" | "WRKPOOL") {
+        if matches!(
+            command.as_str(),
+            "DSPJOBLOG"
+                | "CHGJOB"
+                | "WRKPOOL"
+                | "WRKACTJOB"
+                | "WRKUSRJOB"
+                | "WRKJOB"
+                | "WRKSBS"
+                | "DSPSBS"
+                | "L400WRKSBS"
+                | "L400DSPSBS"
+        ) {
             super::command_catalog::authorize_compiled(session, &command)?;
         }
+        if let Some(query) = super::InteractiveQuery::parse(&command, &request.arguments)? {
+            return session
+                .interactive_log
+                .as_ref()
+                .ok_or_else(|| {
+                    invalid("Interactive job observation requires a live service connection")
+                })?
+                .jobs(session, &query);
+        }
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
+        if matches!(
+            command.as_str(),
+            "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS"
+        ) {
+            for arg in &request.arguments {
+                if crate::cl::named_argument(arg).map_err(invalid)?.is_none() {
+                    return Err(invalid(
+                        "Use SBS and OBJID keywords for a subsystem detail request",
+                    ));
+                }
+            }
+        }
         let allowed = command_parameters(&command);
         if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
             return Err(invalid("Unsupported scheduler parameter"));
@@ -1205,10 +1270,20 @@ impl Manager {
         if command == "ENDJOB" && !["*CNTRLD", "*IMMED"].contains(&option) {
             return Err(invalid("Invalid ENDJOB OPTION"));
         }
-        let user_uid = if command == "WRKUSRJOB" {
+        let active = if command == "WRKACTJOB" {
+            Some(super::ActiveJobQuery::parse(&fields)?)
+        } else {
+            None
+        };
+        let user_uid = if matches!(command.as_str(), "WRKUSRJOB" | "WRKACTJOB") {
+            let default = if command == "WRKACTJOB" {
+                "*ALL"
+            } else {
+                "*CURRENT"
+            };
             match fields
                 .get("USER")
-                .map_or("*CURRENT", String::as_str)
+                .map_or(default, String::as_str)
                 .parse::<super::JobUserFilter>()?
             {
                 super::JobUserFilter::Current => Some(session.peer.uid),
@@ -1238,7 +1313,10 @@ impl Manager {
         if matches!(command.as_str(), "L400DSPLEG" | "L400RCVLEG") {
             return legacy::command(session, &mut store, &command, &fields);
         }
-        if matches!(command.as_str(), "L400WRKSBS" | "L400DSPSBS") {
+        if matches!(
+            command.as_str(),
+            "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS"
+        ) {
             return registry::command(session, store.snapshot()?, &command, &fields);
         }
         if command == "SBMJOB" {
@@ -1494,19 +1572,49 @@ impl Manager {
                     .is_ok())
         };
         if matches!(command.as_str(), "WRKACTJOB" | "WRKUSRJOB" | "WRKJOB") {
-            let number = fields
-                .get("JOB")
-                .map(|text| text.parse::<u64>().map_err(invalid))
-                .transpose()?;
+            let selection = if command == "WRKJOB" {
+                Some(
+                    fields
+                        .get("JOB")
+                        .ok_or_else(|| invalid("JOB is required"))?
+                        .parse::<super::JobSelector>()?,
+                )
+            } else {
+                None
+            };
+            let number = selection.as_ref().map(super::JobSelector::number);
             let snapshot = store.snapshot()?;
+            let subsystem = if let Some((name, reviewed)) =
+                active.as_ref().and_then(super::ActiveJobQuery::subsystem)
+            {
+                let key = crate::scheduler::registry::query_key(snapshot, name)?;
+                let id = registry::subsystem(session, snapshot, &key)?;
+                if reviewed.is_some_and(|value| value != id) {
+                    return Err(invalid("Reviewed subsystem identity changed"));
+                }
+                Some((key, id))
+            } else {
+                None
+            };
             let jobs: Vec<_> = snapshot
                 .jobs
                 .values()
                 .filter(|job| {
-                    number.is_none_or(|number| number == job.number)
+                    selection
+                        .as_ref()
+                        .is_none_or(|s| s.matches(job.number, &job.context.profile, &job.name))
                         && admin(job)
-                        && (command != "WRKUSRJOB"
-                            || user_uid.is_none_or(|uid| job.context.uid == uid))
+                        && user_uid.is_none_or(|uid| job.context.uid == uid)
+                        && active.as_ref().is_none_or(|filter| {
+                            filter.accepts_job(job.number, &job.context.profile, &job.name)
+                        })
+                        && subsystem.as_ref().is_none_or(|(key, id)| {
+                            Self::job_binding(job).is_ok_and(|pin| {
+                                pin.subsystem == *key
+                                    && pin.subsystem_id == *id
+                                    && verify_binding(session, pin).is_ok()
+                            })
+                        })
                         && (command != "WRKACTJOB"
                             || matches!(
                                 job.state,
@@ -1722,6 +1830,26 @@ impl Manager {
                 )
             };
             drop(store);
+            if let Some(query) = &active {
+                query.order(&mut response.tables[0])?;
+                // CLI and structured screens share the same measured rows.
+                let mut text = vec![format!("{} durable jobs", response.tables[0].rows.len())];
+                for job in super::JobView::decode(&response)? {
+                    let (cpu, memory) = job
+                        .sample
+                        .as_ref()
+                        .map(|sample| (sample.cpu_ms.to_string(), sample.rss_kib.to_string()))
+                        .unwrap_or_else(|| ("-".into(), "-".into()));
+                    text.push(format!(
+                        "{} {} {} {} CPU_MS={cpu} RSS_KIB={memory}",
+                        job.qualified_name(),
+                        job.state,
+                        job.subsystem,
+                        job.queue
+                    ));
+                }
+                response.message = text.join("\n");
+            }
             if let Some((selected, binding)) = selected {
                 let diagnostic = self.lifecycle_diagnostic(session, &selected, binding.as_ref())?;
                 response.message.push_str("\nLive lifecycle observations\n");
@@ -1736,15 +1864,16 @@ impl Manager {
             }
             return Ok(response);
         }
-        let number = fields
+        let selection = fields
             .get("JOB")
             .ok_or_else(|| invalid("Persistent JOB number is required; PID is not a job identity"))?
-            .parse::<u64>()
-            .map_err(invalid)?;
+            .parse::<super::JobSelector>()?;
+        let number = selection.number();
         let job = store
             .snapshot()?
             .jobs
             .get(&number)
+            .filter(|job| selection.matches(job.number, &job.context.profile, &job.name))
             .cloned()
             .ok_or_else(|| invalid("Unknown job"))?;
         if !admin(&job) {
@@ -2250,6 +2379,7 @@ impl Manager {
                                 session.context.current_library =
                                     job.context.current_library.clone();
                                 session.context.library_list = job.context.library_list.clone();
+                                session.library_use.update(&session.context);
                                 session.kernel_guard = guard.clone();
                                 session.batch_policy = job.policy.clone();
                                 session.batch_host_execution_seconds =
@@ -3376,6 +3506,24 @@ int main(int argc, char **argv) {
         );
     }
     #[test]
+    fn qualified_job_controls_reject_stale_names_before_effect() {
+        let (_root, manager, session) = fixture();
+        let n = submit(&manager, &session, "TRUE");
+        let job = manager.witness_job(n).unwrap();
+        let qualified = format!("JOB({n:06}/{}/{})", job.context.profile, job.name);
+        let wrong = format!("JOB({n:06}/{}/WRONG)", job.context.profile);
+        for command in ["WRKJOB", "HLDJOB", "RLSJOB", "ENDJOB", "DSPJOBLOG"] {
+            assert!(request(&manager, &session, command, &wrong).is_err());
+        }
+        assert_eq!(state(&manager, n), JobState::Queued);
+        let view = request(&manager, &session, "WRKJOB", &qualified).unwrap();
+        assert_eq!(view.tables[0].rows.len(), 1);
+        request(&manager, &session, "HLDJOB", &qualified).unwrap();
+        assert_eq!(state(&manager, n), JobState::Held);
+        request(&manager, &session, "RLSJOB", &qualified).unwrap();
+        assert_eq!(state(&manager, n), JobState::Queued);
+    }
+    #[test]
     fn authenticated_job_lists_distinguish_current_user_active_and_history() {
         let (_root, manager, session) = fixture();
         let own = submit(&manager, &session, "TRUE");
@@ -3410,6 +3558,42 @@ int main(int argc, char **argv) {
             assert_eq!(store.claim_next().unwrap().unwrap().number, own);
         }
         assert_eq!(rows("WRKACTJOB", "")[0][0], Some(own.to_string()));
+        let registered = rows("WRKSBS", "");
+        let pin = registered
+            .iter()
+            .find(|r| r[0].as_deref() == Some("QSYS/QBATCHSBS"))
+            .unwrap()[1]
+            .clone()
+            .unwrap();
+        let user = &session.context.identity.profile;
+        let args =
+            format!("SBS(QSYS/QBATCHSBS) USER(*CURRENT) OBJID('{pin}') JOB({own:06}/{user}/TEST)");
+        for order in [
+            "*JOBNBR", "*USER", "*JOB", "*SBS", "*STATUS", "*CPU", "*STG",
+        ] {
+            let response = request(
+                &manager,
+                &session,
+                "WRKACTJOB",
+                &format!("{args} SEQ({order})"),
+            )
+            .unwrap();
+            assert_eq!(response.tables[0].rows[0][0], Some(own.to_string()));
+            assert!(response.message.contains(&format!("{own:06}/{user}/TEST")));
+        }
+        assert!(rows("WRKACTJOB", "JOB(UNRELATED)").is_empty());
+        for args in [
+            "SBS(QBATCHSBS) OBJID(replaced)",
+            "SBS(UNKNOWN)",
+            "JOB(1/U)",
+            "SEQ(*PID)",
+            "USER(*NONE)",
+        ] {
+            assert!(
+                request(&manager, &session, "WRKACTJOB", args).is_err(),
+                "{args}"
+            );
+        }
         manager
             .store
             .lock()

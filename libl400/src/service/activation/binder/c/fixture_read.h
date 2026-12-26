@@ -1,4 +1,4 @@
-/* Generated formal service binding; same-host C ABI1, not IBM ABI. */
+/* Generated Linux/400 service binding for same-host C ABI1. */
 #ifndef L400_SERVICE_FIXTURE_READ_f05c997bb34d70e8_H
 #define L400_SERVICE_FIXTURE_READ_f05c997bb34d70e8_H
 #ifdef FIXTURE_READ_SERVICE_BINDING_DEFINED

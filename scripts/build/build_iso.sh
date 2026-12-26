@@ -5,7 +5,7 @@ set -euo pipefail
 
 L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 OUTPUT_DIR="${OUTPUT_DIR:-${L400_SRC_DIR}/output}"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-$(python3 -IB "${L400_SRC_DIR}/scripts/build/release_version.py")}"
 KERNEL_VERSION="${KERNEL_VERSION:-$(uname -r)}"
 ISO_NAME="${ISO_NAME:-linux400-${VERSION}}"
 ISO_NAME="${ISO_NAME%.iso}"

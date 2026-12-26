@@ -1,799 +1,788 @@
-# Consola Linux/400
+# Linux/400 console reference
 
-La consola utiliza una presentación de pantalla verde inspirada en AS/400. Admite formatos de 80×24 y 132×27; el formato disponible se selecciona según el tamaño de la terminal.
+The green-screen terminal selects 80×24 or 132×27 according to the
+available space. Sign-on uses the system account. The runtime determines
+the job context and authorities. Check the effective `dev`, `degraded` or
+`full` profile and system messages in the status area. See the
+[operator guide](OPERACION.md) for installation, SSH enrollment, accounts,
+daily checks, network changes and shutdown.
 
-El acceso solicita usuario, contraseña, programa inicial, menú y biblioteca actual. La contraseña no se muestra. La autenticación utiliza la cuenta del sistema; las autoridades y el contexto del job pertenecen al servicio de runtime.
+## Navigation
 
-| Tecla | Función |
+| Key | Usual action |
 | --- | --- |
-| Enter | Confirmar una selección o ejecutar un comando. |
-| Tab / Shift+Tab | Avanzar o retroceder entre campos. |
-| F1 | Consultar ayuda. |
-| F3 | Salir de la función. |
-| F4 | Solicitar parámetros del comando. |
-| F5 | Actualizar una lista. |
-| F9 | Recuperar comandos de la sesión. |
-| F12 | Cancelar o regresar. |
-| Page Up / Page Down | Cambiar de página. |
-| Shift+F1…Shift+F12 | Enviar F13…F24. |
+| Enter | Run a command or submit selected rows |
+| Tab, Shift+Tab | Next or previous field |
+| F1 | Help for the active screen, parameter or command diagnostic |
+| F3 | Exit the function |
+| F4 | Prompt for command parameters |
+| F5 | Refresh the view and recheck access |
+| F9 | Recall a command from the session |
+| F10 in a command prompt | Show or hide additional parameters |
+| F11 in a command prompt | Switch between field labels and keywords |
+| F12 | Cancel or return |
+| PgUp, PgDn | Page through results |
+| Shift+F1 through Shift+F12 | F13 through F24 |
 
-Las funciones disponibles se indican en cada pantalla. El regreso conserva el estado de la pantalla anterior. Las opciones de bibliotecas, objetos, perfiles, autoridades y trabajos se confirman con Enter. El estado inferior identifica el perfil efectivo `dev`, `degraded` o `full` y presenta los mensajes del sistema.
+In command entry and prompts, Insert switches between inserting text and
+overwriting it. The `OVR` indicator marks overwrite mode. Ctrl+E erases from
+the cursor to the end of the field. Ctrl+K also moves to the next input
+field or returns to the beginning of a single command. Ctrl+R restores
+insert mode. None of these keys submits the form.
 
-WRKLIB y WRKOBJ admiten opciones múltiples. Enter envía todas las filas con Opt y las procesa en orden de pantalla; al volver de un detalle, contenido, miembros, registros o DTAQ continúa la tanda. Cada eliminación y rename conserva su confirmación individual. F12/Esc en una entrada o confirmación cancela las opciones restantes; un error, un destino desaparecido o un cambio de identidad también detiene la tanda. Las selecciones capturan la identidad persistente cuando está disponible; F5 conserva el destino seleccionado en lugar de reutilizar su antiguo índice. F1 y las teclas inferiores describen la entrada o confirmación activa. Se conservan las limitaciones existentes de cada backend; esta navegación no habilita nuevas operaciones de biblioteca en el servicio.
+In program display files, use Left, Right, Home, End, Delete and Backspace
+inside an editable field. Insert toggles insertion. Ctrl+R clears field
+errors and restores overwrite mode. Ctrl+E and Ctrl+K erase the remaining
+text, with Ctrl+K advancing to the next input. In decimal fields Ctrl+X
+sets a positive sign and Alt+M sets a negative sign. Both validate the
+digits up to the cursor before advancing. Tab moves without erasing.
 
-WRKACTJOB, WRKUSRPRF y DSPOBJAUT envían todas las opciones en orden de fila. Los detalles de perfiles y trabajos se cierran con F12/Esc para continuar; WRKJOB vuelve con F3/Esc. Cada fin de job, deshabilitación de perfil y revocación exige confirmación. Cancelar una entrada o confirmación, un error o un destino cambiado detiene las restantes. F5 conserva el destino; la actualización automática de jobs espera mientras hay Opt sin enviar o una operación modal. F1 y el pie de pantalla explican el estado activo. Los perfiles conservan su backend local y las autoridades su ruta local o autenticada existente; esta mejora no completa el ciclo de perfiles ni el gestor F05.
+Try `SBMJOB` with F4. The first four fields, required fields, confirmation
+fields and explicitly supplied values are visible initially. F10 changes
+visibility without clearing edited values. Hidden values still participate
+in submission. F11 changes labels only. Use PgUp/PgDn for long forms and
+help. Enter validates the form. F12 cancels without executing the command.
+A syntax error or unknown keyword leaves the original command available for
+correction. F1 on a failed submission shows the diagnostic and recovery steps.
+F1 also explains CPF errors on the current screen or the job status line.
+An active prompt error takes priority. For a service error with a
+[SQLSTATE code](https://www.postgresql.org/docs/current/errcodes-appendix.html),
+the guidance distinguishes missing files, insufficient authority, record
+constraints, lock conflicts and uncertain transaction outcomes. Opening
+help leaves the request and transaction untouched.
 
-PDM permite elegir biblioteca, archivo fuente y miembro. Sus opciones 2/3/4/5/7/14/16 se envían con Enter y se procesan en orden de fila; al regresar del editor o del visor se continúa con la siguiente. F12 en una operación de miembros cancela los pasos pendientes. La opción 5 presenta fuente de sólo lectura. La selección se conserva por nombre al actualizar.
+Follow the active footer for exceptions. In a display form's help or error
+dialog, PgUp and PgDn page through the text. Enter dismisses the dialog
+without submitting the underlying form. Esc cancels the operation.
 
-SEU guarda antes de compilar y al salir con F3. F5 y F12 solicitan confirmación si existen cambios: Enter los descarta y F12 conserva la edición. Un guardado fallido mantiene abierto el editor. F13 permite ir a una línea, F16 buscar y Ctrl+Z recuperar el buffer de edición desde el último guardado o recarga.
+`WRKLIB`, `WRKOBJ`, `WRKACTJOB`, `WRKUSRPRF` and `DSPOBJAUT` process marked
+rows in screen order. Return from a detail to continue. Destructive
+operations require individual confirmation. Canceling an entry or
+confirmation, a failed operation or a changed identity stops the rest.
+Refresh tracks the selected target where possible. Job lists defer
+automatic refresh while options or dialogs are pending.
 
-Spool admite opciones múltiples de consulta, hold/release, conservación y eliminación confirmada. La lista utiliza los atributos persistidos y el mismo directorio prioritario que WRKSPLF. El visor permite paginar, desplazarse horizontalmente y recargar con F5; F12 continúa las opciones pendientes. La ayuda de F1 y las teclas inferiores corresponden a la operación activa.
+An authenticated screen uses the current service session. If access is
+revoked or the connection fails, recheck the target before proceeding.
+Never resubmit a write merely because the reply was lost. An explicit
+local development session uses different storage and job identifiers.
 
-El menú principal conserva la organización habitual de tareas. Las funciones específicas de Linux/400 se identifican por su nombre. Permanecen pendientes la integración de spool con el servicio autenticado y los writers, la generalización de opciones múltiples a las demás listas pendientes, pantallas definidas por programas y el resto de administración del plan.
+### Installed power controls
 
-Referencia de presentación y operación: [entorno de usuario IBM i](https://www.ibm.com/docs/en/i/7.5.0?topic=strategy-setting-up-your-user-environment) y [pantallas con opciones y teclas](https://www.ibm.com/docs/en/i/7.6.0?topic=programs-removing-program-objects-from-debug-session).
+`PWRDWNSYS` requests a controlled shutdown. `OPTION(*RESTART)` selects
+a restart. Review the exact action on the installed QSECOFR console.
+Enter confirms and F12 cancels. `CONFIRM(*YES)` still requires a separate
+keystroke. The service checks the active job and current grants. An API
+request can only review the action. Live and container sessions cannot
+power off a host through this command.
 
-SBMJOB utiliza la conexión compartida cuando la consola tiene sesión autenticada. CMD admite actualmente CALL PGM(...); JOB y JOBQ son obligatorios y la identidad USER se presenta sin edición. El envío omite USER en el protocolo y conserva el contexto de la sesión. Tras admisión durable vuelve a la pantalla anterior y deja el número de job en el mensaje del servicio. Un CPF de rechazo mantiene el formulario; una pérdida de transporte no reconecta ni reenvía automáticamente y no cambia a la ruta local. En modo local, una salida CLI no cero también se informa como error. La pantalla de trabajos usa WRKUSRJOB USER(*ALL) para presentar pendientes, intentos e historial autorizados por el servicio; muestra Number y JobQ. Opciones 3/6/4/8 operan por número durable con la misma sesión: hold/release, confirmación de end y WRKJOB. La identidad capturada se revalida antes de cada control; un cambio de propietario o error cancela las opciones restantes. WRKJOB consulta metadata y DSPJOBLOG autenticados y conserva una caché sólo hasta la siguiente consulta; Spool consulta WRKSPLF JOB con número/sesión/origen exactos y autoridad vigente; call stack conserva su límite pendiente. Errores CPF/transporte no habilitan consulta ni control local. La ruta local explícita conserva PID y no migra su registry.
+### Initial menus
 
-Al confirmar ENDJOB por opción4 o F10, la pantalla vuelve a comprobar la
-elegibilidad del estado recién consultado. Si ya no permite finalizar, muestra
-ese estado y cancela la tanda sin enviar controles. Un cambio todavía elegible
-conserva el número durable y la opción solicitada; el acuse no implica que el
-proceso haya salido. [Contrato y pruebas](architecture/job-end-confirmation-20261029.md).
+Create a private `*MENU` in a permanent library with change authority.
+Use your assigned UID in the profile change. The example uses 1001.
 
-Los comandos de data areas autenticadas ofrecen prompting del subconjunto D05A: CRTDTAARA TYPE(*CHAR) LEN(1..2000), CHGDTAARA VALUE y rangos POS/LEN, DSPDTAARA/RTVDTAARA. El contenido CHAR es ASCII imprimible fijo y preserva espacios sin truncamiento. [D05AH](architecture/D05AH-logical-data-areas.md), metadata56, añade TYPE(*LGL) con LEN(1) explícito y valor textual exacto0/1, que sólo cambia completo. Se ejecutan por sesión del servicio; no existe pantalla dedicada. CL compilado por backend C recupera mediante CLVAR con destino local *CHAR LEN literal y rechazo de truncamiento; no es un parámetro remoto ni certificación de la ABI tipada general. Ver [D05A](architecture/D05A-data-areas.md).
+```text
+CRTMNU MENU(QGPL/MYTOOLS) TEXT('My tools') OPTIONS('[{"number":1,"label":"Jobs","command":"WRKACTJOB"},{"number":5,"label":"Review report","command":"CALL PGM(QGPL/REPORT)"}]')
+DSPMNU MENU(QGPL/MYTOOLS)
+GO MENU(QGPL/MYTOOLS)
+CHGUSRPRF USRPRF(*CURRENT) UID(1001) INLMNU(QGPL/MYTOOLS) CONFIRM(*YES)
+GO MENU(*INL)
+```
 
-DSPMSG MSGQ(biblioteca/cola), con MSGKEY opcional, abre la vista autenticada de inquiries; GENERAL ofrece entrada a la cola sin destino implícito. La consola conserva la misma sesión y no consulta archivos locales cuando falta o falla el runtime. Opt 5 muestra texto, origen histórico y respuesta; Opt 6 prepara una respuesta UTF-8 de 1..2048 bytes y requiere confirmación. Las opciones múltiples se procesan por orden de fila, con número y origen revalidados antes del detalle y de confirmar. F12 en detalle continúa la tanda; Esc la cancela. F12 en entrada o confirmación cancela toda la tanda sin enviar. Page Up/Down permite revisar textos largos; F5 consulta permisos actuales y conserva la selección por número.
+Use 1 to 11 entries with unique numbers from 1 through 89. Option 90 signs
+off. Navigation commands use the current job and its authorities. The
+[menu definition](../libl400/src/menu.rs) lists accepted commands and
+parameters. A saved `CALL` opens the command prompt for review. F12 cancels.
 
-Lectura y respuesta conservan autoridades independientes del servicio: poder listar no permite responder. Revocación, sustitución de cola/origen, respuesta concurrente o error vacían la vista y detienen la tanda. Un resultado de escritura incierto no se presenta como enviado, no reconecta ni reenvía. Una nueva sesión autenticada puede inspeccionar la decisión persistida después del reinicio; el origen mostrado sigue siendo histórico y no se adopta ni relanza el job. Esta pantalla cubre el subconjunto de inquiries de [D05B](architecture/D05B-inquiries.md); RCVMSG general, tipos restantes y estado de espera en WRKJOB siguen pendientes.
+The next sign-on selects the saved menu. A renamed, replaced or inaccessible
+object returns the operator to `MAIN` with a diagnostic. The terminal checks
+access and identity again when selecting a number. Use `INLMNU(MAIN)` to
+reset the preference. The profile change requires a separate command and
+cannot be combined with password, status or special authority changes.
 
-La metadata de comandos incluye `L400DSPGRANT OBJ(...)` y `L400AUTPLAN OBJ(...) OP(PREPARE|DISPLAY) PLAN(...)` con ayuda/F4 genérica. Son comandos administrativos autenticados: inspección de grants y propuestas inmutables, sin activación ni editor dedicado de permisos. Exigen *ALL de MSGQ y *USE de biblioteca; DISPLAY conserva el autor original. No existe fallback local cuando falla el runtime. El servicio de jobs añade SESSION_ID opcional con asociación durable del worker, visible sólo con identidad y acceso de cola/subsistema vigentes. La UI no lo usa como credencial ni deriva espera de PENDING. WRKJOB añade pestaña Wait (F11/F12) que consulta L400DSPWAIT por número, revalida sesión y sólo muestra estado/cola/key, sin texto ni reply. F5 actualiza y cualquier error purga metadata; F3/Esc cierran la vista sin cancelar la espera. El registro batch distingue WAITING activo, finalización e INTERRUPTED tras reinicio; no relanza/reenvía aplicaciones.
+### Source browser and editor
 
-## Spool autenticado — subconjunto F05
+`STRPDM` lists authorized libraries. Use `STRPDM LIB(APP)` to open
+its source files directly. `STRSEU FILE(APP/QCLSRC) MBR(START)` opens a
+member with the revision that the editor must present on save. A revoked
+editor grant or a newer revision stops the write. Review the current
+member before retrying.
 
-Los comandos del servicio y la ayuda F4 genérica usan el contrato de
-[D05C](architecture/D05C-authenticated-spool.md): `L400SPOOL` admite texto inline;
-`WRKSPLF` filtra por OUTQ/SPLF y `DSPSPLF` usa número durable. Hold/release/cancel
-revalidan autoridades actuales; DLTSPLF requiere CONFIRM(*YES). WRKOUTQ/DSPOUTQ
-y controles de cola exigen OUTQ explícita. L400CRTWTR/L400RUNWTR/L400DSPWTR/L400RECONWTR exponen writer acotado sólo
-en fixture privado sintético, con ownership/*ALL y reconciliación confirmada.
-No activan destinos reales.
+### Application commands
 
-La pantalla dedicada con runtime utiliza SpoolView autenticada: opciones múltiples
-2=Hold, 3=Release, 4=Cancel, 5=Display por número durable y origen capturado.
-Cancelación confirma cada archivo y rechaza cambios de estado durante revisión;
-visor valida digest/bytes. F5, regreso a pantalla idle y cada operación revalidan;
-error/revocación purga datos y tanda. F6 filtra OUTQ. Sesiones sin runtime
-conservan backend local. Wrappers FFI con runtime configurado preservan el error del
-servicio sin leer rutas locales como fallback. Rutas reales, retención operacional
-y administración/transferencia de writers permanecen pendientes.
+An operator with change authority on a persistent library can bind a
+private command to a managed native program in that library. Use distinct
+names of up to ten characters. The example assumes an existing report
+program that takes two character arguments.
 
-WRKWTR/L400DSPWTR abren la vista autenticada de writers (GO GENERAL opción 6).
-Opciones múltiples: 1 start continuo ligado a conexión, 2 stop solicitado,
-3 un dispatch, 5 metadata, 6 reconcile Delivered con proof y 7 cancel claim.
-Los dos últimos requieren Interrupted y confirmación con segunda consulta. F5
-refresca y purga ante revocación/error; F12 continúa desde detalle o cancela desde
-confirmación. Sin RPC por frame/backend local. SESSION_ID es histórico;
-WORKER_SESSION/LOOP observan supervisor vivo. Cerrar sesión/daemon detiene el loop;
-reopen nunca adopta/relanza. Destinos exclusivamente sintéticos.
+```text
+CRTCMD CMD(APP/SHOW) PGM(APP/REPORT) TEXT('Order report')
+WRKCMD CMD(APP/SH*)
+DSPCMD CMD(APP/SHOW)
+CHKOBJINT OBJ(APP/SHOW) OBJTYPE(*CMD)
+APP/SHOW PARM('Open orders' 'North')
+```
 
-WRKWTR F6 configura writer sintético: Writer, OUTQ LIB/NOMBRE y label DEST.
-Enter revisa la identidad vigente y confirma configuración Stopped; vuelve a
-consultar y el servicio comprueba OBJID exacto. F12 cancela revisión. No inicia
-output. CRTOUTQ/DLTOUTQ están disponibles por línea de comandos/F4 v19 sólo en
-fixture sintético privado; delete exige OBJID y CONFIRM(*YES), sin registro durable
-spool/writer/historial. DLTOBJ/RNMOBJ rechazan OUTQ; ningún purge implícito.
+Enter the qualified name and press F4 to edit the optional `PARM` list.
+Shared commands keep their unqualified names. The job checks current
+access to the library, the command, `CALL` and the program. It never
+adopts the owner's authority. Only managed native CL, C, COBOL and RPG
+images are supported. Use `CALL` for a job plan or terminal channel.
 
-JOBD/CLS disponen de ayuda F4 metadata v20 y comandos de servicio
-L400CRTCLS/L400DSPCLS/L400CRTJOBD/L400DSPJOBD. Son definiciones privadas inmutables;
-SBMJOB JOBD(LIB/OBJ) captura sus defaults y límites acotados sin sustituir identidad.
-CPUSEC/MEMMB/TIMEOUT son extensiones Linux/400, distintas de CRTCLS de IBM.
-No hay pantalla dedicada, editor de clases ni routing operacional en este bloque.
+An application command retains the original program identity. A replacement
+with the same name cannot receive a call until you review the new program
+and recreate the command. Include the program in the same library save.
+Check grants again after recreation.
 
+### Libraries and records
 
-### JOBQ/SBSD: fases explícitas Linux/400
+Use `WRKLIB` to review the authorized inventory. Specify `LIB(APP)` for
+one name or `LIB(APP*)` for a prefix. The other selectors are `*ALL`,
+`*ALLUSR`, `*CURLIB` and `*LIBL`. F5 repeats the selected query and
+F17 narrows its result locally. Clearing F17 keeps the original selection.
+Option 2 changes the
+current library, 3 lists its contents and 5 displays its attributes.
+`DSPLIB LIB(APP)` displays accessible objects from both storage providers.
+`ADDLIBLE LIB(APP) POSITION(*LAST)` appends to the list. To replace the
+list, use `CHGLIBL LIBL(APP QGPL QSYS)`. Check the result with `DSPLIBL`.
 
-Los comandos L400 actuales aceptan QSYS/OBJ explícito. Crear un objeto no registra
-el scheduler. La respuesta entrega OBJECT_ID para revisar la fase siguiente.
-L400ADDSBSD registra detenido; L400ADDJOBQE registra retenido y exige OBJID de la
-cola y SBSID del subsistema. MAXACT admite 1..64 en estas extensiones. F4 muestra
-los parámetros mediante metadata v21.
+In a configured database session, option 4 requires F10 to remove **one
+empty library**. Enter leaves the confirmation open. F12 cancels. The
+service checks the reviewed ID, `*ALL` on QSYS and the library, every
+database object, filesystem entries, active selections, scheduled work and
+job descriptions. A name change or replacement invalidates the selection.
+There is no recursive delete. System and temporary libraries are reserved.
+For command entry use `DLTLIB LIB(APP) OBJID(reviewed-id) CONFIRM(*YES)`
+only after reading the current ID with `WRKLIB`.
+
+Use `F4` for the record fields accepted by the configured service.
+`CRTPF` accepts field definitions, DDS or source members. For `WRTPFM`
+supply a quoted JSON object in `VALUES` or use `KEY` and `DATA` for the
+two-column format. Review the file and member before changing `CONFIRM`
+on `CLRPFM`. The underlying program interface still accepts an omitted
+confirmation. `STRSQL` accepts raw SQL or one `STMT` parameter.
+`RUNSQL SQL('SELECT 1')` requires access to both SQL commands. Use
+`STRCMTCTL`, then `COMMIT` or `ROLLBACK` in the **same session** for
+related SQL and record changes. These three commands take no arguments.
+A new shell process starts a different job. F12 only exits the prompt.
+
+`DSPPFM FILE(ORDERS) LIB(APP) MBR(*FIRST)` selects the same target as
+`DSPPFM FILE(APP/ORDERS)`. Use either spelling. An unqualified name without
+`LIB` uses the job library list. The default is `LOCK(*NONE)`. To review
+and edit with record locks, start commitment control, then request
+`LOCK(*UPDATE)` with change authority. F5 repeats that request. Option 2
+submits the edited JSON values for the selected relative record number.
+Return to command entry and commit or roll back in the same job to release
+the locks. Review active file overrides with `DSPOVR` first.
+
+The database editor checks the displayed revision even without a lock.
+If another job changed the row, the update affects zero rows and reports
+SQLSTATE `02000`. Press F5 and compare the current values before editing
+again. A logical file has no editable revision. Select its physical file.
+For a command client use `DSPPFM FILE(APP/ORDERS) DETAIL(*EDIT)`, then
+pass the exact `*REVISION` value in `REVISION('value')` along with `RRN`
+on `WRTPFM`. An ordinary read returns the original columns. Omitting the
+revision on a direct write leaves concurrency control to the caller.
+Record input accepts a single JSON object with unique field names.
+Use a string for an exact amount and JSON null for a missing value.
+
+Use the arrow keys or Page Up and Page Down to move through records.
+Option 5 shows all fields, including text that does not fit in the table.
+Text appears in quotes. An unquoted `null` is a database null. F12
+returns to the selected record. F10 and F11 move between columns.
+F17 accepts a filter such as `NAME=Garcia`. Field names ignore case.
+The text must match the case of the stored value. Clear the filter
+and press Enter to show all rows from the current query.
+
+### Objects with the same name
+
+In a database-backed session a program and a physical or logical database
+file can share a library and name. `WRKOBJ OBJ(APP/SALES)` lists each
+authorized object separately. Select option 5 for details. Use
+`DSPOBJD OBJ(APP/SALES) OBJTYPE(*PGM)` for the program or `OBJTYPE(*FILE)`
+for the file. `CALL` selects the program and record commands select the file.
+Use an explicit type for `CHKOBJINT`, `CHGOBJD`, `RNMOBJ`, `CPYOBJ` and
+`DLTOBJ` when names coincide. Each object retains its own identity and
+authorities. A source file or another filesystem object still needs a
+distinct pathname.
+
+### Retiring an application file
+
+Review the exact object in `WRKOBJ` or `DSPOBJD`. Check references and
+retain a verified backup. Stop jobs using the file. Only use this action
+to retire an object you have reviewed. Option 4 in the object browser
+retains the selected type and identity for confirmation.
+
+For a source file, first inspect `WRKMBRPDM FILE(APP/SOURCE)`. Remove
+each obsolete member separately with its current revision. The service
+will refuse to remove a source directory containing any entry. The two
+values in angle brackets below come from the current member and object.
+
+```text
+DLTMBR FILE(APP/SOURCE) MBR(OLD) REVISION(<revision>) CONFIRM(*YES)
+DLTOBJ OBJ(APP/SOURCE) OBJTYPE(*FILE) OBJID(<id>) CONFIRM(*YES)
+```
+
+The same typed `DLTOBJ` form accepts a display or printer format, a binding
+directory or a service package file. It requires `*CHANGE` on the library
+and `*ALL` on the object. A replacement ID, an attached authorization list
+or an extra link to a regular file blocks the request. Database files
+continue to follow their database dependency checks.
+
+### Selective recovery
+
+For selective recovery enter `GO BACKUP`. Open `WRKSAVF`, select an
+unchecked row with 5, then supply the original SHA-256 receipt. Options
+6 and 7 on the list open the restore prompts. On the `BACKUP` menu, use
+7 to list journal receivers, 8 to inspect commit times and 9 to recover
+one PF into QTEMP. See [journal review](BACKUP_RESTORE.md#review-one-file-from-its-journal)
+before confirming a recovery.
+
+## Jobs and scheduling
+
+### Inspect connected jobs
+
+Use `WRKACTJOB TYPE(*INTERACT)`, option 5 on the User Tasks menu or F9
+from the batch list. This read-only view is limited to the same authenticated
+UID and profile. `ACTIVE` covers a request and its delivery. `WAIT` means
+the connection is waiting for input. The function column shows a catalog
+command name or `OTHER`. Use `JOB` and `USER` to filter. Sort by
+`SEQ(*JOBNBR)`, `*JOB`, `*USER` or `*STATUS`.
+
+Enter 5 for details or 10 for the job log. F10 also opens the log from
+detail. A drill-down checks the session ID again, even if the number
+has been reused. Use `WRKJOB JOB(*)` or `DSPJOBLOG JOB(*)` for your current
+connection. Supply `TYPE(*INTERACT)` with a numbered interactive job.
+An unqualified number selects a batch job by default.
+
+The interactive log contains command observations without arguments.
+`FROM` starts at an event sequence. `MAXENT` limits each page to at most
+128 events. Page Up and Page Down scroll within a page. F7 and F8
+move between pages up to the original review endpoint. F5 starts a new
+review. Use `L400DSPSESSIONLOG SESSION(*ALL)` for retained histories.
+
+### Submit and inspect
+
+The `SBMJOB` form takes `CMD(CALL PGM(...))`, `JOB` and `JOBQ`. The
+authenticated user is fixed. Record the returned durable job number.
+The command line also supports job descriptions, routing and scheduling.
+An admitted batch job can outlive its submitting connection.
+
+- `WRKACTJOB` lists active batch jobs. Filter by `SBS`, `USER` and `JOB`.
+  A bare subsystem name selects QSYS. Use a name, number or
+  `number/user/name` for the job. Only jobs already visible to the
+  authenticated user qualify. F4 reopens the query and F5 retains its filters.
+  Use `SEQ(*JOBNBR)`, `*SBS`, `*USER`, `*JOB` or `*STATUS` for ascending order.
+  `SEQ(*CPU)` sorts by cumulative process CPU milliseconds and `SEQ(*STG)`
+  by estimated resident KiB. Both put the largest observation first and
+  unavailable samples last. F11 shows the selected process measurements.
+- `WRKUSRJOB USER(*CURRENT)` or
+  `WRKUSRJOB USER(*ALL)` includes authorized pending work and history.
+  Use 3 to hold, 6 to release, 4 to request termination and 8 for detail.
+  The screen rechecks eligibility at confirmation. An accepted request
+  does not establish that a process has exited.
+- `WRKJOB JOB(77)` shows job details. F11 and F12 cycle through tabs.
+  Use `WRKJOB JOB(000077/OPERATOR/CLOSE)` to require a matching job number,
+  user and name. The same selector works with `DSPJOBLOG`, `HLDJOB`,
+  `RLSJOB`, `CHGJOB`, `ENDJOB` and `RCVJOB`. A mismatched qualifier stops the
+  operation. The number is the durable submission number, independent of PID.
+  CPU time and estimated RSS are observations. **Database** reflects the
+  worker's database at job start. **Log** includes commands, outcomes and
+  potentially incomplete intentions. **Spool** checks the original job,
+  session, queue, subsystem and current output access.
+- **Wait** uses `L400DSPWAIT JOB(77)` for state, queue and message number.
+  Closing it leaves the wait intact. `HISTORY_REMOVED` means the reply
+  is no longer available. Historical session IDs cannot resume a worker.
+- `ENDJOB JOB(77) OPTION(*IMMED)` with the reviewed job number also cancels SQL
+  waits. Check committed effects before [acknowledging an interruption](OPERACION.md#interrupted-jobs).
+  A disconnected caller, deadline and explicit cancellation have different
+  outcomes.
+
+For a legacy attempt without a queue binding, the original UID and profile
+with current `*ALL` on QSYS can run `L400DSPLEG JOB(77)`. Check logs,
+possible launches without a recorded PID, descendants and durable effects.
+Use the returned library ID and review hash in
+`L400RCVLEG JOB(77) LIBID(id) REVIEW(hash) CONFIRM(*YES)` only after review.
+Acknowledgment leaves the job interrupted and unbound. It neither launches
+nor kills a process.
+
+### Register queues and subsystems
+
+Creation and scheduler registration are separate. Replace the example
+IDs with the persistent `OBJECT_ID` values returned by creation.
 
 ```text
 L400CRTSBSD SBS(QSYS/MYSBS)
 L400CRTJOBQ JOBQ(QSYS/MYJOBQ)
-L400ADDSBSD SBS(QSYS/MYSBS) OBJID(ID_REVISADO_DEL_SBS) MAXACT(1)
-L400ADDJOBQE JOBQ(QSYS/MYJOBQ) OBJID(ID_REVISADO_DE_COLA) SBS(QSYS/MYSBS) SBSID(ID_REVISADO_DEL_SBS) MAXACT(1)
+L400ADDSBSD SBS(QSYS/MYSBS) OBJID(sbs_id) MAXACT(1)
+L400ADDJOBQE JOBQ(QSYS/MYJOBQ) OBJID(queue_id) SBS(QSYS/MYSBS) SBSID(sbs_id) MAXACT(1)
 ```
 
-SBMJOB JOBQ(MYJOBQ) conserva una admisión autenticada. STRSBS SBS(MYSBS) y RLSJOBQ
-JOBQ(MYJOBQ) habilitan despacho explícitamente; cada uno solo conserva el otro
-control. El job captura los IDs y los verifica nuevamente al lanzar.
+Registration starts the subsystem in stopped state and the queue on hold.
+`MAXACT` accepts 1–64. Use `WRKSBS` and Enter to inspect visible
+registered queues, or `DSPSBS SBS(QSYS/MYSBS) OBJID(sbs_id)` for a
+reviewed identity. Omit `OBJID` for an initial inquiry. Counts include
+only authorized bindings. The configured maximum describes capacity.
+Press F6 on the list or detail to filter active jobs by that subsystem and
+its captured object ID. A replacement with the same name fails the query.
 
-Para una cola sin jobs ni historial ni JOBD dependientes, L400RMVJOBQE exige cola
-retenida e ID revisado; luego L400DLTJOBQ exige el mismo ID y CONFIRM(*YES). Para
-subsistema sin colas/referencias, ENDSBS precede L400RMVSBSD, seguido por
-L400DLTSBSD con confirmación. Retirar no borra el objeto; borrar no purga referencias.
-Una reapertura entre fases conserva esa distinción. QBATCH/QBATCHSBS mantienen su
-lifecycle bootstrap. Las extensiones no completan routing, recursos agregados,
-retención ni semántica integral IBM i; [D05](architecture/D05-durable-scheduler.md)
-detalla contratos, recuperación y límites verificados.
+```text
+WRKACTJOB SBS(QBATCHSBS) USER(*CURRENT) SEQ(*CPU)
+WRKACTJOB JOB(000077/OPERATOR/CLOSE) SEQ(*STG)
+```
 
-### Contención al cambiar autoridades
+The existing `L400WRKSBS` and `L400DSPSBS` names remain available.
 
-GRTOBJAUT/RVKOBJAUT del servicio esperan hasta un segundo por el lock exclusivo
-del catálogo antes de ejecutar una única vez. Los lectores breves de mensajes
-pueden coexistir con una espera activa sin rechazar inmediatamente la revocación.
-Tras adquirir el lock se comprueban cancelación, guard, recovery y autoridad actual.
-CPF3202 informa que el cambio **no se ejecutó** si la contención continúa; los
-derechos anteriores siguen vigentes. Una respuesta de error no confirma revocación.
-No se repite una mutación después de ejecutarla ni se interpreta timeout como éxito.
+Submit with `JOBQ(MYJOBQ)`. Both `STRSBS SBS(MYSBS)` and
+`RLSJOBQ JOBQ(MYJOBQ)` are required for dispatch. The worker rechecks
+captured IDs at launch. For ordinary queued or held jobs,
+`CHGJOB JOB(77) JOBPTY(20)` changes dispatch priority within 1–99.
+It leaves execution priority unchanged and excludes series and cursor jobs.
 
-### Registro de subsistemas
+To retire an unused queue, first hold it and verify there are no jobs,
+history or dependent job descriptions. Use `L400RMVJOBQE` with `JOBQ` and
+reviewed `OBJID`, then `L400DLTJOBQ` with the same values and `CONFIRM(*YES)`.
+For an unreferenced subsystem without queues, use `ENDSBS`, `L400RMVSBSD`,
+then `L400DLTSBSD` with the reviewed ID and confirmation. Removing a
+registration retains the object. Deletion never purges references.
+The bootstrap objects QBATCH and QBATCHSBS have their own lifecycle.
 
-`L400WRKSBS` abre la lista autenticada de asociaciones registradas que el usuario
-puede consultar. Enter muestra el subsistema seleccionado y sus colas autorizadas.
-`L400DSPSBS SBS(QSYS/OBJ) OBJID(id)` consulta directamente un ID revisado; OBJID es
-opcional para una primera consulta explícita. F5 revalida identidad y permisos;
-F12 vuelve a la lista o sale, F3 sale, F1 explica la vista. Un error elimina datos
-cacheados; una selección desaparecida o cambiada no se reutiliza por posición.
+### Job descriptions, classes and routes
 
-Estado y MAXACT describen configuración persistente, no utilización de procesos.
-El contador incluye sólo colas visibles con IDs verificados. Objetos sin registro,
-excluidos o sustituidos se omiten; la consulta no adopta legacy ni reconoce intentos
-inciertos. Se necesita el runtime autenticado, sin fallback local. Metadata v22.
+Use `L400CRTCLS` and `L400DSPCLS` for classes, `L400CRTJOBD` and
+`L400DSPJOBD` for job descriptions. `SBMJOB JOBD(LIB/OBJ)` captures
+defaults and limits while retaining the authenticated identity.
+Current descriptions pin the default queue ID. Overriding `JOBQ` still
+requires a valid default dependency. Older unpinned v1 descriptions remain
+readable but cannot admit new work.
 
-### Intentos legacy sin binding
+1. Review `L400DSPDEF OBJ(QGPL/MYDESC) OBJTYPE(*JOBD)` or specify `*CLS`.
+   Record `OBJID` and `DIGEST`. Each revision creates a new object under an
+   unused name. It needs `*USE` on the source and dependencies and `*CHANGE`
+   on the target library. Ownership and grants are separate.
+2. Use `L400REVCLS FROMCLS(QGPL/OLD) CLS(QGPL/NEW) OBJID(id) DIGEST(hash) CONFIRM(*YES)`.
+   Adjust `CPUSEC`, `MEMMB`, `TIMEOUT` or `RUNPTY` as needed. `RUNPTY` accepts
+   `*INHERIT` or 1–99, highest priority first. It cannot grant privileged
+   scheduling.
+3. For `L400REVJOBD` supply `FROMJOBD`, `JOBD`, reviewed ID and digest and
+   confirmation. Omitted values are inherited. Options include `JOBPTY`,
+   `CURLIB`, `INLLIBL` and `AGESTEP` (1–1,000 eligible dispatches per
+   priority point or `*NONE`). A queue change requires `QUEUEID`. A class
+   change requires `CLSID` and `CLSDIGEST`. Revising v1 requires an
+   explicit queue and ID.
+4. To remove an unused definition use `L400DLTJOBD JOBD(QGPL/MYDESC)`
+   or `L400DLTCLS CLS(QGPL/MYCLASS)` with `OBJID(id) DIGEST(hash) CONFIRM(*YES)`.
+   The object requires `*ALL` and its library `*CHANGE`. Job history,
+   dependent descriptions and descendant revisions retain their references.
 
-`L400DSPLEG JOB(n)` requiere ser el propietario original por UID/perfil y tener
-*ALL actual de QSYS. Muestra el ID actual de biblioteca y el hash del registro que
-se revisa. Antes de `L400RCVLEG JOB(n) LIBID(id) REVIEW(hash) CONFIRM(*YES)`, el
-operador debe revisar logs, posibles lanzamientos sin PID, descendientes y efectos.
-Un proceso no registrado o ya no actual no demuestra que no hubo efectos.
+Use `L400CRTRTG` with reviewed subsystem and class identities and explicit
+confirmation, `L400DSPRTG` for inspection and `L400DLTRTG` with current ID,
+digest and confirmation for removal. Supplying `RTGDTA` on `SBMJOB` requires
+a job description and authority on the matching route. Omitting it skips
+route selection.
 
-El reconocimiento conserva el job Interrupted y sin binding; sólo marca su
-incertidumbre como reconocida. No reejecuta ni mata. IDs/revisión obsoletos, rol
-revocado, otro propietario, un proceso conocido presente y jobs con binding
-válido son rechazados. RCVJOB mantiene sus controles originales. Metadata v23;
-esta extensión parcial no certifica recuperación instalada ni gates/full.
+### Scheduled work
 
-#### Reviewed definition lifecycle (schema v24)
+Omit timing fields for immediate submission. For scheduled work use
+`AT(YYYY-MM-DDTHH:MM:SS)`, `TIMEZONE` with an explicit IANA zone,
+`MISSED(*RUNONCE)` or `MISSED(*SKIP)`, and `GRACE` in seconds from 0
+through 86,400. A missing local hour is invalid. For a repeated hour use
+`FOLD(*FIRST)` or `FOLD(*LAST)`. The default rejects ambiguity. Check the
+resolved UTC time, offset and policy in `WRKJOB`.
 
-Use `L400DSPDEF OBJ(QGPL/MYDESC) OBJTYPE(*JOBD)` (or `*CLS`) to review the
-persistent OBJID and payload DIGEST. `L400DLTJOBD JOBD(QGPL/MYDESC)` and
-`L400DLTCLS CLS(QGPL/MYCLASS)` also require `OBJID(...) DIGEST(...) CONFIRM(*YES)`.
-F4 metadata defaults confirmation to *NO. Current object *ALL and library *CHANGE
-are required; a review token never grants authority. All durable job history and
-JOBD class references retain definitions. Unused objects are journaled away without
-changing any job; recreation invalidates old reviews. No force/purge/overwrite.
-
-New `L400CRTJOBD` definitions use payload v2 and pin the persistent ID of their
-QSYS default JOBQ. `L400DSPJOBD` displays this ID and rejects a replaced dependency;
-explicit SBMJOB JOBQ does not bypass its validation. V1 remains readable but
-cannot admit new jobs: create a new v2 definition under another unused name.
-Already admitted v1 jobs require their original durable matching QueueBinding;
-legacy default dependencies unproved by an overridden queue fail before launch.
-No automatic migration or identity adoption occurs; retained history is preserved.
-
-#### Immutable revisions (metadata v25)
-
-Review the source with L400DSPDEF, then use L400REVCLS FROMCLS(QGPL/OLD)
-CLS(QGPL/NEW) OBJID(...) DIGEST(...) CONFIRM(*YES), optionally changing CPUSEC,
-MEMMB or TIMEOUT. L400REVJOBD FROMJOBD(...) JOBD(new) supports JOBPTY, CURLIB and
-INLLIBL; omitted values are inherited. F4 leaves optional edits blank and defaults
-confirmation to *NO. Current *USE of source/dependencies and *CHANGE of the
-new target library are required. Revisions always create a fresh object; no
-existing target, owner/grant copy, source overwrite or admitted-policy refresh.
-
-Explicit JOBQ replacement requires QUEUEID; explicit CLS replacement requires
-CLSID and CLSDIGEST, all obtained from an authorized review. Legacy v1 needs
-explicit JOBQ/QUEUEID, never an automatic upgrade. New objects retain `previous`
-lineage; ancestors cannot be deleted until their unused descendants are removed,
-and job history remains retained. Lineage does not grant source/ancestor rights.
-
-
-F4/help metadata v26 añade `L400CRTRTG`, `L400DSPRTG`, `L400DLTRTG` y RTGDTA
-optativo de SBMJOB. Creación exige revisiones de SBS/clase y CONFIRM(*YES); borrado
-revisión ID/hash exacta. Cancelar F4 no crea objetos ni admite jobs. Sin RTGDTA
-no se selecciona ruta; con RTGDTA se exige JOBD, autoridad actual de la ganadora
-y binding real, sin fallback. No existe pantalla dedicada de edición de rutas
-ni semántica IBM certificada: ver [D05](architecture/D05-durable-scheduler.md).
-
-
-### Presupuestos agregados revisados (scheduler v6, metadata v27)
-
-`L400DSPBUD SCOPE(*JOBQ|*SBS) OBJ(QSYS/nombre) OBJID(id)` muestra límite y
-reservas nominales. `L400CHGBUD` añade `ASMB(64..1048576|*NONE) CONFIRM(*YES)`.
-Ambas operaciones requieren *ALL actual y la identidad registrada revisada; cola
-revalida también su binding SBS. F4 comienza sin presupuesto implícito y con
-confirmación *NO. Sin presupuesto se conserva la admisión original.
-
-La reserva suma los MEMMB capturados de clase; no es RSS, cuota CPU ni aislamiento
-kernel. Starting, Running, RunningHeld y Ending reservan; Interrupted reserva hasta
-ACK explícito. Nuevas admisiones sin clase o mayores que un techo se rechazan sin
-número; pendientes anteriores permanecen intactos y esperan si no caben. Ambos
-ámbitos se comprueban en el claim persistente antes del lanzamiento, además de los
-cupos existentes. Un presupuesto menor que reservas activas/inciertas se rechaza.
-Historial, UID, permisos y routing originales no se refrescan.
-
-
-Calendario de ocurrencia única (metadata v28): SBMJOB agrega AT, TIMEZONE, FOLD,
-MISSED y GRACE, todos optativos para conservar envío inmediato. Con AT se exige
-zona explícita, política y margen. FOLD omitido rechaza ambigüedad; *FIRST/*LAST
-seleccionan la UTC revisada, gap se rechaza. F4 inicia temporal vacío, cancelar no
-admite jobs. WRKJOB expone UTC/offset/digest/política originales. Ver D05 para
-límites de TZif, SKIP al vencer y recurrencia pendiente.
-
-
-Recurrencia finita (metadata v29): SBMJOB REPEAT(*DAILY) COUNT(2..32) exige los
-parámetros temporales completos. F4 ofrece REPEAT/COUNT vacíos; cancelar no admite
-miembros. WRKJOB muestra SERIES_ID/ORDINAL/COUNT, y cada job conserva los controles
-existentes. DST mantiene hora local, un gap rechaza toda la serie. RUNONCE/SKIP
-operan por miembro; recurrencia indefinida sigue pendiente.
-
-
-Control de serie (metadata v30): L400DSPSER SERIES(primer_numero) devuelve REVIEW
-y estados; L400CTLSER exige SERIES, ACTION(*HOLD|*RELEASE|*CANCEL), REVIEW actual
-y CONFIRM(*YES). F4 muestra esos campos en ambas anchuras y cancelar no escribe.
-Requiere *ALL actual de cola y subsistema. Cambia sólo pendientes, conserva todo
-el historial y bloquea miembros activos/inciertos; cualquier escritura concurrente
-exige revisar de nuevo. No modifica procesos ni regenera ocurrencias; ver D05.
-
-
-Cadencia semanal (metadata v31): REPEAT admite *DAILY o *WEEKLY con COUNT2..32
-y parámetros temporales completos. *WEEKLY mantiene hora local y día de semana;
-gap/ambigüedad no revisada rechaza la serie entera. WRKJOB y L400DSPSER muestran
-CADENCE al final de las columnas. F4 conserva REPEAT/COUNT vacíos para one-shot;
-los controles revisados siguen siendo pendientes y requieren autoridad actual.
-
-Núcleo interno de cursor durable (schema11; ledger incorporado en10): ventana/lote1..32 y ledger atómico,
-TZif capturado, bloqueo explícito y controles revisados, probados en userspace.
-El adaptador autenticado y tick siguen pendientes: COUNT indefinido y comandos
-operativos de cursor no están habilitados. La interfaz actual conserva metadata31
-con recurrencia diaria/semanal finita2..32 y sus controles existentes.
-
-Adaptador de cursor (metadata32): SBMJOB REPEAT(*DAILY|*WEEKLY)
-COUNT(*UNBOUNDED) WINDOW(1..32) con AT/TIMEZONE/MISSED/GRACE completos. Requiere
-*ALL actual de JOBQ/SBS originales; la ventana acota jobs pendientes/inciertos,
-no duración o historial. F4 ofrece WINDOW vacío y ayuda de COUNT; cancelarlo no
-admite jobs. WRKJOB agrega CURSOR_ID/CURSOR_ORDINAL. L400DSPCUR CURSOR(id) devuelve
-REVIEW y ORIGINAL_AUTH_CURRENT; L400CTLCUR CURSOR(id) ACTION(*HOLD|*RELEASE|*CANCEL)
-REVIEW(token) CONFIRM(*YES) controla generación y pendientes. ENDJOB de un miembro
-no detiene el cursor. Revisión se invalida con cambios del snapshot; reconsultar
-antes de confirmar. El tick revalida al titular original y no adopta permisos
-prestados del operador. Ledger, fechas fallidas y límites están en D05.
-
-## Verificación live en CI (TCG)
-
-El verificador `scripts/test/test_ci_iso_boot.py` usa UEFI/OVMF y TCG
-por defecto. En el laboratorio se puede elegir `--accel kvm`. Ambos usan
-la ISO en sólo lectura, variables EFI descartables y `-nic none`. La
-prueba exige el formulario Sign On y el menú después del ingreso con
-la cuenta pública del medio. Para relacionar la prueba con un inventario,
-pasar juntos `--iso-sha256` y `--source-commit`.
-
-La evidencia incluye el log serie acotado, pantallas, versión del emulador,
-huellas del medio, QEMU y firmware y el desplazamiento en bytes de cada
-pantalla. Al terminar, se vuelven a leer las entradas y se reconstruyen
-las celdas desde el log. La instalación, los reinicios y la protección del
-kernel se comprueban por separado con `test_ci_iso_install.py` y
-`test_installed_kernel.py`.
-
-La [sonda sintética de batch](architecture/D05E-batch-postgresql-probe.md)
-puede ejecutarse por separado. La prueba dentro de la ISO usa la
-[demostración live](#demo-live-postgresql-aislada).
-
-DSPDTAQ consulta la cola mediante la sesión autenticada y muestra bytes/orden sin
-consumir. F6 prepara envío; F7 confirma el consumo de la cabeza FIFO actual;
-F12 cancela. F5 revalida y F21 activa actualización opcional cada5s. Revocación,
-identidad cambiada o error vacían la vista y los borradores; un efecto sin ACK
-no se repite. Ver [contrato DTAQ](architecture/D05D-authenticated-data-queues.md).
-
-La sesión cubre el error de BusyBox al consultar tamaño cero; el TUI inicializa las dimensiones faltantes del terminal controlador a80×24 y conserva tamaños válidos. Las pruebas PTY no sustituyen el arranque live de la ISO.
-
-### Valores de la instalación
-
-En `GO DEFINE` elegí 1 o usá `WRKSYSVAL`. La opción 5 muestra el
-detalle del valor. Para cambiarlo, escribí 2 y pulsá Enter, o usá F4.
-Ingresá el nuevo valor y pulsá Enter para revisar el anterior y el nuevo.
-F10 confirma y F12 descarta. F5 vuelve a consultar la revisión vigente.
-Sólo una sesión interactiva de la cuenta del servicio con autoridad
-`*ALL` sobre `CHGSYSVAL` puede confirmar cambios. En la instalación esa
-cuenta es QSECOFR.
-
-| Valor | Uso |
+| Recurrence | Submission and controls |
 | --- | --- |
-| `QSYSNAME` | Nombre visible en el estado del sistema, de 1 a 10 letras o dígitos, con letra inicial. |
-| `QDATEFMT` | Fecha del panel en ISO, DMY o MDY. |
-| `QTIMZON` | UTC o desplazamiento fijo entre `-1200` y `+1400`. El planificador y los plazos de retención mantienen UTC. |
-| `QSTGLOWLMT` | Avisar cuando el espacio disponible esté por debajo del porcentaje indicado, entre 1 y 50. |
+| Finite | Add `REPEAT(*DAILY)` or `REPEAT(*WEEKLY)` and `COUNT(2)` through `COUNT(32)`. The entire series must have valid local times. Use `L400DSPSER SERIES(first_job)` and `L400CTLSER` with that series number. |
+| Ongoing | Use the same recurrence with `COUNT(*UNBOUNDED)` and `WINDOW(1)` through `WINDOW(32)`. The window bounds pending and uncertain jobs only. Inspect `L400DSPCUR CURSOR(id)` and use `L400CTLCUR` with that ID. |
 
-`WRKSYSSTS` muestra el reloj del operador y el espacio disponible del
-catálogo y de la base instalada. Si aparece LOW, revisá retención y
-capacidad antes de liberar salidas. Los indicadores de hora, espacio
-y protección son de consulta. La vista local sin conexión sólo informa
-el perfil de la terminal.
+Controls require current queue and subsystem `*ALL`, `ACTION(*HOLD)`,
+`ACTION(*RELEASE)` or `ACTION(*CANCEL)`, the latest `REVIEW(token)` and
+`CONFIRM(*YES)`. Requery after concurrent changes. Series controls affect
+pending jobs and reject active or uncertain members. Cursor controls also
+govern future generation. Ending a single job leaves the cursor active.
+Check `ORIGINAL_AUTH_CURRENT` because generation depends on the original
+submitter's authority.
 
-Desde la línea de comandos, si la lectura actual muestra revisión 0,
-se puede ejecutar `CHGSYSVAL SYSVAL(QTIMZON) VALUE(-0300) REVISION(0)`.
-El servicio comprueba la revisión y la identidad de nuevo. Cerrá primero
-cualquier transacción pendiente. Si se interrumpe una confirmación,
-consultá `WRKSYSVAL` antes de decidir si hace falta volver a cambiarla.
-Ante una configuración dañada se rechaza la edición y se debe recuperar
-la configuración guardada.
+### Runtime limits and reservations
 
-### Desarrollo desde una sesión instalada
+The runtime's `--batch-execution-seconds` accepts 1–120 seconds, default 30.
+`SBMJOB` cannot override it. The effective ceiling is the lower of that
+captured value and class `TIMEOUT`. Class versions 1 and 2 allow at most
+30 seconds. Later classes support up to 120. `WRKJOB` shows both ceilings.
 
-En `WRKMBRPDM`, F6 crea un miembro. Indicá la extensión, por ejemplo
-`CALC.RPGLE`, `DRIVER.CLP`, `FIX.C`, `SAY.CBL`, `INPUT.DSPF`,
-`LIST.PRTF` o `TOTAL.SQL`. La opción 2 abre SEU. F14 solicita la
-compilación y F15 salta al diagnóstico siguiente con línea y columna.
-La opción 16 ejecuta programas. Los formatos DDS requieren un nombre
-disponible y nunca invocan un programa homónimo.
+`L400DSPBUD SCOPE(*JOBQ) OBJ(QSYS/QBATCH) OBJID(id)` displays limits and
+reservations. Also supported are `*SBS` and `*USRPRF`. Use `L400CHGBUD` with
+the reviewed identity, `ASMB` of 64–1,048,576 MiB or `*NONE`, and
+`CONFIRM(*YES)`. Profile changes also require the current `UID` and allow
+`MAXACTIVE` of 1–1,024, `*KEEP` or `*NONE`. Current `*ALL` is required.
 
-Para probar un buffer RPG puro, F22 abre el depurador local. Elegí el
-formato, marcá una parada con F9 y continuá con F5. Tab cambia el panel
-de inspección. F12 regresa al editor. Esta ejecución local cubre el
-subconjunto descrito en D07CR.
+Reservations sum declared class `MEMMB`. Starting, running, held-running
+and ending jobs reserve capacity. Interrupted jobs retain it until reviewed.
+An active memory ceiling requires classified work. Oversized submissions
+fail before receiving a number. Earlier pending jobs wait for capacity.
+Limits cannot be lowered below existing reservations. These values measure
+declared address space independently of actual RSS or kernel enforcement.
 
-Para SQL, las opciones 14 y 16 abren SEU. F14 pide confirmación, F12
-vuelve a la edición y F10 guarda, comprueba la revisión y envía el
-miembro completo al trabajo actual. Una sentencia puede cambiar datos.
-Si hay una transacción pendiente, revisá COMMIT o ROLLBACK antes de
-publicar cambios en fuentes o compilar.
+### Logical pools
 
-En los resultados de STRSQL, F19 prepara una copia tabulada con
-encabezados. Escribí la cola calificada, por ejemplo `EDLIB/EDOUT`,
-y pulsá Enter para revisarla. F12 cancela y F10 envía la copia. El
-servicio comprueba la autoridad y devuelve el número de spool.
-Repetir el mismo contenido en la misma cola y trabajo recupera el
-comprobante. Usá WRKSPLF para revisarlo.
+**Use changes only in an isolated test environment.** The physical pool
+backend is unavailable. A pool configuration blocks dispatch before launch,
+even after removing all nodes. `WRKPOOL` alone queries without creating a
+configuration. Open it directly or with `GO CMDSYS` or `GO GENERAL` option 8.
+Use F4 and PgUp/PgDn to review the full token. Administration needs command
+`*USE` and `*ALL` on all registered job queues and subsystems.
 
-### Demo live PostgreSQL aislada
-
-En un medio `dev` o `degraded`, elegí **Linux/400 Live PostgreSQL demo
-(ephemeral)** en GRUB o pulsá **d**. Se inicia una instancia temporal de
-PostgreSQL 19 sin TCP. Las dos consolas comparten los datos sintéticos y el
-servicio de `/run/l400-live-demo`. Todo se descarta al reiniciar. El modo
-requiere un arranque live explícito. El instalador, el sistema instalado,
-el modo de rescate y el perfil full lo rechazan.
-
-1. Ingresá con la cuenta pública del arranque live. Ejecutá
-   `SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)` una sola vez.
-   Anotá el número de trabajo.
-2. Volvé con F12 y ejecutá `WRKACTJOB`. En la línea de ese número deben
-   figurar DBDEMO, QSECOFR, ACTIVE y QBATCH. El programa espera unos diez
-   segundos entre las dos escrituras.
-3. Elegí la opción 8 de esa fila y pulsá Enter. Con F5 consultá el estado
-   hasta ver Completed. Comprobá el número, el perfil y el PID del trabajo.
-4. Pulsá F11 dos veces para llegar a Log. Revisá `LIVE-DEMO-NATIVE` y
-   `LIVE-DEMO-POSTGRES-OK`. Esa pestaña consulta `DSPJOBLOG` del trabajo.
-   Comprobá que el programa completado sea QGPL/BATCHPG y que el PID que
-   imprimió coincida con el PID de la pestaña Detail.
-5. Volvé con F3 a la lista y con F12 al menú. Al ejecutar
-   `DSPPFM FILE(QGPL/BATCHDB)` debe aparecer una fila, ID 1 y VALUE 42.
-
-El programa C se compila en el huésped desde BATCHSRC. El trabajo conserva
-el perfil solicitante QSECOFR. El proceso nativo usa `nobody`, sin grupos
-suplementarios y con `no_new_privs`. Recibe el canal autenticado para SQL y
-un límite de 30 segundos. Esta llamada directa arranca BATCHPG como
-proceso principal. El número persistente identifica al trabajo. El PID
-sólo sirve para contrastar las dos observaciones de esa ejecución.
-El acceso de administración usa la identidad local por el socket privado y
-los roles de trabajo usan SCRAM. Ante un error de inicio se interrumpe la
-demostración. Las credenciales operativas corresponden al sistema instalado.
-
-La prueba `test_ci_iso_boot.py --postgres-demo` conserva el primer error
-y nunca vuelve a someter el trabajo por falta de respuesta. Consultá las
-[órdenes de prueba](../scripts/README.md#comprobación-de-acceso-desde-la-iso).
-
-Los comandos CRTMSGF/ADDMSGD/DSPMSGD ofrecen prompting por metadata35 y ejecutan
-el catálogo estático autenticado por servicio. No hay pantalla dedicada MSGF;
-DSPMSG conserva su transporte literal. [Límites D05F](architecture/D05F-message-files.md).
-
-SNDPGMMSG por servicio admite MSGF/MSGID junto con TOMSGQ/KEY, excluyendo
-MSG/MSGTYPE (metadata36). El prompting describe ambas formas; DSPMSG mantiene
-sus siete columnas y operación actual, mientras el store conserva procedencia
-durable. [Contrato D05F](architecture/D05F-message-files.md).
-
-Los programas CL C con MONMSG aceptan identificadores CPF literales completos
-(7 caracteres ASCII); CPF0000 sigue siendo el genérico explícito. Un filtro
-alfanumérico no captura otro error por conversión numérica. Filtros malformados
-o no CPF se rechazan al compilar; los patrones de familia y escape real
-siguen pendientes. [Límites D05G](architecture/D05G-cpf-monitors.md).
-
-## Orientación explícita de experiencia —2026-10-10
-
-Andrés prioriza forma de trabajo, look and feel y UX, sin exigir compatibilidad
-o interoperabilidad IBM/5250. Variables MSGF usan PARMS y ARG1..ARG8 textuales,
-{n} en el template, y errores de uso que indican qué corregir. Literales
-existentes permanecen iguales; el usuario ve texto expandido. Diagnóstico
-técnico debe estar disponible a administración autorizada, separado del flujo
-normal; no se esconden fallos ni se presentan capacidades inexistentes.
-
-Entrada SSH implementada en el template y comprobada con OpenSSH/TUI real
-en fixture offline descartable (no deployment/ISO certificado):
-entrada directa a terminal del producto, nunca bash/sh; exit/fallo cierra la
-conexión o permanece dentro del producto sin fallback a shell. Identidad SSH
-no permite adoptar otro UID/perfil ni saltar autoridades. Administración y
-mantenimiento necesitan política explícita dentro del producto; entradas de
-rescate externas requieren aprobación específica y no se crean implícitamente.
-No hay autorización aquí para configurar sshd, shells, cuentas, permisos o
-accesos reales de Oracle/host. Ocho pruebas PTY cloud verifican entrada, identidad, cierre y rechazos. El
-preflight SSH se ejecuta antes de perfiles/bootstrap/rescate y reemplaza el
-lanzador por la TUI; no reinicia al terminar. No cambia cuentas ni servidor.
-Ver [contrato SSH](architecture/ssh-terminal-entry.md).
-
-E2E23 verifica key auth sintética, Sign On/entrada coherente, UID1001,
-80x24/132x27, F3, desconexión y SIGTERM de TUI con cierre/restauración del
-cliente. No demuestra login posterior al runtime ni acceso de producción listo.
-
-Confirmar recibido (7) marca atendido conservando mensaje, respuesta y origen;
-no es Responder (6), no elimina ni libera capacidad. Sólo consultas respondidas
-o mensajes INFO/DIAG pueden confirmarse. Se revisa antes de enviar y se
-reautorizan lectura/confirmación; F12 cancela, fallos no reintentan solos.
-DSPMSG mantiene STATE original y añade ATTENDED(YES/NO); la tabla muestra
-ATTENDED con historial visible. La opción 4 «Delete history» es una acción
-administrativa separada con revisión explícita: sólo retira contenido ya atendido,
-requiere *ALL actual y no se ejecuta desde confirmar. Conserva números, auditoría
-y decisiones de reintento; no conserva texto/respuesta/argumentos retirados. Una
-espera viva impide la retirada. F12 cancela y la pantalla no reenvía ante
-incertidumbre; un refresh revocado borra la vista y muestra el error.
-
-L400DLTMSG MSGQ(...) MSGKEY(...) KEY(...) exige una clave durable para reintentos
-y devuelve REMOVED; SNDPGMMSG exacto posterior devuelve el número original
-con REMOVED, sin readmitir. ACK y reply exactos conservan sus decisiones previas.
-L400WAITMSG propio falla visiblemente si la respuesta fue retirada. El límite
-separado de 4096 decisiones retiradas no expira claves ni promete retención
-ilimitada. Contrato y límites pendientes: D05L; ningún gate F05/full aceptado.
-
-La pestaña Wait de WRKJOB muestra HISTORY_REMOVED/Active NO si el contenido
-fue retirado administrativamente. Mantiene identidad de job/sesión/cola/número
-y explica que no existe respuesta disponible. Es observación, no entrega ni
-reanudación; F5 reautoriza y una denegación limpia los datos anteriores. El
-intento durable mantiene su resultado original y no se adopta otra sesión.
-
-RCVMSG autenticado permite lectura no destructiva de *FIRST o número positivo,
-con WAIT0..30 para llegada y RMV(*NO). F4/ayuda usan metadata40. EMPTY/TIMEOUT
-no son respuestas de operador; lectura no confirma/consume ni elimina. CL C
-admite MSG/STATE/RPY/KEYVAR como salidas distintas y no usa fallback local.
-Contrato y límites en [D05R](architecture/D05R-nonconsuming-reception-driver-contract.md).
-DSPJOBLOG muestra también intenciones/resultados batch correlacionados de D05Q,
-incluida historia incompleta tras caída, sin inferir éxito de una intención.
-
-WRKSPLF JOB(n) selecciona spool por asociación durable y requiere autorización
-actual de JOBQ/SBSD y OUTQ. WRKJOB/Spool muestra sólo metadatos, sin payload ni
-fallback local; errores o fila de otro origen vacían la vista. Contrato D05S;
-metadata41 conserva F4/ayuda comunes. Delivered del driver sintético no acredita
-impresión/exportación real ni PRTF.
-
-Continuación 2026-10-11: ayuda/prompting metadata45 expone CHGOBJOWN y
-RNMOBJ OBJTYPE(*OUTQ) NEWOBJ(nombre); [D05Y](architecture/D05Y-ibm-outq-ownership-rename.md)
-define el subset sintético, revocación/retención de autoridad y renombre de cola
-registrada vacía. No añade un formulario de transferencia de writer ni cambia
-las confirmaciones individuales de las tandas existentes.
-
-Metadata46 incorpora SEQ/KEYLEN/KEYHEX/KEYORDER(EQ)/PEEK para DTAQ por clave
-[D05Z](architecture/D05Z-keyed-data-queue-equality.md). El visor FIFO existente
-no conserva KEYHEX entre acciones; operación keyed se limita a comandos de
-sesión hasta implementar su vista específica.
-
-D05AA/metadata47: DSPDTAQ abre atributos de cola keyed sin leer entradas; F8
-elige clave hex exacta, F4/F5 y envío/recepción la conservan. F7 confirma la
-entrada más antigua de esa clave, no la fila seleccionada. Sin filtro no hay
-efectos; entrada inválida, echo distinto, revocación y ACK fallido purgan o
-detienen la operación sin replay. Ayuda visible80×24/132×27.
-
-Metadata48/D05AB enumera seis operadores RCVDTAQ. Resultado estructurado
-distingue SEARCH_KEYHEX original de KEYHEX elegida; la vista D05AA permanece
-EQ y conserva sus recorridos. No equiparar bytes UTF-8 con colación IBM.
-
-D05AC/metadata49: F8 edita clave y Tab/Shift-Tab cambia comparación. Vista
-relacional muestra claves reales en orden clave/FIFO. F7 muestra candidata
-observada y confirma primera actual; recibo informa clave consumida sin
-sobrescribir umbral. F6 envía a la clave exacta del umbral, sin usar operador.
-Identidad, grant y ACK se revalidan; error purga sin replay.
-
-Metadata50/D05AD: WRKACTJOB usa consulta activa en lugar de WRKUSRJOB;
-WRKUSRJOB USER(*CURRENT|*ALL) conserva historial y SBMJOB vuelve al historial
-del usuario para ver queued. F11/WRKJOB muestran observación actual de proceso
-CPUms y RSS estimado, no cuotas/enforcement. No PID reutilizado ni cero ficticio.
-
-CALL distingue en el diagnóstico desconexión del llamador, vencimiento del plazo
-elapsed y cancelación explícita. SBMJOB permanece independiente de la conexión
-remitente. ENDJOB conserva intención durable y estado terminal después de reaping;
-los efectos DB ya confirmados permanecen visibles. No implica nuevos límites para
-jobs largos: [D05AE](architecture/D05AE-bounded-call-lifecycle.md).
-
-D05AF (metadata51) añade HOST_EXECUTION_SECONDS/EFFECTIVE_EXECUTION_SECONDS a
-WRKACTJOB/WRKUSRJOB/WRKJOB; F11 y detalle muestran presupuesto Linux capturado.
-`--batch-execution-seconds` pertenece al arranque del runtime, rango1..120/default30,
-no se acepta desde SBMJOB. Con clase se conserva el TIMEOUT inferior; sin clase un
-host explícito permite la ejecución prolongada acotada de integración. *IMMED
-cancela espera SQL además del grupo nativo; *CNTRLD conserva contrato vigente.
-Ver [D05AF](architecture/D05AF-finite-batch-host-budget.md).
-
-D05AG (metadata52): L400CRTCLS/L400REVCLS admiten TIMEOUT Linux1..120.
-31..120 requiere CLS v3 explícita; v1/v2 conservan máximo30/default30.
-El plazo efectivo sigue siendo mínimo(host capturado, clase); con presupuesto AS
-de cola/subsistema se exige clase y se reserva MEMMB.
-[Contrato](architecture/D05AG-classified-long-batch.md).
-
-Metadata53: WRKJOB muestra Database (at job start), POSTGRESQL/NONE/UNKNOWN.
-Es captura de la sesión propia del worker, nunca health actual ni credenciales;
-legacy/sin binding permanece desconocido.
-
-## Selección de mensajes D05BD
-
-`DSPMSG MSGQ(QGPL/MIQ) MSGTYPE(*INFO) ATTENDED(*NO) SEV(40)` selecciona
-mensajes informativos todavía no atendidos de severidad al menos40. Tipo y
-atención admiten `*ALL`; severidad mínima0 incluye todos los niveles. F5,
-detalle y revalidaciones conservan los mismos criterios y sesión. La selección
-activa aparece sobre la lista. Un cambio concurrente de atención o nivel que
-excluye el mensaje detiene la acción preparada y purga la vista.
-
-RCVMSG RMV(*NO) comparte esos criterios y devuelve el retenido más antiguo
-coincidente; WAIT espera llegada coincidente, sin cursor ni lectura destructiva.
-RMV(*YES) exige número/KEY explícitos y criterios neutros; un filtro no neutro
-se rechaza antes de confirmar incluso un recibo retirado. No hay nuevos outputs
-ni cambio del ABI C de recepción. F4 obtiene criterios/defaults de metadata75.
-[Contrato y límites](architecture/D05BD-message-selection.md).
-
-## F4 desde la cola de mensajes
-
-F4 en la lista conserva cola, número opcional, tipo, atención y severidad mínima
-en el formulario compartido. Desde la entrada de cola conserva lo ya escrito;
-si está vacía, exige elegir destino sin asumir QSYSOPR. F12/Esc vuelve a la misma
-pantalla, cuya lista se revalida con la sesión actual. Enter abre la consulta con
-los criterios editados; borrar MSGKEY sólo ocurre por edición explícita.
-
-Primero revisar o cancelar opciones por fila pendientes: F4 no abandona una
-selección ni interrumpe un detalle/reply/confirmación. La ayuda inferior muestra
-la tecla donde es válida. Abrir formulario usa metadata compilada local; la
-consulta ejecutada exige autoridad actual del runtime y no tiene fallback a
-archivos locales cuando falla el servicio. [Contrato D08F](architecture/D08F-message-operator-prompt.md).
-
-## Revisión de retención desde DSPMSG
-
-F6 consulta la identidad actual de la cola por la sesión y abre L400RTNMSG con
-OP(*PLAN). KEEP queda vacío para elegir cantidad0..64; BEFORE es un corte
-opcional absoluto de fecha del ACK, sin plazo o reloj inferido. La retención
-abarca la cola completa: tipo, atención, severidad y MSGKEY de la lista no la
-limitan. El servicio exige autoridad administrativa para obtener el plan;
-lectura del catálogo no la concede. Opciones de filas y modales deben terminar
-o cancelarse antes de abrirlo.
-
-El plan muestra hash completo, capacidad, conteos y cada número seleccionado.
-Page Up/Down revisa todos los campos en80/132 columnas; F4 conserva la consulta
-exacta y F12 retorna. La revisión no cambia historia ni configura política.
-Aplicar desde el comando existente conserva requisitos explícitos de hash,
-clave y confirmación; F6 no los completa ni ejecuta automáticamente.
-[Contrato D08G](architecture/D08G-message-retention-prompt.md).
-
-## D07BP — referencias locales en SEU
-
-El código de SEU incorpora F21 (Shift+F9) para miembros RPGLE abiertos por PDM
-(opciones2/5). Consulta el buffer actual, incluidos cambios sin guardar; también
-funciona en modo de sólo lectura. Primero se elige 1=RPG-FREE1 o 2=RPG-COLUMN1;
-no se deduce formato ni compatibilidad con RPG histórico. Flechas/Home/End/PgUp/
-PgDn seleccionan; Tab alterna el símbolo léxico exacto/todos y conserva la fila;
-Enter vuelve a su línea/columna. F4 cambia formato; F3/F12/Esc sólo cierran la
-consulta, sin guardar ni salir del editor. F7 conserva sus referencias de
-compilación guardadas y no es la misma operación.
-
-La consulta está limitada a65536bytes y RPG puro: SQL, archivos y otros tipos de
-miembro se rechazan sin filas parciales. Es análisis estático directo; no afirma
-efectos de ejecución ni alias transitivos. Las coordenadas se comprueban contra
-el buffer antes del salto. PASS20tests aislados (18nuevos y2del teclado compartido),
-widget Ratatui real en Frame/TestBackend, Clippy/formato. El hook SEU se revisó y
-formateó; no se compiló/ejecutó el binario TUI completo por la exclusión F09.
-No aceptación de terminal instalada/PDM autenticado/ISO/full. Ver
-[D07BP](architecture/D07BP-seu-rpg-symbol-navigation.md).
-
-
-## D07CR — depurador local del buffer SEU
-
-F22(Shift+F10) abre el depurador local para fuente RPGLE, incluso cambios sin
-guardar y modo sólo lectura. Elegir F9=FREE o F10=COLUMN sólo prepara el perfil;
-F5 inicia una invocación explícita. Usa inicializadores de declaraciones, sin
-valores externos. No guarda/compila el miembro ni llama un programa instalado.
-
-Antes de iniciar: flechas y F9 configuran breakpoints. En pausa:F11=paso dentro,
-F10=siguiente,F6=salir de procedimiento,F5=continuar,F12/F3=detener el intérprete.
-F1 abre ayuda sin avanzar. En terminado/detenido/error,F12 vuelve al mismo editor;
-F5 no reejecuta ni reanuda. EOF/error de UI en pausa detiene cooperativamente;el
-error de UI sigue siendo error. Ventanas menores de80×24 sólo permiten salir o
-pedir detener, sin comandos de ejecución ocultos. Se comparten geometrías80×24 y132×27.
-
-Se reutiliza el motor/vista puro existente. SQLRPGLE,DCL-F,EXEC SQL y llamadas
-externas no entran en este perfil. Los adaptadores SQL/I/O en proceso existentes
-no se conectan ni se reemplazan por datos ficticios. Compilación y tests de
-componentes no equivalen al recorrido instalado sign-on/PDM/SEU;ver
-[alcance y aceptación](architecture/D07CR-seu-local-debug-dialog.md).
-
-## Pools lógicos y revisión conjunta de stores
-
-`GO CMDSYS`/`GO GENERAL`, opción8, abre `WRKPOOL`. Enter consulta sin crear
-configuración. F4 abre parámetros y ayuda; Page Up/Down recorre todos los campos,
-incluido REVIEW completo. La administración requiere *USE del CMD y *ALL actual
-de todas las JOBQ/SBSD registradas. Metadata CMD92 requiere bootstrap normal
-revisado antes de usar un root instalado antiguo; no se activa aquí.
-
-Cada cambio requiere el REVIEW obtenido de la última respuesta y CONFIRM(*YES).
-El token cambia si cambia cualquiera de los stores; volver a consultar tras error.
-Ejemplos de parámetros (sustituir tokens/generaciones por valores observados):
+Each change requires a fresh `REVIEW` covering the scheduler and pool stores
+and explicit confirmation. Replace every token, generation and job number
+with the reviewed values.
 
 ```text
 WRKPOOL
-WRKPOOL ACTION(*CRT) POOL(SYSTEM) CPUUS(200000) MEMMB(256) HIGHMB(192) PIDS(128) CPUWGT(100) IOWGT(100) REVIEW(<token>) CONFIRM(*YES)
-WRKPOOL ACTION(*CRT) POOL(BATCH) PARENT(SYSTEM) PARGEN(<gen>) CPUUS(100000) MEMMB(128) HIGHMB(96) PIDS(64) CPUWGT(100) IOWGT(100) REVIEW(<nuevo-token>) CONFIRM(*YES)
-WRKPOOL ACTION(*ROUTE) JOBQ(QBATCH) POOL(BATCH) GEN(<gen>) REVIEW(<nuevo-token>) CONFIRM(*YES)
-WRKPOOL ACTION(*RECONCILE) JOB(<numero-durable>) REVIEW(<nuevo-token>) CONFIRM(*YES)
+WRKPOOL ACTION(*CRT) POOL(SYSTEM) CPUUS(200000) MEMMB(256) HIGHMB(192) PIDS(128) CPUWGT(100) IOWGT(100) REVIEW(token) CONFIRM(*YES)
+WRKPOOL ACTION(*CRT) POOL(BATCH) PARENT(SYSTEM) PARGEN(parent_generation) CPUUS(100000) MEMMB(128) HIGHMB(96) PIDS(64) CPUWGT(100) IOWGT(100) REVIEW(token) CONFIRM(*YES)
+WRKPOOL ACTION(*ROUTE) JOBQ(QBATCH) POOL(BATCH) GEN(generation) REVIEW(token) CONFIRM(*YES)
+WRKPOOL ACTION(*RECONCILE) JOB(number) REVIEW(token) CONFIRM(*YES)
 ```
 
-*CHG exige el conjunto completo de límites y GEN; *UNROUTE requiere JOBQ;
-*RMV requiere POOL/GEN y nodo drenado sin dependencias. No hay caps implícitos.
-CPUUS usa período fijo100000us; MEMMB/HIGHMB son MiB; PIDS limita tareas, no jobs.
-Capacidad sin asignar es diferencia de caps configurados, no RAM libre observada.
+`*CHG` requires all limits and generation. `*UNROUTE` requires the queue.
+`*RMV` requires an empty, unreferenced node and its name and generation.
+`CPUUS` uses a 100,000 μs period. Memory limits use MiB and `PIDS` counts
+tasks. Unassigned capacity is the difference between configured limits.
+`*RECONCILE` can release only an exact failed launch association without a
+process. `RETAIN` means the association cannot safely be released.
 
-*RECONCILE sólo libera una asociación exacta con Failed/LaunchError y sin proceso.
-RETAIN indica que no se puede inferir liberación: no reintenta, adjunta claims,
-inspecciona PIDs o ejecuta jobs. La configuración presente **bloquea dispatch**
-porque falta backend físico de join/enforcement, incluso después de retirar todos
-los nodos. No usar estos ejemplos como activación física. Alcance, pruebas y
-pendientes en [D05CY](architecture/D05CY-pool-console-reconciliation.md).
+## Data areas and queues
 
-## Origen y decisiones de un mensaje vigente
+Use `CRTDTAARA` to create, `CHGDTAARA` to change, and `DSPDTAARA` or
+`RTVDTAARA` to read a value.
 
-En DSPMSG, opción5 y **F8=Decisions** leen origen y actores capturados para ese
-mensaje, con Read actual de la cola. F5 recarga y descarta esos detalles; errores
-purgan la vista. Page Up/Down recorre el texto. También está disponible:
+- `TYPE(*CHAR)` accepts fixed printable ASCII of length 1–2,000. Spaces
+  are preserved. `POS` and `LEN` select a range.
+- `TYPE(*LGL) LEN(1)` accepts exactly 0 or 1 as a whole value.
+- `TYPE(*DEC) LEN(18 2)` specifies precision and scale. Decimal operations
+  use whole values without `POS` or a partial length.
+
+`DSPDTAQ` displays bytes and order without consuming entries. F5 rechecks
+access and F21 toggles five-second refresh. F6 prepares a send. F7 confirms
+consumption of the current FIFO head. F12 cancels.
+
+For keyed queues, F8 sets a hexadecimal search key using two digits per
+byte. Tab cycles `EQ`, `NE`, `LT`, `LE`, `GT` and `GE`. The viewer shows
+actual keys in key order and FIFO order within a key. F7 takes the first
+current match, which can change after the preview. Check the consumed
+`KEYHEX` against `SEARCH_KEYHEX`. F6 always sends to the exact threshold
+key. No keyed operation proceeds without the key. `RCVDTAQ` also supports
+`PEEK`. After an uncertain result check queue state before further action.
+
+## Messages
+
+Use `GO OPERATOR` or option 10 under General System Tasks. Options 1 to 3
+open pending inquiries, unattended messages or the complete history of
+`QSYS/QSYSOPR`. Option 4 prompts for a new message. Supply the type, text and
+a unique retry key. Selecting the menu alone never sends a message. The
+same menu opens active jobs, subsystems, queues, writers, system status,
+recovery and installed operator events. Each command checks its own
+authority. Installed events require the operations service.
+
+Enter a qualified queue or use a filtered command.
 
 ```text
-L400DSPMDE MSGQ(QSYS/MI_COLA) MSGKEY(123)
+DSPMSG MSGQ(QGPL/MIQ) MSGTYPE(*INFO) ATTENDED(*NO) SEV(40)
 ```
 
-La primera tabla conserva las9 columnas DSPMSG; la segunda identifica SEND,
-REPLY y ACK presentes, actor UID/perfil/job, tipo y MESSAGE_SEV del mensaje original,
-fuente e IDs MSGF capturados. KNOWN_ACK_MS sólo aparece si se registró la fecha
-ACK. NULL conserva ausencia de dato: no hay tiempos SEND/REPLY ni severidad propia
-de respuesta inferidos. Los IDs capturados no se resuelven a la definición actual.
+This selects unattended informational messages of severity 40 or higher.
+For inquiries use `STATUS(*PENDING)` for unanswered requests and
+`STATUS(*ANSWERED)` for replies. An answered inquiry remains unattended until
+the recipient acknowledges it. The two filters are independent.
+Use `*ALL` for type or attendance, severity 0 for all levels, and an optional
+`MSGKEY` for one number. F4 keeps the current criteria. Finish pending row
+actions first. F5 rechecks identity, filters and authority. A concurrent
+change can invalidate the selected message.
 
-La consulta sólo admite mensajes vivos de la cola actual; no reconstruye retirados
-ni es un log operacional. No modifica envío, respuesta, confirmación o retención.
-CMD93 requiere bootstrap normal revisado en un root instalado antiguo; no se activa
-el servicio en este incremento. [Alcance y evidencia](architecture/D05CZ-message-decision-detail.md).
+| Option | Effect |
+| --- | --- |
+| 5 | Review text, historical origin and reply. PgUp/PgDn scroll. F12 continues selected rows and Esc cancels the batch. |
+| 6 | Review and confirm a UTF-8 reply of 1–2,048 bytes. Reply authority is checked separately. |
+| 7 | Acknowledge answered inquiries or informational and diagnostic messages. Sets attendance while retaining contents and capacity usage. |
+| 4 | Remove attended history after administrative review. Requires current `*ALL` and no active wait. |
 
-## Reportes PRTF producidos por programas
+F8 in detail or `L400DSPMDE MSGQ(QGPL/MIQ) MSGKEY(123)` shows recorded
+send, reply and acknowledgment actors for a live message. Missing values
+stay unknown. The service retains the original message severity, source
+IDs and any known acknowledgment time.
 
-`l400::report_spool::PreparedReport` conecta el modelo PRTF y buffers L400TXT1
-con el comando L400SPOOL existente mediante la RuntimeSession del caller. Exige
-OUTQ calificada, key estable y nombre de salida explícitos; preserva páginas/FF,
-valida todos los registros y totales antes de enviar, y comprueba el recibo.
-El número confirmado selecciona WRKSPLF/DSPSPLF existentes. Ready/Held reflejan
-la política actual de la OUTQ, sin iniciar writers ni impresión.
+`RCVMSG` with `RMV(*NO)` reads the oldest match or a positive message
+number. `WAIT` accepts 0–30 seconds. `EMPTY` and `TIMEOUT` are status
+results. Reading leaves the message unacknowledged and in place.
+`RMV(*YES)` requires an explicit number and `KEY` with neutral filters.
+`L400DLTMSG MSGQ(QGPL/MIQ) MSGKEY(123) KEY(request_id)` retains the
+decision and audit identity while discarding content. An identical send
+after removal returns the original number and `REMOVED`. The retired
+decision limit is 4,096. `L400WAITMSG` cannot return a removed reply.
 
-Un intento incierto no se reenvía automáticamente: revisar cola/key antes de
-construir otro. Payload máximo65536bytes; no se trunca ni reparte en salidas
-parciales. El puente Rust/glue no acredita archivo catalogado, llamada instalada
-C/COBOL/RPG, ABI ILE o consola instalada. [API, pruebas y fronteras](architecture/D07CX-prtf-spool-integration.md).
+### Retention and authority review
 
-## PRTF catalogado y productores C/COBOL/RPG
+F6 opens `L400RTNMSG` with `OP(*PLAN)` for the **whole queue**, regardless
+of display filters. Choose `KEEP` from 0 through 64. Optional `BEFORE` is
+an absolute acknowledgment cutoff in Unix milliseconds. Inspect the
+queue ID, full plan digest, counts, capacity and every selected number.
+Planning requires administrative authority. F12 returns without changes.
+Applying requires `OP(*APPLY)`, matching policy and `OBJID`, `PLAN`,
+a durable `KEY` and `CONFIRM(*YES)`.
 
-`L400DSPPRT PRTF(ORDAPP/REPORT)` devuelve un snapshot de un *FILE con payload
-canónico L400FMTFILE1/PRTF: nombre, ID, digest y manifiesto. Requiere *USE vigente
-de biblioteca/objeto y Read. No crea un PRTF ni acepta PF/LF/DSPF por apariencia.
-`CatalogedPrinter::resolve` consume esa respuesta por la sesión del caller.
+`L400DSPGRANT OBJ(...)` inspects message queue grants. `L400AUTPLAN` with
+`OBJ`, `PLAN` and `OP(PREPARE)` or `OP(DISPLAY)` reviews immutable proposals
+without activating them. Both need queue `*ALL` and library `*USE`.
+`GRTOBJAUT` and `RVKOBJAUT` wait up to one second for the exclusive catalog
+lock. On contention `CPF3202` means the requested change did not run.
 
-`ReportCollector` reúne header/detalles de los bindings reales. C y COBOL usan
-el contexto prestado descrito por `libl400/include/l400_prtf_records_v1.h` y el
-helper C enlazable; RPG recoge DS calificadas de una Execution exitosa. El glue
-llama finish y submit_cataloged. `L400PRTF` exige OBJID/DIGEST revisados y revalida
-PRTF y OUTQ antes de delegar al spool existente; el SDK verifica luego el recibo.
-TEXT ya está renderizado por el caller, no es ejecución DDS en el servidor.
+### Message definitions
 
-Contexto nativo es intraproceso/scope/hilo únicos y no cruza exec ni se retiene.
-Un error conocido bloquea el informe entero. No hay envío/replay automático.
-La metadata CMD95 requiere bootstrap normal revisado en un root instalado viejo;
-no se activa aquí. Los creadores se describen abajo; entrada/glue del programa
-instalado siguen pendientes. [Contratos, evidencia y límites](architecture/D07CY-language-prtf-catalog.md).
+Use `CRTMSGF`, `ADDMSGD` and `DSPMSGD` for cataloged messages. In
+`SNDPGMMSG` use `MSGF` and `MSGID` with `TOMSGQ` and `KEY`, keeping
+literal `MSG` and `MSGTYPE` out of that form. Templates use `PARMS`,
+`{n}` and text arguments `ARG1` through `ARG8`. CL's C backend accepts
+complete seven-character literal CPF identifiers in `MONMSG`. `CPF0000`
+is the explicit generic filter.
 
-## Crear DSPF/PRTF desde miembros fuente
+## Spool and writers
+
+`WRKOUTQ` lists accessible queues, including empty queues. It reports
+only the files you can inspect. F4 accepts `OUTQ(LIB/*ALL)` or one queue.
+Use 5 to open its files, 3 to hold dispatch or 6 to release dispatch. F10
+confirms a change. F12 cancels it. These actions check the selected name
+and object ID. F5 refreshes the list. A result over 256 queues requires
+a narrower scope.
+
+`WRKSPLF` accepts `OUTQ`, `SPLF` and `JOB` filters. Specify a job number or
+`number/user/name`. F6 selects a queue unless the parent list supplied an
+`OUTQID`. In that case use F12 to return and select another queue.
+`DSPSPLF` uses the durable file number. The viewer checks byte count
+and digest. F5 reloads. F12 continues queued options and Esc cancels them.
+Each action rechecks ownership, queue and current authority.
+
+| Option | Action |
+| --- | --- |
+| 2, 3 | Hold or release output |
+| 4 | Confirm cancellation individually. The command form `DLTSPLF` requires `CONFIRM(*YES)`. |
+| 5 | Display contents |
+| 6 | `CPYSPLF SPLF(123) TOFILE(QGPL/EXPORT)` copies to a PF uniquely keyed by `SPLF` with CHAR fields `SPLF(20)`, `SHA256(64)` and `PAYLOAD(65536)`. |
+| 7 | `CHGSPLFA SPLF(123) OUTQ(QGPL/REPORTQ)` moves ready or held output without resending. A hold stays in effect. |
+| 8 | `CHGSPLFA SPLF(123) RTNDAYS(14)` extends retention by setting 1–3,650 days. Expiration still requires explicit deletion. |
+
+For `CHGSPLFA` select exactly one of `STATUS`, `OUTQ` and `RTNDAYS`.
+Moving needs `*CHANGE` on the destination. The producer needs `*CHANGE` on
+the source queue and another operator needs `*ALL` there. Number, producer,
+payload and admission key stay intact.
+
+Use qualified queues with `WRKOUTQ`, `DSPOUTQ`, `HLDOUTQ` and `RLSOUTQ`.
+`CRTOUTQ` creates a queue. `DLTOUTQ` requires the reviewed `OBJID`,
+confirmation and no retained spool or writer references. Check dependencies
+before a rename or owner change. `L400SPOOL` accepts an explicit queue,
+stable key, inline text and optional output name.
+
+### Synthetic writers
+
+`WRKWTR` or `L400DSPWTR` opens the authenticated writer view, also available
+from `GO GENERAL` option 6. These writers use synthetic destinations only.
+`Delivered` records a test result without proving physical printing.
+
+- F6 prepares a writer name, qualified output queue and destination label.
+  Check the current queue identity and confirm to create it stopped.
+- Options 1, 2 and 3 start continuous operation, request a stop or dispatch
+  once. Option 5 shows metadata. Controls require the original owner and
+  current queue `*ALL`. A continuous worker stops on disconnect or shutdown.
+  A later session cannot adopt it.
+- For `Interrupted` claims, review evidence before option 6 to confirm
+  delivery with proof or 7 to cancel the claim. Both require a second
+  check and confirmation. F12 cancels the confirmation.
+
+## System values
+
+Use `WRKSYSVAL` option 5 for details and option 2 or F4 for editing.
+Only an interactive service owner with `*ALL` on `CHGSYSVAL` can apply
+changes. End any transaction first. Compare the old and new values and
+use F10 to confirm, F12 to discard or F5 to refresh the revision.
+
+For revision 0, `CHGSYSVAL SYSVAL(QTIMZON) VALUE(-0300) REVISION(0)` sets
+the operator clock offset. After a lost reply recheck `WRKSYSVAL`. Restore
+a damaged configuration from a verified backup. See [system values](OPERACION.md#system-values)
+for the supported settings and `WRKSYSSTS` for resulting time and space.
+
+## Source members
+
+In `WRKMBRPDM` choose the library and source file. To list a subset use
+`WRKMBRPDM FILE(APP/QCLSRC) MBR(ORD*)`. An exact name includes its
+extension when present. The default `MBR(*ALL)` lists all members.
+F6 creates a member.
+Specify an extension such as `CALC.RPGLE`, `DRIVER.CLP`, `FIX.C`, `SAY.CBL`,
+`INPUT.DSPF`, `LIST.PRTF` or `TOTAL.SQL`. Row options run in screen order.
+Use 2 to edit, 5 for read-only source, 14 to compile and 16 to run a
+cataloged program. Display and printer formats never call a program of
+the same name.
+
+### Editor and diagnostics
+
+- F3 saves on exit. With changes pending, F5 or F12 asks for confirmation.
+  Enter discards changes and F12 keeps editing. A failed save leaves the
+  editor open. Ctrl+Z restores the editing snapshot.
+- F13 goes to a line, F16 searches and F7 displays saved compilation
+  references. F4 opens compiler options. F14 saves and compiles. F15
+  jumps to the next diagnostic by line and column.
+- For an RPGLE member, F21 (Shift+F9) inspects the current buffer including
+  unsaved changes. Choose 1 for free format or 2 for column format.
+  Navigate with arrows, Home, End or paging keys. Tab switches between one
+  exact symbol and all symbols. Enter jumps to source. F4 changes format
+  and F3, F12 or Esc closes the lookup. This is a static query limited to
+  65,536 bytes of pure RPG without SQL or file operations.
+
+### Local calculation preview
+
+Open F22 (Shift+F10) on the current source. The preview reads unsaved edits
+without compiling, invoking an installed program or performing external I/O.
+Isolate a calculation if a statement requires the service.
+
+- For CL, C and free-format COBOL select a statement with the arrows.
+  F9 toggles a breakpoint, F5 continues and F6 executes one statement.
+  `>` marks the next instruction. Tab switches between source and variables.
+- For RPG use F9 for free or F10 for column format before starting. The
+  interpreter uses declaration initializers. Set breakpoints with F9 and
+  run with F5. While paused, F11 steps in, F10 steps over, F6 leaves the
+  procedure, F5 continues and F12 or F3 stops execution. The local profile
+  excludes SQLRPGLE, `DCL-F`, `EXEC SQL` and external calls.
+
+F1 shows help without advancing. F12 returns from the finished preview.
+Use F14 separately to save and compile the actual member.
+
+### SQL members and output
+
+For SQL members options 14 and 16 open the editor. F14 requests confirmation,
+F12 resumes editing and F10 saves, checks the revision and submits the whole
+member to the current job. Statements can modify data. Decide on `COMMIT`
+or `ROLLBACK` before publishing source changes or compiling.
+
+In `STRSQL` results use F19 for a tab-separated copy with headings. Enter
+the qualified queue, for example `EDLIB/EDOUT`. Press Enter to review,
+F12 to cancel or F10 to submit. Keep the spool number and check `WRKSPLF`.
+Identical content in the same job and queue returns the existing receipt.
+
+## Display and printer files
+
+Use qualified names and a `*FILE/SRC` source with supported UTF-8 DDS.
+The target must be unused and outside private QTEMP. The commands require
+`*USE` on the command and source and change/add authority in the target
+library. A new `*FILE` receives a new ID and `*PUBLIC *EXCLUDE`. `TEXT`
+accepts up to 256 bytes. Replacement is unsupported.
 
 ```text
-CRTPRTF FILE(ORDAPP/REPORT) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(REPORT) TEXT('Informe')
+CRTPRTF FILE(ORDAPP/REPORT) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(REPORT) TEXT('Report')
 DSPOBJD OBJ(ORDAPP/REPORT) OBJTYPE(*FILE)
 L400DSPPRT PRTF(ORDAPP/REPORT)
 CRTDSPF FILE(ORDAPP/DISPLAY) SRCFILE(ORDAPP/QDDSSRC) SRCMBR(DISPLAY)
 L400DSPDSP DSPF(ORDAPP/DISPLAY)
 ```
 
-FILE/SRCFILE son nombres LIB/FILE explícitos; destino QTEMP privado no soportado.
-SRCFILE debe ser *FILE/SRC y
-SRCMBR contiene DDS UTF-8 del subconjunto soportado. Los creadores exigen
-*USE del CMD y fuente y *CHANGE/Add de biblioteca destino; generan *FILE con
-atributo PRTF/DSPF, ID nuevo y *PUBLIC *EXCLUDE. TEXT admite hasta256 bytes.
-Un objeto existente o cualquier REPLACE/parámetro no soportado produce error,
-sin sobrescribir. Una fuente inválida no publica un objeto parcial.
-L400DSPDSP devuelve DSPF/OBJID/SHA256/MANIFEST; el manifiesto contiene el modelo
-y fuente compilada, independiente de posteriores ediciones del miembro.
+The inspection commands return identity, SHA-256 and the compiled manifest.
+Later member edits leave the compiled format unchanged. A cataloged
+printer snapshot requires current library and object access.
 
-Se probó crear/consultar/consumir con componentes reales bajo fixture aislado;
-no activa un programa, terminal, writer ni impresión física. Rechazo explícito
-de DDS no soportado, sin compatibilidad IBM completa. [Contrato y límites](architecture/D07CZ-format-creators.md).
+### Program-generated reports
 
-## Preparación de la entrada nativa de informes
+`l400::report_spool::PreparedReport` validates records, totals and page
+breaks before submitting through the caller's session. Supply a qualified
+queue, stable key and explicit name. The report limit is 65,536 bytes.
+Oversized or invalid reports fail as a whole. Verify the returned number
+with `WRKSPLF` or `DSPSPLF`. After an uncertain result inspect the queue
+and key before another attempt.
 
-Para el glue Rust de un programa, `CatalogedPrinter::run_native(&plan, entry)`
-valida primero el layout y las sumas del PRTF revisado. `entry` recibe la dirección
-del puntero al contexto ABI1 C/COBOL y sólo devuelve un `PreparedReport` cuando
-la producción/renderización completas tienen éxito. El caller conserva init/tidy
-del lenguaje y solicita después `submit_cataloged` explícitamente; no hay envío
-ni reintento automáticos. El helper `l400_prtf_record_v1` está en el runtime de
-build normal; no hace falta compilar otra copia para enlazar ese runtime.
-
-Es soporte SDK/enlace calificado bajo fixture, no configuración de un programa
-instalado ni ejecución Worker/CALL. [Contrato y fronteras de desarrollo](architecture/D07DA-report-program-entry.md).
-
-## Programas PRTF configurados desde fuente
+`CatalogedPrinter::resolve` reads the reviewed printer file.
+`ReportCollector` captures records using the C and COBOL context in
+`libl400/include/l400_prtf_records_v1.h` or qualified data structures
+from a completed RPG execution. `CatalogedPrinter::run_native(&plan, entry)`
+checks the layout and totals and lends the ABI context for one in-process,
+single-threaded invocation. The caller manages language initialization,
+cleanup and explicit `submit_cataloged`. `L400PRTF` rechecks the reviewed
+`OBJID`, `DIGEST` and output authority before admitting caller-rendered
+text. The service does not execute DDS during submission.
 
 ```text
 CRTPGM PGM(ORDAPP/PRINT) SRCFILE(ORDAPP/CSRC) SRCMBR(PRINT) RPTSRCFILE(ORDAPP/CONFIGSRC) RPTSRCMBR(SETUP)
 CRTCBLPGM PGM(ORDAPP/CBLPRINT) SRCFILE(ORDAPP/CBLSRC) SRCMBR(PRINT) RPTSRCFILE(ORDAPP/CONFIGSRC) RPTSRCMBR(SETUP)
 ```
 
-SETUP es JSON PRTFPGM1 generado/validado por `report_spool::program::Config`:
-PRTF/plan capturados, símbolo productor, OUTQ y nombre. Requiere los dos parámetros
-RPTSRC y acceso vigente al miembro; su versión/contenido se revalida al construir.
-El productor es una función C o GnuCOBOL libre que recibe el contexto de registros
-y retorna; el main lo genera el compilador. Sin módulos/includes/SQL combinados;
-SQLPREFIX(*NONE) conserva el default sin activar SQL. Frontends sólo artifact-only.
+For C and free-format COBOL, `SETUP` is `PRTFPGM1` JSON validated by
+`report_spool::program::Config`. It records printer file, plan, producer
+symbol, queue and name. Supply both report source parameters. The build
+rechecks member access and revision. The compiler generates the entry
+point and the producer receives the record context. Pass one explicit
+submission key at execution. Exclude modules, includes and SQL. Rebuild
+the configuration and program after a printer format change.
 
-El main requiere una única clave explícita como argumento del programa; no abre
-otra sesión ni reintenta envíos. Revalida el PRTF del catálogo antes de llamar al
-productor y conserva las autoridades OUTQ al enviar. Cambiar el PRTF compilado
-requiere reconstruir la configuración/programa. Las pruebas ejecutaron funciones
-productoras en proceso; main/Worker/CALL instalados siguen sin ejecutar. CMD96
-requiere bootstrap normal revisado del sistema instalado; no se activó aquí.
-[Configuración, ABI, pruebas y límites](architecture/D07DB-prtf-program-main.md).
+For RPG, `CRTRPGPGM` accepts `RPTSRCFILE` and `RPTSRCMBR` for `PRTFPGM2`.
+Use `SRCFMT(*FREE)`, `PARMVAR` in configuration order and `RESULTVAR(*NONE)`.
+Supply the key first and up to 63 typed arguments. Omitted values keep
+their initializers. The program selects qualified data structures at
+completion. Dynamic output, SQL, includes and modules are outside this
+path. In-process producer tests alone cannot qualify installed job execution.
 
-### Reportes nativos RPG (PRTFPGM2, CMD97)
+### Local service packages
 
-CRTRPGPGM admite RPTSRCFILE(LIB/SRC) y RPTSRCMBR(CONFIG) para la configuración
-[PRTFPGM2](architecture/native-rpg-reports.md). Requiere SRCFMT(*FREE), PARMVAR
-idéntico al orden declarado en la configuración y RESULTVAR(*NONE); no SQL,
-includes ni módulos. El programa recibe primero una clave explícita de envío y
-luego hasta63 parámetros tipados; los ausentes conservan INZ. Selecciona DS
-calificadas al terminar el cuerpo nativo, no WRITE dinámico ni RPG general.
-La definición PRTF debe conservar el contenido revisado al compilar y las
-autoridades actuales se comprueban al resolver y admitir. C/COBOL conservan
-PRTFPGM1. Desarrollo y fixture en proceso no certifican Worker/CALL instalado.
+Create a private C package with `c400c --srvpgm --service-descriptor descriptor.json`
+and the applicable source and output arguments. Use the following commands
+with accessible catalog files and the independently reviewed digests.
 
-### Trasladar una salida pendiente (CMD98)
+```text
+CRTSRVPGM SRVPGM(APP/COUNTER) FROMFILE(APP/PACKAGE)
+DSPSRVPGM SRVPGM(APP/COUNTER)
+L400BNDSRV SRVPGM(APP/COUNTER) CONTRACT('contract_digest')
+CRTBNDDIR BNDDIR(APP/BIND) ENTRY(APP/COBOL APP/RPG)
+DSPBNDDIR BNDDIR(APP/BIND)
+L400BNDSRV BNDDIR(APP/BIND) CONTRACT('manifest_digest')
+```
 
-`CHGSPLFA SPLF(123) OUTQ(QGPL/REPORTQ)` cambia sólo la OUTQ actual de un spool
-Ready/Held. Es excluyente con STATUS; F4 deja ambos sin default automático.
-Conserva hold, propietario/productor, número, contenido y clave de admisión.
-La cola actual exige *CHANGE del productor o *ALL para otro productor; la
-destino exige *CHANGE. La salida cambia de vista OUTQ sin reenvío ni impresión.
-Estados en curso/finales y parámetros de identidad/ruta Linux se rechazan.
-El modo local legado no admite OUTQ; necesita el servicio autenticado.
-Véanse [contrato y límites](architecture/D05DA-spool-routing.md).
+Creation never replaces an existing package. Binding validates an explicit
+contract or immutable `*FILE/BNDDIR` manifest with pinned entries. A
+`*FILE/SRVIMG` source also requires a consistent image receipt and package.
+`DSPSRVPGM` shows construction and image digest. Inspection and binding
+do not load code or establish provenance. Local loading requires separate
+review.
 
-### Servicio local estático C (CMD99)
+## Isolated Live PostgreSQL demo
 
-`CRTSRVPGM SRVPGM(APP/COUNTER) FROMFILE(APP/PACKAGE)` crea sin reemplazo un
-paquete privado producido con `c400c --srvpgm --service-descriptor descriptor.json`.
-`DSPSRVPGM SRVPGM(APP/COUNTER)` muestra el contrato y sus hashes.
-`L400BNDSRV SRVPGM(APP/COUNTER) CONTRACT('<digest-revisado>')` valida un plan
-de enlace; no activa código. D07DP añade `CRTBNDDIR BNDDIR(APP/BIND)
-ENTRY(APP/COBOL APP/RPG)`, `DSPBNDDIR` y `L400BNDSRV BNDDIR(APP/BIND)
-CONTRACT('<digest-manifiesto>')` para directorios locales inmutables
-`*FILE/BNDDIR`, con pins revalidados, sin búsqueda implícita ni loader.
-[Paquetes COBOL/RPG y límites](architecture/D07DP-language-service-packages-bnddir.md). [Subconjunto y límites](architecture/D07DO-service-package.md).
+Select **Linux/400 Live PostgreSQL demo (ephemeral)** or press D on dev or
+degraded media. The installer, installed system, rescue and full profile
+reject this mode. Both consoles share synthetic data and the service under
+`/run/l400-live-demo`. PostgreSQL 19 uses a private Unix socket without
+TCP. Reboot discards all demo data.
 
-D07DR (CMD101) permite además FROMFILE de `*FILE/SRVIMG`, binding de imagen
-propia con recibo y paquete consistentes. Crea `*SRVPGM/SRVIMG`; DSPSRVPGM añade
-CONSTRUCTION e IMAGE_SHA256, y BNDDIR fija su identidad y bytes. Consultar/enlazar
-no aprueba procedencia, carga el ELF ni adopta un runtime. La carga local exige
-revisión explícita separada; no es ejecución instalada. [Contrato](architecture/D07DR-managed-service-images.md).
+1. Sign in with the public live account. Submit
+   `SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO)` **once**. Record the
+   returned job number.
+2. Press F12 and run `WRKACTJOB`. During the roughly ten-second pause
+   between writes, check for that number, DBDEMO, QSECOFR, ACTIVE and QBATCH.
+3. Use option 8, then F5 until the job shows `Completed`. Check number,
+   profile and PID.
+4. Press F11 twice to reach **Log**. Check `LIVE-DEMO-NATIVE`,
+   `LIVE-DEMO-POSTGRES-OK` and QGPL/BATCHPG. Compare the printed PID to
+   **Detail** for this invocation.
+5. Use F3 to return to the list and F12 for the menu. Run
+   `DSPPFM FILE(QGPL/BATCHDB)`. Expect one row with ID 1 and VALUE 42.
+
+The guest compiles the C program from BATCHSRC. The job retains QSECOFR's
+request identity. The native process runs as `nobody` with no supplementary
+groups, `no_new_privs`, an authenticated SQL channel and a 30-second limit.
+Administrative access uses the local socket identity and job roles use SCRAM.
+Treat startup or submission uncertainty as a failed demo. Preserve the first
+error and avoid resubmission.
+
+### Boot verification
+
+`scripts/test/test_ci_iso_boot.py` uses UEFI, OVMF and TCG by default.
+Use `--accel kvm` for a suitable host. Pair `--iso-sha256` with
+`--source-commit` to bind the evidence to the ISO inventory. The guest uses
+read-only media, disposable EFI variables and no network. The test checks
+sign-on and the menu, reconstructs terminal cells from the bounded serial
+log and records offsets, screenshots, versions and input digests. Use
+`--postgres-demo` for the demo above. Installation, reboot and protection
+checks run separately through `test_ci_iso_install.py` and
+`test_installed_kernel.py`.

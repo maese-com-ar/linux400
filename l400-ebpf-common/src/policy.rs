@@ -233,6 +233,7 @@ mod tests {
             assert_eq!(object_type(t.name.as_bytes()), Some(i));
         }
         assert_eq!(object_type(b"*MODULE"), Some(19));
+        assert_eq!(object_type(b"*MENU"), Some(20));
         assert!(
             crate::STAT_OBJTYPE_BASE + crate::VALID_OBJ_TYPES.len() as u32
                 <= crate::STAT_METADATA_DENIED

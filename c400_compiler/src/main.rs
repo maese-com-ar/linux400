@@ -30,17 +30,17 @@ fn resolve_l400_lib_path() -> String {
     String::from("target/debug")
 }
 
-/// Compilador Híbrido C/400 nativo de Linux/400
+/// Native C compiler for Linux/400
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
-    /// Archivo fuente en C (.c)
+    /// C source file (.c)
     #[arg(short, long)]
     input: String,
     /// Produce a bounded local service package from explicit formal exports.
     #[arg(long, conflicts_with_all=["module","link","prtf_config"], requires="service_descriptor")]
     srvpgm: bool,
-    /// JSON full local service Descriptor, not an IBM binder source.
+    /// JSON file containing the complete local service descriptor.
     #[arg(long, requires = "srvpgm")]
     service_descriptor: Option<PathBuf>,
 
@@ -48,7 +48,7 @@ struct Args {
     #[arg(long, conflicts_with_all = ["module", "link", "include"])]
     prtf_config: Option<PathBuf>,
 
-    /// Nuevo destino; nunca sobrescribe un objeto existente.
+    /// New output path. Existing objects are never overwritten.
     #[arg(short, long)]
     output: String,
     /// Additional C header search directories.

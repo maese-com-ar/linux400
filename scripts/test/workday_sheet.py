@@ -7,7 +7,7 @@ import re
 
 from workday_review import COUNTS, FLAGS, TASKS, template, validate_candidate
 
-GUIDE = Path(__file__).resolve().parents[2] / "docs/plan/gates/README.md"
+GUIDE = Path(__file__).resolve().parents[2] / "docs/plan/gates/exercises.md"
 ASSETS = Path(__file__).with_name("workday_sheet")
 
 
@@ -28,7 +28,12 @@ def policy_hash(content):
 
 def worksheet(candidate):
     validate_candidate(candidate)
-    data = dict(blank=template(candidate), roles=TASKS, flags=FLAGS, counts=COUNTS,
+    # Review, preview and JSON input can supply the same identifiers in different
+    # orders. Keep the preview's exact bytes, including the embedded script hash.
+    media = candidate["media_sha256"]
+    identity = dict(version=candidate["version"], source_commit=candidate["source_commit"],
+                    media_sha256=dict(full=media["full"], degraded=media["degraded"]))
+    data = dict(blank=template(identity), roles=TASKS, flags=FLAGS, counts=COUNTS,
                 directions=instructions(GUIDE.read_text(encoding="utf-8")))
     # Only the empty questionnaire and fixed instructions are included. No
     # review file paths, identity data, logs, credentials or observation files.

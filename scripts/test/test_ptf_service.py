@@ -23,6 +23,10 @@ sys.path[:0] = [str(ROOT / "scripts/build"), str(ROOT / "l400-ptf-server")]
 import build_ptf_server
 import l400_ptf_service as service
 
+# The signed fixture uses the native C compiler on both ARM64 and x86_64.
+ARCH = os.uname().machine
+OTHER_ARCH = "aarch64" if ARCH == "x86_64" else "x86_64"
+
 
 def identities(root):
     ca = root / "ca.pem"
@@ -102,7 +106,7 @@ class Distribution(ServiceFixture, fixture.SignedPackageFixture):
         self.policy.chmod(0o600)
 
     def command(self, action="copy", **overrides):
-        fields = dict(id="PTF001", origin="0.2.0", profile="degraded", arch="x86_64",
+        fields = dict(id="PTF001", origin="0.2.0", profile="degraded", arch=ARCH,
                       sha256=self.expected, trust_policy=self.policy)
         if action != "fetch":
             fields["source"] = self.source
@@ -134,10 +138,11 @@ class Distribution(ServiceFixture, fixture.SignedPackageFixture):
         self.assertEqual({x.name for x in self.output.iterdir()}, set(self.inputs))
         delivered = payload.from_volume(self.output)
         self.assertEqual(delivered, self.inputs)
-        info, _ = payload.review(delivered, {self.fingerprint: "allow"}, "degraded", 62, self.validator)
+        machine = service.MACHINES[ARCH]
+        info, _ = payload.review(delivered, {self.fingerprint: "allow"}, "degraded", machine, self.validator)
         self.assertEqual(info["id"], "PTF001")
         with self.assertRaises(ValueError):
-            payload.review(delivered, {self.fingerprint: "revoke"}, "degraded", 62, self.validator)
+            payload.review(delivered, {self.fingerprint: "revoke"}, "degraded", machine, self.validator)
         self.attempt()
         self.assertEqual(payload.from_volume(self.output), self.inputs)
 
@@ -155,7 +160,7 @@ class Distribution(ServiceFixture, fixture.SignedPackageFixture):
         self.assertFalse(list(self.root.glob(".l400-ptf-*")))
 
     def test_rejected_before_any_publication(self):
-        for args in [dict(sha256="0" * 64), dict(id="PTF002"), dict(origin="0.1.0"), dict(arch="aarch64")]:
+        for args in [dict(sha256="0" * 64), dict(id="PTF002"), dict(origin="0.1.0"), dict(arch=OTHER_ARCH)]:
             self.attempt(**args)
         self.trust("revoke")
         self.attempt()

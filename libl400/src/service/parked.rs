@@ -21,23 +21,25 @@ pub(super) enum Access {
 pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> Option<Access> {
     use Access::*;
     Some(match command {
-        "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "CHKOBJINT" | "WRKMBRPDM" | "DSPCMD" | "WRKCMD"
-        | "WRKACTJOB" | "WRKJOB" | "WRKUSRJOB" | "WRKJOBQ" | "L400WRKSBS" | "L400DSPSBS"
-        | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL" | "WRKSYSSTS" | "DSPPOLICY" | "DSPAUD" => Inspect,
+        "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "STRPDM" | "STRSEU" | "DSPLIB" | "DSPLOG"
+        | "CHKOBJINT" | "WRKMBRPDM" | "DSPCMD" | "WRKCMD" | "WRKACTJOB" | "WRKJOB"
+        | "WRKUSRJOB" | "WRKJOBQ" | "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS"
+        | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL" | "WRKSYSSTS" | "DSPPOLICY" | "DSPAUD" | "GO"
+        | "DSPMNU" => Inspect,
         // These commands use the caller's original catalog handle or the
         // filesystem. None of them can use the parked SQL facade for data.
         "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => Authority,
         name if super::catalog::autl::handles(name) => Authority,
-        "CRTLIB" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ" | "CRTDTAQ" | "SNDDTAQ"
-        | "RCVDTAQ" | "DSPDTAQ" => Catalog,
+        "CRTLIB" | "DLTLIB" | "CRTCMD" | "CRTMNU" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ"
+        | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" => Catalog,
         // These observers deliberately use a committed read-only snapshot.
         // Do not end the original job's transaction to inspect the journal.
         "L400DSPJRN" => Inspect,
         "L400JRNRCV" => {
             let fields = crate::cl::parse_fields(&args.join(" ")).ok()?;
             match fields.get("OP")?.as_str() {
-                "LIST" | "HISTORY" => Inspect,
-                "CREATE" | "DELETE" => Catalog,
+                "LIST" | "HISTORY" | "POINTS" => Inspect,
+                "CREATE" | "DELETE" | "RECOVER" => Catalog,
                 _ => return None,
             }
         }
@@ -72,7 +74,10 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         "L400OPS" if super::operations::inspect(args) => Inspect,
         "WRKUSRPRF" if super::operations::profiles::inspect(args) => Inspect,
         "DSPUSRPRF" => Inspect,
-        "L400OPS" | "WRKUSRPRF" | "CRTUSRPRF" | "CHGUSRPRF" | "DLTUSRPRF" => Operator,
+        // The installed console uses this review immediately before the
+        // local power action. A completed query may leave SQL parked, but
+        // an open or failed transaction must never authorize shutdown.
+        "PWRDWNSYS" | "L400OPS" | "WRKUSRPRF" | "CRTUSRPRF" | "CHGUSRPRF" | "DLTUSRPRF" => Operator,
         "CRTSRCPF" | "CPYMBR" | "CPYSRCF" | "CHGMBRD" | "CHGPFM" | "DLTMBR" | "RMVM" | "CRTPGM"
         | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD" | "CRTCLPGM" | "CRTCBLPGM" | "CRTRPGPGM" => Publish,
         _ => return None,
@@ -159,6 +164,10 @@ mod tests {
         for name in ["WRKMBRPDM", "WRKJOB", "DSPJOBLOG", "DSPCMD"] {
             assert_eq!(classify(name, &[], false), Some(Inspect));
         }
+        for mode in ["*CNTRLD", "*RESTART"] {
+            let args = [format!("OPTION({mode})"), "CONFIRM(*YES)".to_owned()];
+            assert_eq!(classify("PWRDWNSYS", &args, false), Some(Operator));
+        }
         for name in ["CRTSRCPF", "CRTRPGPGM", "CRTCLPGM", "CHGMBRD"] {
             assert_eq!(classify(name, &[], false), Some(Publish));
         }
@@ -169,7 +178,9 @@ mod tests {
         for (arg, expected) in [
             ("OP(LIST)", Some(Inspect)),
             ("OP(HISTORY)", Some(Inspect)),
+            ("OP(POINTS)", Some(Inspect)),
             ("OP(CREATE)", Some(Catalog)),
+            ("OP(RECOVER)", Some(Catalog)),
             ("OP(DELETE)", Some(Catalog)),
             ("OP(LIST) OP(DELETE)", None),
             ("OP(CREATE) RCV('OP(LIST)')", Some(Catalog)),

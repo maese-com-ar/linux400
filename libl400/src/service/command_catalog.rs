@@ -1,4 +1,4 @@
-//! Read-only current compiled QSYS definitions. A definition is not execution acceptance.
+//! Inspect current compiled definitions and authorized application commands.
 use super::{Request, Response, ResultTable, Session};
 use crate::cmd::{COMMAND_METADATA, COMMAND_METADATA_SCHEMA_VERSION, CommandMetadata};
 use std::{
@@ -12,7 +12,7 @@ use xattr::FileExt;
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
-fn allowed(identity: &crate::auth::L400Identity, path: &Path) -> io::Result<()> {
+pub(super) fn allowed(identity: &crate::auth::L400Identity, path: &Path) -> io::Result<()> {
     if !crate::auth::check_authority_for_identity(path, identity, crate::auth::L400Authority::Use)
         .map_err(io::Error::other)?
     {
@@ -188,7 +188,6 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         .map(String::as_str)
         .or(if listing { Some("*ALL") } else { None })
         .ok_or_else(|| invalid("CMD is required"))?;
-    let (name, prefix) = selector(spec, listing)?;
     let authority = fields
         .get("AUTH")
         .map_or("*ALL", String::as_str)
@@ -217,6 +216,14 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     {
         return Err(invalid("Invalid command catalog AUTH or STATUS filter"));
     }
+    if let Some((lib, pattern)) = spec.to_ascii_uppercase().split_once('/')
+        && lib != "QSYS"
+    {
+        return crate::context::with_context(&session.context, || {
+            super::user_command::describe(session, request, lib, pattern, &authority, &status)
+        });
+    }
+    let (name, prefix) = selector(spec, listing)?;
     let _library = library(&session.context.root, &session.context.identity)?;
     let mut definitions = Vec::new();
     let mut rows = Vec::new();
@@ -252,6 +259,15 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
     if !listing && rows.is_empty() {
         return Err(invalid("Compiled command unavailable in QSYS catalog"));
     }
+    output(request, rows, definitions.first().copied(), None)
+}
+
+pub(super) fn output(
+    request: &Request,
+    rows: Vec<Vec<Option<String>>>,
+    metadata: Option<CommandMetadata>,
+    example: Option<String>,
+) -> io::Result<Response> {
     let mut tables = vec![ResultTable {
         columns: [
             "LIB",
@@ -267,8 +283,8 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         .into(),
         rows,
     }];
-    if !listing {
-        let metadata = definitions[0];
+    if request.command.eq_ignore_ascii_case("DSPCMD") {
+        let metadata = metadata.ok_or_else(|| invalid("Missing command metadata"))?;
         tables.push(ResultTable {
             columns: ["PARAMETER", "TYPE", "REQUIRED", "VALUES", "DEFAULT"]
                 .map(String::from)
@@ -292,10 +308,14 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
         });
         tables.push(ResultTable {
             columns: vec!["COMMAND".into()],
-            rows: crate::cmd::runtime_command_examples(metadata.name)
-                .iter()
-                .map(|e| vec![Some((*e).into())])
-                .collect(),
+            rows: if let Some(command) = example {
+                vec![vec![Some(command)]]
+            } else {
+                crate::cmd::runtime_command_examples(metadata.name)
+                    .iter()
+                    .map(|e| vec![Some((*e).into())])
+                    .collect()
+            },
         });
     }
     let message = tables
@@ -369,9 +389,14 @@ mod tests {
                 .rows
                 .is_empty()
         );
+        // An explicit application library must never fall back to QSYS.
+        let local = query(&session, "WRKCMD", "CMD(QGPL/WRKUSRJOB)").unwrap();
+        assert!(local.tables[0].rows.is_empty());
+        assert!(query(&session, "DSPCMD", "CMD(QGPL/WRKUSRJOB)").is_err());
         for args in [
             "CMD(../WRKUSRJOB)",
-            "CMD(QGPL/WRKUSRJOB)",
+            "CMD(QGPL/../WRKUSRJOB)",
+            "CMD(QTEMP/WRKUSRJOB)",
             "CMD(*WRK)",
             "CMD(WRK*) AUTH(ROOT)",
             "CMD(WRK*) STATUS(UNKNOWN)",

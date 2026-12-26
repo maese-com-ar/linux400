@@ -1,4 +1,4 @@
-/* Generated formal service binding; same-host C ABI1, not IBM ABI. */
+/* Generated Linux/400 service binding for same-host C ABI1. */
 #ifndef L400_SERVICE_RPG_POST_e5659a08904ee87e_H
 #define L400_SERVICE_RPG_POST_e5659a08904ee87e_H
 #ifdef RPG_POST_SERVICE_BINDING_DEFINED

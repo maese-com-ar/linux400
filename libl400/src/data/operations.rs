@@ -83,6 +83,24 @@ pub(crate) trait Operations: CatalogLookup {
         member: &str,
         lock: bool,
     ) -> Result<ResultTable>;
+    /// A provider must opt in to optimistic edits. Never silently drop a revision.
+    fn read_for_edit(&mut self, _: &FileDefinition, _: &str, _: bool) -> Result<ResultTable> {
+        Err(super::Error::parameter(
+            "This provider cannot return row revisions",
+        ))
+    }
+    fn update_reviewed(
+        &mut self,
+        _: &FileDefinition,
+        _: &str,
+        _: &Values,
+        _: i64,
+        _: &str,
+    ) -> Result<i64> {
+        Err(super::Error::parameter(
+            "This provider cannot check row revisions",
+        ))
+    }
     fn write_record(
         &mut self,
         file: &FileDefinition,

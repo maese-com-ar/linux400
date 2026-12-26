@@ -9,8 +9,8 @@ use crate::style::*;
 
 /// A text input field with visible length, cursor position, and optional masking.
 ///
-/// Models a 5250-style input field: fixed visible width, active/inactive styles,
-/// uppercase auto-conversion, and password masking.
+/// The field has a fixed visible width and distinct active and inactive styles.
+/// It supports automatic uppercase conversion and password masking.
 #[derive(Clone, Debug)]
 pub struct InputField {
     /// Current text value.

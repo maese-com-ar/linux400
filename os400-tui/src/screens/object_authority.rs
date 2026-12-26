@@ -12,7 +12,7 @@ use ratatui::{
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use crate::cl_parser::{extract_command_arg, tokenize_cl_command};
+use super::object_selector::Selection;
 use crate::screens::{Screen, ScreenResult};
 use crate::session::SessionContext;
 use crate::style::*;
@@ -28,8 +28,7 @@ struct AuthRow {
 }
 
 pub struct ObjectAuthority {
-    object_spec: String,
-    object_type: String,
+    target: Selection,
     session: SessionContext,
     object_path: PathBuf,
     table: SubfileTable,
@@ -46,14 +45,16 @@ pub struct ObjectAuthority {
 
 impl ObjectAuthority {
     pub fn new(data: Option<&str>, session: SessionContext) -> Self {
-        let object_spec = data
-            .and_then(extract_object_spec)
-            .unwrap_or_else(|| format!("{}/{}", session.snapshot().current_library, "*ALL"));
-        let object_path = object_path(&object_spec, &session);
+        let target = data
+            .and_then(Selection::from_command)
+            .unwrap_or_else(|| Selection {
+                spec: format!("{}/*ALL", session.snapshot().current_library),
+                ..Selection::default()
+            });
+        let object_path = object_path(&target.spec, &session);
         let mut screen = Self {
             session,
-            object_spec,
-            object_type: "*FILE".into(),
+            target,
             object_path,
             table: SubfileTable::new(
                 vec!["Opt", "Profile", "Authority", "Origin", "ID"],
@@ -83,32 +84,17 @@ impl ObjectAuthority {
         self.rows.clear();
         self.object_id = None;
         if self.session.uses_runtime() {
-            match self.session.catalog_objects(
-                "DSPOBJD",
-                &[format!("OBJ({})", l400::cl::quote_value(&self.object_spec))],
-            ) {
-                Ok(rows) if rows.len() == 1 => {
-                    self.object_id = rows[0].get("ID").cloned();
-                    self.object_type = rows[0].get("TYPE").cloned().unwrap_or_default()
-                }
-                Ok(_) => {
-                    self.status = "Select one object.".into();
-                    self.sync_table();
-                    return;
-                }
-                Err(error) => {
-                    self.status = error;
-                    self.sync_table();
-                    return;
-                }
+            if let Err(error) = self.target.describe(&self.session) {
+                self.status = error;
+                self.queued.clear();
+                self.sync_table();
+                return;
             }
-            match self.session.catalog_objects(
-                "DSPOBJAUT",
-                &[
-                    format!("OBJ({})", l400::cl::quote_value(&self.object_spec)),
-                    format!("OBJTYPE({})", self.object_type),
-                ],
-            ) {
+            self.object_id = self.target.identity.clone();
+            match self
+                .session
+                .catalog_objects("DSPOBJAUT", &self.target.arguments(false))
+            {
                 Ok(rows) => {
                     self.rows = rows
                         .into_iter()
@@ -243,15 +229,15 @@ impl ObjectAuthority {
             return;
         };
         if self.session.uses_runtime() {
-            match self.session.execute_runtime(
-                "GRTOBJAUT",
-                &[
-                    format!("OBJ({})", l400::cl::quote_value(&self.object_spec)),
-                    format!("OBJTYPE({})", self.object_type),
-                    format!("{keyword}({})", l400::cl::quote_value(user)),
-                    format!("AUT({authority})"),
-                ],
-            ) {
+            if self.object_id.is_none() {
+                self.status = "Refresh the object before changing authority.".into();
+                self.queued.clear();
+                return;
+            }
+            let mut arguments = self.target.arguments(false);
+            arguments.push(format!("{keyword}({})", l400::cl::quote_value(user)));
+            arguments.push(format!("AUT({authority})"));
+            match self.session.execute_runtime("GRTOBJAUT", &arguments) {
                 Ok(_) => self.refresh(),
                 Err(error) => {
                     self.queued.clear();
@@ -307,15 +293,15 @@ impl ObjectAuthority {
             } else {
                 user.clone()
             };
-            match self.session.execute_runtime(
-                "RVKOBJAUT",
-                &[
-                    format!("OBJ({})", l400::cl::quote_value(&self.object_spec)),
-                    format!("OBJTYPE({})", self.object_type),
-                    format!("{keyword}({})", l400::cl::quote_value(&subject)),
-                    "AUT(*ALL)".into(),
-                ],
-            ) {
+            if self.object_id.is_none() {
+                self.status = "Refresh the object before changing authority.".into();
+                self.queued.clear();
+                return;
+            }
+            let mut arguments = self.target.arguments(false);
+            arguments.push(format!("{keyword}({})", l400::cl::quote_value(&subject)));
+            arguments.push("AUT(*ALL)".into());
+            match self.session.execute_runtime("RVKOBJAUT", &arguments) {
                 Ok(_) => self.refresh(),
                 Err(error) => {
                     self.queued.clear();
@@ -403,6 +389,10 @@ impl ObjectAuthority {
 }
 
 impl Screen for ObjectAuthority {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         vec![if self.confirmation.is_some() {
             "Enter revokes the captured authority. F12/Esc cancels the remaining options."
@@ -518,7 +508,7 @@ impl ObjectAuthority {
             area,
             2,
             1,
-            format!("Object . . . . . . . : {}", self.object_spec),
+            format!("Object . . . . . . . : {}", self.target.spec),
             STYLE_NORMAL,
         );
         let text = if self.grant_prompt {
@@ -562,13 +552,6 @@ impl ObjectAuthority {
             .actions(actions)
             .render(frame, area);
     }
-}
-
-fn extract_object_spec(command: &str) -> Option<String> {
-    let tokens = tokenize_cl_command(command);
-    extract_command_arg(&tokens[1..], "OBJ")
-        .or_else(|| tokens.get(1).cloned())
-        .map(|value| value.trim().to_uppercase())
 }
 
 fn object_path(spec: &str, session: &SessionContext) -> PathBuf {
@@ -629,8 +612,11 @@ mod tests {
 
         let mut screen = ObjectAuthority {
             session: SessionContext::new(991),
-            object_spec: "QGPL/AUTHOBJ".to_string(),
-            object_type: "*PGM".into(),
+            target: Selection {
+                spec: "QGPL/AUTHOBJ".into(),
+                kind: Some("*PGM".into()),
+                identity: None,
+            },
             object_path,
             table: SubfileTable::new(
                 vec!["Opt", "Profile", "Authority", "Origin", "ID"],
@@ -682,8 +668,11 @@ mod tests {
         }
         let mut screen = ObjectAuthority {
             session: SessionContext::new(991),
-            object_spec: "QGPL/AUTHOBJ".into(),
-            object_type: "*PGM".into(),
+            target: Selection {
+                spec: "QGPL/AUTHOBJ".into(),
+                kind: Some("*PGM".into()),
+                identity: None,
+            },
             object_path,
             table: SubfileTable::new(
                 vec!["Opt", "Profile", "Authority", "Origin", "ID"],

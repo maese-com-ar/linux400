@@ -85,6 +85,8 @@ fn main() {
         assert_eq!(seeded["OBJID"], identity);
         checks.push("F6 captures current queue identity and seeds exactly queue PLAN identity without display filters");
         let mut form = CommandLine::with_command(session.clone(), prompt.data.as_deref(), true);
+        key(&mut form, KeyCode::F(10));
+        key(&mut form, KeyCode::F(11));
         for width in [80, 132] {
             let text = render(&mut form, width).join("\n");
             assert!(text.contains("KEEP") && text.contains(&identity), "{text}");
@@ -92,12 +94,11 @@ fn main() {
         assert!(key(&mut form, KeyCode::Enter).next.is_none());
         let required = render(&mut form, 80).join("\n");
         assert!(
-            required.contains("KEEP") && required.contains("requerido"),
+            required.contains("KEEP") && required.contains("required"),
             "{required}"
         );
         checks.push("shared form80/132 requires explicit KEEP before requesting a plan");
-        key(&mut form, KeyCode::Tab);
-        key(&mut form, KeyCode::Tab);
+        // The validation error moves focus directly to the missing KEEP value.
         key(&mut form, KeyCode::Char('0'));
         assert!(key(&mut form, KeyCode::Enter).next.is_none());
         let result = session
@@ -146,6 +147,7 @@ fn main() {
             });
         }
         key(&mut form, KeyCode::F(4));
+        key(&mut form, KeyCode::F(11));
         let reopened = render(&mut form, 132).join("\n");
         assert!(
             reopened.contains(&identity) && reopened.contains("KEEP"),

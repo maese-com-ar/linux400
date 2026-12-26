@@ -336,7 +336,7 @@ fn header_version(
         )
     };
     let mut text = format!(
-        r#"/* Generated own borrowed service binding: C ABI2, not IBM ABI. */
+        r#"/* Generated Linux/400 borrowed service binding for C ABI2. */
 #ifndef L400_SERVICE_BORROWED_{upper}_{key}_H
 #define L400_SERVICE_BORROWED_{upper}_{key}_H
 #ifdef {upper}_BORROWED_BINDING_DEFINED

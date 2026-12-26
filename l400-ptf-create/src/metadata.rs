@@ -5,6 +5,10 @@ use std::os::unix::fs::MetadataExt;
 pub const MAX_FILE: u64 = 256 * 1024 * 1024;
 pub const MAX_TOTAL: u64 = 512 * 1024 * 1024;
 pub const MAX_ARCHIVE: u64 = MAX_TOTAL + 1024 * 1024;
+// Distribution cap in decimal bytes. The staging format is intentionally smaller.
+const _: () =
+    assert!(MAX_FILE <= MAX_TOTAL && MAX_TOTAL <= MAX_ARCHIVE && MAX_ARCHIVE <= 2_000_000_000);
+
 fn quoted(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }

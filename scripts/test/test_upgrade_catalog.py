@@ -29,9 +29,10 @@ class CommandTransitionTests(unittest.TestCase):
         self.old = self.destination / 'GRTOBJAUT'
         self.added = self.destination / 'DSPAUTL'
         self.write(self.old, 103, b'a', b'*PUBLIC:*EXCLUDE')
-        self.write(self.template / self.old.name, 116, b'b')
-        self.write(self.template / self.added.name, 116, b'c')
-        for name, place, version in [('PREVIOUS', self.destination, 103), ('CURRENT', self.template, 116)]:
+        target = int(command_schema())
+        self.write(self.template / self.old.name, target, b'b')
+        self.write(self.template / self.added.name, target, b'c')
+        for name, place, version in [('PREVIOUS', self.destination, 103), ('CURRENT', self.template, target)]:
             records = {p.name: catalog.read_entry(p) for p in place.iterdir()}
             digest = catalog.fingerprint(catalog.definitions(records))
             self.enterContext(patch.object(catalog, name, (version, len(records), digest)))
@@ -49,6 +50,12 @@ class CommandTransitionTests(unittest.TestCase):
 
     def plan(self):
         return catalog.prepare(self.destination, self.template)
+
+    def test_mixed_schemas_are_not_an_upgrade_source(self):
+        self.write(self.added, 116, b'd')
+        with self.assertRaisesRegex(ValueError, 'mixed'):
+            self.plan()
+        self.assertEqual(catalog.read_entry(self.old)[catalog.COMMAND + 'schema'], b'103')
 
     def test_migrates_only_command_definitions(self):
         unrelated = self.destination / 'CUSTOMER'

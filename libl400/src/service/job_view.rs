@@ -4,7 +4,13 @@ use crate::scheduler::JobState;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
+mod active;
+pub use active::ActiveJobQuery;
+mod interactive;
+pub use interactive::{InteractiveJob, InteractiveQuery};
 mod lifecycle;
+mod selector;
+pub use selector::JobSelector;
 
 /// A user selector filters visibility; it never grants job authority.
 #[derive(Clone, Debug, PartialEq, Eq)]

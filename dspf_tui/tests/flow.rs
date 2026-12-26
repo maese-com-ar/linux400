@@ -204,7 +204,7 @@ fn unsupported_input_is_rejected_before_the_application_changes() {
     send(&mut app, KeyCode::Char('S'));
     let before = app.frame();
     for key in [
-        KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
+        KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL),
         KeyEvent::from(KeyCode::Esc),
     ] {
         assert!(translate_key(key).is_err());

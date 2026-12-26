@@ -4,7 +4,7 @@ fn main() -> std::process::ExitCode {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args == ["--help"] {
         println!(
-            "Usage: rpg-check [--input | --fixed] < source.rpgle\n--input checks the explicit DCL-F record I/O profile (layout binding is separate).\n--fixed checks RPG-COLUMN1 fixed C / column-limited free source.\nCheck the RPG-FREE1 source and typed AST; no native output or program execution."
+            "Usage: rpg-check [--input | --fixed] < source.rpgle\n--input checks the explicit DCL-F record I/O profile (layout binding is separate).\n--fixed checks RPG-COLUMN1 standalone D, fixed C and column-limited free source.\nCheck the RPG-FREE1 source and typed AST; no native output or program execution."
         );
         return std::process::ExitCode::SUCCESS;
     }

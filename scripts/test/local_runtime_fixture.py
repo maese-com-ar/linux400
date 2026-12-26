@@ -9,9 +9,10 @@ from test_runtime_database import Session
 
 
 class PrivateRuntime:
-    def __init__(self, binaries, batch_execution_seconds=None):
+    def __init__(self, binaries, batch_execution_seconds=None, *, require_command_catalog=False):
         self.binaries = Path(binaries).resolve()
         self.batch_execution_seconds = batch_execution_seconds
+        self.require_command_catalog = require_command_catalog
         self.env = dict(os.environ)
         for key in ["L400_RUNTIME_SOCKET", "L400_RUNTIME_FD", "L400_ROOT", "L400_RUN_DIR", "L400_SPOOL_DIR"]:
             self.env.pop(key, None)
@@ -43,6 +44,8 @@ class PrivateRuntime:
             raise RuntimeError("Private runtime already started")
         with self.log.open("a") as stream:
             arguments = [str(self.binaries / "l400-runtime"), "--root", str(self.root), "--socket", str(self.endpoint), "--toolchain-config", str(self.config)]
+            if self.require_command_catalog:
+                arguments.append("--require-command-catalog")
             if self.batch_execution_seconds is not None:
                 arguments.extend(["--batch-execution-seconds", str(self.batch_execution_seconds)])
             self.child = subprocess.Popen(arguments, env=self.env, stdout=stream, stderr=stream)

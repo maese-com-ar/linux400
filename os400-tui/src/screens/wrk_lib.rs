@@ -1,11 +1,11 @@
 use crate::screens::classic;
 use crossterm::event::{KeyCode, KeyEvent};
-use l400::{create_library, delete_object, list_libraries, resolve_l400_root};
+use l400::{create_library, delete_object, resolve_l400_root};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
 };
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::screens::{Screen, ScreenId, ScreenResult};
 use crate::session::SessionContext;
@@ -28,8 +28,10 @@ struct LibrarySelection {
 
 pub struct WrkLib {
     libraries: Vec<String>,
+    identities: BTreeMap<String, String>,
     filtered_indices: Vec<usize>,
     table: SubfileTable,
+    selector: String,
     filter: String,
     edit_mode: Option<EditMode>,
     edit_buffer: String,
@@ -43,10 +45,19 @@ pub struct WrkLib {
 
 impl WrkLib {
     pub fn new(session: SessionContext) -> Self {
-        let mut screen = Self {
+        let mut screen = Self::with_selection(session, None);
+        screen.refresh();
+        screen
+    }
+
+    // App calls activate on entry and on each return from a child display.
+    pub(crate) fn with_selection(session: SessionContext, selector: Option<String>) -> Self {
+        Self {
             libraries: Vec::new(),
+            identities: BTreeMap::new(),
             filtered_indices: Vec::new(),
             table: SubfileTable::new(vec!["Opt", "Library"], vec![4, 16]).with_title("Libraries"),
+            selector: selector.unwrap_or_else(|| "*ALL".into()),
             filter: String::new(),
             edit_mode: None,
             edit_buffer: String::new(),
@@ -56,9 +67,7 @@ impl WrkLib {
             status_message: None,
             pending_delete: None,
             pending_rename: None,
-        };
-        screen.refresh();
-        screen
+        }
     }
 
     fn refresh(&mut self) {
@@ -66,12 +75,32 @@ impl WrkLib {
             .selected_library()
             .map(|name| self.library_selection(name));
         if self.session.uses_runtime() {
-            match self.session.catalog_objects("WRKLIB", &[]) {
+            self.identities.clear();
+            let args = [l400::cl::encode_field("LIB", &self.selector)];
+            match self.session.catalog_objects("WRKLIB", &args) {
                 Ok(rows) => {
-                    self.libraries = rows
-                        .into_iter()
-                        .filter_map(|mut row| row.remove("NAME"))
-                        .collect();
+                    self.libraries.clear();
+                    for mut row in rows {
+                        let name = row.remove("NAME").unwrap_or_default();
+                        let id = row.remove("ID").unwrap_or_default();
+                        if row.get("TYPE").map(String::as_str) != Some("*LIB")
+                            || l400::object::validate_object_name(&name).is_err()
+                            || id.is_empty()
+                            || id.len() > 128
+                            || !id
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+                            || self.identities.insert(name.clone(), id).is_some()
+                        {
+                            self.queued_options.clear();
+                            self.libraries.clear();
+                            self.identities.clear();
+                            self.status_message = Some("CPF9898 Invalid library inventory.".into());
+                            self.apply_filter();
+                            return;
+                        }
+                        self.libraries.push(name);
+                    }
                     self.status_message = None;
                 }
                 Err(error) => {
@@ -88,7 +117,19 @@ impl WrkLib {
             }
             return;
         }
-        match list_libraries(&resolve_l400_root()) {
+        let root = resolve_l400_root();
+        let names = match self.selector.as_str() {
+            "*CURLIB" => Ok(vec![self.session.snapshot().current_library]),
+            "*LIBL" => Ok(self.session.snapshot().library_list),
+            "*ALL" | "*ALLUSR" => l400::object::resolve_library_names(&root, &self.selector),
+            pattern => l400::list_libraries(&root).map(|names| {
+                names
+                    .into_iter()
+                    .filter(|name| l400::cl::selection_matches(pattern, name))
+                    .collect()
+            }),
+        };
+        match names {
             Ok(libraries) => {
                 self.libraries = libraries;
                 self.status_message = None;
@@ -210,7 +251,11 @@ impl WrkLib {
             self.status_message = Some("No library selected.".to_string());
             return;
         };
-        self.pending_delete = Some(ConfirmDialog::new("DLTLIB", format!("Delete {library}?")));
+        self.pending_delete = Some(if self.session.uses_runtime() {
+            ConfirmDialog::new("DLTLIB", format!("Delete empty library {library}?")).require_f10()
+        } else {
+            ConfirmDialog::new("DLTLIB", format!("Delete {library}?"))
+        });
         self.status_message = Some(format!("DLTLIB {library} pending."));
     }
 
@@ -219,9 +264,28 @@ impl WrkLib {
             return;
         }
         if self.session.uses_runtime() {
-            self.queued_options.clear();
-            self.status_message =
-                Some("Library mutation is not yet available through the service.".into());
+            let Some(target) = &self.active_target else {
+                self.queued_options.clear();
+                self.status_message = Some("CPF9801 Refresh and select the library again.".into());
+                return;
+            };
+            let Some(id) = &target.id else {
+                self.queued_options.clear();
+                self.status_message = Some("CPF9801 Missing library identity.".into());
+                return;
+            };
+            let args = [
+                format!("LIB({})", l400::cl::quote_value(&target.name)),
+                format!("OBJID({})", l400::cl::quote_value(id)),
+                "CONFIRM(*YES)".to_string(),
+            ];
+            match self.session.execute_runtime("DLTLIB", &args) {
+                Ok(_) => self.refresh(),
+                Err(error) => {
+                    self.queued_options.clear();
+                    self.status_message = Some(error);
+                }
+            }
             return;
         }
         let Some(library) = self.selected_library().map(str::to_string) else {
@@ -247,8 +311,7 @@ impl WrkLib {
         }
         if self.session.uses_runtime() {
             self.queued_options.clear();
-            self.status_message =
-                Some("Library mutation is not yet available through the service.".into());
+            self.status_message = Some("Library rename is unavailable through the service.".into());
             return;
         }
         let root = resolve_l400_root();
@@ -268,10 +331,10 @@ impl WrkLib {
 impl WrkLib {
     fn submit_options(&mut self) -> ScreenResult {
         let options = self.table.take_options();
-        if let Some((index, option)) = options
-            .iter()
-            .find(|(_, option)| !matches!(option.as_str(), "2" | "3" | "4" | "5" | "7" | "12"))
-        {
+        if let Some((index, option)) = options.iter().find(|(_, option)| {
+            !matches!(option.as_str(), "2" | "3" | "4" | "5" | "7" | "12")
+                || (self.session.uses_runtime() && option == "7")
+        }) {
             self.table.select(*index);
             self.queued_options.clear();
             self.status_message = Some(format!("Error: option {option} is not supported."));
@@ -296,9 +359,13 @@ impl WrkLib {
     fn library_selection(&self, name: &str) -> LibrarySelection {
         LibrarySelection {
             name: name.into(),
-            id: l400::read_string_attr(&resolve_l400_root().join(name), l400::object::L400_ID_ATTR)
-                .ok()
-                .flatten(),
+            id: if self.session.uses_runtime() {
+                self.identities.get(name).cloned()
+            } else {
+                l400::read_string_attr(&resolve_l400_root().join(name), l400::object::L400_ID_ATTR)
+                    .ok()
+                    .flatten()
+            },
         }
     }
 
@@ -372,7 +439,11 @@ impl WrkLib {
                 .map(|library| {
                     ScreenResult::with_data(
                         ScreenId::ObjectDetail,
-                        format!("DSPOBJD OBJ({library})"),
+                        if let Some(id) = self.identities.get(library) {
+                            format!("DSPOBJD OBJ(QSYS/{library}) OBJTYPE(*LIB) OBJID({id})")
+                        } else {
+                            format!("DSPOBJD OBJ({library})")
+                        },
                     )
                 })
                 .unwrap_or_else(ScreenResult::none),
@@ -383,8 +454,14 @@ impl WrkLib {
             }
             "2" => {
                 if let Some(library) = self.selected_library() {
-                    self.session.set_current_library(library);
-                    self.status_message = Some(format!("Current library changed to {library}."));
+                    self.status_message =
+                        Some(match self.session.change_current_library(library) {
+                            Ok(()) => format!("Current library changed to {library}."),
+                            Err(error) => {
+                                self.queued_options.clear();
+                                error
+                            }
+                        });
                 }
                 ScreenResult::none()
             }
@@ -394,6 +471,16 @@ impl WrkLib {
 }
 
 impl Screen for WrkLib {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        (self.edit_mode.is_none() && self.pending_delete.is_none() && self.pending_rename.is_none())
+            .then_some(&mut self.table)
+    }
+
+    fn displayed_status(&self) -> Option<&str> {
+        self.status_message.as_deref()
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         if self.pending_delete.is_some() {
             return vec![
@@ -401,7 +488,11 @@ impl Screen for WrkLib {
                     "Confirm library deletion: {}",
                     self.selected_library().unwrap_or_default()
                 ),
-                "Enter removes this target before continuing the remaining rows.".into(),
+                if self.session.uses_runtime() {
+                    "F10 deletes only the reviewed empty library. Enter has no effect.".into()
+                } else {
+                    "Enter removes this target before continuing the remaining rows.".into()
+                },
                 "F12 or Esc keeps this target and cancels all remaining submitted options.".into(),
             ];
         }
@@ -415,7 +506,9 @@ impl Screen for WrkLib {
         }
         if let Some(mode) = &self.edit_mode {
             let instruction = match mode {
-                EditMode::Filter => "Enter a library name filter; blank shows all libraries.",
+                EditMode::Filter => {
+                    "Filter the selected libraries by name. Blank clears this filter."
+                }
                 EditMode::Create => "Enter the name of the new library.",
                 EditMode::Rename => "Enter the new name, then confirm the rename.",
             };
@@ -428,12 +521,16 @@ impl Screen for WrkLib {
         [
             "WRKLIB - Work with libraries",
             "Enter options in Opt fields, then press Enter to submit all rows.",
-            "2=Change current  3=Contents  4=Delete  5=Display  7=Rename",
+            if self.session.uses_runtime() {
+                "2=Change current  3=Contents  4=Delete empty  5=Display"
+            } else {
+                "2=Change current  3=Contents  4=Delete  5=Display  7=Rename"
+            },
             "Options run in row order and resume when a child display returns.",
             "Each deletion/rename requires confirmation; cancellation stops the batch.",
             "Missing or replaced targets stop remaining options; they are never retargeted.",
             "F5 refreshes the list and preserves the selected target when still available.",
-            "F6 creates a library; F17 changes the library filter.",
+            "F6 creates a library. F17 filters only the libraries selected by LIB.",
         ]
         .into_iter()
         .map(str::to_string)
@@ -582,10 +679,17 @@ impl WrkLib {
     fn render_header(&self, frame: &mut Frame, area: Rect) {
         classic::title(frame, area, "", "Work with Libraries");
         let text = match self.edit_mode {
-            Some(EditMode::Filter) => format!("Library . . . . . . . : {}", self.edit_buffer),
+            Some(EditMode::Filter) => format!(
+                "Filter within {} . . . : {}",
+                self.selector, self.edit_buffer
+            ),
             Some(EditMode::Create) => format!("New library . . . . . : {}", self.edit_buffer),
             Some(EditMode::Rename) => format!("New name  . . . . . . : {}", self.edit_buffer),
-            None => format!("Library . . . . . . . : {}", display_filter(&self.filter)),
+            None => format!(
+                "Library . . . . . . . : {}    Filter . . . : {}",
+                self.selector,
+                display_filter(&self.filter)
+            ),
         };
         classic::line(frame, area, 2, 1, text, STYLE_NORMAL);
         classic::line(
@@ -601,19 +705,18 @@ impl WrkLib {
             area,
             5,
             1,
-            "2=Change current  3=Contents  4=Delete  5=Display  7=Rename",
+            if self.session.uses_runtime() {
+                "2=Change current  3=Contents  4=Delete empty  5=Display"
+            } else {
+                "2=Change current  3=Contents  4=Delete  5=Display  7=Rename"
+            },
             STYLE_NORMAL,
         );
     }
 
     fn render_status(&self, frame: &mut Frame, area: Rect) {
         let message = self.status_message.clone().unwrap_or_default();
-        let cpf = if message.to_ascii_lowercase().contains("error") {
-            CpfMessage::error("CPF9898", message)
-        } else {
-            CpfMessage::info("CPF0000", message)
-        };
-        cpf.render(frame, area);
+        CpfMessage::from_status(message).render(frame, area);
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {

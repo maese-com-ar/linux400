@@ -1,4 +1,4 @@
-/* Generated own borrowed service binding: C ABI2, not IBM ABI. */
+/* Generated Linux/400 borrowed service binding for C ABI2. */
 #ifndef L400_SERVICE_BORROWED_BPST_SVC_f742b8c90e0fe5d2_H
 #define L400_SERVICE_BORROWED_BPST_SVC_f742b8c90e0fe5d2_H
 #ifdef BPST_SVC_BORROWED_BINDING_DEFINED

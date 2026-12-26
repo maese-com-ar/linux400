@@ -233,6 +233,17 @@ int main(int argc,char**argv){
         other, _ = client(65534)
         operator, _ = client(0)
         verify("read-only empty list does not create private spool", command(producer, "WRKSPLF")["tables"][0]["rows"] == [])
+        def inventory(client, selector):
+            table = command(client, selector)["tables"][0]
+            return [dict(zip(table["columns"], record)) for record in table["rows"]]
+        def visible(client, selector):
+            return [r["VISIBLE_FILES"] for r in inventory(client, selector)
+                    if r["OUTQ"] == "QSYS/FIXOUTQ" and r["QUEUE_ID"] == "synthetic-spool-outq"]
+        verify("empty authorized queue has no spool dependency",
+               visible(producer, "WRKOUTQ") == ["0"] and
+               visible(producer, "WRKOUTQ OUTQ(QSYS/*ALL)") == ["0"])
+        for verb in ("HLDOUTQ", "RLSOUTQ", "WRKSPLF", "WRKOUTQ", "DSPOUTQ"):
+            command(operator, f"{verb} OUTQ(QSYS/FIXOUTQ) OUTQID(replaced)", False)
         source = "L400SPOOL OUTQ(QSYS/FIXOUTQ) KEY(report-one) NAME(REPORT) TEXT('private synthetic á report')"
         first = row(command(producer, source))
         verify("producer identity and original session persisted", first["UID"] == "1001" and first["USER"] == "COMPILEUSER" and first["SESSION_ID"] == session and first["JOB"] is None)
@@ -243,7 +254,11 @@ int main(int argc,char**argv){
         verify("other UID list has no private metadata", command(other, "WRKSPLF")["tables"][0]["rows"] == [])
         command(other, f"DSPSPLF SPLF({number})", False)
         verify("owner exact UTF8 content", row(command(producer, f"DSPSPLF SPLF({number})"))["CONTENT"] == "private synthetic á report")
+        verify("counts exclude other owners unless queue authority permits inspection",
+               visible(producer, "WRKOUTQ") == ["1"] and visible(operator, "WRKOUTQ") == ["1"]
+               and visible(other, "WRKOUTQ") == ["0"])
         if args.operator_ui:
+            ui("queues",number,"private synthetic á report")
             ui("display",number,"private synthetic á report")
             ui("denied",number,"private synthetic á report",65534)
             revoked_ui(number,"private synthetic á report")
@@ -260,6 +275,7 @@ int main(int argc,char**argv){
         fixture("revoke")
         command(producer, f"DSPSPLF SPLF({number})", False)
         command(producer, f"HLDSPOOL SPLF({number})", False)
+        verify("revocation also purges queue metadata", not visible(producer, "WRKOUTQ"))
         verify("revocation purges list", command(producer, "WRKSPLF")["tables"][0]["rows"] == [])
         fixture("restore")
         command(producer, f"DSPSPLF SPLF({number})")

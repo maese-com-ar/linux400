@@ -265,7 +265,7 @@ impl Program {
     pub fn variables(&self) -> Vec<String> {
         self.symbols.keys().cloned().collect()
     }
-    /// Compile the explicit RPG-COLUMN1 fixed C / column-limited free subset.
+    /// Compile the RPG-COLUMN1 standalone D, fixed C and column-limited free subset.
     /// Diagnostics and emitted native sites retain physical source coordinates.
     pub fn compile_fixed(source: &str) -> Result<Self, Diagnostic> {
         parser::parse_fixed(source)
@@ -292,7 +292,7 @@ impl Program {
         rust_backend::emit_borrowed_service(self, exports)
     }
     /// Emit explicit native procedure exports with private resident globals.
-    /// Reference formals are independent value-result snapshots, not an ILE ABI.
+    /// Each reference parameter uses an independent value-result snapshot.
     pub fn emit_service_module(&self, exports: &[&str]) -> Result<String, Diagnostic> {
         rust_backend::emit_service(self, exports)
     }

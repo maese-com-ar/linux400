@@ -1,7 +1,6 @@
-/// Funciones C públicas del runtime Linux/400.
-/// Estas son invocadas por los programas CL compilados por `clc`.
-/// Cada función implementa la semántica del comando OS/400 correspondiente
-/// delegando a los módulos internos de `libl400`.
+//! Public C entry points for Linux/400 commands.
+//! CL programs compiled by `clc` call these functions to dispatch commands
+//! to the corresponding runtime modules.
 use std::ffi::CStr;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -257,7 +256,7 @@ fn run_power_down_action(action: PowerDownAction) -> std::io::Result<()> {
 // Gestión de sistema
 // ---------------------------------------------------------------------------
 
-/// WRKSYSSTS — Muestra estado del sistema (CPU, jobs, memoria)
+/// WRKSYSSTS displays CPU, job and memory status.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrksyssts() {
     if crate::ffi::l400_runtime_configured() {
@@ -388,7 +387,7 @@ fn job_service_request(command: &str, spec: &str) -> Result<String, String> {
     ))
 }
 
-/// WRKACTJOB — Lista jobs activos del job registry
+/// WRKACTJOB lists active jobs in the job registry.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkactjob() {
     l400_wrkactjob_spec(std::ptr::null());
@@ -707,7 +706,7 @@ pub extern "C" fn l400_endjob(spec: *const c_char) {
     }
 }
 
-/// WRKSYSVAL — Muestra valores de configuración del sistema
+/// WRKSYSVAL displays system configuration values.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrksysval() {
     println!("=== WRKSYSVAL - Valores del Sistema ===");
@@ -721,7 +720,7 @@ pub extern "C" fn l400_wrksysval() {
     println!("=======================================");
 }
 
-/// DSPLOG — Muestra entradas del log del sistema
+/// DSPLOG displays recent system log entries.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dsplog() {
     println!("=== DSPLOG - Historial del Sistema (QHST) ===");
@@ -741,7 +740,7 @@ pub extern "C" fn l400_dsplog() {
     println!("==============================================");
 }
 
-/// WRKSPLF — Lista spool files si existe un directorio de spool configurado.
+/// WRKSPLF lists spooled files from the service or a local spool directory.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrksplf() {
     if forward_spool_command("WRKSPLF", "") {
@@ -812,7 +811,7 @@ pub extern "C" fn l400_wrksplf() {
     println!("=============================");
 }
 
-/// WRKOUTQ — Lista output queues catalogadas como *OUTQ y el spool base.
+/// WRKOUTQ lists cataloged `*OUTQ` objects and local spool information.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkoutq() {
     if forward_spool_command("WRKOUTQ", "") {
@@ -1300,7 +1299,7 @@ pub extern "C" fn l400_chgsplfa(spec: *const c_char) {
     }
 }
 
-/// WRKCMD — Lista comandos catalogados como *CMD.
+/// WRKCMD lists commands cataloged as `*CMD` objects.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkcmd() {
     l400_wrkcmd_spec(std::ptr::null());
@@ -1392,7 +1391,7 @@ pub extern "C" fn l400_wrkcmd_spec(spec: *const c_char) {
     println!("===============================");
 }
 
-/// DSPCMD — Muestra metadata promptable de un objeto *CMD.
+/// DSPCMD displays the prompt metadata of a `*CMD` object.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspcmd(spec: *const c_char) {
     let spec = c_str_to_string(spec);
@@ -1481,7 +1480,7 @@ pub extern "C" fn l400_dspcmd(spec: *const c_char) {
     println!("===============================");
 }
 
-/// CRTCMD — Registra un comando interno minimo como objeto *CMD.
+/// CRTCMD registers a basic internal command as a `*CMD` object.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtcmd(spec: *const c_char) {
     let spec = c_str_to_string(spec);

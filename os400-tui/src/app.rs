@@ -2,6 +2,9 @@ use anyhow::Result;
 use crossterm::event::KeyEvent;
 use ratatui::{Frame, Terminal, layout::Rect};
 
+#[cfg(feature = "terminal-5250")]
+pub mod block;
+
 use crate::screens::admin_views::AdminCommandView;
 use crate::screens::cmd_line::CommandLine;
 use crate::screens::dsp_log::DspLog;
@@ -78,6 +81,7 @@ pub struct App {
     should_exit: bool,
     account_terminal: bool,
     help_visible: bool,
+    help_page: usize,
     /// Navigation stack for back-navigation (LIFO).
     /// Each entry records the screen we came from and the data it was created with.
     nav_stack: Vec<NavEntry>,
@@ -108,6 +112,7 @@ impl App {
             should_exit: false,
             account_terminal: false,
             help_visible: false,
+            help_page: 0,
             nav_stack: Vec::new(),
             session: SessionContext::new(std::process::id() as u64),
             reader: crate::terminal_input::Reader::default(),
@@ -243,7 +248,7 @@ impl App {
         Ok(())
     }
 
-    /// Render the fixed 5250 display inside the terminal viewport.
+    /// Render the fixed-size Linux/400 screen inside the terminal viewport.
     pub fn render(&mut self, frame: &mut Frame) {
         use crate::screens::classic;
         use crate::style::*;
@@ -267,8 +272,54 @@ impl App {
         if self.help_visible {
             classic::title(frame, content, "", "Help");
             let mut lines = self.current_screen.contextual_help();
-            lines.push("F12=Return".into());
-            for (index, text) in lines.iter().enumerate() {
+            // Command and parameter errors may already have more specific
+            // help. Otherwise explain a visible CPF without opening a new job.
+            if self.current_screen_id != ScreenId::SignOn
+                && !lines.first().is_some_and(|line| line.starts_with("CPF"))
+            {
+                let diagnostic = crate::widgets::diagnostic::help;
+                let mut detail = diagnostic(
+                    self.current_screen.displayed_status().unwrap_or_default(),
+                    false,
+                );
+                if detail.is_empty()
+                    && let Some(last) = self.session.snapshot().last_message
+                {
+                    detail = diagnostic(&last, false);
+                    if !detail.is_empty() {
+                        detail.insert(0, "Status line".into());
+                    }
+                }
+                if !detail.is_empty() {
+                    detail.push(String::new());
+                    lines.splice(..0, detail);
+                }
+            }
+            let rows = crate::widgets::text::wrapped_rows(
+                lines.iter().map(String::as_str),
+                usize::from(content.width - 4),
+            );
+            let size = usize::from(content.height - 6);
+            let pages = rows.len().div_ceil(size).max(1);
+            self.help_page = self.help_page.min(pages - 1);
+            classic::line(
+                frame,
+                content,
+                content.height - 2,
+                2,
+                format!(
+                    "F12=Return   PgUp/PgDn   Page {}/{}",
+                    self.help_page + 1,
+                    pages
+                ),
+                STYLE_HELP,
+            );
+            for (index, text) in rows
+                .into_iter()
+                .skip(self.help_page * size)
+                .take(size)
+                .enumerate()
+            {
                 classic::line(frame, content, 4 + index as u16, 2, text, STYLE_NORMAL);
             }
         } else {
@@ -311,6 +362,11 @@ impl App {
             return;
         };
         if self.help_visible {
+            match key.code {
+                KeyCode::PageDown => self.help_page = self.help_page.saturating_add(1),
+                KeyCode::PageUp => self.help_page = self.help_page.saturating_sub(1),
+                _ => (),
+            }
             if matches!(
                 key.code,
                 KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc | KeyCode::Enter
@@ -320,10 +376,20 @@ impl App {
             return;
         }
         if key.code == KeyCode::F(1) {
+            self.help_page = 0;
             self.help_visible = true;
             return;
         }
+        let submitting = key.code == KeyCode::Enter && self.current_screen.prompt_open();
         let result = self.current_screen.handle_key(key);
+        // Keep the original menu input through cancellation or a failed
+        // field validation. Once dispatched, F9 recalls the full command.
+        if submitting
+            && !self.current_screen.prompt_open()
+            && let Some(parent) = self.nav_stack.last_mut()
+        {
+            parent.screen.prompt_submitted();
+        }
 
         match result.next {
             Some(ScreenId::Back) => {
@@ -396,6 +462,7 @@ impl App {
                 return;
             }
             self.nav_stack.clear();
+            target_data = self.session.snapshot().initial_menu;
             if let Some(options) = options {
                 if let Some(library) = options["library"].as_str()
                     && let Err(error) = self.session.change_current_library(library)
@@ -405,11 +472,11 @@ impl App {
                     self.current_screen_id = ScreenId::SignOn;
                     return;
                 }
-                if let Some(menu) = options["menu"].as_str().filter(|m| *m != "MAIN") {
-                    target = ScreenId::CommandMenu;
+                if let Some(menu) = options["menu"].as_str().filter(|m| *m != "*INL") {
+                    if menu != "MAIN" {
+                        target = ScreenId::CommandMenu;
+                    }
                     target_data = Some(menu.into());
-                } else {
-                    target_data = None;
                 }
                 if let Some(program) = options["program"]
                     .as_str()
@@ -453,8 +520,7 @@ impl App {
     ) -> Box<dyn Screen> {
         match screen_id {
             ScreenId::SignOn => Box::new(SignOnScreen::new()),
-            ScreenId::MainMenu => Box::new(MainMenu::with_session(self.session.clone())),
-            ScreenId::CommandMenu => Box::new(MainMenu::command_menu(
+            ScreenId::MainMenu | ScreenId::CommandMenu => Box::new(MainMenu::command_menu(
                 data.as_deref().unwrap_or("MAIN"),
                 self.session.clone(),
             )),
@@ -488,19 +554,42 @@ impl App {
                 data.as_deref(),
                 self.session.clone(),
             )),
-            ScreenId::WrkJob => Box::new(WrkJob::with_session(
-                data.as_deref()
-                    .and_then(|value| value.parse::<u64>().ok())
-                    .unwrap_or_default(),
+            ScreenId::InteractiveJobs => Box::new(crate::screens::interactive_jobs::Jobs::new(
                 self.session.clone(),
+                data.as_deref()
+                    .unwrap_or(crate::screens::interactive_jobs::LIST),
+            )),
+            ScreenId::WrkJob => Box::new(WrkJob::selected(
+                data.as_deref().unwrap_or_default(),
+                self.session.clone(),
+            )),
+            ScreenId::SaveFiles => Box::new(crate::screens::save_files::SaveFiles::new(
+                self.session.clone(),
+            )),
+            ScreenId::JournalReceivers => {
+                Box::new(crate::screens::journal_receivers::Receivers::new(
+                    self.session.clone(),
+                    data.as_deref().unwrap_or_default(),
+                ))
+            }
+            ScreenId::JournalRecovery => Box::new(CommandLine::journal_recovery(
+                self.session.clone(),
+                data.as_deref().unwrap_or_default(),
             )),
             ScreenId::WrkJobQueue => Box::new(crate::screens::wrk_jobq::WrkJobQueue::new(
                 data.as_deref(),
                 self.session.clone(),
             )),
-            ScreenId::WrkLib => Box::new(WrkLib::new(self.session.clone())),
+            ScreenId::WrkLib => Box::new(WrkLib::with_selection(self.session.clone(), data)),
             ScreenId::ObjectBrowser => {
-                if let Some(library) = data {
+                if self.session.uses_runtime()
+                    && let Some(filter) = data
+                        .as_deref()
+                        .filter(|text| text.contains(char::is_whitespace))
+                        .and_then(ObjectBrowser::query)
+                {
+                    Box::new(ObjectBrowser::with_filter(filter, self.session.clone()))
+                } else if let Some(library) = data {
                     Box::new(ObjectBrowser::for_library(library, self.session.clone()))
                 } else {
                     Box::new(ObjectBrowser::with_session(self.session.clone()))
@@ -515,7 +604,7 @@ impl App {
                 self.session.clone(),
             )),
             ScreenId::DspLog if self.session.uses_runtime() => {
-                Box::new(SystemPanel::new("L400OPS OP(EVENTS)", self.session.clone()))
+                Box::new(SystemPanel::new("DSPLOG", self.session.clone()))
             }
             ScreenId::DspLog => Box::new(DspLog::new()),
             ScreenId::DspPolicy => Box::new(DspPolicy::with_command(
@@ -533,10 +622,20 @@ impl App {
                 data.as_deref(),
                 true,
             )),
-            ScreenId::PdmBrowser => Box::new(PdmBrowser::with_session(self.session.clone())),
+            ScreenId::PdmBrowser => Box::new(PdmBrowser::with_library(self.session.clone(), data)),
             ScreenId::WrkMbrPdm => {
-                let (library, file) = parse_library_file_spec(data.as_deref(), &self.session);
-                Box::new(WrkMbrPdm::with_session(library, file, self.session.clone()))
+                let spec = data.as_deref().unwrap_or_default();
+                let (parent, pattern) = spec
+                    .rsplit_once('/')
+                    .filter(|(parent, _)| parent.contains('/'))
+                    .unwrap_or((spec, "*ALL"));
+                let (library, file) = parse_library_file_spec(Some(parent), &self.session);
+                Box::new(WrkMbrPdm::with_selection(
+                    library,
+                    file,
+                    pattern.to_owned(),
+                    self.session.clone(),
+                ))
             }
             ScreenId::StrSeu | ScreenId::DisplaySource => {
                 let (library, file, member) = parse_member_spec(data.as_deref(), &self.session);
@@ -601,6 +700,10 @@ impl App {
                 ))
             }
             ScreenId::Writers => Box::new(crate::screens::writers::WriterView::new(
+                data.as_deref(),
+                self.session.clone(),
+            )),
+            ScreenId::OutputQueues => Box::new(crate::screens::output_queues::OutputQueues::new(
                 data.as_deref(),
                 self.session.clone(),
             )),
@@ -705,6 +808,91 @@ fn parse_member_spec(spec: Option<&str>, session: &SessionContext) -> (String, S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn f4_keeps_a_cancelled_command_but_consumes_the_menu_line_on_submit() {
+        use super::*;
+        use crate::screens::job_test_support::{server, status};
+        use crossterm::event::KeyCode;
+        let (_root, session, worker) = server(vec![status("CPF0000", "Library created")]);
+        let mut app = App::new();
+        app.session = session;
+        app.current_screen_id = ScreenId::MainMenu;
+        app.current_screen = Box::new(MainMenu::with_session(app.session.clone()));
+        let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        let mut value = |app: &mut App| -> String {
+            terminal.draw(|frame| app.render(frame)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .as_chunks::<80>()
+                .0
+                .iter()
+                .map(|line| line.iter().map(|c| c.symbol()).collect::<String>())
+                .find_map(|s| s.trim().strip_prefix("===>").map(|v| v.trim().to_owned()))
+                .unwrap()
+        };
+        for c in "CRTLIB".chars() {
+            app.handle_key(KeyCode::Char(c).into());
+        }
+        app.handle_key(KeyCode::F(4).into());
+        app.handle_key(KeyCode::Enter.into());
+        assert!(app.current_screen.prompt_open());
+        app.handle_key(KeyCode::F(12).into());
+        assert_eq!(value(&mut app), "CRTLIB");
+        app.handle_key(KeyCode::F(4).into());
+        for c in "TESTLIB".chars() {
+            app.handle_key(KeyCode::Char(c).into());
+        }
+        app.handle_key(KeyCode::Enter.into());
+        assert!(!app.current_screen.prompt_open());
+        app.handle_key(KeyCode::F(12).into());
+        assert_eq!(value(&mut app), "");
+        app.handle_key(KeyCode::F(9).into());
+        assert!(value(&mut app).starts_with("CRTLIB LIB(TESTLIB)"));
+        assert_eq!(worker.join().unwrap()[0].command, "CRTLIB");
+    }
+
+    #[test]
+    fn f1_explains_the_visible_job_diagnostic_and_leaves_the_underlying_screen_intact() {
+        use super::*;
+        use crossterm::event::KeyCode;
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut app = App::new();
+            app.current_screen_id = ScreenId::MainMenu;
+            app.current_screen = Box::new(MainMenu::with_session(app.session.clone()));
+            let mut terminal =
+                Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            let mut draw = |app: &mut App| -> String {
+                terminal.draw(|frame| app.render(frame)).unwrap();
+                terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect()
+            };
+            app.session
+                .set_last_message("CPF0001 SQLSTATE 42P01 (Session/NotSent): File not found");
+            let initial = draw(&mut app);
+            app.handle_key(KeyEvent::from(KeyCode::F(1)));
+            let help = draw(&mut app);
+            assert!(
+                help.contains("Status line")
+                    && help.contains("Cause:")
+                    && help.contains("WRKOBJ")
+                    && help.contains("QTEMP")
+            );
+            app.handle_key(KeyEvent::from(KeyCode::F(12)));
+            assert_eq!(draw(&mut app), initial);
+            app.session.set_last_message("CPF0000 Successful");
+            app.handle_key(KeyEvent::from(KeyCode::F(1)));
+            let cleared = draw(&mut app);
+            assert!(!cleared.contains("Cause:") && !cleared.contains("42P01"));
+        }
+    }
+
     #[test]
     fn help_replaces_the_form_and_restores_pending_input_at_both_sizes() {
         use super::*;

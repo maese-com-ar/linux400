@@ -17,7 +17,7 @@ use std::{
 };
 
 const HELP:&str="Usage: rpg400c --mode capture --input FILE --profile free|column|records --prefix NAME --parameters NAME,NAME --results NAME,NAME
-       rpg400c --input FILE --output NEW_FILE --bindings FILE --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --runtime-rlib FILE --runtime-dependencies DIR --runtime-sha256 HEX [--rustc FILE] [--prtf-config FILE | --record-config FILE]
+       rpg400c --input FILE --output NEW_FILE --bindings FILE --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --runtime-rlib FILE --runtime-dependencies DIR --runtime-sha256 HEX [--rustc FILE] [--prtf-config FILE | --record-config FILE | --job-debug L400RPGDBG1]
        rpg400c --mode srvpgm --input FILE --output NEW_FILE --service-config FILE --service-compiler SRV400C --frontend-rlib FILE --frontend-dependencies DIR --frontend-sha256 HEX --rustc FILE
 srvpgm delegates only artifact compilation to the explicit project service compiler; no activation.
 capture prints canonical source-SHA256-bound L400RPGARGV1 options. Use - for empty lists.
@@ -202,7 +202,10 @@ fn run(options: &BTreeMap<String, OsString>) -> Result<String, Box<dyn std::erro
             !required.contains(&k.as_str())
                 && k != "--mode"
                 && !(mode == "program"
-                    && matches!(k.as_str(), "--rustc" | "--prtf-config" | "--record-config"))
+                    && matches!(
+                        k.as_str(),
+                        "--rustc" | "--prtf-config" | "--record-config" | "--job-debug"
+                    ))
         })
     {
         return Err(HELP.into());
@@ -223,7 +226,15 @@ fn run(options: &BTreeMap<String, OsString>) -> Result<String, Box<dyn std::erro
     if options.contains_key("--prtf-config") && options.contains_key("--record-config") {
         return Err("Report and record profiles are mutually exclusive".into());
     }
-    let module = if options.contains_key("--record-config") {
+    let module = if options.contains_key("--job-debug") {
+        if options.contains_key("--prtf-config")
+            || options.contains_key("--record-config")
+            || text(options, "--job-debug")? != l400_rpg_frontend::native::inspection::PROTOCOL
+        {
+            return Err("Job debugging requires an ordinary RPG entry and L400RPGDBG1".into());
+        }
+        spec.instrumented_module(&source)?
+    } else if options.contains_key("--record-config") {
         let config = l400_rpg_frontend::record_program::Config::decode(
             read(
                 &path(options, "--record-config")?,

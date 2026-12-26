@@ -89,19 +89,64 @@ fn output(rows: Vec<CatalogRow>) -> CommandOutput {
     }
 }
 
+/// The service dispatcher holds the exclusive catalog guard. Check all
+/// storage providers even when an object would be invisible to this job.
+pub(super) fn delete_library(session: &super::Session, raw: &str) -> Result<CommandOutput> {
+    let fields = crate::cl::parse_fields(raw).map_err(failure)?;
+    if fields.len() != 3 || !required(&fields, "CONFIRM")?.eq_ignore_ascii_case("*YES") {
+        return Err(invalid(
+            "DLTLIB requires LIB, OBJID and explicit CONFIRM(*YES)",
+        ));
+    }
+    let name = required(&fields, "LIB")?.to_ascii_uppercase();
+    let id = required(&fields, "OBJID")?;
+    super::filesystem::validate_removable_library(&name).map_err(failure)?;
+    let root = &session.context.root;
+    library_authority("QSYS", L400Authority::All)?;
+    library_authority(&name, L400Authority::All)?;
+    if super::filesystem::object_id(&root.join(&name)).map_err(failure)? != id {
+        return Err(invalid("Library identity changed. Refresh WRKLIB."));
+    }
+    if session.lifetime.library_in_use(&name).map_err(failure)?
+        || session
+            .batch
+            .as_ref()
+            .ok_or_else(|| invalid("Scheduler unavailable"))?
+            .uses_library(&name)
+            .map_err(failure)?
+        || super::batch::definitions::references_library(root, &name).map_err(failure)?
+    {
+        return Err(invalid("Library in use by a job or a job description"));
+    }
+    session
+        .database
+        .as_ref()
+        .ok_or_else(|| invalid("DLTLIB requires the configured data catalog"))?
+        .require_empty_library(&name)?;
+    super::filesystem::remove_empty_library(root, &name, id).map_err(failure)?;
+    Ok("Empty library deleted".to_string().into())
+}
+
 pub(crate) fn execute(
     mut job: Option<&mut dyn JobSession>,
     command: &str,
     raw: &str,
 ) -> Result<CommandOutput> {
-    let fields = crate::cl::parse_fields(raw).map_err(failure)?;
+    let mut fields = crate::cl::parse_fields(raw).map_err(failure)?;
+    if command == "WRKOBJ" {
+        let filter = object::ObjectFilter::parse(&fields).map_err(invalid)?;
+        fields.remove("FILTER");
+        fields.insert("OBJ".into(), filter.name);
+        fields.insert("LIB".into(), filter.library);
+        fields.insert("OBJTYPE".into(), filter.kind);
+    }
     let allowed: &[&str] = match command {
         "WRKOBJ" | "DSPOBJD" => &["OBJ", "LIB", "OBJTYPE"],
-        "WRKLIB" => &["LIB"],
+        "WRKLIB" | "DSPLIB" | "STRPDM" => &["LIB"],
         "CRTLIB" => &["LIB", "TEXT"],
-        "CHGOBJD" => &["OBJ", "OBJTYPE", "TEXT", "OBJID"],
+        "CHGOBJD" => &["OBJ", "LIB", "OBJTYPE", "TEXT", "OBJID"],
         "RNMOBJ" => &["OBJ", "OBJTYPE", "NEWNAME", "OBJID"],
-        "DLTOBJ" => &["OBJ", "OBJTYPE", "CONFIRM", "OBJID"],
+        "DLTOBJ" => &["OBJ", "LIB", "OBJTYPE", "CONFIRM", "OBJID"],
         "CPYOBJ" => &["OBJ", "LIB", "OBJTYPE", "OBJID", "TOOBJ", "TOLIB", "DATA"],
         _ => return Err(invalid("Unsupported catalog command")),
     };
@@ -124,9 +169,26 @@ pub(crate) fn execute(
         super::filesystem::create_library(&root, &library, text)?;
         return Ok("Library created".to_string().into());
     }
+    if command == "STRPDM" {
+        fields.insert("OBJTYPE".into(), "*FILE".into());
+    }
+    if command == "DSPLIB" {
+        fields
+            .entry("LIB".to_string())
+            .or_insert_with(|| "*CURLIB".into());
+    }
     if command == "WRKLIB" {
         let filter = fields.get("LIB").map(String::as_str).unwrap_or("*ALL");
-        let libraries = object::resolve_library_names(&root, filter).map_err(failure)?;
+        let libraries = if filter.ends_with('*') {
+            let pattern = pattern(filter)?;
+            object::list_libraries(&root)
+                .map_err(failure)?
+                .into_iter()
+                .filter(|name| matches(name, &pattern))
+                .collect()
+        } else {
+            object::resolve_library_names(&root, filter).map_err(failure)?
+        };
         let mut rows = Vec::new();
         for library in libraries {
             if library_authority(&library, L400Authority::Use).is_ok() {
@@ -149,6 +211,9 @@ pub(crate) fn execute(
         .map(String::as_str)
         .unwrap_or("*ALL")
         .to_uppercase();
+    if spec.contains('/') && fields.contains_key("LIB") {
+        return Err(invalid("Specify a qualified OBJ or LIB"));
+    }
     let (selector, filter) = spec.split_once('/').unwrap_or((
         fields.get("LIB").map(String::as_str).unwrap_or("*LIBL"),
         &spec,
@@ -184,27 +249,39 @@ pub(crate) fn execute(
         // Provider errors must never silently redirect a mutation.
         let exists = if mutation {
             let fs_type = object::existing_type(&path.join(&filter)).map_err(failure)?;
+            let database = job
+                .as_ref()
+                .map(|db| db.contains_file(&library, &filter))
+                .transpose()?
+                .unwrap_or(false);
+            if database && let Some(kind) = &fs_type {
+                if kind != "*PGM" {
+                    return Err(invalid("Conflicting storage catalogs"));
+                }
+                if objtype == "*ALL" {
+                    return Err(invalid(
+                        "More than one object has this name. Specify OBJTYPE",
+                    ));
+                }
+            }
             fs_type.is_some_and(|t| objtype == "*ALL" || t == objtype)
-                || (matches!(objtype, "*ALL" | "*FILE")
-                    && job
-                        .as_ref()
-                        .map(|db| db.contains_file(&library, &filter))
-                        .transpose()?
-                        .unwrap_or(false))
+                || (database && matches!(objtype, "*ALL" | "*FILE"))
         } else {
             false
         };
-        if let Some(job) = job.as_deref_mut() {
+        if command != "STRPDM"
+            && matches!(objtype, "*ALL" | "*FILE")
+            && let Some(job) = job.as_deref_mut()
+        {
             for row in job.catalog_rows(&library, &filter)? {
-                if matches(row[1].as_deref().unwrap_or_default(), &filter)
-                    && (objtype == "*ALL" || objtype == "*FILE")
-                {
+                if matches(row[1].as_deref().unwrap_or_default(), &filter) {
                     rows.push(row);
                 }
             }
         }
         for object in object::list_objects(&path).map_err(failure)? {
             if matches(&object.name, &filter)
+                && (command != "STRPDM" || object.attribute.as_deref() == Some("SRC"))
                 && (objtype == "*ALL" || object.objtype == objtype)
                 && check_authority_for_identity(
                     &object.path,
@@ -284,12 +361,22 @@ pub(crate) fn execute(
             let path = object::resolve_library_path(&root, target_library)
                 .map_err(failure)?
                 .join(target_name);
-            if path.exists()
-                || job.as_ref().is_some_and(|job| {
-                    job.contains_file(target_library, target_name)
-                        .unwrap_or(true)
-                })
-            {
+            let database_source = job
+                .as_ref()
+                .is_some_and(|job| row[10].as_deref() == Some(job.catalog_backend()));
+            let database_target = job
+                .as_ref()
+                .map(|db| db.contains_file(target_library, target_name))
+                .transpose()?
+                .unwrap_or(false);
+            let available = if database_source {
+                !database_target
+                    && object::database_file_target_available(&path).map_err(failure)?
+            } else {
+                (!database_target || row[2].as_deref() == Some("*PGM"))
+                    && object::existing_type(&path).map_err(failure)?.is_none()
+            };
+            if !available {
                 return Err(invalid(
                     "Copy destination already exists or cannot be checked",
                 ));
@@ -304,10 +391,7 @@ pub(crate) fn execute(
                 "*NO" => false,
                 _ => return Err(invalid("DATA requires *YES or *NO")),
             };
-            if job
-                .as_ref()
-                .is_some_and(|job| row[10].as_deref() == Some(job.catalog_backend()))
-            {
+            if database_source {
                 job.ok_or_else(|| invalid("Data service unavailable"))?
                     .copy_file(
                         library,
@@ -328,6 +412,14 @@ pub(crate) fn execute(
                 if super::filesystem::object_id(&source)? != id {
                     return Err(invalid("Source identity changed; refresh the catalog"));
                 }
+                if row[2].as_deref() == Some("*CMD")
+                    && row[3].as_deref() == Some(super::user_command::ATTRIBUTE)
+                    && target_library != library
+                {
+                    return Err(invalid(
+                        "Create the command against the intended program in that library",
+                    ));
+                }
                 if row[2].as_deref() == Some("*DTAARA") {
                     super::filesystem::copy_data_area(&root, &source, &path)?;
                 } else if row[2].as_deref() == Some("*MSGF") {
@@ -339,6 +431,14 @@ pub(crate) fn execute(
                 }
             }
             return Ok("Object copied".to_string().into());
+        }
+        if library == "QSYS"
+            && row[2].as_deref() == Some("*CMD")
+            && crate::cmd::command_metadata(name).is_some()
+        {
+            return Err(invalid(
+                "A compiled QSYS command can only be changed by a catalog upgrade",
+            ));
         }
         library_authority(library, L400Authority::Change)?;
         let value = match command {
@@ -364,11 +464,33 @@ pub(crate) fn execute(
             }
             if command == "CHGOBJD" {
                 validate_text(value)?;
+                if row[2].as_deref() == Some("*CMD")
+                    && row[3].as_deref() == Some(super::user_command::ATTRIBUTE)
+                    && (value.trim().is_empty() || value.chars().any(char::is_control))
+                {
+                    return Err(invalid(
+                        "Application command TEXT requires printable characters",
+                    ));
+                }
                 super::filesystem::change_text_as_original(&root, &path, id, library, value)?;
+            } else if command == "DLTOBJ" && row[2].as_deref() == Some("*FILE") {
+                // Application files share their type with database files. A
+                // refreshed name alone must never select a new generation.
+                if objtype != "*FILE" || !fields.contains_key("OBJID") {
+                    return Err(invalid(
+                        "Application files require OBJTYPE(*FILE) and OBJID",
+                    ));
+                }
+                super::filesystem::remove_application_file(
+                    &root,
+                    &path,
+                    id,
+                    row[3].as_deref().unwrap_or_default(),
+                )?;
             } else {
                 if !matches!(
                     row[2].as_deref(),
-                    Some("*PGM" | "*MODULE" | "*SRVPGM" | "*CMD" | "*DTAQ" | "*DTAARA")
+                    Some("*PGM" | "*MODULE" | "*SRVPGM" | "*CMD" | "*DTAQ" | "*DTAARA" | "*MENU")
                 ) {
                     return Err(invalid(
                         "This object type requires its specialized lifecycle command",
@@ -379,6 +501,7 @@ pub(crate) fn execute(
                     object::validate_object_name(&name).map_err(failure)?;
                     if let Some(job) = job.as_ref()
                         && job.contains_file(library, &name)?
+                        && row[2].as_deref() != Some("*PGM")
                     {
                         return Err(invalid("Target occupied by a database file"));
                     }

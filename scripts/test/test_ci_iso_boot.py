@@ -28,6 +28,8 @@ class ScreenBuffer:
         self.row = self.column = 0
         self.saved = (0, 0)
         self.pending = ""
+        self.last_graphic = None
+        self.insert = False
 
     def text(self):
         return "\n".join("".join(line).rstrip() for line in self.cells)
@@ -80,6 +82,24 @@ def visible_text(serial, state=None):
                     mode = numbers[0]
                     begin,end = (0,columns) if mode==2 else (0,column+1) if mode==1 else (column,columns)
                     cells[row][begin:end] = [" "]*(end-begin)
+                elif operation in ("X", "P", "@", "b"):
+                    # A curses client can update a label by inserting,
+                    # deleting, erasing or repeating just a few cells.
+                    # Bound even a large repeat count to the current row.
+                    count = min(number, columns-column)
+                    if operation == "P":
+                        cells[row][column:] = cells[row][column+count:] + [" "]*count
+                    elif operation == "@":
+                        cells[row][column:] = [" "]*count + cells[row][column:columns-count]
+                    elif operation == "X":
+                        cells[row][column:column+count] = [" "]*count
+                    elif state.last_graphic is not None:
+                        if state.insert:
+                            cells[row][column+count:] = cells[row][column:columns-count]
+                        cells[row][column:column+count] = [state.last_graphic]*count
+                        column = min(columns-1, column+count)
+                elif operation in "hl" and raw == "4":
+                    state.insert = operation == "h"
                 elif operation == "s":
                     saved=(row,column)
                 elif operation == "u":
@@ -87,6 +107,7 @@ def visible_text(serial, state=None):
                 elif operation == "h" and raw == "?1049":
                     cells = [[" "] * columns for _ in range(rows)]
                     row=column=0
+                    state.insert, state.last_graphic = False, None
                 index = match.end()
                 continue
             match = ESC.match(serial, index)
@@ -109,7 +130,10 @@ def visible_text(serial, state=None):
         elif char == "\t":
             column=min(columns-1,((column//8)+1)*8)
         elif char.isprintable():
+            if state.insert:
+                cells[row][column+1:] = cells[row][column:columns-1]
             cells[row][column]=char
+            state.last_graphic = char
             column=min(columns-1,column+1)
         index += 1
     state.cells, state.row, state.column, state.saved = cells, row, column, saved
@@ -167,8 +191,11 @@ def observes(label, screen, facts):
         return True
     number = facts["job_number"]
     if label == "active-job":
+        # The active list uses six columns for the number. Keep accepting
+        # earlier unpadded receipts, but reject partial or excessive padding.
+        identifier = rf"(?:{number}|{number:06d})"
         return ("Work with Active Jobs" in screen
-                and re.search(rf"\b{number}[ \t]+DBDEMO[ \t]+QSECOFR[ \t]+ACTIVE[ \t]+QBATCH\b", screen) is not None)
+                and re.search(rf"(?<!\S){identifier}[ \t]+DBDEMO[ \t]+QSECOFR[ \t]+ACTIVE[ \t]+QBATCH\b", screen) is not None)
     if label in ("completed-job", "native-postgres-log"):
         if not re.search(rf"\bWRKJOB Number {number}\b", screen):
             return False

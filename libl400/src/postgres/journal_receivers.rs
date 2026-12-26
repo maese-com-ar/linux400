@@ -1,5 +1,6 @@
-//! Sealed event copies and explicit manual retention; no source-journal purge.
+//! Sealed snapshots, private recovery and explicit retention of PF journal events.
 use super::*;
+mod recovery;
 
 const MAX_EVENTS: i64 = 4096;
 const MAX_BYTES: i64 = 16 * 1024 * 1024;
@@ -8,8 +9,22 @@ const MAX_RECEIVERS: i64 = 32;
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
     Create(String),
-    List { history: bool, from: i64, max: i64 },
-    Delete { name: String, id: i64 },
+    List {
+        history: bool,
+        from: i64,
+        max: i64,
+    },
+    Points {
+        receiver: String,
+        id: i64,
+        from: i64,
+        max: i64,
+    },
+    Delete {
+        name: String,
+        id: i64,
+    },
+    Recover(recovery::Request),
 }
 
 fn required<'a>(fields: &'a BTreeMap<String, String>, key: &str) -> Result<&'a str> {
@@ -25,14 +40,23 @@ fn parse(fields: &BTreeMap<String, String>) -> Result<Action> {
     let allowed: &[&str] = match op {
         "CREATE" => &["FILE", "LIB", "OP", "RCV"],
         "LIST" | "HISTORY" => &["FILE", "LIB", "OP", "FROMID", "MAXENT"],
+        "POINTS" => &["FILE", "LIB", "OP", "RCV", "RCVID", "FROMID", "MAXENT"],
         "DELETE" => &["FILE", "LIB", "OP", "RCV", "RCVID", "CONFIRM"],
-        _ => return Err(invalid("OP requires CREATE, LIST, HISTORY or DELETE")),
+        "RECOVER" => &[
+            "FILE", "LIB", "OP", "RCV", "RCVID", "CONFIRM", "TOFILE", "ATUTC",
+        ],
+        _ => {
+            return Err(invalid(
+                "OP requires CREATE, LIST, HISTORY, POINTS, RECOVER or DELETE",
+            ));
+        }
     };
     if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err(invalid("Unsupported receiver parameter for this OP"));
     }
     match op {
         "CREATE" => Ok(Action::Create(name(required(fields, "RCV")?)?)),
+        "RECOVER" => Ok(Action::Recover(recovery::parse(fields)?)),
         "DELETE" => {
             if required(fields, "CONFIRM")? != "*YES" {
                 return Err(invalid("Receiver deletion requires CONFIRM(*YES)"));
@@ -48,9 +72,19 @@ fn parse(fields: &BTreeMap<String, String>) -> Result<Action> {
             if max > 128 {
                 return Err(invalid("MAXENT requires 1..128"));
             }
+            let from = journal::positive(fields, "FROMID", 1)?;
+            if op == "POINTS" {
+                required(fields, "RCVID")?;
+                return Ok(Action::Points {
+                    receiver: name(required(fields, "RCV")?)?,
+                    id: journal::positive(fields, "RCVID", 0)?,
+                    from,
+                    max,
+                });
+            }
             Ok(Action::List {
                 history: op == "HISTORY",
-                from: journal::positive(fields, "FROMID", 1)?,
+                from,
                 max,
             })
         }
@@ -166,7 +200,8 @@ impl Job {
         fields: &BTreeMap<String, String>,
     ) -> Result<CommandOutput> {
         let action = parse(fields)?;
-        if !matches!(action, Action::List { .. }) {
+        let read_only = matches!(action, Action::List { .. } | Action::Points { .. });
+        if !read_only {
             self.require_autocommit()?;
         }
         let mut admin = self.admin()?;
@@ -178,12 +213,19 @@ impl Job {
         let mut tx = admin
             .build_transaction()
             .isolation_level(::postgres::IsolationLevel::RepeatableRead)
-            .read_only(matches!(action, Action::List { .. }))
+            .read_only(read_only)
             .start()?;
         tx.batch_execute("SET LOCAL search_path=pg_catalog; SET LOCAL statement_timeout=30000; SET LOCAL lock_timeout=2000")?;
         let current = journal::authorize(&mut tx, file, self.uid, &groups)?;
         let tables = match action {
             Action::List { history, from, max } => list(&mut tx, current.id, history, from, max)?,
+            Action::Points {
+                receiver,
+                id,
+                from,
+                max,
+            } => recovery::points(&mut tx, &current, &receiver, id, from, max)?,
+            Action::Recover(request) => recovery::recover(self, &mut tx, &current, request)?,
             Action::Create(receiver) => {
                 let active: i64 = tx
                     .query_one(

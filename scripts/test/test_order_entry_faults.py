@@ -7,7 +7,7 @@ import argparse, hashlib, json, re, time
 from pathlib import Path
 from test_runtime_database import Session
 from order_close_observations import blocked_workers, concurrent_overlap, runtime_peer
-from order_entry_fault_support import CONTRACT, OBJECTS, QUERIES, apply, params, marker, event, live, before_event, same_worker, race_effect, cut_effect, durable, reopened, race_plan, cut_plan, observe_startup
+from order_entry_fault_support import CONTRACT, RACE_CONTRACT, OBJECTS, QUERIES, apply, params, marker, event, live, before_event, same_worker, race_effect, cut_effect, durable, reopened, race_plan, cut_plan, observe_startup
 from order_entry_fault_sources import instrument, source_manifest, artifacts
 
 END_STATES={'Completed','Failed','Ended','Interrupted','Cancelled'}
@@ -19,18 +19,24 @@ FAIL_REV=['Revision conflict or invalid existing header','OPEN revision conflict
 def op(kind,*args):return {'kind':kind,'args':[str(a) for a in args]}
 
 def main():
- p=argparse.ArgumentParser(description=__doc__)
+ p=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
  p.add_argument('--runtime-socket',type=Path,required=True)
  p.add_argument('--evidence',type=Path,required=True)
  p.add_argument('--candidate',required=True)
  p.add_argument('--candidate-manifest',type=Path,required=True)
  p.add_argument('--jobq',required=True)
  p.add_argument('--verify-restart',type=Path)
+ scope=p.add_mutually_exclusive_group(required=True)
+ scope.add_argument('--races-only',action='store_true',help='Run the eleven races without native worker cuts')
+ scope.add_argument('--include-cuts',action='store_true',help='Also end owned test workers at the two commit boundaries')
  args=p.parse_args()
  if not re.fullmatch('[A-Z][A-Z0-9_]{0,9}',args.jobq):p.error('Explicit canonical owned test queue required')
- report={'result':'FAIL','contract':CONTRACT,'commands':[],'races':[],'cuts':[],'checks':[],
+ phases=['BEGIN'] if args.races_only else ['BEGIN','BEFORE','AFTER']
+ report={'result':'FAIL','contract':RACE_CONTRACT if args.races_only else CONTRACT,'commands':[],'races':[],'cuts':[],'checks':[],
          'scope':'Instrumented exact business source, current UID only; no in-flight COMMIT, runtime kill at COMMIT, powerloss, full/multiUID acceptance',
          'automatic_retries':False,'explicit_business_retries':False,'jobq':args.jobq,'submitted':[],'steps':[]}
+ if args.races_only:
+  report['scope']='Instrumented business races with two workers under one UID. No worker control or COMMIT interruption.'
  session=None
  with args.evidence.open('x') as evidence:
   def checkpoint():
@@ -42,6 +48,8 @@ def main():
    checkpoint()
    if not value:raise AssertionError(label)
   def call(command,*arguments,client=None):
+   if args.races_only and command in ('ENDJOB','HLDJOB','RLSJOB'):
+    raise ValueError('Worker control is not part of the race exercise')
    client=session if client is None else client
    response=client.call(command,*arguments,structured=True)
    report['commands'].append({'command':command,'arguments':arguments,'response':response})
@@ -112,7 +120,7 @@ def main():
    check('same source candidate and artifact manifest',manifest['commit']==args.candidate)
    report['candidate']={'commit':args.candidate,'files':artifacts(manifest),
                         'business_sources':{n:d['sha256'] for n,d in sources.items()}}
-   report['instrumented_sources']={STEM[n]+phase:hashlib.sha256(instrument(d['source'],phase).encode()).hexdigest() for n,d in sources.items() for phase in ['BEGIN','BEFORE','AFTER']}
+   report['instrumented_sources']={STEM[n]+phase:hashlib.sha256(instrument(d['source'],phase).encode()).hexdigest() for n,d in sources.items() for phase in phases}
    session=Session(args.runtime_socket);uid=session.info['uid']
    report['runtime_peer']=runtime_peer(session.socket)
    submitted=[]
@@ -124,7 +132,7 @@ def main():
     report['snapshot']=snapshot()
     numbers=[j['NUMBER'] for j in prior['jobs']]
     jobs=[job(n) for n in numbers];logs={n:call('DSPJOBLOG',f'JOB({n})')['message'] for n in numbers}
-    reopened(prior,report['runtime_peer'],report['snapshot'],jobs,logs)
+    reopened(prior,report['runtime_peer'],report['snapshot'],jobs,logs,races_only=args.races_only)
     report['peer_history']=prior['peer_history']+[report['runtime_peer']]
     report['steps']=prior['steps'];report['initial_snapshot']=prior['initial_snapshot']
     report.update(races=prior['races'],cuts=prior['cuts'],jobs=[durable(j) for j in jobs],job_logs=logs)
@@ -138,7 +146,7 @@ def main():
     for name,size in [('READY',128),('GO',1)]:
      call('CRTDTAQ',f'DTAQ(ORDPROBE/{name})',f'MAXLEN({size})','MAXENTRIES(2)',f'MAXBYTES({size*2})')
     for name,data in sources.items():
-     for phase in ['BEGIN','BEFORE','AFTER']:
+     for phase in phases:
       member=STEM[name]+phase
       call('ADDPFM','FILE(ORDPROBE/SOURCES)',f'MBR({member})','SRCTYPE(C)')
       revision=call('L400SRC','OP(READ)','FILE(ORDPROBE/SOURCES)',f'MBR({member})')['tables'][0]['rows'][0][1]
@@ -206,7 +214,7 @@ def main():
       report['steps'].append({'kind':'race','index':len(report['races'])-1});checkpoint()
      finally:
       if blocker is not None:blocker.close()
-    for phase in ['BEFORE','AFTER']:
+    for phase in phases[1:]:
      tag='JB' if phase=='BEFORE' else 'JA'
      normal(op('PUT',tag+'EDIT','JC1',0,'JSA:2'))
      normal(op('PUT',tag+'CAN','JC1',0,'JSA:2'))
@@ -242,7 +250,11 @@ def main():
     report['snapshot']=snapshot()
     jobs=[job(n) for n in submitted];report['jobs']=[durable(j) for j in jobs]
     report['job_logs']={n:call('DSPJOBLOG',f'JOB({n})')['message'] for n in submitted}
-    check('all selected races and COMMIT boundaries covered',len(report['races'])==11 and len(report['cuts'])==18)
+    if args.races_only:
+     check('eleven races and 22 distinct jobs without worker control',
+           len(report['races'])==11 and len(set(submitted))==22 and not report['cuts'])
+    else:
+     check('all selected races and COMMIT boundaries covered',len(report['races'])==11 and len(report['cuts'])==18)
    report['result']='PASS'
   except Exception as error:report['error']=repr(error)
   finally:

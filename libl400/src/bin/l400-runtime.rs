@@ -17,6 +17,9 @@ struct Args {
     socket: PathBuf,
     #[arg(long)]
     database_config: Option<PathBuf>,
+    /// Check every public command against QSYS and the authenticated job identity.
+    #[arg(long)]
+    require_command_catalog: bool,
     /// Require the root-owned loader report; stop admission when protection is lost.
     #[arg(long)]
     kernel_status: Option<PathBuf>,
@@ -48,6 +51,9 @@ fn main() -> std::io::Result<()> {
         }
         None => l400::service::Service::bind(&args.root, &args.socket)?,
     };
+    if args.require_command_catalog {
+        service = service.with_command_catalog();
+    }
     if args.job_cgroups {
         service = service.with_job_cgroups()?;
     }

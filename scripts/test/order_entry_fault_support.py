@@ -5,6 +5,7 @@ from decimal import Decimal
 from order_close_observations import blocked_workers, concurrent_overlap, require_new_runtime
 
 CONTRACT="order-entry-faults-v3"
+RACE_CONTRACT="order-entry-races-v1"
 OBJECTS="CUSTOMER ARTICLES STOCK STKMOVE ORDHDR ORDLINE ORDMOVE ORDSRC ORDPUT ORDRUN MASPUT MASTRUN RECEIVE ORDEND ENDPUT ENDRUN".split()
 QUERIES={
  "customers":"SELECT cid,name,active,rev FROM ordapp.customer ORDER BY cid",
@@ -172,10 +173,15 @@ def cut_effect(r,uid):
 
 def durable(job):return {k:job[k] for k in FIELDS}
 
-def reopened(prior,peer,snapshot,jobs,logs):
- if prior.get('contract')!=CONTRACT or prior.get('result')!='PASS' or not prior.get('races') or not prior.get('cuts'):raise ValueError("Successful full proof required")
+def reopened(prior,peer,snapshot,jobs,logs,*,races_only=False):
+ # The caller selects the exercise independently of the receipt being read.
+ contract=RACE_CONTRACT if races_only else CONTRACT
+ if prior.get('contract')!=contract or prior.get('result')!='PASS' or not prior.get('races'):raise ValueError("Successful proof for the selected exercise required")
  if len(prior['races'])!=11 or {r['label'] for r in prior['races']}!=RACE_LABELS:raise ValueError("Incomplete or duplicate race coverage")
- if len(prior['cuts'])!=18 or {(r['phase'],r['label']) for r in prior['cuts']}!={(p,l) for p in ['BEFORE','AFTER'] for l in CUT_LABELS}:raise ValueError("Incomplete or duplicate COMMIT boundary coverage")
+ if races_only:
+  if prior.get('cuts')!=[] or any(c['command'] in ('ENDJOB','HLDJOB','RLSJOB') for c in prior['commands']):
+   raise ValueError("Unexpected worker control in race evidence")
+ elif not prior.get('cuts') or len(prior['cuts'])!=18 or {(r['phase'],r['label']) for r in prior['cuts']}!={(p,l) for p in ['BEFORE','AFTER'] for l in CUT_LABELS}:raise ValueError("Incomplete or duplicate COMMIT boundary coverage")
  if any(r.get('result')!='PASS' for r in prior['races']+prior['cuts']):raise ValueError("Incomplete per-case proof")
  uid=prior['runtime_peer']['uid']
  plan={label:(ops,both,failures) for label,ops,setup,both,failures in race_plan()}
@@ -195,15 +201,16 @@ def reopened(prior,peer,snapshot,jobs,logs):
   if step['kind']=='fixture':
    if step['before']!=current or apply(current,step['op'])!=step['after']:raise ValueError("Fixture oracle chain changed")
    current=step['after']
-  elif step['kind'] in ('race','cut'):
+  elif step['kind']=='race' or (step['kind']=='cut' and not races_only):
    kind=step['kind'];index=step['index'];record=prior['races' if kind=='race' else 'cuts'][index]
    if record['before']!=current:raise ValueError("Disconnected effect proof")
    (races if kind=='race' else cuts).append(index);current=record['after']
   else:raise ValueError("Unknown evidence step")
- if races!=list(range(11)) or cuts!=list(range(18)) or current!=prior['snapshot']:raise ValueError("Incomplete effect/persistence chain")
+ if races!=list(range(11)) or cuts!=list(range(0 if races_only else 18)) or current!=prior['snapshot']:raise ValueError("Incomplete effect/persistence chain")
  numbers=[j['NUMBER'] for j in prior['jobs']]
  expected=[n for r in prior['races'] for n in r['numbers']]+[r['number'] for r in prior['cuts']]
- if len(numbers)!=40 or len(set(numbers))!=40 or numbers!=expected:raise ValueError("Missing or duplicate durable worker coverage")
+ required=22 if races_only else 40
+ if len(numbers)!=required or len(set(numbers))!=required or numbers!=expected:raise ValueError("Missing or duplicate durable worker coverage")
  by_number={j['NUMBER']:j for j in prior['jobs']}
  for r in prior['races']:
   if any(durable(j)!=by_number[j['NUMBER']] or r['logs'][j['NUMBER']]!=prior['job_logs'][j['NUMBER']] for j in r['terminal']):raise ValueError('Race terminal/log not retained in durable baseline')

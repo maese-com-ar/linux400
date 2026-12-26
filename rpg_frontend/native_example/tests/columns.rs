@@ -1,8 +1,29 @@
 #[path = "../../examples/support/record_demo.rs"]
 mod demo;
 use l400_rpg_frontend::{ExecutionLimits, Program};
-use l400_rpg_native_example::{column_control, column_records};
+use l400_rpg_native_example::{column_control, column_invoice, column_records};
 use std::collections::BTreeMap;
+
+#[test]
+fn traditional_invoice_matches_the_typed_interpreter_in_both_branches() {
+    let interpreted =
+        Program::compile_fixed(include_str!("../../examples/column_invoice.rpgle")).unwrap();
+    let compiled = column_invoice::program().unwrap();
+    for (qty, price, total, posted) in [
+        ("3", "12.50", "37.00", "*ON"),
+        ("1", "0.01", "-0.49", "*OFF"),
+        ("2", "18.75", "37.00", "*ON"),
+    ] {
+        let inputs = BTreeMap::from([("Qty".into(), qty.into()), ("Price".into(), price.into())]);
+        let expected = interpreted.execute(&inputs).unwrap();
+        let actual = compiled.execute(&inputs).unwrap();
+        for name in interpreted.variables() {
+            assert_eq!(expected.text(&name), actual.text(&name), "{name}");
+        }
+        assert_eq!(actual.text("Total").unwrap(), total);
+        assert_eq!(actual.text("Posted").unwrap(), posted);
+    }
+}
 #[test]
 fn fixed_source_compiles_to_native_control_flow_and_real_record_renderers() {
     let p = column_records::program().unwrap();

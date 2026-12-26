@@ -1,3 +1,4 @@
+mod custom;
 use crate::screens::{Screen, ScreenId, ScreenResult, classic};
 use crate::session::SessionContext;
 use crate::style::*;
@@ -6,6 +7,8 @@ use crate::widgets::{
     help_bar::{HelpAction, HelpBar},
 };
 use crossterm::event::{KeyCode, KeyEvent};
+use custom::Menu;
+pub(crate) use custom::menu_route;
 use ratatui::Frame;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +21,7 @@ pub struct MainMenu {
     command_input: CommandInput,
     session: SessionContext,
     kind: String,
+    custom: Option<Menu>,
     retrieve_index: usize,
     order_action: Option<OrderAction>,
     install_pending: bool,
@@ -35,6 +39,7 @@ impl MainMenu {
             command_input,
             session,
             kind: "MAIN".into(),
+            custom: None,
             retrieve_index: 0,
             order_action: None,
             install_pending: false,
@@ -42,37 +47,41 @@ impl MainMenu {
         }
     }
     pub fn command_menu(target: &str, session: SessionContext) -> Self {
-        Self {
-            kind: target.trim().to_uppercase(),
-            ..Self::with_session(session)
+        let mut screen = Self::with_session(session);
+        let target = target.trim();
+        let (name, id) = target
+            .split_once(' ')
+            .map_or((target, None), |(name, id)| (name, Some(id)));
+        let upper = name.to_ascii_uppercase();
+        let name = upper.as_str();
+        if Self::valid_menu(name) && id.is_none() {
+            screen.kind = name.into();
+        } else if let Some(menu) = Menu::load(&screen.session, name, id) {
+            screen.kind = menu.name.clone();
+            if !menu.id.is_empty() {
+                screen.custom = Some(menu);
+            }
+        } else {
+            screen.session.set_last_message(
+                "CPF9802 Menu unavailable or authority insufficient. MAIN selected.",
+            );
         }
+        screen
     }
     pub fn valid_menu(target: &str) -> bool {
-        matches!(
-            target,
-            "MAIN"
-                | "USER"
-                | "ORDAPP"
-                | "OFFICE"
-                | "GENERAL"
-                | "FILES"
-                | "PROGRAM"
-                | "COMM"
-                | "DEFINE"
-                | "PROBLEM"
-                | "MENUS"
-                | "L400"
-                | "CMDOBJ"
-                | "CMDSQL"
-                | "CMDSYS"
-        )
+        l400::cmd::builtin_menu(target)
     }
-    fn title(&self) -> &'static str {
+    fn title(&self) -> &str {
+        if let Some(menu) = &self.custom {
+            return &menu.title;
+        }
         match self.kind.as_str() {
             "MAIN" => "Linux/400 Main Menu",
             "USER" => "User Tasks",
             "ORDAPP" => "Work with Orders",
             "OFFICE" => "Office Tasks",
+            "BACKUP" => "Save and Restore",
+            "OPERATOR" => "System Operator Tasks",
             "GENERAL" => "General System Tasks",
             "FILES" => "Files, Libraries, and Folders",
             "PROGRAM" => "Programming",
@@ -86,7 +95,16 @@ impl MainMenu {
             _ => "System Commands",
         }
     }
-    fn menu_items(&self) -> Vec<(&'static str, &'static str, &'static str)> {
+    fn menu_items(&self) -> Vec<(&str, &str, &str)> {
+        if let Some(menu) = &self.custom {
+            let mut items: Vec<_> = menu
+                .items
+                .iter()
+                .map(|(number, label, command)| (number.as_str(), label.as_str(), command.as_str()))
+                .collect();
+            items.push(("90", "Sign off", "SIGNOFF"));
+            return items;
+        }
         match self.kind.as_str() {
             "MAIN" => vec![
                 ("1", "User tasks", "GO USER"),
@@ -101,12 +119,25 @@ impl MainMenu {
                 ("11", "Linux/400 tasks", "GO L400"),
                 ("90", "Sign off", "SIGNOFF"),
             ],
-            "USER" => vec![
-                ("1", "Work with jobs", "WRKACTJOB"),
-                ("2", "Work with spooled files", "WRKSPLF"),
-                ("3", "Command entry", "CMD"),
-                ("4", "Work with orders", "GO ORDAPP"),
-            ],
+            "USER" => {
+                let mut items = vec![
+                    ("1", "Work with jobs", "WRKACTJOB"),
+                    ("2", "Work with spooled files", "WRKSPLF"),
+                    ("3", "Command entry", "CMD"),
+                    ("4", "Work with orders", "GO ORDAPP"),
+                ];
+                if self.session.uses_runtime() {
+                    items.extend([
+                        (
+                            "5",
+                            "Work with my interactive jobs",
+                            "WRKACTJOB TYPE(*INTERACT)",
+                        ),
+                        ("6", "Display my job log", "DSPJOBLOG JOB(*)"),
+                    ]);
+                }
+                items
+            }
             "ORDAPP" => {
                 let mut items = vec![
                     ("1", "Enter a new order", ""),
@@ -132,7 +163,54 @@ impl MainMenu {
                 ("6", "Work with synthetic writers", "WRKWTR"),
                 ("7", "Work with job queue dispatch", "WRKJOBQ"),
                 ("8", "Work with logical pools", "WRKPOOL"),
+                ("9", "Save and restore", "GO BACKUP"),
+                ("10", "System operator tasks", "GO OPERATOR"),
                 ("90", "Power down system", "PWRDWNSYS"),
+            ],
+            "OPERATOR" => vec![
+                (
+                    "1",
+                    "Work with pending inquiries",
+                    "DSPMSG MSGQ(QSYS/QSYSOPR) MSGTYPE(*INQ) STATUS(*PENDING)",
+                ),
+                (
+                    "2",
+                    "Work with unattended messages",
+                    "DSPMSG MSGQ(QSYS/QSYSOPR) ATTENDED(*NO)",
+                ),
+                (
+                    "3",
+                    "Work with all operator messages",
+                    "DSPMSG MSGQ(QSYS/QSYSOPR)",
+                ),
+                (
+                    "4",
+                    "Send a message to the operator",
+                    "SNDPGMMSG TOMSGQ(QSYS/QSYSOPR)",
+                ),
+                ("5", "Work with active jobs", "WRKACTJOB"),
+                ("6", "Work with subsystems", "WRKSBS"),
+                ("7", "Work with job queues", "WRKJOBQ"),
+                ("8", "Work with output queues", "WRKOUTQ"),
+                ("9", "Work with writers", "WRKWTR"),
+                ("10", "Display system status", "WRKSYSSTS"),
+                ("11", "Save and restore", "GO BACKUP"),
+                ("12", "Display operator events", "L400OPS OP(EVENTS)"),
+            ],
+            "BACKUP" => vec![
+                ("1", "Work with save files", "WRKSAVF"),
+                ("2", "Save an object", "SAVOBJ"),
+                ("3", "Save an application or data library", "SAVLIB"),
+                ("4", "Verify a save file", "DSPSAVF"),
+                ("5", "Restore a missing object", "RSTOBJ"),
+                ("6", "Restore a library", "RSTLIB"),
+                ("7", "Manage journal receivers", "L400JRNRCV OP(LIST)"),
+                ("8", "List recovery times", "L400JRNRCV OP(POINTS)"),
+                (
+                    "9",
+                    "Recover records to a temporary file",
+                    "L400JRNRCV OP(RECOVER)",
+                ),
             ],
             "FILES" | "CMDOBJ" => vec![
                 ("1", "Work with libraries", "WRKLIB"),
@@ -184,6 +262,24 @@ impl MainMenu {
     fn may_install(&self) -> bool {
         self.session.uses_runtime() && self.session.snapshot().user_profile == "QSECOFR"
     }
+    fn refresh_selection(&mut self) -> bool {
+        let input = self.command_input.value.trim();
+        if let Some(menu) = &self.custom
+            && !input.is_empty()
+            && input != "90"
+            && input.bytes().all(|b| b.is_ascii_digit())
+            && Menu::load(&self.session, &menu.name, Some(&menu.id)).as_ref() != Some(menu)
+        {
+            self.session.set_last_message(
+                "CPF9802 Menu changed or authority insufficient. Reopen with GO.",
+            );
+            self.custom = None;
+            self.kind = "MAIN".into();
+            self.command_input.clear();
+            return false;
+        }
+        true
+    }
     fn selected_command(&self) -> Option<String> {
         let value = self.command_input.value.trim();
         if value.is_empty() {
@@ -200,32 +296,44 @@ impl MainMenu {
         }
     }
     fn route_command(&self, command: &str) -> ScreenResult {
-        if crate::cl_parser::checked_command(command).is_err() {
+        let Ok(tokens) = crate::cl_parser::checked_command(command) else {
             return ScreenResult::with_data(ScreenId::CommandLine, command);
+        };
+        // Use the same selections as command entry, without pushing a blank
+        // command screen between a valid menu option and its parent.
+        match super::cmd_line::selection_route(command, &tokens, &self.session) {
+            Ok(Some(route)) => return route,
+            Err(_) => return ScreenResult::with_data(ScreenId::CommandLine, command),
+            Ok(None) => {}
         }
         let uppercase = command.to_uppercase();
-        if let Some(target) = uppercase.strip_prefix("GO ") {
-            if target == "MAIN" {
-                return ScreenResult::goto(ScreenId::MainMenu);
-            }
-            if Self::valid_menu(target) {
-                return ScreenResult::with_data(ScreenId::CommandMenu, target);
-            }
+        if tokens
+            .first()
+            .is_some_and(|token| token.eq_ignore_ascii_case("GO"))
+            && let Some(route) = menu_route(&tokens[1..], self.session.uses_runtime())
+        {
+            return route;
         }
         match uppercase.as_str() {
             "SIGNOFF" => ScreenResult::goto(ScreenId::SignOn),
-            "WRKLIB" => ScreenResult::goto(ScreenId::WrkLib),
+            "WRKSAVF" if self.session.uses_runtime() => ScreenResult::goto(ScreenId::SaveFiles),
+            "SAVOBJ"
+            | "SAVLIB"
+            | "DSPSAVF"
+            | "RSTOBJ"
+            | "RSTLIB"
+            | "L400JRNRCV OP(LIST)"
+            | "L400JRNRCV OP(POINTS)"
+            | "L400JRNRCV OP(RECOVER)" => ScreenResult::with_data(ScreenId::CommandPrompt, command),
             "WRKOBJ" => ScreenResult::goto(ScreenId::ObjectBrowser),
             "WRKACTJOB" => ScreenResult::goto(ScreenId::WorkManagement),
             "WRKJOBQ" => ScreenResult::goto(ScreenId::WrkJobQueue),
             "DSPDTAQ" => ScreenResult::with_data(ScreenId::DataQueueViewer, command),
-            "DSPPFM" => ScreenResult::goto(ScreenId::DspPfm),
             "CMD" => ScreenResult::goto(ScreenId::CommandLine),
             "SBMJOB" => ScreenResult::goto(ScreenId::SubmitJob),
             "STRPDM" => ScreenResult::goto(ScreenId::PdmBrowser),
             "STRSQL" => ScreenResult::goto(ScreenId::StrSql),
             "PWRDWNSYS" => ScreenResult::goto(ScreenId::PowerDown),
-            "WRKSYSVAL" => ScreenResult::goto(ScreenId::WrkSysVal),
             "WRKSYSSTS"
             | "DSPCMD"
             | "WRKCMD"
@@ -235,8 +343,18 @@ impl MainMenu {
             | "L400OPS OP(SUPPORT)" => ScreenResult::with_data(ScreenId::SystemPanel, command),
             "WRKUSRPRF" => ScreenResult::goto(ScreenId::UserProfiles),
             "WRKWTR" | "L400DSPWTR" => ScreenResult::with_data(ScreenId::Writers, command),
+            "WRKOUTQ" if self.session.uses_runtime() => {
+                ScreenResult::with_data(ScreenId::OutputQueues, command)
+            }
             "WRKSPLF" | "WRKOUTQ" => ScreenResult::with_data(ScreenId::SpoolOutq, command),
             "DSPMSG" => ScreenResult::goto(ScreenId::MessageQueue),
+            "WRKSBS" | "DSPSBS" => ScreenResult::with_data(ScreenId::BatchRegistry, command),
+            "SNDPGMMSG TOMSGQ(QSYS/QSYSOPR)" => {
+                ScreenResult::with_data(ScreenId::CommandPrompt, command)
+            }
+            _ if uppercase.starts_with("DSPMSG ") && self.session.uses_runtime() => {
+                ScreenResult::with_data(ScreenId::MessageQueue, command)
+            }
             "DSPLOG" => ScreenResult::goto(ScreenId::DspLog),
             "DSPPOLICY" => ScreenResult::with_data(ScreenId::DspPolicy, command),
             "DSPAUD" => ScreenResult::with_data(ScreenId::PolicyAudit, "DSPAUD"),
@@ -248,6 +366,32 @@ impl MainMenu {
     }
 }
 impl Screen for MainMenu {
+    fn prompt_submitted(&mut self) {
+        self.command_input.clear();
+        self.retrieve_index = 0;
+    }
+
+    #[cfg(feature = "terminal-5250")]
+    fn device_fields(&mut self, area: ratatui::layout::Rect) -> Vec<crate::app::block::Input> {
+        if self.install_pending {
+            return Vec::new();
+        }
+        vec![crate::app::block::Input::command(
+            area,
+            &self.command_input.value,
+            self.command_input.cursor,
+        )]
+    }
+
+    #[cfg(feature = "terminal-5250")]
+    fn device_edit(&mut self, _id: usize, value: Option<&str>, _focus: bool) {
+        if let Some(value) = value {
+            self.command_input.clear();
+            self.command_input.value = value.into();
+            self.command_input.cursor = value.len();
+        }
+    }
+
     fn take_order_action(&mut self) -> Option<OrderAction> {
         self.order_action.take()
     }
@@ -366,6 +510,7 @@ impl Screen for MainMenu {
                     ScreenResult::back()
                 }
             }
+            KeyCode::F(4) | KeyCode::Enter if !self.refresh_selection() => ScreenResult::none(),
             KeyCode::F(4) => self
                 .selected_command()
                 .map(|cmd| ScreenResult::with_data(ScreenId::CommandPrompt, cmd))
@@ -405,9 +550,24 @@ impl Screen for MainMenu {
                     }
                     return ScreenResult::none();
                 };
-                self.session.remember_command(&command);
+                let prompt = self.custom.is_some()
+                    && self
+                        .command_input
+                        .value
+                        .trim()
+                        .bytes()
+                        .all(|c| c.is_ascii_digit())
+                    && command
+                        .split_whitespace()
+                        .next()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("CALL"));
                 self.retrieve_index = 0;
                 self.command_input.clear();
+                if prompt {
+                    // A visible confirmation is mandatory for saved program calls.
+                    return ScreenResult::with_data(ScreenId::CommandPrompt, command);
+                }
+                self.session.remember_command(&command);
                 self.route_command(&command)
             }
             _ => {
@@ -442,6 +602,71 @@ mod tests {
             menu.route_command("L400OPS OP(ENDSSH) CONFIRM(*YES)").next,
             Some(ScreenId::CommandLine)
         );
+    }
+    #[test]
+    fn operator_tasks_route_without_sending_or_resolving_a_message() {
+        let root = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(700123, root.path().join("unused.sock"));
+        let mut general = MainMenu::command_menu("GENERAL", session.clone());
+        general.command_input.value = "10".into();
+        let route = general.handle_key(key(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::CommandMenu));
+        assert_eq!(route.data.as_deref(), Some("OPERATOR"));
+        let mut menu = MainMenu::command_menu("OPERATOR", session);
+        for (i, id) in [
+            ScreenId::MessageQueue,
+            ScreenId::MessageQueue,
+            ScreenId::MessageQueue,
+            ScreenId::CommandPrompt,
+            ScreenId::WorkManagement,
+            ScreenId::BatchRegistry,
+            ScreenId::WrkJobQueue,
+            ScreenId::OutputQueues,
+            ScreenId::Writers,
+            ScreenId::SystemPanel,
+            ScreenId::CommandMenu,
+            ScreenId::SystemPanel,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            menu.command_input.value = (i + 1).to_string();
+            let route = menu.handle_key(key(KeyCode::Enter));
+            assert_eq!(route.next, Some(id), "option {}", i + 1);
+            if i <= 3 {
+                assert!(route.data.unwrap().contains("QSYS/QSYSOPR"));
+            }
+        }
+    }
+    #[test]
+    fn recovery_menu_prompts_before_every_operation() {
+        let root = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(700102, root.path().join("unused.sock"));
+        let mut menu = MainMenu::command_menu("BACKUP", session);
+        assert_eq!(menu.title(), "Save and Restore");
+        menu.command_input.value = "1".into();
+        assert_eq!(
+            menu.handle_key(key(KeyCode::Enter)).next,
+            Some(ScreenId::SaveFiles)
+        );
+        for (i, command) in [
+            "SAVOBJ",
+            "SAVLIB",
+            "DSPSAVF",
+            "RSTOBJ",
+            "RSTLIB",
+            "L400JRNRCV OP(LIST)",
+            "L400JRNRCV OP(POINTS)",
+            "L400JRNRCV OP(RECOVER)",
+        ]
+        .iter()
+        .enumerate()
+        {
+            menu.command_input.value = (i + 2).to_string();
+            let result = menu.handle_key(key(KeyCode::Enter));
+            assert_eq!(result.next, Some(ScreenId::CommandPrompt));
+            assert_eq!(result.data.as_deref(), Some(*command));
+        }
     }
     #[test]
     fn system_menu_opens_queue_dispatch_without_executing_it() {

@@ -65,6 +65,53 @@ pub struct SourceMemberInfo {
     pub text: String,
 }
 
+/// One WRKOBJ query, with identical interpretation in the terminal and service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectFilter {
+    pub library: String,
+    pub name: String,
+    pub kind: String,
+}
+
+impl ObjectFilter {
+    pub fn parse(
+        fields: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Self, &'static str> {
+        if fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "OBJ" | "LIB" | "FILTER" | "OBJTYPE"))
+        {
+            return Err("Unsupported catalog parameter");
+        }
+        let get = |key: &str, default: &str| {
+            fields
+                .get(key)
+                .map(String::as_str)
+                .unwrap_or(default)
+                .to_ascii_uppercase()
+        };
+        let obj = get("OBJ", "*ALL");
+        let filter = get("FILTER", "*ALL");
+        let spec = match (obj.as_str(), filter.as_str()) {
+            (name, "*ALL") | ("*ALL", name) => name,
+            _ => return Err("Specify OBJ or FILTER"),
+        };
+        let (library, name) = match spec.split_once('/') {
+            Some(_) if fields.contains_key("LIB") => return Err("Specify a qualified OBJ or LIB"),
+            Some((lib, name)) => (lib.to_string(), name),
+            None => (get("LIB", "*LIBL"), spec),
+        };
+        if library.is_empty() || name.is_empty() {
+            return Err("Library and object filters cannot be empty");
+        }
+        Ok(Self {
+            library,
+            name: name.to_string(),
+            kind: get("OBJTYPE", "*ALL"),
+        })
+    }
+}
+
 /// Validate one catalog component before joining it to a trusted library path.
 /// Source-member extensions are accepted; directory traversal is never accepted.
 pub fn validate_object_name(name: &str) -> Result<(), ObjectError> {
@@ -129,6 +176,7 @@ fn object_default_attribute(objtype: &str) -> Option<&'static str> {
         "*FILE" => Some("FILE"),
         "*DTAQ" => Some("DTAQ"),
         "*DTAARA" => Some("DTAARA"),
+        "*MENU" => Some("MENU"),
         "*USRPRF" => Some("USRPRF"),
         "*CMD" => Some("CMD"),
         "*SRVPGM" => Some("SRVPGM"),
@@ -606,6 +654,23 @@ pub(crate) fn existing_type(path: &Path) -> Result<Option<String>, ObjectError> 
     Ok(Some(kind))
 }
 
+/// A database file has no filesystem carrier. Only a distinct, cataloged
+/// program may occupy its path. Never treat broken links as a vacant name.
+pub(crate) fn database_file_target_available(path: &Path) -> Result<bool, ObjectError> {
+    use std::os::unix::fs::MetadataExt;
+    match existing_type(path)?.as_deref() {
+        None => Ok(true),
+        Some("*PGM") => {
+            let meta = fs::symlink_metadata(path)?;
+            Ok(meta.is_file()
+                && meta.nlink() == 1
+                && xattr::get(path, L400_ID_ATTR)?
+                    .is_some_and(|id| id.len() == 32 && id.iter().all(u8::is_ascii_hexdigit)))
+        }
+        Some(_) => Ok(false),
+    }
+}
+
 pub fn resolve_object_path(
     root: &Path,
     object_spec: &str,
@@ -808,7 +873,7 @@ pub fn open_object_direct(path: &Path) -> Result<fs::File, ObjectError> {
     Ok(file)
 }
 
-/// Valida que un buffer cumpla con los requisitos de alineación de O_DIRECT.
+/// Check that a buffer meets the alignment requirements of `O_DIRECT`.
 pub fn validate_alignment(buffer: &[u8], alignment: usize) -> bool {
     (buffer.as_ptr() as usize).is_multiple_of(alignment) && buffer.len().is_multiple_of(512)
 }
@@ -821,6 +886,29 @@ mod tests {
 
     fn temp_root() -> TempDir {
         tempfile::tempdir().expect("No se pudo crear root temporal")
+    }
+
+    #[test]
+    fn database_file_can_only_share_a_regular_program_identity() {
+        let root = temp_root();
+        let path = root.path().join("BOTH");
+        assert!(database_file_target_available(&path).unwrap());
+        fs::write(&path, b"").unwrap();
+        assert!(database_file_target_available(&path).is_err());
+        set_objtype(&path, "*PGM").unwrap();
+        assert!(!database_file_target_available(&path).unwrap());
+        catalog_object(&path, "*PGM", None, None).unwrap();
+        assert!(database_file_target_available(&path).unwrap());
+        let link = root.path().join("LINK");
+        fs::hard_link(&path, &link).unwrap();
+        assert!(!database_file_target_available(&path).unwrap());
+        fs::remove_file(&link).unwrap();
+        for other in ["*DTAQ", "*FILE", "*MODULE"] {
+            set_objtype(&path, other).unwrap();
+            assert!(!database_file_target_available(&path).unwrap());
+        }
+        std::os::unix::fs::symlink(root.path().join("MISSING"), &link).unwrap();
+        assert!(database_file_target_available(&link).is_err());
     }
 
     #[test]

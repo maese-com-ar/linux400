@@ -76,7 +76,9 @@ impl Job {
             let path =
                 crate::object::resolve_library_path(&crate::object::resolve_l400_root(), &library)
                     .map_err(|e| invalid(e.to_string()))?;
-            if path.join(&new_name).exists() {
+            if !crate::object::database_file_target_available(&path.join(&new_name))
+                .map_err(|e| invalid(e.to_string()))?
+            {
                 return Err(invalid("Target name occupied by a filesystem object"));
             }
             Some(new_name)

@@ -183,7 +183,7 @@ fn producer_paths_remain_single_argv_values_never_shell_or_environment() {
 #[test]
 fn metadata_exposes_only_the_supported_program_contract_and_existing_authority() {
     let m = cmd::runtime_command_metadata(rpg::COMMAND).unwrap();
-    assert_eq!(cmd::COMMAND_METADATA_SCHEMA_VERSION, 116);
+    assert_eq!(cmd::COMMAND_METADATA_SCHEMA_VERSION, 130);
     assert_eq!(m.authority, "*CHANGE");
     assert_eq!(m.status(), "partial");
     let names = m.parameters.iter().map(|p| p.name).collect::<Vec<_>>();
@@ -206,13 +206,28 @@ fn metadata_exposes_only_the_supported_program_contract_and_existing_authority()
             "RPTSRCMBR"
         ]
     );
-    for required in ["PGM", "SRCFILE", "SRCMBR"] {
-        assert!(
-            m.parameters
-                .iter()
-                .any(|p| p.name == required && p.required)
+    let required: Vec<_> = m
+        .parameters
+        .iter()
+        .filter(|p| p.required)
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(required, ["PGM", "SRCFILE", "SRCMBR"]);
+    let format = m.parameters.iter().find(|p| p.name == "SRCFMT").unwrap();
+    assert_eq!(format.default, "*FREE");
+    let source = "a".repeat(64);
+    for (choice, profile) in [(format.default, "free"), ("*COLUMN", "column")] {
+        assert!(format.values.split_whitespace().any(|word| word == choice));
+        let selected = fields(&format!("SRCFMT({choice})"));
+        assert_eq!(
+            rpg::descriptor(&selected, &source).unwrap().profile,
+            profile
         );
     }
+    assert_eq!(
+        rpg::descriptor(&BTreeMap::new(), &source).unwrap().profile,
+        "free"
+    );
     assert!(
         m.examples()
             .iter()

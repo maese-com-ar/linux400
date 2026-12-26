@@ -1,210 +1,158 @@
-# Formato PTF y estado de mantenimiento
+# Linux/400 PTF maintenance
 
-El creador produce **staging sin firma** para revisión. La firma se realiza en
-una estación independiente. El instalador registra la versión de `libl400`, el
-perfil, la arquitectura y las huellas de los ejecutables. Las instalaciones
-con este inventario admiten mantenimiento firmado desde rescate.
-Ver [D13A](architecture/D13A-ptf-package-construction.md) y el
-[plan maestro](plan/implementation_plan.md#f09--backup-restore-migraciones-y-ptfs).
+Build an unsigned archive, sign it independently, distribute the three
+verified files and apply them from trusted rescue media. The installed
+system runs no distribution server. Neither a staging check nor a
+distribution receipt authorizes a system change.
 
-## Operación en el sistema instalado
+## Installed system
 
-En el menú principal, `WRKPTF` muestra la versión de base, el nivel confirmado
-en el IPL actual y los identificadores y huellas de los parches activos.
-`F5` actualiza la lectura, `F10` alterna con la revisión de paquetes sin firma
-y `F12` vuelve al menú. El supervisor publica únicamente estos datos en
-`/run/l400/ptf-level` después de comprobar el arranque. Si falta el comprobante,
-corresponde a otro IPL o está dañado, la pantalla informa que el nivel no
-está disponible. Consultar los servicios y usar `DSPPTF` en rescate.
+`WRKPTF` shows the base version, the level confirmed at this IPL and active
+patch IDs and digests. Use F5 to refresh, F10 to switch to unsigned archive
+review and F12 to return. The supervisor publishes `/run/l400/ptf-level`
+after boot checks. If the record is missing, invalid or from another IPL,
+inspect service health and use `DSPPTF` in rescue.
 
-1. Guardar y [verificar una copia del disco](BACKUP_RESTORE.md). Apagar el
-   equipo con `PWRDWNSYS`. Arrancar su medio de confianza en modo de rescate
-   y entrar en la opción 6. `DSPPTF` muestra el nivel confirmado, las claves
-   permitidas o revocadas, el paquete cargado, las operaciones pendientes y
-   los últimos eventos. La consulta monta la raíz en sólo lectura.
-2. Obtener por un canal independiente la huella SHA-256 de la clave pública
-   Ed25519 codificada en DER. Compararla y registrarla con `TRUST`. Se parte
-   de una lista vacía. `REVOKE` es permanente para esa huella y cancela cargas
-   y aplicaciones diferidas de esa clave. En una rotación, verificar y
-   registrar la nueva clave por el mismo procedimiento.
-3. Preparar un volumen ext4 separado, etiqueta `L400PTF`. En su raíz colocar
-   `package.tar.gz`, `signature` y `public.pem`. La clave privada permanece
-   en la estación de firma. `LODPTF` compara la clave con la lista local,
-   valida la firma y el archivo completo, después comprueba versión, destinos,
-   modos y ELF. No ejecuta código del paquete. Hay una sola carga pendiente.
-4. Revisar con `DSPPTF`. Elegir `APYPTF`, el identificador y `AHORA` para
-   preparar los archivos en frío, o `IPL` para diferirlos al próximo inicio.
-   Para retirar el nivel superior usar `RMVPTF`. Hay que confirmar disco,
-   acción, identificador y momento. `CANCEL` cancela un pedido diferido o
-   recupera los archivos previos a un cambio sin confirmar.
-5. Arrancar desde disco. Se comprueban archivos y servicios antes de confirmar
-   el nivel. Un corte entre reemplazos revierte al último nivel confirmado.
-   Si el inicio de prueba falla antes de la confirmación, el siguiente IPL
-   recupera el nivel anterior. Ante un archivo de contenido desconocido, se
-   bloquea el inicio del servicio y se debe revisar la copia de recuperación.
+1. [Save and verify a disk image](BACKUP_RESTORE.md#full-disk-recovery).
+   Shut down with `PWRDWNSYS`. Boot trusted rescue media, select option 6
+   and run `DSPPTF`. This read-only view shows the confirmed level, allowed
+   and revoked keys, loaded package, pending work and recent events.
+2. Independently obtain the SHA-256 of the Ed25519 public key's DER
+   SubjectPublicKeyInfo (SPKI). Verify it before using `TRUST`. The list
+   starts empty. Register a new key the same way during rotation.
+   `REVOKE` permanently blocks a fingerprint and cancels its loaded
+   package and deferred application. Resolve any unconfirmed transition
+   before changing trust.
+3. On a separate ext4 volume labeled `L400PTF` place only `package.tar.gz`,
+   `signature` and `public.pem` at the root. Run `LODPTF`. Rescue checks
+   local trust, signature, full archive, installed level, destinations,
+   modes and ELF compatibility without executing package code. Only one
+   package can be loaded at a time.
+4. Review `DSPPTF`. Select `APYPTF` with the ID and `AHORA` to stage changes
+   offline or `IPL` to defer until the next boot. `RMVPTF` removes only the
+   top level. Confirm disk, action, ID and timing. Use `CANCEL` to cancel a
+   deferred request or recover files from an unconfirmed change.
+5. Boot from disk. The service checks files and services before confirming
+   the new level. Interrupted replacements revert to the last confirmed
+   state. A failed trial boot rolls back on the next IPL. Unknown file
+   contents block service startup. Preserve the disk and review the
+   recovery image before further changes.
 
-El inventario privado reside en `/var/lib/l400/maintenance`. Se sincronizan
-originales, intención, reemplazos y directorios. La operación sólo modifica
-archivos regulares previamente inventariados. Cada versión requiere exactamente
-su predecesora, con parche creciente y la misma versión mayor y menor. El
-identificador empieza con letra mayúscula y contiene hasta 32 letras mayúsculas,
-dígitos o guiones bajos. Se aceptan hasta 128 niveles y 64 MiB por paquete y
-por conjunto expandido. Los destinos se enumeran en
-[`l400_ptf_payload.py`](../scripts/runtime/l400_ptf_payload.py). Son rutas
-reales bajo `/opt/l400/bin`, modo 0755. En full el loader y
-`/opt/l400/hooks/l400-ebpf` (0644) se incluyen juntos. La validación de ELF
-controla arquitectura, intérprete y segmentos. El firmante sigue siendo
-responsable de la compatibilidad funcional.
+### Installation requirements and limits
 
-Este canal no modifica el núcleo Linux, el arranque, el verificador, los
-usuarios o los esquemas de datos. Los cambios que los requieran necesitan
-un procedimiento separado de migración y restauración. Una instalación
-anterior sin inventario no se adopta silenciosamente. No se reactivaron
-instaladores de paquetes sin firma, scripts de paquetes ni el servidor HTTP.
+The installer records the base runtime version, profile, architecture and
+file hashes in `/var/lib/l400/maintenance`. Older systems without an
+inventory require a separate migration. Maintenance synchronizes originals,
+intent records, replacements and directories. Only previously inventoried
+regular files can change.
 
-## Antecedentes de la revisión de staging
+- Use an ID matching `[A-Z][A-Z0-9_]{0,31}`, unique among active levels.
+  The origin must equal the current version. Keep major and minor versions
+  unchanged and increase the patch number. At least one file must change.
+  The inventory permits up to 128 active levels and 128 key entries.
+- Use the exact [destination allowlist](../scripts/runtime/l400_ptf_payload.py).
+  Programs under `/opt/l400/bin` require mode `0755`. A full-profile update
+  touching the loader or `/opt/l400/hooks/l400-ebpf` must contain both
+  files, with mode `0644` for the hook. ELF checks cover architecture,
+  interpreter and segments. The signer must assess functional compatibility.
+- Kernel, boot, verifier, account and schema changes require separate
+  procedures. The legacy library's `apply_ptf`, `rollback_ptf` and
+  `check_ptf` paths cannot perform signed rescue maintenance.
 
-[D13B](architecture/D13B-ptf-staging-integrity.md) añade inspección readonly del
-staging canónico con `l400-ptf-create --verify-staging ARCHIVE`. Comprueba
-estructura/inventario/hashes/CRC con límites, sin extraer ni ejecutar scripts.
-Salida válida sigue indicando firma no verificada y aplicación no autorizada.
-No verifica paquetes firmados ni convierte los prototipos runtime/server en
-consumidores seguros. El checksum no vincula criptográficamente origen o modos.
+**Every file is limited to 2,000,000,000 bytes.** Installable PTFs have
+these stricter bounds. Checks cover declared sizes and actual content.
 
-[D13C](architecture/D13C-ptf-before-effects.md) retira la aplicación insegura del
-prototipo de biblioteca: `apply_ptf`, `rollback_ptf` y `check_ptf` validan el ID
-y retornan error explícito antes de archivos/prechecks/scripts hasta disponer de
-confianza firmada, inventario y recuperación. No hay apply/rollback habilitado;
-CONFIRM(*YES) o integridad D13B no sustituyen esos requisitos. El servidor HTTP
-prototipo continúa sin calificar y no debe interpretarse como distribución segura.
+| File | Limit |
+| --- | --- |
+| `package.tar.gz` | 64 MiB compressed and 64 MiB total expanded payload |
+| `signature` | Exactly 64 bytes |
+| `public.pem` | 8,192 bytes |
 
-[D13D](architecture/D13D-ptf-version-planning.md) implementa planificación pura
-de las versiones explícitas del manifest: origen exacto, cadena ordenada,
-IDs únicos activos y retiro inverso del último nivel. Devuelve valores en memoria
-con revisión protegida contra planes obsoletos; no es inventario instalado ni
-permiso/garantía de aplicación o rollback de archivos/datos. No habilita D13C.
-Dependencias generales y compatibilidad de upgrade/downgrade siguen pendientes.
+For larger changes, prepare independently usable patches with consecutive
+origins and targets. Sign each separately. Keep required file pairs together.
 
-## Staging construido y probado
+## Build and inspect unsigned staging
 
-```
-package.tar.gz
-├── manifest.toml
-├── checksum.sha256
-└── files/<basename> ...
-```
-
-El manifest real del creador usa destinos como strings:
-
-```toml
-[package]
-id = "PTF0001"
-name = "Fix authority checks"
-version = "0.2.1"
-origin_version = "0.2.0"
-release_date = "2026-10-19"
-description = "Unsigned staging archive; requires independent trusted signature and reviewed application"
-
-[files]
-"l400-bootstrap" = "/usr/local/bin/l400-bootstrap"
-"os400-tui" = "/usr/local/bin/os400-tui"
-```
-
-Cada payload lleva el modo declarado en su header tar. El creador no instala
-esos destinos. `checksum.sha256` contiene SHA256 de manifest.toml y cada ruta
-files/nombre, relativo al root del archive. Manifest/checksum tienen modo0644;
-uid/gid/mtime tar y mtime gzip0, orden estable. No hay scripts incluidos ni
-prechecks ejecutados por el creador. Fecha omitida queda vacía; no se inventa.
+On a trusted Linux station, select a reviewed executable for the target
+architecture and runtime. In this example `$BUILD/l400cmd` is the intended
+replacement binary and `$PTF_CREATE` is the trusted creator executable.
 
 ```sh
+umask 077
 mkdir -m 700 ptf-staging
-l400-ptf-create \
-  --id PTF0001 --name "Fix authority checks" \
-  --origin-version 0.2.0 --target-version 0.2.1 \
+"$PTF_CREATE" --id PTF001 --name "Update command client" \
+  --origin-version 0.3.0 --target-version 0.3.1 \
   --release-date 2026-10-19 \
-  --files target/debug/l400-bootstrap:/usr/local/bin/l400-bootstrap:755 \
-          target/debug/os400-tui:/usr/local/bin/os400-tui:755 \
-  --output ptf-staging/PTF0001.tar.gz
+  --files "$BUILD/l400cmd:/opt/l400/bin/l400cmd:755" \
+  --output ptf-staging/package.tar.gz
+"$PTF_CREATE" --verify-staging ptf-staging/package.tar.gz
 ```
 
-Una lista --files, sin repetir el flag. Output obligatorio en parent existente,
-privado y del UID actual; nunca se reemplaza un destino existente.1..128 fuentes
-regulares single-link sin symlinks/FIFO/dispositivos,256MiB/archivo y512MiB total.
-Basename ASCII1..128 único, destinos absolutos normalizados únicos, modos0..0777
-sin setid/sticky. Opciones ambiguas/incompletas fallan con exit2; construcción
-fallida exit1; éxito real o --help exit0. Staging temporal propio único, snapshot
-streaming y publicación anclada por fd/sin clobber; no limpieza de nombres fijos.
+Supply one `--files` list of `source:destination[:mode]` entries. Choose
+a new output in an existing private directory owned by the current user.
+The general staging format permits 1–128 regular single-link sources,
+256 MiB each, 512 MiB combined and 513 MiB for the archive. The smaller
+installation limits still apply. Use unique ASCII basenames of 1–128
+characters and unique, normalized absolute destinations. Modes range from
+`0000` to `0777`. Invalid options return 2, build failures 1 and success 0.
 
-## Firma separada del staging v1
+The archive contains `manifest.toml` and `checksum.sha256` (both `0644`),
+then `files/<basename>` entries carrying the actual tar modes. The manifest
+records `id`, `name`, `version`, `origin_version`, `release_date` and
+`description` under `[package]`. An omitted date stays empty. The `[files]`
+table maps each basename to its destination string. The checksum file
+covers the manifest and each relative payload path. Ordering is stable.
+Tar UID, GID and timestamps and the gzip timestamp are zero.
 
-La herramienta `scripts/runtime/l400_ptf_signature.py` se ejecuta en una estación
-de revisión Linux con Python 3 y `/usr/bin/openssl`. Requiere una copia de
-`l400-ptf-create` de confianza, indicada por el operador. El archivo original
-permanece intacto. La firma separada contiene exclusivamente 64 bytes Ed25519.
-El mensaje firmado concatena el prefijo binario
-`b"Linux/400 PTF staging\x00Ed25519\x00v1\x00"` con **todos los bytes del
-archivo comprimido**, incluidos los que determinan los modos de los archivos.
+The verifier checks structure, inventory, checksums and CRC without extraction
+or execution. A successful inspection reports `UNSIGNED`. Invalid entries
+appear as `REJECTED`. In the staging view, F4 shows each verified name,
+destination, mode, size and SHA-256. An archive checksum alone cannot
+establish origin or authenticate modes.
 
-En estos ejemplos cada estación usa su propia configuración. El firmante
-indica una clave privada Ed25519 PKCS#8 PEM sin cifrar, de su propiedad y sin
-permisos para grupo u otros. El revisor usa una clave pública Ed25519 SPKI PEM
-obtenida por un canal independiente y protegida contra cambios. La firma y el
-paquete no proporcionan claves de confianza. El directorio de salida debe ser
-privado y del usuario actual. Una firma existente nunca se reemplaza.
+## Detached signature
+
+Use Linux, Python and `/usr/bin/openssl`. Keep the Ed25519 private key on
+the signing station as an unencrypted PKCS#8 PEM file owned by the signer,
+with no group or other access. Provide the reviewer with a protected
+Ed25519 SPKI PEM public key through an independent channel. The signature
+is the raw 64-byte Ed25519 signature over the binary prefix
+`b"Linux/400 PTF staging\x00Ed25519\x00v1\x00"` followed by **all bytes**
+of the compressed archive.
+
+Run the first command on the signing station and the second on the review
+station. Use private output directories and fresh filenames.
 
 ```sh
-python3 -I scripts/runtime/l400_ptf_signature.py sign ptf-staging/PTF0001.tar.gz \
+python3 -I scripts/runtime/l400_ptf_signature.py sign ptf-staging/package.tar.gz \
   --validator "$PTF_CREATE" --private-key "$SIGNING_KEY" \
-  --signature ptf-staging/PTF0001.sig
+  --signature ptf-staging/signature
 
-python3 -I scripts/runtime/l400_ptf_signature.py verify ptf-staging/PTF0001.tar.gz \
+python3 -I scripts/runtime/l400_ptf_signature.py verify ptf-staging/package.tar.gz \
   --validator "$PTF_CREATE" --public-key "$TRUSTED_PUBLIC_KEY" \
-  --trust-policy "$LOCAL_POLICY" \
-  --signature ptf-staging/PTF0001.sig
+  --trust-policy "$LOCAL_POLICY" --signature ptf-staging/signature
 ```
 
-`--trust-policy` agrega al control criptográfico una lista local de claves
-permitidas y revocadas. Sin ese argumento sólo se comprueba la clave explícita.
-El operador aprovisiona el archivo y su ruta por un canal independiente. La primera
-línea debe ser `L400-PTF-TRUST-V1`. Le siguen hasta 128 líneas, cada una con
-`allow` o `revoke`, un espacio y el SHA-256 de la clave pública SPKI DER en
-64 dígitos hexadecimales minúsculos. Sólo se admite una entrada por huella.
-Para rotar, permitir ambas claves durante la transición y luego reemplazar
-la entrada vieja por `revoke`. Una clave desconocida, revocada o duplicada
-impide la verificación. El archivo debe pertenecer al operador o a root sin
-escritura de grupo ni de otros. El recibo incluye `policy_sha256` para
-identificar la lista usada. El operador aún debe garantizar su vigencia.
+Provision the local policy independently. Use a regular file owned by
+the operator or root with no group or other write access. The first line
+is `L400-PTF-TRUST-V1`. Add up to 128 lines containing `allow` or `revoke`,
+a space and the lowercase 64-digit SHA-256 of the DER SPKI. Each fingerprint
+must occur once. During rotation allow both keys, then replace the old
+entry with `revoke`. Unknown, revoked or duplicate keys fail the check.
+Omitting `--trust-policy` checks only the explicitly supplied key.
 
-La herramienta copia el archivo una vez a un directorio temporal privado y
-construye el mensaje con los mismos bloques. Al firmar exige primero el
-resultado de `--verify-staging` y comprueba el SHA-256 de esa copia. Al verificar
-exige primero una firma válida y después la misma inspección de integridad.
-El resultado describe la copia identificada por su SHA-256 y la huella SHA-256
-de la clave pública SPKI en DER. Sólo `verify` puede indicar `signature=VERIFIED`.
-Ambas operaciones informan `application=NOT_AUTHORIZED`. Cualquier cambio
-posterior obliga a verificar nuevamente los bytes que se vayan a consumir.
+Signing validates the staging copy before producing a signature. Verification
+authenticates the copy before archive inspection. Budget two temporary copies,
+prefix space and memory for OpenSSL's one-shot operation. The receipt identifies
+the archive, public key and any policy by SHA-256. Check policy currency and
+require `signature=VERIFIED` from `verify`. Both commands report
+`application=NOT_AUTHORIZED`. Reverify after any change to the bytes.
 
-El límite de entrada es 513 MiB. Se necesitan dos copias temporales del tamaño
-del archivo más el prefijo y memoria suficiente para la operación de una sola
-vez de [OpenSSL pkeyutl](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/).
-La identificación de la clave sigue [RFC 8410](https://www.rfc-editor.org/rfc/rfc8410.html).
-La verificación en esta estación no concede autorización de instalación.
-El inventario y la TUI conservan su revisión de integridad independiente.
+## SERVICE distribution
 
-La prueba genera claves sintéticas en un directorio temporal y usa el creador
-y verificador reales. Se ejecuta con
-`python3 -B scripts/test/test_ptf_signature.py --validator "$PTF_CREATE"`.
-
-## Distribución SERVICE
-
-La estación de mantenimiento posee dos herramientas de confianza.
-`l400-ptf-create` valida el staging y `l400-ptf-server` realiza una entrega
-local o una sola transferencia autenticada. El ensamblado de userspace
-genera las dos juntas. El prototipo HTTP se retiró. El nombre de la
-segunda herramienta corresponde ahora a una aplicación Python aislada,
-sin servicio de red en el sistema instalado. La estación necesita Linux
-con `renameat2`, Python 3.11 o posterior con TLS 1.3 y `/usr/bin/openssl`.
-Para armarla por separado, en un directorio de trabajo de confianza.
+Use the [external maintenance station](ENTREGA.md#external-maintenance-station)
+or build from the repository on Linux with `renameat2`, Python 3.11 or later,
+TLS 1.3 and `/usr/bin/openssl`.
 
 ```bash
 umask 077
@@ -212,100 +160,125 @@ cargo build --locked --release -p l400-ptf-create
 python3 -I -B scripts/build/build_ptf_server.py target/release/l400-ptf-server
 ```
 
-Entregar por vía independiente el identificador, versión de origen, perfil,
-arquitectura y SHA-256 del archivo comprimido firmado. La política de
-firmantes descrita arriba se administra por separado en cada estación.
-Conservar en `$FUENTE` los tres archivos del paquete. Usar un directorio
-padre privado y un nombre nuevo en cada recepción. Por ejemplo, para
-un paquete de origen 0.2.0 en x86_64, ejecutar con Bash y las variables
-previamente verificadas.
+Keep the trusted validator beside the distribution tool or pass
+`--validator "$PTF_CREATE"`. Place the verified archive, signature and
+matching public key in `$SOURCE` under the three exact names above. Use a
+new destination under a private parent owned by the recipient. Independently
+confirm ID, origin, profile, architecture and archive SHA-256. Provision a
+current local policy per station. Set these Bash arrays on each station.
 
 ```bash
 service=(target/release/l400-ptf-server)
-expected=(--id PTF001 --origin 0.2.0 --profile full --arch x86_64
-          --sha256 "$SHA256_PTF" --trust-policy "$POLITICA")
-"${service[@]}" copy "${expected[@]}" --source "$FUENTE" --output "$RECEPCION"
+expected=(--id PTF001 --origin 0.3.0 --profile full --arch x86_64
+          --sha256 "$PTF_SHA256" --trust-policy "$LOCAL_POLICY")
 ```
 
-Para la entrega remota usar una CA dedicada y certificados individuales
-con uso de servidor o cliente según corresponda. El certificado del
-servidor debe incluir su IP literal como SAN. Verificar los dos certificados
-por otra vía y acordar el SHA-256 de cada certificado en DER. Este valor
-es diferente de la huella SPKI de la clave de firma de PTF. Mantener
-las claves TLS privadas, sin contraseña, modo 0600 y separadas de la
-estación de firma. Ningún extremo necesita la clave privada de firma.
+### GitHub Releases
 
-Definir `service` y `expected` como arriba en ambos equipos. La dirección
-corresponde a la interfaz del emisor. En el emisor ejecutar una vez.
+Use a connected maintenance station. The tool is pinned to the public
+[Linux/400 releases](https://github.com/maese-com-ar/linux400-releases/releases)
+repository. Each PTF has a separate release and the exact tag
+`ptf-ID-origin-target-profile-arch`. The example
+`ptf-PTF001-0.3.0-0.3.1-full-x86_64` illustrates a future update from the
+numeric `0.3.0` base of `0.3.0-alpha.1`. Confirm availability, version,
+digest and signer independently. The tool never selects `latest` or
+downloads PTFs from an installation prerelease.
+
+Fetch a published PTF anonymously into a new directory.
 
 ```bash
-"${service[@]}" serve "${expected[@]}" --source "$FUENTE" \
-  --address "$IP" --port 9443 --ca "$CA" --cert "$CERT_SERVIDOR" \
-  --key "$CLAVE_SERVIDOR" --peer-sha256 "$SHA256_CERT_CLIENTE"
+"${service[@]}" github-fetch "${expected[@]}" --target 0.3.1 \
+  --output "$DESTINATION"
 ```
 
-Al recibir `SERVICE READY`, ejecutar en el receptor.
+For authenticated downloads, add `--token-file "$READ_TOKEN_FILE"`.
+Publication always requires a token. Store each token on a single line
+in an operator-owned mode `0600` file outside the source tree and all
+distribution media. Restrict it to `maese-com-ar/linux400-releases` with
+**Contents** permission to [read assets](https://docs.github.com/en/rest/releases/assets)
+or [publish releases](https://docs.github.com/en/rest/releases/releases)
+as appropriate. A rejected token stops the transfer.
+
+Publish only with explicit authorization for the tag and release.
+Use the full 40-character lowercase hexadecimal SHA of the approved
+commit in the public distribution repository. Keep the source revision
+and artifact digests in the publication record.
 
 ```bash
-"${service[@]}" fetch "${expected[@]}" --output "$RECEPCION" \
-  --address "$IP" --port 9443 --ca "$CA" --cert "$CERT_CLIENTE" \
-  --key "$CLAVE_CLIENTE" --peer-sha256 "$SHA256_CERT_SERVIDOR"
+"${service[@]}" github-publish "${expected[@]}" --target 0.3.1 \
+  --token-file "$PUBLISH_TOKEN_FILE" --commit "$COMMIT" --source "$SOURCE"
 ```
 
-La oferta espera hasta 120 segundos una conexión. El protocolo
-`l400-ptf/1` usa [TLS mutuo](https://docs.python.org/3/library/ssl.html)
-con ALPN. La solicitud tiene 32 bytes de identificador ASCII rellenado
-a la derecha con ceros y 32 bytes del hash binario. La respuesta contiene
-tres enteros de 32 bits en orden de red y los tres valores en el mismo
-orden. Son el archivo (hasta 64 MiB), firma (64 bytes) y clave pública
-(hasta 8192 bytes). Se requiere cierre TLS completo. No hay listado,
-nombres de rutas en la solicitud, ni operaciones de escritura remota.
+Publication rejects existing tags, drafts and releases. The tool validates
+the package, creates a draft, uploads and reads back all three assets,
+rechecks the draft, asset identities, tag availability and signing policy,
+then publishes without marking the release as latest. It checks the
+published assets and tag commit. On failure inspect the release ID and
+tag before retrying. A draft or unconfirmed publication may remain.
+The tool never deletes or replaces remote assets automatically.
 
-Ambos extremos validan las firmas, el contenido y la correspondencia del
-paquete con el pedido. La oferta vuelve a consultar la revocación antes
-de enviar. El receptor lo hace antes de publicar el directorio completo.
-Durante un fallo puede quedar un directorio privado `.l400-ptf-*` sin
-publicar. Ignorarlo. Si existe el destino tras un error de sincronización,
-comprobarlo y repetir en un nombre nuevo. Guardar los recibos de ambos
-extremos. El recibo del emisor acredita el envío, el del receptor acredita
-la verificación y publicación local. Los dos indican `NOT_AUTHORIZED`.
-Trasladar únicamente los tres archivos verificados al volumen `L400PTF`
-y continuar desde el paso 3 de la operación de rescate. La confianza del
-disco y su estado instalado se vuelven a comprobar con `LODPTF`.
+Check the receipt's tag, release ID, asset IDs, digest and signer. Only
+move the three verified files to `L400PTF`. Continue with `LODPTF` and
+`DSPPTF` in rescue.
 
-La prueba `python3 -B scripts/test/test_ptf_service.py --validator
-target/release/l400-ptf-create` usa loopback, una CA temporal y dos
-procesos. Cubre revocación durante la oferta, credenciales de terceros,
-rechazo de destino, transferencia incompleta y lectura con el validador
-de rescate.
+### Local copy and mutual TLS
 
-## Contratos que siguen abiertos
+For offline delivery use the same independently confirmed values.
 
-- Distribución central de claves y administración delegada en línea.
-- Migraciones entre versiones mayores o menores, dependencias ajenas a la
-  cadena lineal de parches y cambios de núcleo o datos.
-- Aceptación independiente de mantenimiento con operadores humanos.
+```bash
+"${service[@]}" copy "${expected[@]}" --source "$SOURCE" --output "$DESTINATION"
+```
 
-Estos requisitos son originales y no se trasladan a v2. Tapes permanecen fuera
-del subconjunto SERVICE acordado. Los paths históricos de caché/backup/auditoría
-no constituyen evidencia de implementación. Las pruebas Cloud de D13A sólo
-inspeccionan archives sintéticos; no aplican/extraen al host, generan claves o
-certifican mantenimiento firmado.
+For network delivery configure a dedicated CA and separate server and
+client certificates with the appropriate roles. Include the server's
+literal IP as a subject alternative name. Verify both certificates
+independently and agree on each **DER certificate** SHA-256. The PTF
+signing fingerprint covers the SPKI only. Protect unencrypted TLS private
+keys with mode `0600`. Keep the PTF signing key off both endpoints.
 
-## Inventario de staging D13E
+Use the sender's interface address. Start the sender for one transfer.
 
-La [biblioteca y pantalla](architecture/D13E-ptf-staging-inventory.md) consumen los
-archives canónicos mediante el mismo verificador readonly D13B. UNSIGNED significa
-integridad de staging, no firma ni origen acreditados. Entradas inválidas/legacy
-son visibles como REJECTED; no se omiten para simular un cache válido. La pantalla
-no ejecuta mantenimiento ni deduce instalación por texto de auditoría. El writer,
-apply/rollback, confianza firmada y aceptación instalada conservan sus fronteras.
+```bash
+"${service[@]}" serve "${expected[@]}" --source "$SOURCE" \
+  --address "$IP" --port 9443 --ca "$CA" --cert "$SERVER_CERT" \
+  --key "$SERVER_KEY" --peer-sha256 "$CLIENT_CERT_SHA256"
+```
 
-## Revisión de contenido D13F
+When the sender reports `SERVICE READY`, start the receiver.
 
-El [verificador e inventario](architecture/D13F-ptf-content-review.md) conservan
-nombre/destino completo/modo observado/bytes/SHA256 por payload, sólo después de
-verificar el archive entero. La rama CLI --verify-staging agrega filas escapadas;
-F4 en consola abre su revisión con scroll y retorno. Modo0000 se conserva, no se
-infiere0644 del manifest. Firmas, procedencia, permiso, estado instalado y apply
-siguen sin acreditarse: el resultado es staging UNSIGNED, no confianza ni Approval.
+```bash
+"${service[@]}" fetch "${expected[@]}" --output "$DESTINATION" \
+  --address "$IP" --port 9443 --ca "$CA" --cert "$CLIENT_CERT" \
+  --key "$CLIENT_KEY" --peer-sha256 "$SERVER_CERT_SHA256"
+```
+
+The listener waits up to 120 seconds. Mutual TLS 1.3 uses ALPN `l400-ptf/1`.
+The request carries a 32-byte NUL-padded ASCII ID and the 32-byte binary
+digest. Three network-order 32-bit lengths precede the archive, signature
+and public key in order. A clean TLS close is required. There is no
+directory listing, path input or remote write operation.
+
+Both endpoints validate signatures, content and request identity. The
+sender checks revocation again before sending. The receiver checks before
+publishing the entire directory without replacement. Ignore unpublished
+`.l400-ptf-*` directories. If synchronization fails and the destination
+exists, inspect it before retrying with a fresh name. Retain both receipts.
+The sender confirms transmission and the receiver confirms verification
+and local publication. Both report `NOT_AUTHORIZED` for application.
+Rescue checks trust and installed state again.
+
+## Verification and scope
+
+Use temporary keys, loopback and simulated GitHub responses for these
+tests. They require no production credentials or publication.
+
+```sh
+python3 -B scripts/test/test_ptf_signature.py --validator "$PTF_CREATE"
+python3 -B scripts/test/test_ptf_service.py --validator "$PTF_CREATE"
+python3 -B scripts/test/test_github_http.py
+python3 -B scripts/test/test_ptf_github.py --validator "$PTF_CREATE"
+```
+
+Central key distribution, delegated online administration, dependencies
+outside the linear patch chain and independent operator acceptance remain
+open. SERVICE excludes tape delivery.

@@ -56,6 +56,7 @@ def inspect(root, expected=None):
                 with path.open("rb") as binary:
                     require(binary.read(4) == b"\x7fELF", f"Missing native executable at {name}")
             if name in SCRIPTS:
+                require(mode & 0o444 == 0o444, f"Operator cannot read script at {name}")
                 require(path.read_bytes() == (RUNTIME / SCRIPTS[name]).read_bytes(),
                         f"Packaged session code differs from the selected source at {name}")
 

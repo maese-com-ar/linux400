@@ -10,6 +10,7 @@ type Fields<'a> = BTreeMap<&'a str, &'a str>;
 pub(super) struct Record {
     pub toolchain: String,
     pub version: String,
+    pub instrumented: bool,
     pub sources: Vec<Vec<Option<String>>>,
     pub modules: Vec<Vec<Option<String>>>,
 }
@@ -125,6 +126,7 @@ pub(super) fn parse(text: &str, actual_size: u64, actual_sha: &str) -> io::Resul
         }
     }
     let report = fields.contains_key("program_prtf_schema");
+    let mut instrumented = false;
     if toolchain == "rpg400c" {
         if sources.len() != 1
             || fields.contains_key("binding_version")
@@ -134,8 +136,15 @@ pub(super) fn parse(text: &str, actual_size: u64, actual_sha: &str) -> io::Resul
             return Err(invalid("Invalid native RPG entry descriptor"));
         }
         match required(&mut fields, "rpg_source_format")? {
+            "free" | "column" if !report => {
+                if let Some(version) = fields.remove("rpg_debug_schema") {
+                    if version != l400_rpg_frontend::native::inspection::PROTOCOL {
+                        return Err(invalid("Unknown RPG inspection schema"));
+                    }
+                    instrumented = true;
+                }
+            }
             "free" => (),
-            "column" if !report => (),
             "records" if !report => auxiliary_input(&mut fields, "rpg_records", "RPGREC1")?,
             _ => return Err(invalid("Unsupported RPG constructor profile")),
         }
@@ -251,6 +260,7 @@ pub(super) fn parse(text: &str, actual_size: u64, actual_sha: &str) -> io::Resul
     Ok(Record {
         toolchain: toolchain.into(),
         version: tool_version.into(),
+        instrumented,
         sources,
         modules,
     })
@@ -285,6 +295,15 @@ mod tests {
         let column = rpg.replace("=free", "=column");
         let io = rpg.replace("=free", "=records");
         let c_report = report.replace("PRTFPGM2", "PRTFPGM1");
+        let debug = "rpg_debug_schema=L400RPGDBG1\n";
+        assert!(!parse(&rpg, 64, &sha).unwrap().instrumented);
+        for ordinary in [&rpg, &column] {
+            assert!(
+                parse(&format!("{ordinary}{debug}"), 64, &sha)
+                    .unwrap()
+                    .instrumented
+            );
+        }
         for valid in [
             rpg.clone(),
             column.clone(),
@@ -297,6 +316,10 @@ mod tests {
             assert_eq!(parsed.sources.len(), 1);
         }
         for invalid in [
+            format!("{rpg}{debug}{report}"),
+            format!("{io}{records}{debug}"),
+            format!("{rpg}rpg_debug_schema=L400RPGDBG2\n"),
+            format!("{program}{debug}"),
             program.replace("c400c", "rpg400c"),
             rpg.replace("rpg400c", "c400c"),
             rpg.replace("L400RPGARGV1", "L400RPGARGV2"),

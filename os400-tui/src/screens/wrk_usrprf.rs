@@ -328,6 +328,10 @@ impl WrkUsrPrf {
 }
 
 impl Screen for WrkUsrPrf {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         let help = if self.confirmation.is_some() {
             "Enter disables the captured profile. F12/Esc cancels the remaining options."

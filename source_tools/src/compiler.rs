@@ -126,26 +126,38 @@ impl EntrySpec {
             .map_err(Error::Source)
     }
     pub fn linked_module(&self, source: &str) -> Result<String, Error> {
+        self.entry_module(source, false)
+    }
+    pub fn instrumented_module(&self, source: &str) -> Result<String, Error> {
+        self.entry_module(source, true)
+    }
+    fn entry_module(&self, source: &str, inspection: bool) -> Result<String, Error> {
         if self.descriptor.profile == "records" {
             return Err(err("records entry requires explicit --record-config"));
         }
-        self.prepare(source)?
-            .emit_linked_entry_module(
-                &self.descriptor.prefix,
-                &self
-                    .descriptor
-                    .parameters
-                    .iter()
-                    .map(String::as_str)
-                    .collect::<Vec<_>>(),
-                &self
-                    .descriptor
-                    .results
-                    .iter()
-                    .map(String::as_str)
-                    .collect::<Vec<_>>(),
-            )
-            .map_err(Error::Source)
+        let program = self.prepare(source)?;
+        let bind = if inspection {
+            l400_rpg_frontend::native::entry::emit_instrumented
+        } else {
+            Program::emit_linked_entry_module
+        };
+        bind(
+            &program,
+            &self.descriptor.prefix,
+            &self
+                .descriptor
+                .parameters
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            &self
+                .descriptor
+                .results
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(Error::Source)
     }
     pub fn report_module(
         &self,

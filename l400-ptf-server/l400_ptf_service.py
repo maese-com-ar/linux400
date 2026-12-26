@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
-"""Transfer one independently pinned Linux/400 PTF locally or via mutual TLS."""
+# SPDX-License-Identifier: Apache-2.0
+"""Transfer a pinned, signed Linux/400 PTF via GitHub Releases, locally or via mutual TLS."""
 import argparse
 import json
 import os
@@ -15,13 +15,14 @@ import time
 
 import l400_ptf_payload as payload
 import l400_ptf_signature as signature
+import l400_ptf_github as github
 from l400_system_image import require, sync_directory as sync
 from l400_transfer import TIMEOUT, channel, exact, publish_exclusive
 
 PROTOCOL = "l400-ptf/1"
 REQUEST = struct.Struct("!32s32s")
 LENGTHS = struct.Struct("!III")
-LIMITS = {"package.tar.gz": payload.LIMIT, "signature": 64, "public.pem": 8192}
+LIMITS = payload.LIMITS
 MACHINES = {"x86_64": 62, "aarch64": 183}
 
 
@@ -95,35 +96,51 @@ def process(args):
     payload.check_id(args.id)
     payload.check_hash(args.sha256)
     payload.version(args.origin)
-    if args.action != "copy":
+    if args.action in ("serve", "fetch"):
         payload.check_hash(args.peer_sha256)
+    remote = {}
+    if args.action in ("github-fetch", "github-publish"):
+        github.validate(args)
     if args.action == "fetch":
         inputs = transfer(args)
+    elif args.action == "github-fetch":
+        inputs, remote = github.fetch(args)
     else:
         require(stat.S_ISDIR(args.source.lstat().st_mode), "Directorio PTF incorrecto.")
         inputs = payload.from_volume(args.source)
     info = inspect(args, inputs)
+    if args.action in ("github-fetch", "github-publish"):
+        require(info["target"] == args.target, "Versión de destino incorrecta.")
     if args.action == "serve":
         transfer(args, inputs, info)
+    elif args.action == "github-publish":
+        remote = github.publish(args, inputs, info["signer"])
     else:
         publish(args, inputs, info["signer"])
     return dict(action=args.action, id=info["id"], origin=info["origin"], target=info["target"],
                 sha256=args.sha256, signer=info["signer"], profile=args.profile, arch=args.arch,
-                peer_sha256=getattr(args, "peer_sha256", None), application="NOT_AUTHORIZED")
+                peer_sha256=getattr(args, "peer_sha256", None), application="NOT_AUTHORIZED", **remote)
 
 
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(prog="l400-ptf-server", description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("copy", "serve", "fetch"):
+    for action in ("copy", "serve", "fetch", "github-fetch", "github-publish"):
         cmd = commands.add_parser(action, allow_abbrev=False)
         fields = {"id": str, "origin": str, "sha256": str, "trust-policy": Path}
-        if action != "fetch":
+        if action in ("copy", "serve", "github-publish"):
             fields["source"] = Path
-        if action != "serve":
+        if action in ("copy", "fetch", "github-fetch"):
             fields["output"] = Path
-        if action != "copy":
+        if action in ("github-publish", "github-fetch"):
+            fields["target"] = str
+            cmd.add_argument("--token-file", type=Path, action=signature.UniquePath,
+                             required=action == "github-publish",
+                             help="Private mode 0600 GitHub token file. Public downloads default to anonymous access.")
+            if action == "github-publish":
+                fields["commit"] = str
+        if action in ("serve", "fetch"):
             fields.update({"ca": Path, "cert": Path, "key": Path, "peer-sha256": str,
                            "address": str, "port": int})
         for field, kind in fields.items():

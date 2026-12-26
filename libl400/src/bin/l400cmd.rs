@@ -23,6 +23,8 @@ const COMMAND_BINARIES: &[&str] = &[
     "DSPJOBLOG",
     "WRKJOB",
     "WRKJOBQ",
+    "WRKSBS",
+    "DSPSBS",
     "HLDJOB",
     "RLSJOB",
     "ENDJOB",
@@ -38,6 +40,7 @@ const COMMAND_BINARIES: &[&str] = &[
     "CRTUSRPRF",
     "CHGUSRPRF",
     "DLTUSRPRF",
+    "WRKSAVF",
     "SAVOBJ",
     "DSPSAVF",
     "RSTOBJ",
@@ -45,6 +48,9 @@ const COMMAND_BINARIES: &[&str] = &[
     "RSTLIB",
     "WRKSPLF",
     "WRKOUTQ",
+    "DSPOUTQ",
+    "HLDOUTQ",
+    "RLSOUTQ",
     "CRTOUTQ",
     "DLTOUTQ",
     "DSPSPLF",
@@ -52,6 +58,8 @@ const COMMAND_BINARIES: &[&str] = &[
     "DLTSPLF",
     "PWRDWNSYS",
     "SBMJOB",
+    "L400DSPCUR",
+    "L400CTLCUR",
     "WRKOBJ",
     "DLTOBJ",
     "CPYOBJ",
@@ -89,11 +97,17 @@ const COMMAND_BINARIES: &[&str] = &[
     "CRTCBLPGM",
     "CRTRPGPGM",
     "CALL",
+    "CRTMNU",
+    "DSPMNU",
     "GO",
     "SIGNOFF",
     "STRPDM",
     "STRSEU",
     "STRSQL",
+    "RUNSQL",
+    "STRCMTCTL",
+    "COMMIT",
+    "ROLLBACK",
     "WRKMBRPDM",
     "DLTMBR",
     "CPYMBR",
@@ -122,7 +136,22 @@ const COMMAND_BINARIES: &[&str] = &[
 
 fn runtime_output(command: &str, response: &l400::service::Response) -> String {
     let mut output = format!("{} {}", response.code, response.message);
-    if response.succeeded() && command.eq_ignore_ascii_case("L400DSPSESSIONLOG") {
+    if response.succeeded()
+        && matches!(
+            command.to_ascii_uppercase().as_str(),
+            "WRKSPLF"
+                | "WRKOUTQ"
+                | "DSPOUTQ"
+                | "HLDOUTQ"
+                | "RLSOUTQ"
+                | "WRKSAVF"
+                | "L400DSPSESSIONLOG"
+                | "WRKSBS"
+                | "DSPSBS"
+                | "L400WRKSBS"
+                | "L400DSPSBS"
+        )
+    {
         for table in &response.tables {
             output.push('\n');
             output.push_str(&table.display());
@@ -169,6 +198,12 @@ fn main() -> ExitCode {
                     }
                 };
                 println!("{output}");
+                // This invocation owns one complete request. Never retire the
+                // inherited channel of a calling program or retry a mutation
+                // whose response has already been delivered.
+                if invocation.command != "SIGNOFF" && session.sign_off().is_err() {
+                    eprintln!("Temporary storage retirement unconfirmed. Review the job log.");
+                }
                 if response.succeeded() {
                     ExitCode::SUCCESS
                 } else {
@@ -228,14 +263,16 @@ impl Invocation {
 
 fn dispatch(command: &str, args: &[String]) -> ExitCode {
     match command {
-        "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM" | "CRTCBLPGM" | "CRTCBLMOD"
-        | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
-        | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" => {
+        "WRKSAVF" | "SAVOBJ" | "SAVLIB" | "RSTOBJ" | "RSTLIB" | "DSPSAVF" | "L400DSPCUR"
+        | "L400CTLCUR" | "CRTMNU" | "DSPMNU" | "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM"
+        | "RMVM" | "CRTCBLPGM" | "CRTCBLMOD" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
+        | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB"
+        | "DSPJOBLOG" | "CHGJOB" | "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS" => {
             eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
             ExitCode::from(1)
         }
-        "DSPFD" | "DSPDBR" | "DSPFFD" | "L400DSPJRN" | "L400JRNRCV" | "OVRDBF" | "DLTOVR"
-        | "DSPOVR" => {
+        "RUNSQL" | "STRCMTCTL" | "COMMIT" | "ROLLBACK" | "DSPFD" | "DSPDBR" | "DSPFFD"
+        | "L400DSPJRN" | "L400JRNRCV" | "OVRDBF" | "DLTOVR" | "DSPOVR" => {
             eprintln!(
                 "CPF9898 This command requires L400_RUNTIME_SOCKET and the PostgreSQL profile"
             );
@@ -996,6 +1033,27 @@ fn print_usage(bad_command: Option<&str>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn subsystem_save_and_scheduler_commands_need_the_runtime() {
+        for command in [
+            "WRKSBS",
+            "DSPSBS",
+            "WRKSAVF",
+            "SAVLIB",
+            "SAVOBJ",
+            "DSPSAVF",
+            "RSTOBJ",
+            "RSTLIB",
+            "L400DSPCUR",
+            "L400CTLCUR",
+        ] {
+            assert!(super::COMMAND_BINARIES.contains(&command));
+            assert_eq!(
+                super::dispatch(command, &[]),
+                std::process::ExitCode::from(1)
+            );
+        }
+    }
     #[test]
     fn pending_priority_cli_is_listed_and_requires_the_runtime() {
         assert!(super::COMMAND_BINARIES.contains(&"CHGJOB"));

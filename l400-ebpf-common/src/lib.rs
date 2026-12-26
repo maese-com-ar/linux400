@@ -5,7 +5,7 @@ pub mod policy;
 // Shared types between kernel and user space
 
 /// Kernel policy contract; attachment does not certify the installed platform.
-pub const L400_POLICY_VERSION: &str = "v2.8";
+pub const L400_POLICY_VERSION: &str = "v2.9";
 pub const L400_POLICY_HOOKS: &str = "file_open,bprm_creds_from_file,inode_setxattr,inode_removexattr,inode_unlink,inode_rmdir,inode_rename,path_link,path_mkdir,inode_create,inode_symlink,inode_mknod,inode_post_removexattr,file_permission,file_receive,file_truncate,mmap_file,file_free_security,inode_post_setxattr,file_ioctl,file_ioctl_compat,file_lock,inode_setattr,inode_free_security,inode_getxattr";
 pub const POLICY_CONFIG_WORDS: usize = 11;
 pub const POLICY_KNOWN_GAPS: &str =
@@ -118,5 +118,9 @@ pub const VALID_OBJ_TYPES: &[L400ObjType] = &[
     L400ObjType {
         prefix: *b"*MOD",
         name: "*MODULE",
+    },
+    L400ObjType {
+        prefix: *b"*MEN",
+        name: "*MENU",
     },
 ];

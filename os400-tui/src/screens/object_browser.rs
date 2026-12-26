@@ -67,8 +67,38 @@ impl ObjectBrowser {
     }
 
     pub fn for_library(current_library: String, session: SessionContext) -> Self {
+        Self::with_filter(
+            l400::object::ObjectFilter {
+                library: current_library,
+                name: String::new(),
+                kind: String::new(),
+            },
+            session,
+        )
+    }
+
+    pub(crate) fn query(command: &str) -> Option<l400::object::ObjectFilter> {
+        let tokens = crate::cl_parser::checked_command(command).ok()?;
+        if !tokens.first()?.eq_ignore_ascii_case("WRKOBJ") {
+            return None;
+        }
+        let mut fields = std::collections::BTreeMap::new();
+        for (index, token) in tokens[1..].iter().enumerate() {
+            let (key, value) = match l400::cl::named_argument(token).ok()? {
+                Some(pair) => pair,
+                None if index == 0 => ("OBJ".into(), token.clone()),
+                _ => return None,
+            };
+            if fields.insert(key, l400::cl::decode_value(&value)).is_some() {
+                return None;
+            }
+        }
+        l400::object::ObjectFilter::parse(&fields).ok()
+    }
+
+    pub(crate) fn with_filter(filter: l400::object::ObjectFilter, session: SessionContext) -> Self {
         let mut screen = Self {
-            current_library,
+            current_library: filter.library,
             objects: Vec::new(),
             filtered_indices: Vec::new(),
             table: SubfileTable::new(
@@ -78,8 +108,8 @@ impl ObjectBrowser {
                 vec![4, 12, 10, 8, 10, 9, 8, 12, 24],
             )
             .with_title("Objects"),
-            name_filter: String::new(),
-            type_filter: String::new(),
+            name_filter: filter.name,
+            type_filter: filter.kind,
             edit_mode: None,
             edit_buffer: String::new(),
             queued_options: VecDeque::new(),
@@ -134,10 +164,17 @@ impl ObjectBrowser {
         if self.session.uses_runtime() {
             match self.session.catalog_objects(
                 "WRKOBJ",
-                &[format!(
-                    "OBJ({})",
-                    l400::cl::quote_value(&format!("{}/*ALL", self.current_library))
-                )],
+                &[
+                    format!(
+                        "OBJ({})",
+                        l400::cl::quote_value(display_filter(&self.name_filter))
+                    ),
+                    format!("LIB({})", l400::cl::quote_value(&self.current_library)),
+                    format!(
+                        "OBJTYPE({})",
+                        l400::cl::quote_value(display_filter(&self.type_filter))
+                    ),
+                ],
             ) {
                 Ok(rows) => {
                     self.objects = rows
@@ -205,8 +242,9 @@ impl ObjectBrowser {
             .iter()
             .enumerate()
             .filter(|(_, object)| {
-                (name_filter.is_empty() || object.name.contains(&name_filter))
-                    && (type_filter.is_empty() || object.type_.contains(&type_filter))
+                self.session.uses_runtime()
+                    || (name_filter.is_empty() || object.name.contains(&name_filter))
+                        && (type_filter.is_empty() || object.type_.contains(&type_filter))
             })
             .map(|(index, _)| index)
             .collect();
@@ -244,11 +282,13 @@ impl ObjectBrowser {
     }
 
     fn runtime_object_arguments(&self, spec: &str) -> Vec<String> {
-        let mut arguments = vec![format!("OBJ({})", l400::cl::quote_value(spec))];
-        if let Some(id) = self.selected_object().and_then(|object| object.id.as_ref()) {
-            arguments.push(format!("OBJID({id})"));
+        let selected = self.selected_object();
+        super::object_selector::Selection {
+            spec: spec.to_string(),
+            kind: selected.map(|object| object.type_.clone()),
+            identity: selected.and_then(|object| object.id.clone()),
         }
-        arguments
+        .arguments(true)
     }
 
     fn begin_edit(&mut self, mode: EditMode, initial: impl Into<String>) {
@@ -264,21 +304,17 @@ impl ObjectBrowser {
         self.edit_buffer.clear();
 
         match mode {
-            EditMode::NameFilter => {
-                self.name_filter = value;
-                self.apply_filter();
-                self.status_message = Some(format!(
-                    "Name filter: {}",
-                    display_filter(&self.name_filter)
-                ));
-            }
-            EditMode::TypeFilter => {
-                self.type_filter = value;
-                self.apply_filter();
-                self.status_message = Some(format!(
-                    "Type filter: {}",
-                    display_filter(&self.type_filter)
-                ));
+            EditMode::NameFilter | EditMode::TypeFilter => {
+                if matches!(mode, EditMode::NameFilter) {
+                    self.name_filter = value;
+                } else {
+                    self.type_filter = value;
+                }
+                if self.session.uses_runtime() {
+                    self.refresh();
+                } else {
+                    self.apply_filter();
+                }
             }
             EditMode::Library => {
                 if value.is_empty() {
@@ -286,7 +322,9 @@ impl ObjectBrowser {
                     self.status_message = Some("Library is required.".to_string());
                 } else {
                     self.current_library = value;
-                    self.session.set_current_library(&self.current_library);
+                    if !self.current_library.starts_with('*') {
+                        self.session.set_current_library(&self.current_library);
+                    }
                     self.refresh();
                 }
             }
@@ -322,7 +360,13 @@ impl ObjectBrowser {
                     self.pending_rename = Some((
                         spec.clone(),
                         value.clone(),
-                        ConfirmDialog::new("RNMOBJ", format!("Rename {spec} to {value}?")),
+                        ConfirmDialog::new(
+                            "RNMOBJ",
+                            format!(
+                                "Rename {spec} {} to {value}?",
+                                self.selected_object().map_or("", |row| row.type_.as_str())
+                            ),
+                        ),
                     ));
                 }
             }
@@ -403,7 +447,11 @@ impl ObjectBrowser {
             self.status_message = Some("No object selected.".to_string());
             return;
         };
-        self.pending_delete = Some(ConfirmDialog::new("DLTOBJ", format!("Delete {spec}?")));
+        let kind = self.selected_object().map_or("", |row| row.type_.as_str());
+        self.pending_delete = Some(ConfirmDialog::new(
+            "DLTOBJ",
+            format!("Delete {spec} {kind}?"),
+        ));
         self.status_message = Some(format!("DLTOBJ {spec} pending."));
     }
 
@@ -576,7 +624,12 @@ impl ObjectBrowser {
             "5" => self
                 .selected_object_spec()
                 .map(|spec| {
-                    ScreenResult::with_data(ScreenId::ObjectDetail, format!("DSPOBJD OBJ({spec})"))
+                    let query = if self.session.uses_runtime() {
+                        self.runtime_object_arguments(&spec).join(" ")
+                    } else {
+                        format!("OBJ({spec})")
+                    };
+                    ScreenResult::with_data(ScreenId::ObjectDetail, format!("DSPOBJD {query}"))
                 })
                 .unwrap_or_else(ScreenResult::none),
             "3" => self
@@ -614,7 +667,9 @@ impl ObjectBrowser {
                 }),
             "6" => {
                 if self.session.uses_runtime() {
-                    self.begin_edit(EditMode::Copy, format!("{}/", self.current_library));
+                    if let Some(row) = self.selected_object() {
+                        self.begin_edit(EditMode::Copy, format!("{}/", row.library));
+                    }
                 } else {
                     self.queued_options.clear();
                     self.status_message = Some("Copy requires the runtime service.".into());
@@ -649,6 +704,16 @@ impl ObjectBrowser {
 }
 
 impl Screen for ObjectBrowser {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        (self.edit_mode.is_none() && self.pending_delete.is_none() && self.pending_rename.is_none())
+            .then_some(&mut self.table)
+    }
+
+    fn displayed_status(&self) -> Option<&str> {
+        self.status_message.as_deref()
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         if self.pending_delete.is_some() {
             return vec![
@@ -949,6 +1014,28 @@ fn format_system_time(time: std::time::SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_queries_keep_qualified_names_types_and_filter_aliases() {
+        for command in [
+            "WRKOBJ OBJ(qgpl/du*) OBJTYPE(*pgm)",
+            "WRKOBJ QGPL/DU* OBJTYPE(*PGM)",
+            "WRKOBJ OBJ(*ALL) LIB(QGPL) FILTER('DU*') OBJTYPE(*PGM)",
+        ] {
+            let query = ObjectBrowser::query(command).unwrap();
+            assert_eq!(query.library, "QGPL");
+            assert_eq!(query.name, "DU*");
+            assert_eq!(query.kind, "*PGM");
+        }
+        for invalid in [
+            "WRKOBJ OBJ(APP/ONE) LIB(OTHER)",
+            "WRKOBJ OBJ(ONE) FILTER(TWO)",
+            "WRKOBJ ONE OBJ(TWO)",
+            "WRKOBJ EXTRA(one)",
+        ] {
+            assert!(ObjectBrowser::query(invalid).is_none(), "{invalid}");
+        }
+    }
 
     #[test]
     fn filters_by_name_and_type() {

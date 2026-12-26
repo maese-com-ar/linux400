@@ -112,10 +112,11 @@ impl WorkManagement {
             let fields =
                 l400::cl::parse_fields(&tokens[1..].join(" ")).map_err(|e| e.to_string())?;
             if cmd == "WRKACTJOB" {
-                if !fields.is_empty() {
-                    return Err("WRKACTJOB parameters unsupported in this subset".into());
+                if !session.uses_runtime() && !fields.is_empty() {
+                    return Err("WRKACTJOB filters require an authenticated job".into());
                 }
-                return Ok((cmd, vec![]));
+                l400::service::ActiveJobQuery::parse(&fields).map_err(|e| e.to_string())?;
+                return Ok((cmd, tokens[1..].to_vec()));
             }
             if fields.keys().any(|k| k != "USER") {
                 return Err("Unsupported WRKUSRJOB parameter".into());
@@ -229,6 +230,17 @@ impl WorkManagement {
                             "Non-active job in WRKACTJOB response",
                         ));
                     }
+                    if self.query_command == "WRKACTJOB" {
+                        let fields = l400::cl::parse_fields(&self.query_arguments.join(" "))
+                            .map_err(std::io::Error::other)?;
+                        let selection = l400::service::ActiveJobQuery::parse(&fields)?;
+                        let current = self.session.as_ref().unwrap().snapshot().user_profile;
+                        if jobs.iter().any(|job| !selection.accepts(job, &current)) {
+                            return Err(std::io::Error::other(
+                                "Job outside the requested selection",
+                            ));
+                        }
+                    }
                     Ok(jobs.into_iter().map(JobInfo::from_durable).collect())
                 })
                 .map_err(|error| error.to_string());
@@ -289,7 +301,7 @@ impl WorkManagement {
                 if let Some(durable) = &job.durable {
                     return vec![
                         " ".into(),
-                        durable.number.to_string(),
+                        format!("{:06}", durable.number),
                         job.name.clone(),
                         job.user.clone(),
                         job.status.clone(),
@@ -361,9 +373,28 @@ impl WorkManagement {
 
     fn show_detail(&mut self) {
         self.detail = self.selected_job().map(|job| {
-            if let Some(durable)=&job.durable {let mut text=format!("Job: {} Number: {} User: {} State: {:?} Queue: {} SBS: {}\nCommand: {}\nResult: {}\nProcess observation: {}",durable.name,durable.number,durable.user,durable.state,durable.queue,durable.subsystem,durable.command,durable.result.as_deref().unwrap_or("Pending"),durable.observation.as_deref().unwrap_or("Unavailable"));if let Some(seconds)=durable.execution_seconds{text.push_str(&format!(" (Linux budget: {seconds}s)"));}
-            if let Some(priority)=&durable.priority{text.push('\n');text.push_str(&priority.detail_lines().join("\n"));}
-            if let Some(sample)=&durable.sample{text.push_str(&format!("\nLinux state: {} CPU ms(process): {}\nRSS KiB(estimate): {} Virtual KiB: {}",sample.state,sample.cpu_ms,sample.rss_kib,sample.virtual_kib));}return text;}
+            if let Some(durable) = &job.durable {
+                let mut text = format!(
+                    "Job  {}  State  {:?}\nQueue  {}  Subsystem  {}\nCommand  {}\nResult  {}\nProcess observation  {}",
+                    durable.qualified_name(), durable.state, durable.queue, durable.subsystem,
+                    durable.command, durable.result.as_deref().unwrap_or("Pending"),
+                    durable.observation.as_deref().unwrap_or("Unavailable")
+                );
+                if let Some(seconds) = durable.execution_seconds {
+                    text.push_str(&format!(" (Linux budget: {seconds}s)"));
+                }
+                if let Some(priority) = &durable.priority {
+                    text.push('\n');
+                    text.push_str(&priority.detail_lines().join("\n"));
+                }
+                if let Some(sample) = &durable.sample {
+                    text.push_str(&format!(
+                        "\nLinux state: {} CPU ms(process): {}\nRSS KiB(estimate): {} Virtual KiB: {}",
+                        sample.state, sample.cpu_ms, sample.rss_kib, sample.virtual_kib
+                    ));
+                }
+                return text;
+            }
             format!(
                 "Job: {}  PID: {}  User: {}  Status: {}  SBS: {}\nCommand: {}\nLog: {}",
                 job.name, job.pid, job.user, job.status, job.subsystem, job.command, job.log_path
@@ -534,7 +565,16 @@ impl WorkManagement {
         number: u64,
         option: Option<&str>,
     ) -> Result<String, String> {
-        let mut arguments = vec![format!("JOB({number})")];
+        let selected = self
+            .selected_job()
+            .and_then(|j| j.durable.as_ref())
+            .filter(|j| j.number == number)
+            .ok_or("Selected job identity unavailable")?;
+        let identity = selected
+            .qualified_name()
+            .parse::<l400::service::JobSelector>()
+            .map_err(|error| error.to_string())?;
+        let mut arguments = vec![format!("JOB({identity})")];
         if let Some(option) = option {
             arguments.push(format!("OPTION({option})"));
         }
@@ -612,7 +652,11 @@ impl WorkManagement {
                     self.child_open = true;
                     return ScreenResult::with_data(
                         ScreenId::WrkJob,
-                        target.reference().to_string(),
+                        target
+                            .durable
+                            .as_ref()
+                            .map(l400::service::JobView::qualified_name)
+                            .unwrap_or_else(|| target.reference().to_string()),
                     );
                 }
                 _ => {
@@ -632,6 +676,19 @@ impl WorkManagement {
 }
 
 impl Screen for WorkManagement {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        (self.detail.is_none()
+            && !self.detail_open
+            && self.pending_action.is_none()
+            && !self.child_open)
+            .then_some(&mut self.table)
+    }
+
+    fn displayed_status(&self) -> Option<&str> {
+        self.detail.as_deref()
+    }
+
     fn activate(&mut self) -> ScreenResult {
         if self.child_open {
             self.child_open = false;
@@ -724,6 +781,13 @@ impl Screen for WorkManagement {
         }
         match key.code {
             KeyCode::F(3) | KeyCode::F(12) => ScreenResult::back(),
+            KeyCode::F(4) if self.authenticated() && self.query_error.is_none() => {
+                let command = std::iter::once(self.query_command.clone())
+                    .chain(self.query_arguments.iter().cloned())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                ScreenResult::with_data(ScreenId::CommandPrompt, command)
+            }
             KeyCode::F(4) => ScreenResult::goto(ScreenId::CommandLine),
             KeyCode::Up => {
                 self.table.select_prev();
@@ -745,6 +809,7 @@ impl Screen for WorkManagement {
                 self.refresh();
                 ScreenResult::none()
             }
+            KeyCode::F(9) if self.authenticated() => ScreenResult::goto(ScreenId::InteractiveJobs),
             KeyCode::F(6) => {
                 self.cycle_subsystem_filter();
                 ScreenResult::none()
@@ -813,12 +878,26 @@ impl WorkManagement {
             ),
             STYLE_NORMAL,
         );
+        if self.authenticated() && !self.query_arguments.is_empty() {
+            let filters = self
+                .query_arguments
+                .iter()
+                .filter(|arg| !arg.to_ascii_uppercase().starts_with("OBJID("))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ");
+            classic::line(frame, area, 3, 1, format!("Query  {filters}"), STYLE_NORMAL);
+        }
         classic::line(
             frame,
             area,
             4,
             1,
-            "Type options, press Enter.",
+            if self.authenticated() {
+                "Type options, press Enter. F4=Prompt query   F9=Interactive jobs"
+            } else {
+                "Type options, press Enter."
+            },
             STYLE_NORMAL,
         );
         classic::line(
@@ -1095,7 +1174,7 @@ mod tests {
         let requests = worker.join().unwrap();
         assert_eq!(requests.len(), 4);
         assert_eq!(requests[2].command, "HLDJOB");
-        assert_eq!(requests[2].arguments, ["JOB(77)"]);
+        assert_eq!(requests[2].arguments, ["JOB(000077/USER/TEST)"]);
     }
     #[test]
     fn pending_end_can_be_cancelled_without_sending_a_control() {
@@ -1282,7 +1361,10 @@ mod tests {
             assert_eq!(requests[2].command, "ENDJOB");
             assert_eq!(
                 requests[2].arguments,
-                ["JOB(77)", &format!("OPTION({expected_option})")]
+                [
+                    "JOB(000077/USER/TEST)",
+                    &format!("OPTION({expected_option})")
+                ]
             );
             assert_eq!(requests[3].command, "WRKUSRJOB");
             assert_eq!(observed, JobState::RunningHeld);
@@ -1371,6 +1453,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn active_filter_survives_prompt_and_refresh_and_rejects_out_of_scope_results() {
+        use crate::screens::job_test_support::{job, rows, server};
+        use l400::scheduler::JobState;
+        let jobs = job(7, JobState::Running, Some(1234));
+        let (_root, session, worker) = server(vec![
+            rows(&[jobs]),
+            rows(&[job(8, JobState::Running, Some(1))]),
+        ]);
+        let command = "WRKACTJOB SBS(QSYS/QBATCHSBS) USER(USER) JOB(000007/USER/TEST) SEQ(*CPU) OBJID('idABC')";
+        let mut screen = WorkManagement::with_command(Some(command), session);
+        assert_eq!(screen.jobs.len(), 1);
+        let result = screen.handle_key(KeyCode::F(4).into());
+        assert_eq!(result.next, Some(crate::screens::ScreenId::CommandPrompt));
+        assert_eq!(result.data.as_deref(), Some(command));
+        screen.refresh();
+        assert!(screen.jobs.is_empty());
+        assert!(screen.detail.unwrap().contains("outside"));
+        let r = worker.join().unwrap();
+        assert_eq!(r[0].arguments, r[1].arguments);
+        assert_eq!(
+            l400::cl::parse_fields(&r[0].arguments.join(" ")).unwrap()["OBJID"],
+            "idABC"
+        );
+    }
     #[test]
     fn named_user_route_and_refresh_preserve_shared_canonical_selector() {
         use crate::screens::job_test_support::{job, rows, server};

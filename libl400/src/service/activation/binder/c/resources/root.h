@@ -1,4 +1,4 @@
-/* Generated own resource binding: C ABI3, not IBM/ILE ABI. */
+/* Generated Linux/400 resource binding for C ABI3. */
 #ifndef L400_SERVICE_RESOURCES_OWN_ROOT_0020a41c0e9c91a4_H
 #define L400_SERVICE_RESOURCES_OWN_ROOT_0020a41c0e9c91a4_H
 #ifdef OWN_ROOT_RESOURCES_BINDING_DEFINED

@@ -2,7 +2,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use os400_tui::{
     SessionContext,
-    screens::{Screen, spool::SpoolView},
+    screens::{Screen, ScreenId, output_queues::OutputQueues, spool::SpoolView},
 };
 use ratatui::{Terminal, backend::TestBackend};
 use std::io::{self, Write};
@@ -12,7 +12,34 @@ fn main() {
     let n = a[3].parse::<u64>().unwrap();
     assert!(n > 0);
     let session = SessionContext::with_runtime(720020, a[1].clone().into());
-    let mut s = SpoolView::new(Some(&format!("WRKSPLF SPLF({n})")), session);
+    let query = if a[2] == "queues" {
+        let mut queues = OutputQueues::new(Some("WRKOUTQ OUTQ(QSYS/FIXOUTQ)"), session.clone());
+        for (w, h) in [(80, 24), (132, 27)] {
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            term.draw(|frame| queues.render(frame)).unwrap();
+            let text = term
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>();
+            assert!(
+                text.contains("WRKOUTQ")
+                    && text.contains("QSYS/FIXOUTQ")
+                    && text.contains("Visible files")
+            );
+        }
+        queues.handle_key(KeyCode::Char('5').into());
+        let selection = queues.handle_key(KeyCode::Enter.into());
+        assert_eq!(selection.next, Some(ScreenId::SpoolOutq));
+        let query = selection.data.unwrap();
+        assert!(query.contains("OUTQID('synthetic-spool-outq')"));
+        query
+    } else {
+        format!("WRKSPLF SPLF({n})")
+    };
+    let mut s = SpoolView::new(Some(&query), session);
     let key = |s: &mut SpoolView, k| {
         s.handle_key(KeyEvent::from(k));
     };

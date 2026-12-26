@@ -15,17 +15,19 @@ def new_report(value):
     return path
 
 
-def check_order_outputs(report, *, entry=False, faults=False, close=False):
+def check_order_outputs(report, *, entry=False, faults=False, races=False, close=False):
     """Reject stale receipts and side logs before running any stage of a multi-boot trial."""
     phases = ("initial", "orderly-reopen", "runtime-crash-reopen", "database-crash-reopen")
     suites = {}
     if close:
         suites["close"] = phases
+    if races and faults:
+        raise ValueError("Select one order-entry proof")
     if entry:
-        suites["entry"] = ("initial",) if faults else phases
-    if faults:
+        suites["entry"] = ("initial",) if faults or races else phases
+    if faults or races:
         new_report(report.with_name(f"{report.stem}-order-entry-candidate.json"))
-        suites["entry-faults"] = phases
+        suites["entry-races" if races else "entry-faults"] = phases
     for name, labels in suites.items():
         for label in labels:
             path = new_report(report.with_name(f"{report.stem}-order-{name}-{label}.json"))

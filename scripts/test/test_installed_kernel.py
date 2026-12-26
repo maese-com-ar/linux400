@@ -27,6 +27,7 @@ FILES = ["installed_kernel_probe.py", "installed_order_probe.py", "installed_too
          "installed_messages_probe.py", "installed_authority_probe.py", "installed_editor_probe.py", "installed_operations_probe.py",
          "installed_profile_probe.py", "installed_catalog_probe.py", "installed_save_probe.py",
          "installed_file_save_probe.py", "installed_restore_decision_probe.py", "installed_uid_probe.py", "installed_writer_probe.py",
+         "installed_application_probe.py",
          "installed_order_display.py", "installed_order_faults.py", "installed_daily_probe.py", "installed_export_probe.py",
          "terminal_client.py", "test_ci_iso_boot.py",
          "order_report_probe.py", "test_runtime_database.py", "fixture_images.py", "runtime_g06_readiness.py"]

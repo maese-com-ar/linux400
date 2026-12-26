@@ -1,7 +1,7 @@
 """Migrate a verified SAVSYS onto an independent spare from trusted rescue media.
 
-The version-seven database is migrated by the new service during its first
-private startup. At no time is an old runtime started over newer data.
+A version-seven database migrates on first private startup. A version-eight
+database must preserve all existing authorization lists and their bindings. At no time is an old runtime started over newer data.
 """
 from contextlib import contextmanager
 import hashlib
@@ -15,11 +15,14 @@ import tempfile
 
 import l400_maintenance as maintenance
 import l400_recovery as rescue
+import l400_release
 import l400_upgrade_catalog as commands
 from l400_ptf_payload import HOOKS, check_hash, read_elf, regular, sha
 from l400_system_image import canonical, require, sync_directory
 
 BASE = '0.2.0'
+TARGET = '0.3.0'
+RC18_HEADER = '65408d1fe2c1d44b76aca767e495708f8edb19b9b19cfe6ccaae3c2dff1220a7'
 HISTORY = Path(maintenance.DIRECTORY) / 'upgrade.json'
 PROFILE = Path('opt/l400/profile')
 TREES = ('opt/l400', 'lib/l400')
@@ -90,13 +93,15 @@ def toolchain(root):
     return (json.dumps(tools | fragment, sort_keys=True) + '\n').encode()
 
 
-def source_check(session, media):
+def source_check(session, media, source_schema):
     root = session.root
     require(session.profile in ('degraded', 'full')
             and regular(root / PROFILE, 128, 0o644) == regular(media / PROFILE, 128, 0o644)
             and session.current == session.state['base'] == BASE
-            and all(regular(base / 'opt/l400/base-version', 32, 0o644).decode().strip() == BASE
-                    for base in (root, media)), 'Nivel o perfil de distribución incorrecto.')
+            and source_schema in (commands.PREVIOUS[0], commands.RC18[0])
+            and regular(root / 'opt/l400/base-version', 32, 0o644) == (BASE + '\n').encode()
+            and regular(media / 'opt/l400/base-version', 32, 0o644) == (TARGET + '\n').encode(),
+            'Nivel o perfil de distribución incorrecto.')
     require(not any(session.state[k] for k in ('active', 'loaded', 'scheduled', 'transition'))
             and not os.path.lexists(root / HISTORY), 'Se requiere el nivel inicial sin PTF pendientes o activos.')
     session.verify()
@@ -109,8 +114,11 @@ def source_check(session, media):
                 'Arquitectura de la distribución incorrecta.')
     for path in TOOLS:
         directory(root, Path(path).parent)
-        if path in ADDITIONS:
+        if path in ADDITIONS and source_schema == commands.PREVIOUS[0]:
             require(not os.path.lexists(root / path), 'La cabecera nueva ya existe en el destino.')
+        elif path in ADDITIONS:
+            require(sha(regular(root / path, 65536, 0o644)) == RC18_HEADER,
+                    'The installed service header was modified.')
         else:
             trusted(root / path)
     for tree in TREES:
@@ -158,18 +166,24 @@ def receipt(root, state):
 
 def install(session, media, spare_catalog, metadata, pin, template):
     root = session.root
-    source_check(session, media)
     plan = commands.prepare(spare_catalog / 'QSYS', template / 'QSYS')
+    source_check(session, media, plan.source_schema)
+    label = spare_catalog / 'VERSION'
+    if os.path.lexists(label):
+        trusted(label)
+        require(regular(label, 64) == (BASE + '\n').encode(),
+                'The source distribution label was modified.')
     old = sha(canonical(session.state))
     size = sum(p.lstat().st_size for tree in TREES for p in (media / tree).rglob('*'))
     require(shutil.disk_usage(root).free > size + 256 * 1024**2,
             'Falta espacio para preparar la distribución. El original permanece intacto.')
-    state = dict(version=1, phase='STAGING', previous=old, source=check_hash(pin),
-                 before=commands.PREVIOUS[0], after=commands.CURRENT[0], profile=session.profile,
+    state = dict(version=2, phase='STAGING', authorities=None, previous=old, source=check_hash(pin),
+                 before=plan.source_schema, after=commands.CURRENT[0], profile=session.profile,
                  postgres=metadata['postgres_id'], disk=metadata['disk_guid'])
     with tempfile.TemporaryDirectory(dir=session.home, prefix='upgrade-') as temp:
         stage = Path(temp)
         state['software'] = stage_software(media, stage)
+        release = l400_release.label(stage / 'opt/l400', expected=TARGET)
         state['commands'] = sorted(plan.after)
         config = toolchain(stage)
         # The boot supervisor requires the exact marker. The only way back
@@ -187,7 +201,7 @@ def install(session, media, spare_catalog, metadata, pin, template):
             sync_directory(path.parent)
         for name in TOOLS:
             path = root / name
-            if name in ADDITIONS:
+            if name in ADDITIONS and plan.source_schema == commands.PREVIOUS[0]:
                 # Keep exclusive creation even if the path appeared after preflight.
                 os.link(stage / name, path, follow_symlinks=False)
                 (stage / name).unlink()
@@ -196,6 +210,8 @@ def install(session, media, spare_catalog, metadata, pin, template):
             sync_directory(path.parent)
         maintenance.atomic(root / 'etc/l400/toolchain.json', config)
         plan.apply()
+        maintenance.atomic(label, (release + '\n').encode('ascii'), 0o644)
+        session.state['base'] = TARGET
         session.state['files'] = {name: sha(session.binary(name)) for name in session.allowed}
         session.record('UPDSYS', f'CMD{commands.CURRENT[0]}')
         session.verify()
@@ -241,14 +257,18 @@ def current(root):
     state = json.loads(raw)['state']
     require(raw == canonical(dict(state=state, sha256=sha(canonical(state))))
             and set(state) == {'version', 'phase', 'before', 'after', 'disk', 'postgres', 'profile',
-                               'previous', 'source', 'software', 'commands'}
-            and state['version'] == 1 and state['before'] == commands.PREVIOUS[0]
+                               'previous', 'source', 'software', 'commands', 'authorities'}
+            and state['version'] == 2 and state['before'] in (commands.PREVIOUS[0], commands.RC18[0])
             and state['after'] == commands.CURRENT[0] and state['phase'] in ('PENDING', 'TRYING', 'CONFIRMED')
             and state['profile'] in ('full', 'degraded')
             and len(state['commands']) == commands.CURRENT[1]
             and state['commands'] == sorted(set(state['commands']))
             and all(name.isascii() and name.isalnum() and name.isupper() for name in state['commands']),
             RECOVER)
+    if state['before'] == commands.RC18[0] and state['phase'] != 'PENDING':
+        check_hash(state['authorities'])
+    else:
+        require(state['authorities'] is None, RECOVER)
     for key in ('previous', 'source', 'software'):
         check_hash(state[key])
     return state
@@ -258,21 +278,40 @@ def catalog_level(query):
     return query('linux400', 'SELECT version FROM l400_catalog.version WHERE singleton')
 
 
+def authority_digest(query):
+    # Only the digest crosses the private database connection. Hash all three
+    # tables in one consistent snapshot, including lists with no assignments.
+    return check_hash(query('linux400', """
+        SELECT encode(sha256(convert_to(jsonb_build_array(
+            (SELECT jsonb_agg(t ORDER BY id) FROM l400_catalog.authorization_lists t),
+            (SELECT jsonb_agg(t ORDER BY list_id, uid) FROM l400_catalog.list_users t),
+            (SELECT jsonb_agg(t ORDER BY object_id) FROM l400_catalog.list_objects t)
+        )::text, 'UTF8')), 'hex')
+    """))
+
+
+def source_database(state):
+    return '7' if state['before'] == commands.PREVIOUS[0] else '8'
+
+
 def start(root, postgres, query):
     state = current(root)
     if not state:
         return None
-    require(state['postgres'] == postgres
+    require(regular(root / 'opt/l400/base-version', 32, 0o644) == (TARGET + '\n').encode()
+            and state['postgres'] == postgres
             and regular(root / PROFILE, 128, 0o644) == f"artifact_profile={state['profile']}\n".encode(), RECOVER)
     if state['phase'] == 'CONFIRMED':
         require(catalog_level(query) == '8', RECOVER)
         return None
-    require(state['phase'] == 'PENDING' and catalog_level(query) == '7'
+    require(state['phase'] == 'PENDING' and catalog_level(query) == source_database(state)
             and manifest(root) == state['software']
             and regular(root / 'etc/l400/toolchain.json', 65536, 0o600) == toolchain(root), RECOVER)
     qsys = directory(root, 'l400/QSYS')
     commands.check_parent(qsys)
     commands.validate({n: commands.read_entry(qsys / n) for n in state['commands']}, commands.CURRENT)
+    if source_database(state) == '8':
+        state['authorities'] = authority_digest(query)
     # Never retry an interrupted first start on a partly migrated database.
     state['phase'] = 'TRYING'
     receipt(root, state)
@@ -282,11 +321,15 @@ def start(root, postgres, query):
 def finish(root, state, query):
     if not state:
         return
-    require(current(root) == state and state['phase'] == 'TRYING' and catalog_level(query) == '8'
-            and query('linux400', 'SELECT count(*) FROM l400_catalog.list_objects') == '0', RECOVER)
+    require(current(root) == state and state['phase'] == 'TRYING' and catalog_level(query) == '8', RECOVER)
+    if source_database(state) == '7':
+        require(query('linux400', 'SELECT count(*) FROM l400_catalog.list_objects') == '0', RECOVER)
+    else:
+        require(authority_digest(query) == state['authorities'], RECOVER)
     with maintenance.opened(root) as session:
+        require(session.current == session.state['base'] == TARGET, RECOVER)
         session.verify()
         session.record('UPDSYS_CONFIRMED', f'CMD{commands.CURRENT[0]}')
     state['phase'] = 'CONFIRMED'
     receipt(root, state)
-    print(f"Linux/400 UPDSYS CMD {state['before']} -> {state['after']} PG 7 -> 8 IPL verificado", flush=True)
+    print(f"Linux/400 UPDSYS CMD {state['before']} -> {state['after']} PG {source_database(state)} -> 8 IPL verified", flush=True)

@@ -176,7 +176,8 @@ fn command_fields(command: &str, raw: &str) -> Result<BTreeMap<String, String>> 
     let allowed: &[&str] = match command {
         "CRTPF" => &["FILE", "LIB", "RCDLEN", "FIELDS", "KEY", "TEXT"],
         "CRTLF" => &["FILE", "LIB", "SRCFILE", "SRCLIB", "KEY", "TEXT"],
-        "DSPPFM" | "ADDPFM" => &["FILE", "LIB", "MBR"],
+        "DSPPFM" => &["FILE", "LIB", "MBR", "DETAIL"],
+        "ADDPFM" => &["FILE", "LIB", "MBR"],
         "WRTPFM" => &["FILE", "LIB", "MBR", "KEY", "DATA"],
         "CLRPFM" => &["FILE", "LIB", "MBR", "CONFIRM"],
         "CRTDTAQ" => &[
@@ -197,6 +198,15 @@ fn command_fields(command: &str, raw: &str) -> Result<BTreeMap<String, String>> 
     };
     if let Some(key) = fields.keys().find(|key| !allowed.contains(&key.as_str())) {
         return Err(invalid(format!("Unknown parameter {key}")));
+    }
+    // This provider has only the read-only text listing. It never supplies
+    // an editable table and cannot accept a REVISION on a write.
+    if command == "DSPPFM"
+        && fields
+            .get("DETAIL")
+            .is_some_and(|v| !matches!(v.as_str(), "*DATA" | "*EDIT"))
+    {
+        return Err(invalid("DETAIL requires *DATA or *EDIT"));
     }
     if command == "DSPDTAQ"
         && let Some(object) = fields.remove("OBJ")

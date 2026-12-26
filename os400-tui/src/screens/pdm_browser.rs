@@ -23,6 +23,10 @@ impl PdmBrowser {
     }
 
     pub fn with_session(session: SessionContext) -> Self {
+        Self::with_library(session, None)
+    }
+
+    pub fn with_library(session: SessionContext, library: Option<String>) -> Self {
         let mut s = Self {
             libraries: vec![],
             source_library: None,
@@ -31,13 +35,17 @@ impl PdmBrowser {
             table: SubfileTable::new(vec!["Library"], vec![30]),
             session,
         };
-        s.refresh();
+        if let Some(library) = library.filter(|v| l400::object::validate_object_name(v).is_ok()) {
+            s.open_library(library);
+        } else {
+            s.refresh();
+        }
         s
     }
 
     fn load_libraries(session: &SessionContext) -> Result<Vec<String>, String> {
         let available = if session.uses_runtime() {
-            let mut objects = session.catalog_objects("WRKLIB", &["LIB(*ALL)".into()])?;
+            let mut objects = session.catalog_objects("STRPDM", &[])?;
             if !objects
                 .iter()
                 .any(|o| o.get("NAME").is_some_and(|v| v == "QTEMP"))
@@ -81,10 +89,9 @@ impl PdmBrowser {
 
     fn load_source_files(&self, library: &str) -> Result<Vec<(String, String)>, String> {
         if self.session.uses_runtime() {
-            let objects = self.session.catalog_objects(
-                "WRKOBJ",
-                &[format!("OBJ({library}/*ALL)"), "OBJTYPE(*FILE)".into()],
-            )?;
+            let objects = self
+                .session
+                .catalog_objects("STRPDM", &[l400::cl::encode_field("LIB", library)])?;
             return Ok(objects
                 .into_iter()
                 .filter(|o| o.get("ATTRIBUTE").is_some_and(|a| a == "SRC"))

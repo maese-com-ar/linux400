@@ -1,4 +1,4 @@
-//! IBM CHGOBJOWN subset for cataloged synthetic OUTQ; writer actors stay immutable.
+//! CHGOBJOWN changes ownership of cataloged synthetic output queues while preserving writer identities.
 use super::*;
 use crate::auth_granular::Operation;
 use std::{collections::BTreeMap, fs};

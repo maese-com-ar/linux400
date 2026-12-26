@@ -9,14 +9,14 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph},
 };
 
-use crate::cl_parser::{extract_command_arg, tokenize_cl_command};
+use super::object_selector::Selection;
 use crate::screens::{Screen, ScreenId, ScreenResult};
 use crate::session::SessionContext;
 use crate::style::*;
 use crate::widgets::help_bar::{CpfMessage, HelpAction, HelpBar};
 
 pub struct ObjectDetail {
-    object_spec: String,
+    target: Selection,
     fields: Vec<(String, String)>,
     integrity_checks: Option<Vec<(String, String)>>,
     session: SessionContext,
@@ -27,11 +27,14 @@ pub struct ObjectDetail {
 
 impl ObjectDetail {
     pub fn new(data: Option<&str>, session: SessionContext) -> Self {
-        let object_spec = data
-            .and_then(extract_object_spec)
-            .unwrap_or_else(|| format!("{}/{}", session.snapshot().current_library, "*ALL"));
+        let target = data
+            .and_then(Selection::from_command)
+            .unwrap_or_else(|| Selection {
+                spec: format!("{}/*ALL", session.snapshot().current_library),
+                ..Selection::default()
+            });
         let mut screen = Self {
-            object_spec,
+            target,
             fields: Vec::new(),
             integrity_checks: None,
             session,
@@ -47,12 +50,8 @@ impl ObjectDetail {
         self.fields.clear();
         self.integrity_checks = None;
         if self.session.uses_runtime() {
-            match self.session.catalog_objects(
-                "DSPOBJD",
-                &[format!("OBJ({})", l400::cl::quote_value(&self.object_spec))],
-            ) {
-                Ok(rows) if rows.len() == 1 => {
-                    let row = &rows[0];
+            match self.target.describe(&self.session) {
+                Ok(row) => {
                     self.fields = [
                         ("Object", "NAME"),
                         ("Library", "LIBRARY"),
@@ -74,12 +73,11 @@ impl ObjectDetail {
                     .collect();
                     self.status_message = None;
                 }
-                Ok(_) => self.status_message = Some("Select one object to display.".into()),
                 Err(error) => self.status_message = Some(error),
             }
             return;
         }
-        let path = object_path(&self.object_spec, &self.session);
+        let path = object_path(&self.target.spec, &self.session);
         match describe_object(&path) {
             Ok(object) => {
                 let metadata = std::fs::metadata(&path).ok();
@@ -142,11 +140,11 @@ impl ObjectDetail {
             }
             Err(error) => {
                 self.fields = vec![
-                    ("Object".to_string(), self.object_spec.clone()),
+                    ("Object".to_string(), self.target.spec.clone()),
                     ("Error".to_string(), error.to_string()),
                 ];
                 self.status_message =
-                    Some(format!("Error displaying {}: {}", self.object_spec, error));
+                    Some(format!("Error displaying {}: {}", self.target.spec, error));
             }
         }
     }
@@ -161,17 +159,11 @@ impl ObjectDetail {
 
     fn save_text(&mut self) {
         if self.session.uses_runtime() {
-            let mut arguments = vec![
-                format!("OBJ({})", l400::cl::quote_value(&self.object_spec)),
-                format!("TEXT({})", l400::cl::quote_value(self.edit_buffer.trim())),
-            ];
-            if let Some((_, id)) = self
-                .fields
-                .iter()
-                .find(|(key, value)| key == "Object ID" && !value.is_empty())
-            {
-                arguments.push(format!("OBJID({id})"));
-            }
+            let mut arguments = self.target.arguments(true);
+            arguments.push(format!(
+                "TEXT({})",
+                l400::cl::quote_value(self.edit_buffer.trim())
+            ));
             match self.session.execute_runtime("CHGOBJD", &arguments) {
                 Ok(_) => self.refresh(),
                 Err(error) => self.status_message = Some(error),
@@ -180,7 +172,7 @@ impl ObjectDetail {
             self.edit_buffer.clear();
             return;
         }
-        let path = object_path(&self.object_spec, &self.session);
+        let path = object_path(&self.target.spec, &self.session);
         match describe_object(&path).and_then(|object| {
             catalog_object(
                 &path,
@@ -203,6 +195,10 @@ impl ObjectDetail {
 }
 
 impl Screen for ObjectDetail {
+    fn displayed_status(&self) -> Option<&str> {
+        self.status_message.as_deref()
+    }
+
     fn render(&mut self, frame: &mut Frame) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -250,6 +246,7 @@ impl Screen for ObjectDetail {
                 self.refresh();
                 ScreenResult::none()
             }
+            KeyCode::Char('2' | '8' | '9') if self.fields.is_empty() => ScreenResult::none(),
             KeyCode::Char('2') => {
                 self.editing_text = true;
                 self.edit_buffer = self.current_text();
@@ -258,15 +255,7 @@ impl Screen for ObjectDetail {
             KeyCode::Char('9') => {
                 self.integrity_checks = None;
                 if self.session.uses_runtime() {
-                    let mut arguments =
-                        vec![format!("OBJ({})", l400::cl::quote_value(&self.object_spec))];
-                    if let Some((_, id)) = self
-                        .fields
-                        .iter()
-                        .find(|(key, value)| key == "Object ID" && !value.is_empty())
-                    {
-                        arguments.push(format!("OBJID({id})"));
-                    }
+                    let arguments = self.target.arguments(true);
                     match self.session.execute_runtime("CHKOBJINT", &arguments) {
                         Ok(response) => {
                             if let Some(table) = response.tables.first() {
@@ -296,7 +285,7 @@ impl Screen for ObjectDetail {
             }
             KeyCode::Char('8') => ScreenResult::with_data(
                 ScreenId::ObjectAuthority,
-                format!("DSPOBJAUT OBJ({})", self.object_spec),
+                format!("DSPOBJAUT {}", self.target.arguments(true).join(" ")),
             ),
             _ => ScreenResult::none(),
         }
@@ -306,7 +295,7 @@ impl Screen for ObjectDetail {
 impl ObjectDetail {
     fn render_header(&self, frame: &mut Frame, area: Rect) {
         let block = Block::default()
-            .title(format!(" Display Object Detail  {} ", self.object_spec))
+            .title(format!(" Display Object Detail  {} ", self.target.spec))
             .style(STYLE_HEADER)
             .borders(Borders::ALL)
             .border_style(STYLE_BORDER);
@@ -363,13 +352,6 @@ impl ObjectDetail {
     }
 }
 
-fn extract_object_spec(command: &str) -> Option<String> {
-    let tokens = tokenize_cl_command(command);
-    extract_command_arg(&tokens[1..], "OBJ")
-        .or_else(|| tokens.get(1).cloned())
-        .map(|value| value.trim().to_uppercase())
-}
-
 fn object_path(spec: &str, session: &SessionContext) -> std::path::PathBuf {
     let root = resolve_l400_root();
     if let Some((library, object)) = spec.split_once('/') {
@@ -398,7 +380,9 @@ mod tests {
     #[test]
     fn extracts_object_spec_from_dspobjd_command() {
         assert_eq!(
-            extract_object_spec("DSPOBJD OBJ(QGPL/HELLO)").as_deref(),
+            Selection::from_command("DSPOBJD OBJ(QGPL/HELLO)")
+                .map(|v| v.spec)
+                .as_deref(),
             Some("QGPL/HELLO")
         );
     }

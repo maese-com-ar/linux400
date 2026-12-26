@@ -105,6 +105,8 @@ class ReleaseGateContracts(unittest.TestCase):
                 "sql_session/Cargo.lock": b"fixture SQL session pins\n",
                 "sql_session/src/lib.rs": b"pub trait Driver {}\n",
                 "dspf_tui/Cargo.toml": b'[package]\nname="l400-dspf-tui"\n',
+                "rpg_frontend/examples/compiler_invoice.rpgle": b"**free\ndcl-s total int(5);\n",
+                "rpg_frontend/native_example/fixtures/column_control.rpgle": b"00001D N               S              5I 0\n",
             }
             for name, data in snapshot.items():
                 path = root / name
@@ -124,11 +126,26 @@ class ReleaseGateContracts(unittest.TestCase):
                 self.assertIn("sql_session/Cargo.lock", inputs)
                 self.assertEqual(inputs["examples/order_entry/entry.dds"], PKG.digest(snapshot["examples/order_entry/entry.dds"]))
                 self.assertEqual(inputs["dspf_tui/Cargo.toml"], PKG.digest(snapshot["dspf_tui/Cargo.toml"]))
-                for name in ("sql_session/src/lib.rs", "dspf_tui/Cargo.toml"):
+                for name in ("sql_session/src/lib.rs", "dspf_tui/Cargo.toml", *REL.PROBE_SOURCES.values()):
                     (root / name).write_text("changed input\n")
                     with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Build input differs"):
                         REL.source_inputs(root)
                     (root / name).write_bytes(snapshot[name])
+
+    def test_packaged_probe_and_commit_must_match_the_source_snapshot(self):
+        inputs = {name: PKG.digest(name.encode()) for name in REL.PROBE_SOURCES.values()}
+        files = {f"probes/{profile}.rpgle": {"sha256": inputs[name]}
+                 for profile, name in REL.PROBE_SOURCES.items()}
+        commit = "a" * 40
+        manifest = {"source_commit": commit, "files": files}
+        REL.verify_probes(manifest, commit, inputs)
+        with self.assertRaisesRegex(ValueError, "source commit"):
+            REL.verify_probes(manifest, "b" * 40, inputs)
+        for profile, name in REL.PROBE_SOURCES.items():
+            with self.subTest(profile=profile), self.assertRaisesRegex(ValueError, "probe differs"):
+                REL.verify_probes(manifest, commit, inputs | {name: "c" * 64})
+            with self.assertRaisesRegex(ValueError, "probe differs"):
+                REL.verify_probes(manifest, commit, {n: data for n, data in inputs.items() if n != name})
 
     def receipt_fixture(self, directory):
         manifest = {"source_commit": "a" * 40, "rustc": {"host": "x86_64-unknown-linux-musl", "sha256": "b" * 64},
@@ -413,7 +430,7 @@ exit "${FAKE_GATE_STATUS:-0}"
 ''')
         gate.chmod(0o755)
         env = dict(os.environ, L400_SRC_DIR=str(source), OUTPUT_DIR=str(root / "output"), CALLS=str(root / "calls"),
-                   PATH=str(root) + os.pathsep + os.environ["PATH"], ISO_NAME="candidate.iso", ARTIFACT_PROFILE="degraded",
+                   PATH=str(root) + os.pathsep + os.environ["PATH"], VERSION="0.2.0", ISO_NAME="candidate.iso", ARTIFACT_PROFILE="degraded",
                    L400_RC_EVIDENCE_DIR=str(root / "evidence"), RUN_RC_GATE="1", RUN_E2E_INSTALL="1", L400_RELEASE_GATE="all",
                    RPG_TOOLCHAIN_PACKAGE="/fixture/package", RPG_RUSTC_PATH="/fixture/rustc", L400_RPG_BUILD_RECEIPT="/fixture/receipt")
         env.pop("L400_APK_CACHE", None)  # Synthetic ISOs have no Alpine layers.

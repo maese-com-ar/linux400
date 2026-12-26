@@ -44,6 +44,17 @@ impl Default for Values {
     }
 }
 
+/// Use the ISO calendar and UTC regardless of the operator's display settings.
+pub(super) fn utc_timestamp(seconds: i64) -> io::Result<String> {
+    let (day, time) = Values {
+        date: "ISO".into(),
+        zone: "UTC".into(),
+        ..Values::default()
+    }
+    .clock(seconds)?;
+    Ok(format!("{day} {time}"))
+}
+
 fn offset(zone: &str) -> io::Result<i64> {
     let error = || io::Error::other("Use UTC or a fixed offset -1200..+1400 with minutes 00..59.");
     if zone == "UTC" {

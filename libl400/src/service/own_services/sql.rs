@@ -1,6 +1,6 @@
 //! Authenticated caller's structured RUNSQL BIND over the same retained facade.
 //! Cursor aliases cannot forge/adopt native handles. No second STATUS/connection,
-//! transaction cleanup, replay, inferred Db2 backend or untyped result schema.
+//! transaction cleanup, replay, inferred database backend or untyped result schema.
 use super::*;
 use crate::embedded_sql::wire::{self, Op};
 use l400_rpg_frontend::sql::{HostType, Mode, Parameter};

@@ -156,6 +156,183 @@ fn qtemp_namespaces(runtime: &Runtime) -> std::collections::BTreeMap<PathBuf, (u
 }
 
 #[test]
+fn signoff_retires_only_the_owned_job_and_cannot_reopen_its_channel() {
+    use l400::service::RuntimeSession;
+    let runtime = Runtime::start_source();
+    let mut owner = RuntimeSession::new(&runtime.socket);
+    let mut other = runtime.connect();
+    let first = owner.command("SESSION", &[]).unwrap().session.unwrap();
+    let second = call(&mut other, "SESSION").session.unwrap();
+    let jobs = runtime.root.join(".jobs");
+    let path = jobs.join(&first.job_id);
+    let sibling = jobs.join(&second.job_id);
+    let before = identity(&sibling);
+    assert!(
+        !owner
+            .command("SIGNOFF", &[format!("JOB({})", second.job_id)])
+            .unwrap()
+            .succeeded()
+    );
+    assert!(path.join("QTEMP").is_dir());
+    owner.sign_off().unwrap();
+    assert!(!path.try_exists().unwrap());
+    assert_eq!(identity(&sibling), before);
+    assert!(owner.command("SESSION", &[]).is_err());
+    assert!(call(&mut other, "SIGNOFF").succeeded());
+    assert!(!sibling.try_exists().unwrap());
+}
+
+#[test]
+fn signoff_retires_only_issued_private_objects_and_updated_source_generations() {
+    let runtime = Runtime::start_source();
+    let mut owner = runtime.connect();
+    let mut other = runtime.connect();
+    let job = call(&mut owner, "SESSION").session.unwrap().job_id;
+    let sibling = call(&mut other, "SESSION").session.unwrap().job_id;
+    for client in [&mut owner, &mut other] {
+        for command in [
+            "CRTDTAARA DTAARA(QTEMP/STATUS) TYPE(*CHAR) LEN(8) VALUE(FIRST)",
+            "CHGDTAARA DTAARA(QTEMP/STATUS) VALUE(SECOND)",
+            "CRTMSGF MSGF(QTEMP/MESSAGES)",
+            "ADDMSGD MSGF(QTEMP/MESSAGES) MSGID(TMP0001) MSGTYPE(*INFO) MSG(OK)",
+            "CRTSRCPF FILE(QTEMP/SOURCES)",
+            "ADDPFM FILE(QTEMP/SOURCES) MBR(TEMP.CLP)",
+        ] {
+            let response = call(client, command);
+            assert!(response.succeeded(), "{command}: {}", response.message);
+        }
+    }
+    let revision = source_document(&mut owner, "QTEMP/SOURCES", "TEMP.CLP", None).tables[0].rows[0]
+        [1]
+    .clone()
+    .unwrap();
+    assert!(
+        source_document(
+            &mut owner,
+            "QTEMP/SOURCES",
+            "TEMP.CLP",
+            Some(("PGM\nENDPGM\n", &revision))
+        )
+        .succeeded()
+    );
+    let jobs = runtime.root.join(".jobs");
+    let protected = jobs.join(&sibling).join("QTEMP/STATUS");
+    let before = identity(&protected);
+    let response = call(&mut owner, "SIGNOFF");
+    assert!(response.succeeded(), "{}", response.message);
+    assert!(!jobs.join(job).try_exists().unwrap());
+    assert_eq!(identity(&protected), before);
+    assert!(
+        call(&mut other, "DSPDTAARA DTAARA(QTEMP/STATUS)")
+            .message
+            .contains("SECOND")
+    );
+    assert!(call(&mut other, "SIGNOFF").succeeded());
+    assert!(!jobs.join(sibling).try_exists().unwrap());
+}
+
+#[test]
+fn signoff_keeps_all_publications_if_even_one_member_is_unverified() {
+    let runtime = Runtime::start_source();
+    for variant in [
+        "foreign", "renamed", "extra", "hardlink", "link", "changed", "retagged",
+    ] {
+        let mut owner = runtime.connect();
+        let job = call(&mut owner, "SESSION").session.unwrap().job_id;
+        for command in [
+            "CRTDTAARA DTAARA(QTEMP/KEEP) TYPE(*CHAR) LEN(8) VALUE(SAFE)",
+            "CRTSRCPF FILE(QTEMP/SOURCES)",
+            "ADDPFM FILE(QTEMP/SOURCES) MBR(TEMP.CLP)",
+        ] {
+            let result = call(&mut owner, command);
+            assert!(result.succeeded(), "{}", result.message);
+        }
+        let temp = runtime.root.join(".jobs").join(job).join("QTEMP");
+        let before = identity(&temp.join("KEEP"));
+        let member = temp.join("SOURCES/TEMP.CLP");
+        let extra = temp.join("SOURCES/OTHER.CLP");
+        let outside = runtime.root.join(format!("outside-{variant}"));
+        match variant {
+            "foreign" => {
+                std::fs::rename(&member, &outside).unwrap();
+                std::fs::write(&member, b"replacement").unwrap();
+                xattr::set(&member, "user.l400.srctype", b"CLP").unwrap();
+            }
+            "renamed" => std::fs::rename(&member, &extra).unwrap(),
+            "extra" => std::fs::write(&extra, b"unpublished").unwrap(),
+            "hardlink" => std::fs::hard_link(&member, &outside).unwrap(),
+            "link" => std::os::unix::fs::symlink(&member, &extra).unwrap(),
+            "changed" => std::fs::write(&member, b"unexpected edit").unwrap(),
+            "retagged" => xattr::set(temp.join("KEEP"), "user.l400.objtype", b"*PGM").unwrap(),
+            _ => unreachable!(),
+        }
+        assert!(!call(&mut owner, "SIGNOFF").succeeded(), "{variant}");
+        assert_eq!(identity(&temp.join("KEEP")), before);
+        assert!(member.exists() || extra.exists());
+    }
+}
+
+#[test]
+fn signoff_keeps_the_complete_job_if_its_publication_limit_was_exceeded() {
+    let runtime = Runtime::start_source();
+    let mut owner = runtime.connect();
+    let job = call(&mut owner, "SESSION").session.unwrap().job_id;
+    for i in 0..65 {
+        let result = call(
+            &mut owner,
+            &format!("CRTDTAARA DTAARA(QTEMP/ITEM{i}) TYPE(*CHAR) LEN(1) VALUE(X)"),
+        );
+        assert!(result.succeeded(), "{}", result.message);
+    }
+    let temp = runtime.root.join(".jobs").join(job).join("QTEMP");
+    let before = identity(&temp);
+    assert!(!call(&mut owner, "SIGNOFF").succeeded());
+    assert_eq!(identity(&temp), before);
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 65);
+}
+
+#[test]
+fn signoff_never_follows_replaced_directories_or_discards_untracked_content() {
+    let runtime = Runtime::start_source();
+    for variant in ["file", "symlink", "replacement", "tag", "job"] {
+        let mut owner = runtime.connect();
+        let first = call(&mut owner, "SESSION").session.unwrap();
+        let path = runtime.root.join(".jobs").join(&first.job_id);
+        let temp = path.join("QTEMP");
+        let saved = runtime.root.join(format!("original-{variant}"));
+        let marker = temp.join("orphan");
+        let original = identity(&temp);
+        match variant {
+            "file" => std::fs::write(&marker, b"keep").unwrap(),
+            "symlink" | "replacement" => {
+                std::fs::rename(&temp, &saved).unwrap();
+                if variant == "symlink" {
+                    std::os::unix::fs::symlink(&saved, &temp).unwrap();
+                } else {
+                    std::fs::create_dir(&temp).unwrap();
+                    l400::catalog_object(&temp, "*LIB", None, None).unwrap();
+                }
+            }
+            "tag" => xattr::set(&temp, l400::object::L400_ID_ATTR, b"invalid").unwrap(),
+            _ => {
+                std::fs::rename(&path, &saved).unwrap();
+                std::fs::create_dir(&path).unwrap();
+                std::fs::create_dir(&temp).unwrap();
+            }
+        }
+        let result = call(&mut owner, "SIGNOFF");
+        assert!(!result.succeeded(), "{variant}");
+        assert!(temp.try_exists().unwrap(), "{variant}");
+        match variant {
+            "file" => assert_eq!(std::fs::read(marker).unwrap(), b"keep"),
+            "symlink" | "replacement" => assert_eq!(identity(&saved), original),
+            "job" => assert_eq!(identity(&saved.join("QTEMP")), original),
+            _ => assert_eq!(identity(&temp), original),
+        }
+    }
+}
+
+#[test]
 fn sessions_have_kernel_identity_private_qtemp_and_independent_library_context() {
     let runtime = Runtime::start();
     let mut first = runtime.connect();
@@ -417,6 +594,47 @@ fn library_commands_update_only_the_authenticated_session_and_reject_invalid_lis
         call(&mut first, "SESSION").session.unwrap().current_library,
         "QTEMP"
     );
+}
+
+#[test]
+fn one_shot_clients_close_their_own_job_and_preserve_the_original_result() {
+    let runtime = Runtime::start_source();
+    let jobs = runtime.root.join(".jobs");
+    let mut other = runtime.connect();
+    let id = call(&mut other, "SESSION").session.unwrap().job_id;
+    let before = identity(&jobs.join(&id));
+    for success in [true, false] {
+        let command = if success {
+            "CRTDTAARA DTAARA(QTEMP/ITEM) TYPE(*CHAR) LEN(4) VALUE(AB)"
+        } else {
+            "DSPDTAARA DTAARA(QTEMP/MISSING)"
+        };
+        let record = runtime.command(command).output().unwrap();
+        assert_eq!(record.status.success(), success);
+        let response: Response = serde_json::from_slice(&record.stdout).unwrap();
+        assert_eq!(response.succeeded(), success);
+        assert!(
+            record.stderr.is_empty(),
+            "{:?}",
+            String::from_utf8_lossy(&record.stderr)
+        );
+        let output = Command::new(env!("CARGO_BIN_EXE_l400cmd"))
+            .args(command.split_whitespace())
+            .env_remove("L400_RUNTIME_FD")
+            .env("L400_RUNTIME_SOCKET", &runtime.socket)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), success);
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("Signed off"));
+        assert!(
+            output.stderr.is_empty(),
+            "{:?}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(std::fs::read_dir(&jobs).unwrap().count(), 1);
+        assert_eq!(identity(&jobs.join(&id)), before);
+    }
+    assert!(call(&mut other, "SIGNOFF").succeeded());
 }
 
 #[test]
@@ -1332,4 +1550,118 @@ fn source_copy_rejects_oversized_append_and_invalid_modes_without_changing_targe
     );
     let revision = before.tables[0].rows[0][1].as_deref().unwrap();
     assert!(call(&mut client,&format!("CPYSRCF FROMFILE(QGPL/SOURCES) FROMMBR(ONE) TOFILE(QGPL/SOURCES) TOMBR(TWO) TOREVISION({revision})")).succeeded());
+}
+
+#[test]
+fn initial_menu_is_profile_scoped_durable_and_pinned_to_the_selected_identity() {
+    let mut runtime = Runtime::start_source();
+    let mut client = runtime.connect();
+    let uid = l400::identity::current_uid();
+    let change =
+        |name: &str| format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU({name}) CONFIRM(*YES)");
+    let create = r#"CRTMNU MENU(QGPL/MYTOOLS) TEXT('Operations') OPTIONS('[{"number":1,"label":"Objects","command":"WRKOBJ OBJ(QGPL/*ALL)"},{"number":5,"label":"Run report","command":"CALL PGM(QGPL/RPT)"},{"number":6,"label":"Return","command":"GO MAIN"}]')"#;
+    let initial = |client: &mut Client| {
+        let response = client.command_with_format("SESSION", &[], true).unwrap();
+        assert!(response.succeeded(), "{response:?}");
+        response.tables.first().map(|t| {
+            assert_eq!(t.columns, ["INITIAL_MENU"]);
+            t.rows[0][0].clone().unwrap()
+        })
+    };
+    assert_eq!(initial(&mut client), None);
+    let result = call(&mut client, create);
+    assert!(result.succeeded(), "{result:?}");
+    assert!(!call(&mut client, create).succeeded());
+    for command in [
+        "WRKOBJ OBJ(QGPL/MYTOOLS) OBJTYPE(*MENU)",
+        "CHKOBJINT OBJ(QGPL/MYTOOLS) OBJTYPE(*MENU)",
+        "GO MYTOOLS",
+        "DSPMNU MENU(QGPL/MYTOOLS)",
+    ] {
+        let result = call(&mut client, command);
+        assert!(result.succeeded(), "{command}: {result:?}");
+    }
+    let menu = client
+        .command_with_format("GO", &["MENU(QGPL/MYTOOLS)".into()], true)
+        .unwrap();
+    let rows = &menu.tables[0].rows;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1][5].as_deref(), Some("CALL PGM(QGPL/RPT)"));
+    let id = rows[0][1].as_deref().unwrap();
+    let result = call(&mut client, &change("MYTOOLS"));
+    assert!(result.succeeded(), "{result:?}");
+    assert_eq!(initial(&mut client).as_deref(), Some("*INL"));
+    drop(client);
+    runtime.crash_and_restart();
+    let mut client = runtime.connect();
+    assert_eq!(initial(&mut client).as_deref(), Some("*INL"));
+    assert!(
+        call(&mut client, "GO MENU(*INL)")
+            .message
+            .contains("Operations")
+    );
+    assert!(
+        call(
+            &mut client,
+            &format!("RNMOBJ OBJ(QGPL/MYTOOLS) OBJTYPE(*MENU) NEWNAME(OLDTOOLS) OBJID({id})")
+        )
+        .succeeded()
+    );
+    assert!(call(&mut client, create).succeeded());
+    assert_eq!(initial(&mut client).as_deref(), Some("*UNAVAILABLE"));
+    assert!(!call(&mut client, "GO MENU(*INL)").succeeded());
+    assert!(!call(&mut client, &format!("GO MENU(QGPL/MYTOOLS) OBJID({id})")).succeeded());
+    assert!(call(&mut client, &change("USER")).succeeded());
+    assert!(call(&mut client, "GO MENU(*INL)").message.contains("USER"));
+    assert!(call(&mut client, &change("MAIN")).succeeded());
+    assert_eq!(initial(&mut client), None);
+    assert!(
+        call(
+            &mut client,
+            &format!("DLTOBJ OBJ(QGPL/OLDTOOLS) OBJTYPE(*MENU) OBJID({id}) CONFIRM(*YES)")
+        )
+        .succeeded()
+    );
+}
+
+#[test]
+fn menu_rejects_malformed_or_unsafe_navigation_and_mixed_profile_changes() {
+    let runtime = Runtime::start_source();
+    let mut client = runtime.connect();
+    let uid = l400::identity::current_uid();
+    for definition in [
+        "[]",
+        r#"[{"number":90,"label":"Exit","command":"WRKOBJ"}]"#,
+        r#"[{"number":1,"label":"Exit","command":"PWRDWNSYS CONFIRM(*YES)"}]"#,
+        r#"[{"number":1,"label":"Exit","command":"DLTOBJ OBJ(QGPL/TEST)"}]"#,
+        r#"[{"number":1,"label":"Ship","command":"CALL PGM(QGPL/SHIP) PARM(1)"}]"#,
+        r#"[{"number":1,"label":"Wrong","command":"WRKOBJ OTHER(X)"}]"#,
+        r#"[{"number":1,"label":"A","command":"WRKOBJ"},{"number":1,"label":"B","command":"DSPLOG"}]"#,
+        r#"[{"number":1,"label":"A\nB","command":"WRKOBJ"}]"#,
+        r#"[{"number":1,"label":"A","command":"GO MENU(../BAD)"}]"#,
+        r#"[{"number":1,"label":"A","command":"WRKOBJ","extra":true}]"#,
+    ] {
+        let cmd = format!("CRTMNU MENU(QGPL/INVALID) TEXT(Test) OPTIONS('{definition}')");
+        assert!(!call(&mut client, &cmd).succeeded(), "{cmd}");
+        assert!(!runtime.root.join("QGPL/INVALID").exists());
+    }
+    for command in [
+        format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(USER)"),
+        format!(
+            "CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(USER) CONFIRM(*YES) STATUS(*DISABLED)"
+        ),
+        format!(
+            "CHGUSRPRF USRPRF(*CURRENT) UID({}) INLMNU(USER) CONFIRM(*YES)",
+            uid.wrapping_add(1)
+        ),
+        format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(NOSUCHMENU) CONFIRM(*YES)"),
+    ] {
+        assert!(!call(&mut client, &command).succeeded(), "{command}");
+    }
+    assert!(
+        !runtime
+            .root
+            .join(format!(".initial-menu-{uid}.json"))
+            .exists()
+    );
 }

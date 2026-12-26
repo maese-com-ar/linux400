@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, fmt::Write};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Ordinary,
+    Inspection,
     ServiceClient,
     BorrowedService,
     Sql,
@@ -22,7 +23,7 @@ impl Mode {
     }
     fn context(self) -> &'static str {
         match self {
-            Self::Ordinary | Self::ServiceClient | Self::BorrowedService => "",
+            Self::Ordinary | Self::Inspection | Self::ServiceClient | Self::BorrowedService => "",
             Self::Sql | Self::SqlRecordIo => "SqlContext",
             Self::RecordIo => "IoContext",
         }
@@ -337,6 +338,11 @@ struct Lower<'a> {
     mode: Mode,
 }
 impl Lower<'_> {
+    fn inspect(&self, out: &mut String, pad: &str, at: Span) {
+        if self.mode == Mode::Inspection {
+            writeln!(out, "{pad}if let Some(driver) = &mut _state._driver {{ driver.before({}, _procedure, &_locals)?; }}", site(at)).unwrap();
+        }
+    }
     fn body(
         &mut self,
         out: &mut String,
@@ -346,18 +352,11 @@ impl Lower<'_> {
     ) {
         let pad = "    ".repeat(depth);
         for statement in statements {
-            let at = match statement {
-                Statement::Assign { span, .. }
-                | Statement::Call { span, .. }
-                | Statement::Loop { span, .. }
-                | Statement::Return { span, .. }
-                | Statement::Leave(span)
-                | Statement::Iterate(span) => *span,
-                Statement::If { condition, .. } => condition.span,
-                Statement::Sql(i) => i.span(),
-                Statement::Input(i) => i.span,
-            };
+            let at = runtime::statement_span(statement);
             writeln!(out, "{pad}_budget.step({})?;", site(at)).unwrap();
+            if !matches!(statement, Statement::Loop { .. }) {
+                self.inspect(out, &pad, at);
+            }
             match statement {
                 Statement::Assign {
                     name,
@@ -422,6 +421,7 @@ impl Lower<'_> {
                         );
                     writeln!(out, "{pad}'loop{id}: {}{{", if once { "" } else { "loop " }).unwrap();
                     if !until {
+                        self.inspect(out, &pad, *span);
                         writeln!(
                             out,
                             "{pad}    _budget.step({})?;\n{pad}    let _condition = {};\n{pad}    if !_condition {{ break 'loop{id}; }}",
@@ -434,6 +434,7 @@ impl Lower<'_> {
                     self.body(out, body, depth + 2, Some((id, id)));
                     writeln!(out, "{pad}    }}").unwrap();
                     if *until {
+                        self.inspect(out, &pad, *span);
                         writeln!(
                             out,
                             "{pad}    _budget.step({})?;\n{pad}    let _condition = {};\n{pad}    if _condition {{ break 'loop{id}; }}",
@@ -561,6 +562,9 @@ const GENERATED_ALLOW: &str = "#[allow(unused_mut, unused_assignments, unused_pa
 pub(crate) fn emit(program: &Program) -> Result<String, Diagnostic> {
     emit_profile(program, Mode::Ordinary)
 }
+pub(crate) fn emit_inspection(program: &Program) -> Result<String, Diagnostic> {
+    emit_profile(program, Mode::Inspection)
+}
 pub(crate) fn emit_client(program: &Program) -> Result<String, Diagnostic> {
     emit_profile(program, Mode::ServiceClient)
 }
@@ -587,6 +591,29 @@ fn cell_bindings(names: &BTreeMap<String, String>, types: &BTreeMap<String, Type
             )
         })
         .collect()
+}
+// Create cell handles once per lexical scope, only for an opted-in job.
+fn inspection_scope(
+    out: &mut String,
+    procedure: &str,
+    names: &BTreeMap<String, String>,
+    types: &BTreeMap<String, Type>,
+) {
+    writeln!(
+        out,
+        "let _procedure={procedure:?};\nlet _locals = if _state._driver.is_some() {{ vec!["
+    )
+    .unwrap();
+    for (name, cell) in names {
+        writeln!(
+            out,
+            "(native::SqlBinding::{}({name:?}, &{cell}), {}),",
+            family(types[name]),
+            kind(types[name])
+        )
+        .unwrap();
+    }
+    out.push_str("] } else { Vec::new() };\n");
 }
 fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
     if mode != Mode::ServiceClient && program.procedures.iter().any(|p| p.external) {
@@ -631,7 +658,9 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
             "use l400_rpg_frontend::{native,Diagnostic,sql::{SqlProgram,BodyError}};\n"
         }
         Mode::RecordIo => "use l400_rpg_frontend::{native,Diagnostic,io::IoProgram};\n",
-        Mode::Ordinary => "use l400_rpg_frontend::{native,Diagnostic,Execution};\n",
+        Mode::Ordinary | Mode::Inspection => {
+            "use l400_rpg_frontend::{native,Diagnostic,Execution};\n"
+        }
         Mode::ServiceClient | Mode::BorrowedService => {
             "use l400_rpg_frontend::{native,Diagnostic};\n"
         }
@@ -643,6 +672,9 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
     };
 
     out.push_str("struct Globals {\n");
+    if mode == Mode::Inspection {
+        out.push_str("_driver: Option<native::inspection::Driver>,\n");
+    }
     for (i, s) in program.symbols.values().enumerate() {
         writeln!(out, "    g{i}: native::Var<{}>,", rust_type(s.kind)).unwrap();
     }
@@ -733,6 +765,15 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
             )
             .unwrap();
         }
+        if mode == Mode::Inspection {
+            let sites: std::collections::BTreeSet<_> = program
+                .debug_sites()
+                .into_iter()
+                .map(|s| s.location.line)
+                .collect();
+            let sites: Vec<_> = sites.into_iter().collect();
+            writeln!(out, "_driver: native::inspection::Driver::attach(std::env::var(\"L400_RPG_DEBUG\").ok().as_deref(), &{sites:?}, __l400_runtime::ffi::rpg_debug_stop)?,").unwrap();
+        }
         if mode == Mode::ServiceClient {
             out.push_str("};\nlet mut _budget=native::ControlBudget::new(frame.execution_limits())?;\nlet _result=main_body(&mut _state,&mut _budget,_dispatch);\n");
         } else {
@@ -770,6 +811,9 @@ fn emit_profile(program: &Program, mode: Mode) -> Result<String, Diagnostic> {
         .unwrap();
     }
 
+    if mode == Mode::Inspection {
+        inspection_scope(&mut out, "*MAIN", &globals, &types);
+    }
     Lower {
         program,
         names: globals.clone(),
@@ -853,6 +897,9 @@ fn emit_procedures(
                 cell_bindings(&names, &scoped_types)
             )
             .unwrap();
+        }
+        if mode == Mode::Inspection {
+            inspection_scope(out, &proc.name, &names, &scoped_types);
         }
         Lower {
             program,

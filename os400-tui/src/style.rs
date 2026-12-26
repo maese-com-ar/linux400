@@ -73,10 +73,10 @@ pub const STYLE_INPUT_PROTECTED: Style = Style::new().bg(Color::Black).fg(COLOR_
 /// Subfile separator line.
 pub const STYLE_SUBFILE_SEPARATOR: Style = Style::new().bg(COLOR_SCREEN_BG).fg(COLOR_BORDER);
 
-/// Ruler line (5250 style).
+/// Horizontal ruler style.
 pub const STYLE_RULER: Style = Style::new().bg(COLOR_SCREEN_BG).fg(COLOR_NORMAL);
 
-/// Render a 5250-style ruler line (=======) in the given area.
+/// Draw a horizontal ruler of equal signs in the given area.
 pub fn render_ruler(frame: &mut Frame, area: Rect) {
     let ruler: String = " ".repeat(area.width as usize);
     frame.render_widget(

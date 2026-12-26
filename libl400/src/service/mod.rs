@@ -44,11 +44,15 @@ pub(crate) mod data_area;
 mod data_queue_wait;
 mod job_queue_budget_view;
 mod job_queue_view;
+mod user_command;
 pub use job_queue_budget_view::JobQueueBudgetView;
 mod job_view;
 pub use job_queue_view::JobQueueView;
 mod message_file;
-pub use job_view::{JobPriorityView, JobUserFilter, JobView};
+pub use job_view::{
+    ActiveJobQuery, InteractiveJob, InteractiveQuery, JobPriorityView, JobSelector, JobUserFilter,
+    JobView,
+};
 mod job_wait_view;
 pub use job_wait_view::JobWaitView;
 mod binding_directory;
@@ -74,7 +78,9 @@ pub(crate) mod source;
 mod system_status;
 mod system_values;
 use kernel_guard::KernelGuard;
+mod menu;
 mod session_client;
+mod signoff;
 pub use root_lock::lock_catalog_root;
 pub use session_client::{CommandOutput, ResultTable, RuntimeSession};
 
@@ -448,7 +454,6 @@ impl Client {
         if self.poisoned {
             return Err(invalid("Runtime channel ended"));
         }
-        call::parameters(arguments)?;
         let fields = crate::cl::parse_fields(&arguments.join(" ")).map_err(invalid)?;
         let mut args = arguments.to_vec();
         match fields.get("DSPMODE") {
@@ -459,6 +464,11 @@ impl Client {
                     "Interactive CALL conflicts with explicit DSPMODE(*NONE); nothing sent",
                 ));
             }
+        }
+        if fields.contains_key("BRKPT") {
+            call::inspection::plan(&args)?;
+        } else {
+            call::parameters(&args)?;
         }
         let result = (|| {
             if !self.replies.is_bound() {
@@ -612,6 +622,14 @@ impl Service {
         guard.check()?;
         service.kernel_guard = Some(guard);
         Ok(service)
+    }
+
+    /// Enforce the compiled QSYS definition and its current *USE grant
+    /// before dispatch. Bare development fixtures can omit the catalog.
+    #[must_use]
+    pub fn with_command_catalog(self) -> Self {
+        self.lifetime_owner.require_command_catalog();
+        self
     }
 
     /// Use only the supervisor's delegation. This never enables host controllers.
@@ -963,6 +981,8 @@ struct Session {
     session_cleanup_attempted: bool,
     resource_cleanup_attempted: bool,
     directory_identity: Option<(u64, u64)>,
+    terminal_namespace: Option<Arc<signoff::Namespace>>,
+    library_use: lifetime::LibraryUse,
     // All Session resources are destroyed before this original lease.
     lifetime: lifetime::Lease,
 }
@@ -1025,6 +1045,8 @@ impl Session {
             session_cleanup_attempted: false,
             resource_cleanup_attempted: false,
             directory_identity: None, // A lifetime lease is not namespace-disposal authority.
+            terminal_namespace: self.terminal_namespace.clone(),
+            library_use: self.lifetime.register_libraries(&self.context)?,
             lifetime: self.lifetime.clone(),
         };
         snapshot.lifetime.check_root(&snapshot.context.root)?;
@@ -1100,6 +1122,7 @@ impl Session {
             own_embedding: None,
             candidate_cl_ingress: None,
             job_id,
+            library_use: lifetime.register_libraries(&context)?,
             context,
             directory,
             database: None,
@@ -1128,6 +1151,7 @@ impl Session {
             session_cleanup_attempted: false,
             resource_cleanup_attempted: false,
             directory_identity: None,
+            terminal_namespace: None,
             lifetime,
         };
         session.lifetime.check_root(root)?;
@@ -1263,6 +1287,7 @@ impl Session {
     fn library_command(&mut self, command: &str, raw: &str) -> Response {
         match self.library_context(command, raw) {
             Ok(context) => {
+                self.library_use.update(&context);
                 self.context = context;
                 Response::status("CPF0000", "Library context changed")
             }
@@ -1314,6 +1339,34 @@ impl Session {
                     Err(error) => Response::status("CPF0001", error),
                 }
             };
+        }
+        if command == "STRPDM" {
+            let library = match crate::cl::pdm_library(&request.arguments) {
+                Ok(name) => name,
+                Err(error) => return Response::status("CPF0006", error),
+            };
+            let list = library == "*ALL";
+            for name in ["STRPDM", if list { "WRKLIB" } else { "WRKOBJ" }] {
+                if let Err(error) = command_catalog::authorize_compiled(self, name) {
+                    return Response::status("CPF2204", error);
+                }
+            }
+            raw = crate::cl::encode_field("LIB", &library);
+            if list {
+                command = "WRKLIB".into();
+            }
+        }
+        if command == "STRSEU" {
+            let (file, member) = match crate::cl::editor_target(&request.arguments) {
+                Ok(values) => values,
+                Err(error) => return Response::status("CPF0006", error),
+            };
+            raw = format!(
+                "{} {} OP(READ)",
+                crate::cl::encode_field("FILE", &file),
+                crate::cl::encode_field("MBR", &member)
+            );
+            command = "L400SRC".into();
         }
         if command == "RUNSQL" {
             match crate::cl::parse_fields(&raw) {
@@ -1481,11 +1534,17 @@ impl Session {
         ) || (command == "ADDPFM"
             && crate::context::with_context(&self.context, || source::manages(&raw)))
         {
-            // Registered source commands share the current QSYS definition and
-            // *CMD USE gate. L400SRC is an internal file-authorized operation,
-            // without a registered command definition.
-            if command != "L400SRC"
-                && let Err(error) = command_catalog::authorize_compiled(self, &command)
+            // The private editor adapter must recheck STRSEU even if access
+            // was revoked after opening the member but before saving.
+            let required = if command == "L400SRC" {
+                "STRSEU"
+            } else {
+                &command
+            };
+            if (self.lifetime.requires_command_catalog()
+                || command != "L400SRC"
+                || request.command.eq_ignore_ascii_case("STRSEU"))
+                && let Err(error) = command_catalog::authorize_compiled(self, required)
             {
                 return Response {
                     session: Some(self.info()),
@@ -1520,6 +1579,9 @@ impl Session {
             "WRKOBJ"
                 | "DSPOBJD"
                 | "WRKLIB"
+                | "STRPDM"
+                | "DSPLIB"
+                | "DLTLIB"
                 | "CRTLIB"
                 | "CHGOBJD"
                 | "RNMOBJ"
@@ -1527,8 +1589,11 @@ impl Session {
                 | "CPYOBJ"
                 | "CHKOBJINT"
         ) {
-            let result = crate::context::with_context(&self.context, || {
-                if command == "CHKOBJINT" {
+            let context = self.context.clone();
+            let result = crate::context::with_context(&context, || {
+                if command == "DLTLIB" {
+                    catalog::delete_library(self, &raw)
+                } else if command == "CHKOBJINT" {
                     integrity::execute(
                         self.database
                             .as_mut()
@@ -1574,6 +1639,13 @@ impl Session {
             }
         };
         if database_route {
+            if command == "L400JRNRCV"
+                && crate::cl::parse_fields(&raw)
+                    .is_ok_and(|fields| fields.get("OP").is_some_and(|op| op == "RECOVER"))
+                && let Err(error) = command_catalog::authorize_compiled(self, "CRTPF")
+            {
+                return Response::status("CPF2204", error);
+            }
             let database = self.database.as_mut().expect("selected provider exists");
             let result = crate::context::with_context(&self.context, || {
                 database.execute_command(&command, &raw, &self.context.current_library)
@@ -1666,13 +1738,24 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            "CRTCMD" => {
+                crate::context::with_context(&self.context, || user_command::create(self, &request))
+                    .unwrap_or_else(|error| Response::status("CPF0001", error))
+            }
+            name if matches!(name, "GO" | "DSPMNU" | "CRTMNU")
+                || (name == "CHGUSRPRF"
+                    && crate::cl::parse_fields(&raw).is_ok_and(|f| f.contains_key("INLMNU"))) =>
+            {
+                crate::context::with_context(&self.context, || menu::command(self, name, &request))
+                    .unwrap_or_else(|error| Response::status("CPF0001", error))
+            }
             "WRKUSRPRF" | "CRTUSRPRF" | "CHGUSRPRF" | "DLTUSRPRF" | "DSPUSRPRF" => {
                 match operations::profiles::command(self, &command, &request) {
                     Ok(response) => response,
                     Err(error) => Response::status("CPF0001", error),
                 }
             }
-            "L400OPS" => match operations::command(self, &request) {
+            "L400OPS" | "DSPLOG" | "PWRDWNSYS" => match operations::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),
             },
@@ -1720,8 +1803,19 @@ impl Session {
                     Err(error) => Response::status("CPF0001", error.detail()),
                 }
             }
+            "DSPLIBL" if !request.arguments.is_empty() => {
+                Response::status("CPF0006", "DSPLIBL accepts no parameters")
+            }
             "SESSION" | "DSPLIBL" if request.arguments.is_empty() => {
-                Response::status("CPF0000", "Session context")
+                let mut response = Response::status("CPF0000", "Session context");
+                if command == "SESSION" && request.structured {
+                    response
+                        .tables
+                        .extend(crate::context::with_context(&self.context, || {
+                            menu::session_table(self)
+                        }));
+                }
+                response
             }
             "CHGCURLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" => {
                 self.library_command(&command, &raw)
@@ -1815,7 +1909,7 @@ impl Drop for Session {
         // RetainOnly: dropping local state neither proves all borrowers closed
         // nor grants namespace retirement. Keep files and cache entries intact;
         // an empty cache or a generated directory name is not disposal authority.
-        // Explicit descriptor-bound retirement remains unavailable.
+        // Only an explicit interactive SIGNOFF can request retirement.
     }
 }
 
@@ -1854,15 +1948,23 @@ fn serve_connection(
     }
     session.batch = Some(managers.batch);
     session.messages = Some(managers.messages);
+    session.terminal_namespace = match signoff::Namespace::capture(&session) {
+        Ok(namespace) => Some(namespace),
+        // Older development kernels cannot prove descriptor-relative ownership.
+        Err(error) if error.raw_os_error() == Some(libc::ENOSYS) => None,
+        Err(error) => return Err(error),
+    };
     if let Err(error) = managers.interactive_log.start(&session) {
         let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
         return Err(error);
     }
+    let connected = managers.interactive_log.connect(&session)?;
     session.interactive_log = Some(managers.interactive_log);
     session.writer_channel = Some(stream.try_clone()?);
     session.writer_catalog = Some(catalog_lock.clone());
     session.writer_shutdown = Some(managers.shutdown);
     let mut resource_job = own_services::Job::for_channel();
+    let mut requested_signoff = false;
     let result = (|| {
         loop {
             let request = match read_frame::<Request>(&mut stream) {
@@ -1892,6 +1994,8 @@ fn serve_connection(
                     "Service is stopping",
                 ));
             }
+            let signoff = request.command.trim().eq_ignore_ascii_case("SIGNOFF");
+            connected.begin(&request.command)?;
             let mut response = execute_request_with_resources(
                 &mut session,
                 request,
@@ -1905,6 +2009,10 @@ fn serve_connection(
                     "Display channel ended; command framing not resumed",
                 ));
             }
+            if signoff && response.succeeded() {
+                requested_signoff = true;
+                return Ok(());
+            }
             let delivery_deadline = resource_job.take_cl_delivery_deadline();
             resource_job.verify_cl_delivery(
                 &mut session,
@@ -1917,8 +2025,10 @@ fn serve_connection(
                 &response,
                 delivery_deadline,
             )?;
+            connected.waiting()?;
         }
     })();
+    drop(connected);
     let teardown = resource_job.finish();
     let result = match teardown {
         Some(c) if !c.teardown.succeeded() => Err(invalid(format!(
@@ -1927,11 +2037,26 @@ fn serve_connection(
         ))),
         _ => result,
     };
+    let result = if requested_signoff && result.is_ok() && !session.interactive_history_failed {
+        signoff::retire(&mut session, &catalog_lock)
+    } else {
+        result
+    };
     let result = connection_failure::merge(result, session.close_database());
     session.interactive_log.as_ref().unwrap().finish(
         &session,
         result.is_ok() && !session.interactive_history_failed,
     )?;
+    if requested_signoff {
+        let response = match &result {
+            Ok(()) => Response::status("CPF0000", "Signed off. Temporary library retired."),
+            Err(_) => Response::status(
+                "CPF9898",
+                "Session closed. Temporary storage retirement unconfirmed. Inspect the job log before recovery.",
+            ),
+        };
+        write_frame(&mut stream, &response)?;
+    }
     result
 }
 
@@ -2082,14 +2207,16 @@ fn execute_request_with_resources(
 ) -> Response {
     let lease = session.lifetime.clone();
     crate::storage::with_runtime_lifetime(&lease, || {
-        execute_request_with_resources_scoped(
-            session,
-            request,
-            catalog_lock,
-            kernel_guard,
-            resources,
-            channel,
-        )
+        signoff::with_owner(session, |session| {
+            execute_request_with_resources_scoped(
+                session,
+                request,
+                catalog_lock,
+                kernel_guard,
+                resources,
+                channel,
+            )
+        })
     })
     .unwrap_or_else(|error| Response::status("CPF9898", error))
 }
@@ -2136,6 +2263,8 @@ fn execute_request_with_resources_scoped(
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
     {
         command.as_str()
+    } else if crate::cmd::application_command(&command).is_some() {
+        "USERCMD"
     } else {
         "INVALID"
     };
@@ -2190,7 +2319,7 @@ fn execute_request_with_resources_scoped(
 
 fn execute_request_inner(
     session: &mut Session,
-    request: Request,
+    mut request: Request,
     catalog_lock: &std::sync::RwLock<()>,
     kernel_guard: Option<&KernelGuard>,
     resources: &mut own_services::Job,
@@ -2206,6 +2335,55 @@ fn execute_request_inner(
         return Response::status("CPF9898", "Execution cancelled");
     }
     let command = request.command.trim().to_ascii_uppercase();
+    // Apply the same admission to aliases, SQL and nested or queued requests.
+    // History already holds the intent. Do this before parking resources,
+    // selecting a handler, or interpreting any command arguments.
+    if session.lifetime.requires_command_catalog()
+        && crate::cmd::command_metadata(&command).is_some()
+        && let Err(error) = command_catalog::authorize_compiled(session, &command)
+    {
+        return Response::status("CPF2204", format!("QSYS/{command}: {error}"));
+    }
+    if let Err(error) = crate::cl::normalize_selection(&command, &mut request.arguments) {
+        return Response::status("CPF0006", error.message);
+    }
+    // SQL through an explicit statement or the structured client adapter
+    // requires the same underlying authority even on a retained job.
+    if command == "RUNSQL" {
+        if session.lifetime.requires_command_catalog()
+            && let Err(error) = command_catalog::authorize_compiled(session, "STRSQL")
+        {
+            return Response::status("CPF2204", format!("QSYS/STRSQL: {error}"));
+        }
+        if request.arguments.len() != 1
+            || !matches!(
+             crate::cl::named_argument(&request.arguments[0]), Ok(Some((ref keyword, _)))
+                if keyword == "SQL" || (keyword == "BIND" && request.structured))
+        {
+            return Response::status("CPF0006", "RUNSQL requires a single SQL(statement)");
+        }
+    }
+    if matches!(command.as_str(), "STRCMTCTL" | "COMMIT" | "ROLLBACK")
+        && !request.arguments.is_empty()
+    {
+        return Response::status("CPF0006", "Commitment commands accept no parameters");
+    }
+    if command == "STRSQL" && !request.arguments.is_empty() {
+        match crate::cl::sql_statement(&request.arguments.join(" ")) {
+            Ok(statement) => request.arguments = vec![statement],
+            Err(error) => return Response::status("CPF0006", error),
+        }
+    }
+    if command == "CHKOBJAUT" {
+        for arg in &mut request.arguments {
+            if let Ok(Some((key, value))) = crate::cl::named_argument(arg)
+                && key == "USER"
+                && crate::cl::decode_value(&value).eq_ignore_ascii_case("*CURRENT")
+            {
+                *arg = crate::cl::encode_field("USER", &session.context.identity.profile);
+            }
+        }
+    }
     // ADDPFM has two implementations. A catalog SRC member must use the
     // existing source-command policy and journal, never the SQL PF facade.
     let is_source_addpfm = |session: &Session, request: &Request| {
@@ -2227,6 +2405,24 @@ fn execute_request_inner(
         explicit_source_candidate
             && crate::context::with_context(&session.context, || source::manages(&raw))
     };
+    if command == "SIGNOFF" {
+        if !request.arguments.is_empty()
+            || channel.is_none()
+            || session.terminal_namespace.is_none()
+            || session.call_depth != 0
+            || session.control.is_some()
+            || !session.owns_directory
+        {
+            return Response::status(
+                "CPF0001",
+                "SIGNOFF requires the interactive job channel and no parameters",
+            );
+        }
+        if let Err(error) = command_catalog::authorize_compiled(session, "SIGNOFF") {
+            return Response::status("CPF2204", error);
+        }
+        return Response::status("CPF0000", "Interactive sign-off requested");
+    }
     let source_addpfm = command == "ADDPFM" && is_source_addpfm(session, &request);
     if command == "CPYSPLF" {
         let result = spool::export::copy(
@@ -2541,7 +2737,35 @@ fn execute_request_inner(
             response
         };
     }
+    if crate::cmd::application_command(&command).is_some() {
+        let result = call::execute_program(
+            session,
+            &request.arguments,
+            catalog_lock,
+            kernel_guard,
+            resources,
+            Some(&command),
+        );
+        return Response {
+            session: Some(session.info()),
+            ..call::completion(result)
+        };
+    }
     if request.command.trim().eq_ignore_ascii_case("CALL") {
+        if call::inspection::requested(&request.arguments) {
+            let result = call::inspection::execute(
+                session,
+                &request.arguments,
+                catalog_lock,
+                kernel_guard,
+                resources,
+                channel,
+            );
+            return Response {
+                session: Some(session.info()),
+                ..call::completion(result)
+            };
+        }
         if let Some(response) = own_services::cl_job::candidate(
             resources,
             session,
@@ -2577,9 +2801,13 @@ fn execute_request_inner(
     let command = request.command.trim().to_ascii_uppercase();
     let saving = data_area::backup::commands::handles(&command);
     let exclusive = saving
+        || (command == "L400JRNRCV"
+            && parked::classify(&command, &request.arguments, false)
+                == Some(parked::Access::Catalog))
         || matches!(
             command.as_str(),
             "CRTLIB"
+                | "DLTLIB"
                 | "CHGUSRPRF"
                 | "DLTUSRPRF"
                 | "CHGSYSVAL"
@@ -2603,6 +2831,8 @@ fn execute_request_inner(
                 | "CRTLF"
                 | "CRTDTAQ"
                 | "CRTDTAARA"
+                | "CRTCMD"
+                | "CRTMNU"
                 | "CRTMSGF"
                 | "CRTMSGQ"
                 | "DLTMSGQ"

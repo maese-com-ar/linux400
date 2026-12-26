@@ -69,6 +69,10 @@ fn main() {
     {
         let mut form =
             os400_tui::screens::cmd_line::CommandLine::with_command(session, Some(&a[3]), true);
+        // Review all conditional fields by keyword at both geometries.
+        for code in [KeyCode::F(10), KeyCode::F(11)] {
+            assert!(form.handle_key(KeyEvent::from(code)).next.is_none());
+        }
         let mut captures = vec![];
         for (w, h) in [(80, 24), (132, 27)] {
             let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
@@ -124,7 +128,7 @@ fn main() {
                         && text.contains("CONFIRM")
                 );
             } else {
-                assert!(text.contains("OBJID") && text.contains("SBSID"));
+                assert!(text.contains("OBJID") && text.contains("SBSID"), "{text}");
             }
             captures.push(serde_json::json!({"width":w,"height":h,"cells":cells}));
         }

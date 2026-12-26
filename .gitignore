@@ -7,3 +7,7 @@ OVMF_VARS_4M.fd
 /default_*.profraw
 __pycache__/
 *.pyc
+
+# Local SSH enrollment and Compose overrides
+/keys/
+/.env

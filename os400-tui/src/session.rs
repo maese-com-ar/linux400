@@ -10,6 +10,7 @@ pub struct SessionState {
     pub last_message: Option<String>,
     pub job_id: u64,
     pub runtime_job_id: Option<String>,
+    pub initial_menu: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -31,7 +32,16 @@ fn present_result(command: &str, response: &mut l400::service::Response) {
     let summary = match command.to_ascii_uppercase().as_str() {
         "RUNSQL" | "STRSQL" if response.message.contains('\n') => "Query completed",
         "WRKMBRPDM" => "Member list refreshed",
-        "L400SRC" => "Source member synchronized",
+        "DSPPFM"
+            if response.tables[0]
+                .columns
+                .last()
+                .is_some_and(|c| c == "*REVISION") =>
+        {
+            "Record list refreshed"
+        }
+        "GO" => "Menu selected",
+        "L400SRC" | "STRSEU" => "Source member synchronized",
         "ADDPFM" if response.tables[0].columns == ["CONTENT", "REVISION", "SRCTYPE", "TEXT"] => {
             "Source member added"
         }
@@ -89,6 +99,7 @@ impl SessionContext {
             last_message: None,
             job_id,
             runtime_job_id: None,
+            initial_menu: None,
         };
         let state_path = session_state_path(&job_id.to_string());
         let context = Self {
@@ -142,6 +153,24 @@ impl SessionContext {
             {
                 return Err("Runtime identity differs from the signed-on account.".into());
             }
+            let initial = match response.tables.as_slice() {
+                [] => None,
+                [table]
+                    if table.columns == ["INITIAL_MENU"]
+                        && table.rows.len() == 1
+                        && table.rows[0].len() == 1 =>
+                {
+                    match table.rows[0][0].as_deref() {
+                        Some(name @ ("*INL" | "*UNAVAILABLE")) => Some(name.to_owned()),
+                        _ => return Err("Invalid runtime initial menu".into()),
+                    }
+                }
+                _ => return Err("Invalid sign-on response".into()),
+            };
+            self.inner
+                .lock()
+                .expect("session lock poisoned")
+                .initial_menu = initial;
             return Ok(());
         }
         {
@@ -383,16 +412,20 @@ impl SessionContext {
             records.clear();
         }
         if self.uses_runtime() {
+            let mut message = "Signed off".to_string();
             if let Some(runtime) = &self.runtime
                 && let Ok(mut runtime) = runtime.lock()
             {
                 let socket = runtime.socket().to_path_buf();
-                runtime.close();
+                if runtime.sign_off().is_err() {
+                    message = "Signed off. Temporary storage retirement was not confirmed.".into();
+                }
                 *runtime = l400::service::RuntimeSession::new(socket);
             }
             let mut state = self.inner.lock().expect("session lock poisoned");
             state.runtime_job_id = None;
-            state.last_message = Some("Signed off".into());
+            state.initial_menu = None;
+            state.last_message = Some(message);
             return;
         }
         {
@@ -532,13 +565,16 @@ impl SessionContext {
         let mut arguments = vec![
             format!("FILE({})", l400::cl::quote_value(file)),
             format!("MBR({})", l400::cl::quote_value(member)),
-            format!("OP({})", if update.is_some() { "WRITE" } else { "READ" }),
         ];
-        if let Some((content, revision)) = update {
+        let command = if let Some((content, revision)) = update {
+            arguments.push("OP(WRITE)".into());
             arguments.push(format!("CONTENT({})", l400::cl::quote_value(content)));
             arguments.push(format!("REVISION({})", l400::cl::quote_value(revision)));
-        }
-        let response = self.execute_runtime("L400SRC", &arguments)?;
+            "L400SRC"
+        } else {
+            "STRSEU"
+        };
+        let response = self.execute_runtime(command, &arguments)?;
         let table = response
             .tables
             .first()
@@ -607,7 +643,7 @@ mod tests {
                 ]],
             }],
         };
-        for request in ["addpfm", "L400SRC", "WRKMBRPDM"] {
+        for request in ["addpfm", "L400SRC", "STRSEU", "WRKMBRPDM"] {
             response.message = response.tables[0].display();
             present_result(request, &mut response);
             assert!(!response.message.contains("private"));

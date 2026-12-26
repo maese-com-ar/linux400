@@ -96,6 +96,7 @@ def server(root, account):
         [PG / 'postgres', '-D', data, '-c', 'listen_addresses=',
          '-c', f'unix_socket_directories={SOCKET}', '-c', 'unix_socket_permissions=0700',
          '-c', 'password_encryption=scram-sha-256', '-c', 'shared_buffers=32MB',
+         '-c', 'track_commit_timestamp=on',
          '-c', 'max_connections=64', '-c', f'hba_file={config}/pg_hba.conf',
          '-c', f'ident_file={config}/pg_ident.conf'],
         cwd='/', env=ENV, stdin=subprocess.DEVNULL, **account)
@@ -134,7 +135,15 @@ def provision(root, account):
     if any(os.path.lexists(p) for p in (config / 'installed', config / 'database.conf',
                                        config / 'toolchain.json', config / 'postgres.id', data)):
         raise RuntimeError('Refusing to replace an existing installation or database')
-    # Only this path may initialize a cluster. Boot never recreates missing data.
+    initialize_fresh(root, account)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import l400_maintenance
+    l400_maintenance.Maintenance(root).initialize(read_config(root / 'opt/l400/base-version', False).strip())
+
+
+def initialize_fresh(root, account):
+    """Called only after the installer or container verifies a fresh target."""
+    config, data = root / ETC, root / DATA
     data.mkdir(mode=0o700)
     os.chown(data, account['user'], account['group'])
     subprocess.run([PG / 'initdb', '-D', data, '--username=postgres', '--encoding=UTF8',
@@ -158,9 +167,6 @@ def provision(root, account):
             raise RuntimeError('Invalid RPG toolchain fragment')
         tools.update(fragment)
     write_config(config / 'toolchain.json', json.dumps(tools, sort_keys=True) + '\n')
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import l400_maintenance
-    l400_maintenance.Maintenance(root).initialize(read_config(toolkit / 'base-version', False).strip())
 
 
 def request_stop(_signal, _frame):
@@ -197,7 +203,7 @@ def supervise(account):
     if group == 0:
         raise RuntimeError('Invalid terminal group')
     endpoint = RUN / 'runtime.sock'
-    command = [RUNTIME, '--root', '/l400', '--socket', endpoint, '--notify-ready',
+    command = [RUNTIME, '--root', '/l400', '--socket', endpoint, '--notify-ready', '--require-command-catalog',
                '--database-config', config / 'database.conf',
                '--toolchain-config', config / 'toolchain.json']
     profile = read_config(Path('/opt/l400/profile'), private=False).strip()

@@ -29,7 +29,7 @@ typedef uint32_t (*l400_service_borrowed_entry_v1)(void *,const l400_service_cal
    All output byte/length copies are staged, checked and accepted together;
    native state/effects already made are never rolled back. Memory accessibility
    is the trusted own producer/caller's responsibility; this is not a C sandbox.
-   Same-host layout and exact crate/toolchain association, not IBM/ILE ABI. */
+   Both sides must use the same host layout, crate version and toolchain. */
 #ifdef __cplusplus
 }
 #endif

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Inventory the pinned official Code for IBM i source, without executing it.
+"""Inventory the pinned editor extension source without running the extension.
 
-This is source/contribution traceability, not a TypeScript interpreter, runtime
-reachability proof or extension acceptance. Conditional/dynamic registrations are
-kept explicitly, and every production module remains in the coverage manifest.
+Trace contributions to their sources and keep conditional and dynamic registrations
+explicit. The manifest includes every production module. Runtime reachability and
+extension acceptance require separate checks.
 """
 import argparse
 import collections

@@ -7,8 +7,12 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 from command_schema import command_schema, stale_command_schema
 from local_runtime_fixture import PrivateRuntime
+
+
+COMPILER_VERSION = tomllib.loads((Path(__file__).resolve().parents[2] / "c400_compiler/Cargo.toml").read_text())["package"]["version"]
 
 
 CL = "PGM\nSNDPGMMSG MSG('CL-PAYLOAD-CANARY')\nENDPGM\n"
@@ -68,7 +72,7 @@ def main():
             call('CRTPGM', 'PGM(QGPL/BOUND)', 'SRCFILE(QGPL/VSRC)', 'SRCMBR(MAIN)', 'INCSRCFILE(QGPL/VSRC)', 'INCSRCMBR(APIDEF)', 'MODULE(QGPL/CLMOD QGPL/CMOD)')
             program = runtime.root / 'QGPL/BOUND'; saved_bytes = program.read_bytes(); saved_attrs = attrs(program); saved_cmd = attrs(cmd)
             captured = call('DSPPGM', *runtime.prompted('DSPPGM', PGM='QGPL/BOUND')); basic = rows(captured, 0)[0]; inputs = rows(captured, 1); modules = rows(captured, 2)
-            check('actual mixed PGM reports current checksum/version/identity and explicitly captured scope', basic['CURRENT_SHA256'] == digest(program) and basic['OBJECT_ID'] == os.getxattr(program, 'user.l400.id').decode() and basic['TOOLCHAIN'] == 'c400c' and basic['TOOLCHAIN_VERSION'] == '0.2.0' and basic['RECORD_SCOPE'] == 'STATIC_CAPTURED_NOT_RESOLVED' and basic['INPUT_COUNT'] == '2' and basic['MODULE_COUNT'] == '2')
+            check('actual mixed PGM reports current checksum/version/identity and explicitly captured scope', basic['CURRENT_SHA256'] == digest(program) and basic['OBJECT_ID'] == os.getxattr(program, 'user.l400.id').decode() and basic['TOOLCHAIN'] == 'c400c' and basic['TOOLCHAIN_VERSION'] == COMPILER_VERSION and basic['RECORD_SCOPE'] == 'STATIC_CAPTURED_NOT_RESOLVED' and basic['INPUT_COUNT'] == '2' and basic['MODULE_COUNT'] == '2')
             check('captured main and declared header show ordered logical refs IDs and exact SHA without source payload', [r['SOURCE'] for r in inputs] == ['QGPL/VSRC(MAIN)', 'QGPL/VSRC(APIDEF)'] and inputs[0]['SOURCE_SHA256'] == hashlib.sha256(MAIN.encode()).hexdigest() and inputs[1]['SOURCE_SHA256'] == hashlib.sha256(HEADER.encode()).hexdigest() and all(r['FILE_ID'] == os.getxattr(runtime.root / 'QGPL/VSRC', 'user.l400.id').decode() for r in inputs) and 'SOURCE-PAYLOAD-CANARY' not in json.dumps(captured) and 'CL-PAYLOAD-CANARY' not in json.dumps(captured))
             check('captured C/CL module rows preserve order IDs bytes and CL entry descriptor SHA', [r['OBJECT'] for r in modules] == ['QGPL/CLMOD', 'QGPL/CMOD'] and all(r['SCOPE'] == 'CATALOG_CAPTURED' for r in modules) and modules[0]['ABI'] == 'l400-cl-text-v1' and modules[0]['ENTRY'] == 'L400CL_VIEW' and modules[0]['DESCRIPTOR_SHA256'] == hashlib.sha256(os.getxattr(runtime.root / 'QGPL/CLMOD', 'user.l400.toolchain.manifest')).hexdigest() and modules[0]['SHA256'] == digest(runtime.root / 'QGPL/CLMOD') and modules[1]['ABI'] is None)
             check('read-only query leaves PGM bytes attrs and compiled command definition unchanged', program.read_bytes() == saved_bytes and attrs(program) == saved_attrs and attrs(cmd) == saved_cmd)

@@ -129,6 +129,21 @@ impl RuntimeSession {
         }
         result
     }
+    /// An intentional terminal exit may retire its own QTEMP. Never open a
+    /// new connection for this, or issue it on an inherited program channel.
+    pub fn sign_off(&mut self) -> io::Result<()> {
+        let previous = std::mem::replace(&mut self.state, State::Closed);
+        if let State::Connected(mut client) = previous
+            && self.inherited_descriptor.is_none()
+        {
+            let response = client.command("SIGNOFF", &[])?;
+            if !response.succeeded() {
+                return Err(io::Error::other(response.message));
+            }
+        }
+        Ok(())
+    }
+
     pub fn close(&mut self) {
         self.state = State::Closed;
     }

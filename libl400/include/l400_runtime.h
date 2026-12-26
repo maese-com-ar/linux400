@@ -65,8 +65,8 @@ void l400_hldjob(const char *spec);
 void l400_rlsjob(const char *spec);
 void l400_endjob(const char *spec);
 
-/* CALL character arguments are passed as UTF-8 argv values, not by-reference
- * IBM parameter storage. Preserves the caller job when invoked by the service. */
+/* CALL passes character arguments by value as UTF-8 strings in argv.
+ * The service preserves the calling job. */
 uint32_t l400_call_program(const char *program, uint32_t count,
                           const char *const *arguments);
 unsigned int l400_last_cpf_code(void);

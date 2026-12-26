@@ -34,7 +34,7 @@ pub struct SumBinding {
     pub target: String,
 }
 
-/// Linux/400 layout policy, separate from DDS keywords or IBM WRITE semantics.
+/// Linux/400 page layout rules applied independently of the DDS definition.
 #[derive(Debug, Clone)]
 pub struct ReportPlan {
     pub size: PageSize,

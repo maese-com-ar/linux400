@@ -53,6 +53,8 @@ class InstalledRuntimeTests(unittest.TestCase):
         self.boot.write_text('installed\n')
         self.profile = self.root / 'opt/l400/profile'
         self.profile.write_text('artifact_profile=degraded\n')
+        (self.profile.parent / 'base-version').write_text('0.3.0\n')
+        (self.profile.parent / 'release-version').write_text('0.3.0-alpha.1\n')
         self.inittab = self.root / 'etc/inittab'
         self.inittab.write_text('::sysinit:/sbin/openrc sysinit\n')
         self.program('usr/local/sbin/l400-runtime-installed', 'exit 1')
@@ -61,6 +63,7 @@ class InstalledRuntimeTests(unittest.TestCase):
                      'for library in QSYS QGPL QUSRSYS; do mkdir "$L400_ROOT/$library"; done')
         database = self.root / 'opt/l400/scripts/runtime/l400_installed_database.py'
         database.parent.mkdir(parents=True)
+        (database.parent / 'l400_release.py').write_bytes((RUNTIME / 'l400_release.py').read_bytes())
         database.write_text('import os, sys\nopen(os.environ["RECORD"], "w").write(sys.argv[1])\n')
         for name in ['postgres.id', 'database.conf', 'toolchain.json']:
             (self.root / 'etc/l400' / name).write_text('fixture')
@@ -94,6 +97,7 @@ class InstalledRuntimeTests(unittest.TestCase):
     def test_private_catalog_and_unique_init_service(self):
         self.prepare()
         self.assertEqual(stat.S_IMODE((self.root / 'l400').stat().st_mode), 0o700)
+        self.assertEqual((self.root / 'l400/VERSION').read_text(), '0.3.0-alpha.1\n')
         self.assertTrue((self.root / 'etc/l400/installed').is_file())
         self.assertEqual(self.installer('configure_installed_system').returncode, 0)
         entry = '::respawn:/usr/local/sbin/l400-runtime-installed'
@@ -102,6 +106,28 @@ class InstalledRuntimeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.record.read_text(), 'serve')
         self.assertEqual((self.root / 'etc/l400/installed').read_text(), 'installed-pg19\n')
+
+    def test_legacy_media_without_public_label_uses_the_numeric_level(self):
+        (self.profile.parent / 'release-version').unlink()
+        self.prepare()
+        self.assertEqual((self.root / 'l400/VERSION').read_text(), '0.3.0\n')
+
+    def test_missing_version_prevents_installation(self):
+        for name in ('base-version', 'release-version'):
+            (self.profile.parent / name).unlink()
+        self.assertNotEqual(self.installer('bootstrap_l400_root; configure_installed_system').returncode, 0)
+        self.assertFalse((self.root / 'etc/l400/installed').exists())
+
+    def test_invalid_release_metadata_never_falls_back_to_the_numeric_level(self):
+        path = self.profile.parent / 'release-version'
+        for value in ['', '0.3.0', '0.4.0\n', '0.3.0\nextra\n', '0.3.0-alpha.0\n']:
+            path.write_text(value)
+            with self.subTest(value=value):
+                self.assertNotEqual(self.installer('register_install_metadata').returncode, 0)
+        path.unlink()
+        path.symlink_to('base-version')
+        self.assertNotEqual(self.installer('register_install_metadata').returncode, 0)
+        self.assertFalse((self.root / 'l400/VERSION').exists())
 
     def test_incomplete_database_is_never_published_or_downgraded(self):
         (self.root / 'etc/l400/toolchain.json').unlink()
@@ -144,6 +170,7 @@ class InstalledRuntimeTests(unittest.TestCase):
         database.chmod(0o600)
         result = self.launch()
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('--require-command-catalog', self.record.read_text().splitlines())
         self.assertEqual(self.record.read_text().splitlines()[-4:], [
             '--kernel-status', str(self.root / 'run/l400/loader-status'),
             '--database-config', str(database)])

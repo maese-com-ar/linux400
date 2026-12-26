@@ -181,7 +181,7 @@ def main():
     def start():
         nonlocal daemon
         daemon = subprocess.Popen(["docker", "exec", name, "sh", "-c",
-            "echo $$ > /run/probe/runtime.pid; exec /opt/l400-runtime --root /l400 "
+            "echo $$ > /run/probe/runtime.pid; exec /opt/l400-runtime --require-command-catalog --root /l400 "
             "--socket /run/probe/runtime.sock --database-config /run/probe/database.conf"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if not select.select([daemon.stdout], [], [], 20)[0] or "runtime ready" not in daemon.stdout.readline():
@@ -263,6 +263,139 @@ def main():
         for library in ["QSYS", "QGPL"]:
             bootstrap_admin.call("GRTOBJAUT", f"OBJ(QSYS/{library})", "OBJTYPE(*LIB)",
                                  "USER(PROBEOWNER)", "AUT(*ALL)")
+        exiting, survivor = NativeSession(1001), NativeSession(65534)
+        # Keep both sessions open. Command access must be rechecked even
+        # when the SQL role, job identity and backend remain unchanged.
+        grant = ["OBJ(QSYS/STRSQL)", "OBJTYPE(*CMD)", "USER(NOBODY)"]
+        survivor.call("STRSQL", "SELECT 41")
+        bootstrap_admin.call("GRTOBJAUT", *grant, "AUT(*EXCLUDE)")
+        denied = survivor.call("STRSQL", "SELECT 42", succeeds=False)
+        check("a revoked command stops SQL before dispatch on a live job",
+              denied["code"] == "CPF2204" and not denied.get("tables")
+              and "QSYS/STRSQL" in denied["message"]
+              and "42" in exiting.call("STRSQL", "SELECT 42")["message"])
+        refused = survivor.call("RUNSQL", "SQL('SELECT 44')", succeeds=False)
+        check("revoking STRSQL also blocks SQL through RUNSQL",
+              refused["code"] == "CPF2204" and "QSYS/STRSQL" in refused["message"]
+              and not refused.get("tables"))
+        bootstrap_admin.call("RVKOBJAUT", *grant, "AUT(*ALL)")
+        sql_command = ["OBJ(QSYS/RUNSQL)", "OBJTYPE(*CMD)", "USER(NOBODY)"]
+        bootstrap_admin.call("GRTOBJAUT", *sql_command, "AUT(*EXCLUDE)")
+        refused = survivor.call("RUNSQL", "SQL('SELECT 45')", succeeds=False)
+        check("RUNSQL checks its own definition before SQL execution",
+              refused["code"] == "CPF2204" and "QSYS/RUNSQL" in refused["message"]
+              and "46" in survivor.call("STRSQL", "SELECT 46")["message"])
+        bootstrap_admin.call("RVKOBJAUT", *sql_command, "AUT(*ALL)")
+        for control_command in ("STRCMTCTL", "COMMIT", "ROLLBACK"):
+            survivor.call(control_command, "UNEXPECTED", succeeds=False)
+        survivor.call("STRCMTCTL")
+        check("commitment control runs SQL in the live authorized job",
+              "44" in survivor.call("RUNSQL", "SQL('SELECT 44')")["message"])
+        power = ["PWRDWNSYS", "OPTION(*RESTART)", "CONFIRM(*YES)"]
+        pending = survivor.call(*power, succeeds=False)
+        survivor.call("ROLLBACK")
+        idle = survivor.call(*power, succeeds=False)
+        check("power review requires both idle SQL and an authorized console on the same job",
+              "idle SQL job" in pending["message"] and "authorized QSECOFR console" in idle["message"]
+              and not pending.get("tables") and not idle.get("tables"))
+        survivor.call("STRCMTCTL")
+        survivor.call("COMMIT")
+        check("removing a command exclusion restores use on the same job",
+              "43" in survivor.call("STRSQL", "SELECT 43")["message"])
+        editor_job = NativeSession(65534)
+        from runtime_interactive_jobs import revoked
+        revoked(bootstrap_admin, survivor, editor_job, exiting, check)
+        source_file = "FILE(QTEMP/EDITOR)"
+        source_member = "MBR(START)"
+        editor_job.call("CRTSRCPF", source_file)
+        editor_job.call("ADDPFM", source_file, source_member, "SRCTYPE(CLP)")
+        editor = editor_job.call("STRSEU", source_file, source_member)["tables"][0]
+        original_revision = editor["rows"][0][editor["columns"].index("REVISION")]
+        pdm = editor_job.call("STRPDM", "LIB(QTEMP)")["tables"][0]
+        check("PDM lists the current source file and SEU reads its revision",
+              pdm["rows"][0][pdm["columns"].index("NAME")] == "EDITOR" and bool(original_revision))
+        editor_grant = ["OBJ(QSYS/STRSEU)", "OBJTYPE(*CMD)", "USER(NOBODY)"]
+        bootstrap_admin.call("GRTOBJAUT", *editor_grant, "AUT(*EXCLUDE)")
+        refused = editor_job.call("STRSEU", source_file, source_member, succeeds=False)
+        editor_job.call("L400SRC", source_file, source_member, "OP(WRITE)",
+                      f"REVISION({original_revision})", "CONTENT('refused')", succeeds=False)
+        bootstrap_admin.call("RVKOBJAUT", *editor_grant, "AUT(*ALL)")
+        check("revoking the editor during review blocks reads and saves without changing source",
+              refused["code"] == "CPF2204" and not refused.get("tables")
+              and editor_job.call("STRSEU", source_member, source_file)["tables"][0] == editor)
+        editor_job.call("STRPDM", "LIB(QTEMP)", "BAD(1)", succeeds=False)
+        editor_job.call("STRSEU", source_file, source_member, "OP(WRITE)", succeeds=False)
+        editor_job.call("PWRDWNSYS", "OPTION(*RESTART)", "CONFIRM(*YES)", succeeds=False)
+        editor_job.close()
+        exiting.call("CRTLIB", "LIB(HIDDENPF)")
+        exiting.call("GRTOBJAUT", "OBJ(QSYS/HIDDENPF)", "OBJTYPE(*LIB)", "USER(NOBODY)", "AUT(*CHANGE)")
+        survivor.call("CRTPF", "FILE(HIDDENPF/SECRET)")
+        survivor.call("GRTOBJAUT", "OBJ(HIDDENPF/SECRET)", "OBJTYPE(*FILE)", "USER(PROBEOWNER)", "AUT(*EXCLUDE)")
+        lib = exiting.call("WRKLIB", "LIB(HIDDENPF)")["tables"][0]
+        reviewed = lib["rows"][0][lib["columns"].index("ID")]
+        hidden = exiting.call("DSPLIB", "LIB(HIDDENPF)")["tables"][0]["rows"]
+        blocked = exiting.call("DLTLIB", "LIB(HIDDENPF)", f"OBJID({reviewed})",
+                               "CONFIRM(*YES)", succeeds=False)
+        check("an invisible database file prevents library deletion without disclosing the name",
+              not hidden and "not empty" in blocked["message"] and "SECRET" not in blocked["message"]
+              and survivor.call("DSPLIB", "LIB(HIDDENPF)")["tables"][0]["rows"][0][1] == "SECRET")
+        source = ["OBJ(HIDDENPF/SOURCE)", "OBJTYPE(*FILE)"]
+        exiting.call("CRTSRCPF", "FILE(HIDDENPF/SOURCE)")
+        rights = [*source, "USER(NOBODY)"]
+        exiting.call("GRTOBJAUT", *rights, "AUT(*CHANGE)")
+        selected = survivor.call("DSPOBJD", *source)["tables"][0]
+        file_id = selected["rows"][0][selected["columns"].index("ID")]
+        remove = ["DLTOBJ", *source, f"OBJID({file_id})", "CONFIRM(*YES)"]
+        refused = survivor.call(*remove, succeeds=False)
+        check("library and file change rights do not allow source file deletion",
+              "Authority insufficient" in refused["message"] and not refused.get("tables")
+              and survivor.call("DSPOBJD", *source)["tables"][0]["rows"] == selected["rows"])
+        exiting.call("GRTOBJAUT", *rights, "AUT(*ALL)")
+        survivor.call(*remove)
+        exiting.call("CRTSRCPF", "FILE(HIDDENPF/SOURCE)")
+        exiting.call("GRTOBJAUT", *rights, "AUT(*ALL)")
+        stale = survivor.call(*remove, succeeds=False)
+        check("a previously authorized delete cannot target a replacement source file",
+              "identity changed" in stale["message"] and not stale.get("tables")
+              and survivor.call("DSPOBJD", *source)["tables"][0]["rows"][0][selected["columns"].index("ID")] != file_id)
+        inventory = bootstrap_admin.call("WRKSAVF")
+        check("only the interactive service owner can enumerate private saves",
+              inventory["tables"][0]["rows"] == []
+              and all(not other.call("WRKSAVF", succeeds=False).get("tables")
+                      for other in (exiting, survivor)))
+        menu = "MENU(QGPL/MYTOOLS)"
+        option = json.dumps([dict(number=1, label="My jobs", command="WRKUSRJOB")])
+        exiting.call("CRTMNU", menu, "TEXT('My tools')", f"OPTIONS('{option}')")
+        exiting.call("CHGUSRPRF", "USRPRF(*CURRENT)", "UID(1001)", "INLMNU(QGPL/MYTOOLS)", "CONFIRM(*YES)")
+        check("initial menu belongs to its selected kernel profile",
+              exiting.call("GO", "MENU(*INL)")["tables"][0]["rows"][0][0] == "QGPL/MYTOOLS"
+              and survivor.call("GO", "MENU(*INL)")["tables"][0]["rows"][0][0] == "MAIN")
+        survivor.call("GO", menu, succeeds=False)
+        survivor.call("CHGUSRPRF", "USRPRF(PROBEOWNER)", "UID(1001)", "INLMNU(MAIN)", "CONFIRM(*YES)", succeeds=False)
+        target = ["OBJ(QGPL/MYTOOLS)", "OBJTYPE(*MENU)", "USER(NOBODY)"]
+        exiting.call("GRTOBJAUT", *target, "AUT(*USE)")
+        survivor.call("CHGUSRPRF", "USRPRF(*CURRENT)", "UID(65534)", "INLMNU(QGPL/MYTOOLS)", "CONFIRM(*YES)")
+        selected = survivor.call("GO", menu)["tables"][0]["rows"][0][1]
+        exiting.call("RVKOBJAUT", *target, "AUT(*ALL)")
+        survivor.call("GO", menu, f"OBJID({selected})", succeeds=False)
+        survivor.call("GO", "MENU(*INL)", succeeds=False)
+        check("revoked initial menu reports unavailable without exposing its contents",
+              survivor.call("SESSION")["tables"][0]["rows"], [["*UNAVAILABLE"]])
+        for job in (exiting, survivor):
+            job.call("CHGUSRPRF", "USRPRF(*CURRENT)", f"UID({job.uid})", "INLMNU(MAIN)", "CONFIRM(*YES)")
+        exiting.call("DLTOBJ", "OBJ(QGPL/MYTOOLS)", "OBJTYPE(*MENU)", f"OBJID({selected})", "CONFIRM(*YES)")
+        for job in (exiting, survivor):
+            job.call("CRTPF", "FILE(QTEMP/PRIVATE)")
+            job.write("QTEMP/PRIVATE", {"KEY": "A", "DATA": str(job.uid)})
+        exiting.call("SIGNOFF", f"JOB({survivor.info['job_id']})", succeeds=False)
+        exiting.call("SIGNOFF")
+        check("explicit sign-off retires only the caller across independent kernel UIDs",
+              admin("SELECT count(*) FROM l400_catalog.objects "
+                    f"WHERE scope='{exiting.info['job_id']}'") == "0"
+              and "65534" in survivor.call("DSPPFM", "FILE(QTEMP/PRIVATE)")["message"])
+        survivor.call("SIGNOFF")
+        exiting.close()
+        survivor.close()
         owner = AuthorityJobs(1001)
         first_job = owner.info["job_id"]
         # All branches, including the third UID, are mandatory in this domain.

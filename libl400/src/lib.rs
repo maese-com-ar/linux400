@@ -30,6 +30,7 @@ mod ffi_result;
 pub mod identity;
 pub mod journal;
 pub mod lam;
+pub mod menu;
 mod message_parameters;
 pub mod messaging;
 pub mod object;

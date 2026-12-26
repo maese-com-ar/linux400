@@ -1,11 +1,72 @@
 //! Authenticated scheduler projections; direct legacy definitions stay intact.
 use super::{CommandMetadata, CommandParameter, SUBMIT_JOB_PARAMS, command_metadata};
 
+const JOB_TYPE: CommandParameter = CommandParameter {
+    name: "TYPE",
+    type_: "CHAR",
+    required: false,
+    default: "",
+    values: "*BATCH or *INTERACT. Blank selects batch except JOB(*)",
+};
+const SESSION: CommandParameter = CommandParameter {
+    name: "SESSION",
+    type_: "CHAR",
+    required: false,
+    default: "",
+    values: "optional quoted live interactive session ID",
+};
+const INSPECT: CommandParameter = CommandParameter {
+    name: "JOB",
+    type_: "CHAR",
+    required: false,
+    default: "*",
+    values: "* for this connection, number or number/user/name",
+};
+const DETAIL: &[CommandParameter] = &[INSPECT, JOB_TYPE, SESSION];
+
+const ACTIVE: &[CommandParameter] = &[
+    CommandParameter {
+        name: "SBS",
+        type_: "CHAR",
+        required: false,
+        default: "*ALL",
+        values: "*ALL, registered LIB/SBS or a QSYS subsystem",
+    },
+    CommandParameter {
+        name: "USER",
+        type_: "CHAR",
+        required: false,
+        default: "*ALL",
+        values: "*ALL, *CURRENT or an authenticated profile",
+    },
+    CommandParameter {
+        name: "JOB",
+        type_: "CHAR",
+        required: false,
+        default: "*ALL",
+        values: "*ALL, name, number or number/user/name",
+    },
+    CommandParameter {
+        name: "SEQ",
+        type_: "CHAR",
+        required: false,
+        default: "*JOBNBR",
+        values: "*JOBNBR,*JOB,*USER,*SBS,*STATUS,*CPU,*STG",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: false,
+        default: "",
+        values: "optional exact identity of the selected subsystem",
+    },
+    JOB_TYPE,
+];
 const NUMBER: CommandParameter = CommandParameter {
     name: "JOB",
-    type_: "DEC",
+    type_: "CHAR",
     required: true,
-    values: "durable job number 1..18446744073709551615; never a process ID",
+    values: "durable job number or number/user/name; never a process ID",
     default: "",
 };
 const JOB: &[CommandParameter] = &[NUMBER];
@@ -20,7 +81,7 @@ const CHANGE_PRIORITY: &[CommandParameter] = &[
     },
 ];
 const JOB_LOG: &[CommandParameter] = &[
-    NUMBER,
+    INSPECT,
     CommandParameter {
         name: "FROM",
         type_: "DEC",
@@ -32,9 +93,11 @@ const JOB_LOG: &[CommandParameter] = &[
         name: "MAXENT",
         type_: "DEC",
         required: false,
-        values: "1..1024 events per response",
+        values: "1..1024 events per response. Interactive pages hold up to 128",
         default: "1024",
     },
+    JOB_TYPE,
+    SESSION,
 ];
 const QUEUE: CommandParameter = CommandParameter {
     name: "JOBQ",
@@ -172,13 +235,22 @@ pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
             metadata.authority = "current CMD USE; current queue/subsystem pins and USE; own UID/profile or queue ALL";
         }
         "WRKACTJOB" => {
-            metadata.text = "Work with authorized active durable attempts";
-            metadata.authority = "own job or current JOBQ *ALL";
-            metadata.parameters = &[];
+            metadata.text = "Work with active batch jobs or live interactive connections";
+            metadata.authority = "own UID/profile for interactive jobs. Batch requires own job or JOBQ *ALL and selected subsystem *USE";
+            metadata.parameters = ACTIVE;
         }
-        "WRKJOB" | "HLDJOB" | "RLSJOB" => {
+        "WRKJOB" => {
+            metadata.text = "Display the current interactive job or one selected job";
+            metadata.authority =
+                "own UID/profile for interactive jobs. Batch requires own job or current JOBQ *ALL";
+            metadata.parameters = DETAIL;
+        }
+        "DSPJOBLOG" => {
+            metadata.text = "Display batch output and history or interactive command observations";
+            metadata.authority = "own UID/profile and L400DSPSESSIONLOG *USE for interactive jobs. Batch requires own job or current JOBQ *ALL";
+        }
+        "HLDJOB" | "RLSJOB" => {
             metadata.text = match metadata.name {
-                "WRKJOB" => "Display one authorized durable job by number",
                 "HLDJOB" => "Hold an authorized durable job by number",
                 _ => "Release an authorized durable job by number",
             };
@@ -201,13 +273,19 @@ pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
         }
         _ => {}
     }
-    Some(metadata)
+    Some(super::runtime_catalog::project(metadata))
 }
 pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
     match name.trim().to_ascii_uppercase().as_str() {
+        "CRTPF" => &["CRTPF FILE(APP/ORDERS) FIELDS(ID:INT,NAME:CHAR:32) KEY(ID)"],
+        "STRSQL" => &["STRSQL SELECT * FROM app.orders"],
         "CHGJOB" => &["CHGJOB JOB(1) JOBPTY(10)"],
-        "WRKACTJOB" => &["WRKACTJOB"],
-        "WRKJOB" => &["WRKJOB JOB(1)"],
+        "WRKACTJOB" => &[
+            "WRKACTJOB",
+            "WRKACTJOB SBS(QBATCHSBS) USER(*CURRENT) SEQ(*CPU)",
+            "WRKACTJOB TYPE(*INTERACT) USER(*CURRENT) SEQ(*STATUS)",
+        ],
+        "WRKJOB" => &["WRKJOB JOB(1)", "WRKJOB JOB(*)"],
         "HLDJOB" => &["HLDJOB JOB(1)"],
         "RLSJOB" => &["RLSJOB JOB(1)"],
         "ENDJOB" => &["ENDJOB JOB(1) OPTION(*CNTRLD)"],
@@ -226,10 +304,18 @@ pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
         ],
         "DSPJOBLOG" => &[
             "DSPJOBLOG JOB(1)",
+            "DSPJOBLOG JOB(*) FROM(1) MAXENT(32)",
             "DSPJOBLOG JOB(1) FROM(1025) MAXENT(128)",
         ],
         "SBMJOB" => &["SBMJOB CMD(CALL PGM(QGPL/MYPGM)) JOB(MYJOB)"],
-        _ => command_metadata(name).map_or(&[], CommandMetadata::examples),
+        other => {
+            let examples = command_metadata(other).map_or(&[][..], CommandMetadata::examples);
+            if examples.is_empty() {
+                super::runtime_examples::additional(other)
+            } else {
+                examples
+            }
+        }
     }
 }
 
@@ -287,11 +373,11 @@ mod tests {
                 .parameter_names()
                 .contains(&"PID")
         );
-        assert!(
+        assert_eq!(
             runtime_command_metadata("WRKACTJOB")
                 .unwrap()
-                .parameters
-                .is_empty()
+                .parameter_names(),
+            ["SBS", "USER", "JOB", "SEQ", "OBJID", "TYPE"]
         );
         assert!(
             command_metadata("ENDJOB")
@@ -302,7 +388,7 @@ mod tests {
         let runtime = runtime_command_metadata("ENDJOB").unwrap();
         assert_eq!(runtime.parameter_names(), ["JOB", "OPTION"]);
         assert!(runtime.parameters[0].required);
-        assert_eq!(runtime.parameters[0].type_, "DEC");
+        assert_eq!(runtime.parameters[0].type_, "CHAR");
         assert_eq!(runtime.parameters[1].default, "*CNTRLD");
         assert!(command_metadata("ENDJOB").unwrap().examples()[0].contains("PID("));
         assert!(!runtime_command_examples("ENDJOB")[0].contains("PID("));
@@ -328,9 +414,16 @@ mod tests {
                 ""
             );
         }
+        let invoke = runtime_command_metadata("CALL").unwrap();
+        assert_eq!(command_metadata("CALL").unwrap().authority, "*USE");
         assert_eq!(
-            runtime_command_metadata("CALL"),
-            command_metadata("CALL").copied()
+            invoke.parameter_names(),
+            ["PGM", "PARM", "DSPMODE", "BRKPT"]
+        );
+        assert!(invoke.authority.contains("BRKPT requires program *ALL"));
+        assert_eq!(
+            runtime_command_metadata("DSPPGM"),
+            command_metadata("DSPPGM").copied()
         );
         assert!(runtime_command_metadata("UNKNOWNL400COMMAND").is_none());
     }

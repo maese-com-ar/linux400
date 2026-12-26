@@ -13,27 +13,27 @@ use std::thread;
 #[derive(Parser, Debug)]
 #[command(author, version, about = "Submit Job (SBMJOB) - Linux/400", long_about = None)]
 struct Args {
-    /// Comando a ejecutar
+    /// Command to run
     #[arg(required = true)]
     cmd: String,
 
-    /// Argumentos para el comando
+    /// Command arguments
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     args: Vec<String>,
 
-    /// Ejecutar como daemon/hijo (uso interno)
+    /// Run as a background child process (internal use)
     #[arg(long, hide = true)]
     daemon: bool,
 
-    /// Nombre del trabajo (job name)
+    /// Job name
     #[arg(short, long, default_value = "QBATCH")]
     job: String,
 
-    /// Cola de trabajos/subsistema
+    /// Job queue or subsystem
     #[arg(long, default_value = "QBATCH")]
     jobq: String,
 
-    /// Usuario del trabajo (user)
+    /// Job user
     #[arg(short, long)]
     user: Option<String>,
 }

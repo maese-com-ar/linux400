@@ -164,7 +164,9 @@ fn project(operation: Operation, filename: &str) -> io::Result<Row> {
                 }
                 object(path)?.or_else(|| moved.get(&(identity.device, identity.inode)).cloned())
             }
-            Action::Remove { path, identity } => {
+            Action::RemoveApplicationFile { file } => object(&file.path)?,
+            Action::Remove { path, identity }
+            | Action::RemoveEmptyLibrary { path, identity, .. } => {
                 object(path)?.or_else(|| moved.get(&(identity.device, identity.inode)).cloned())
             }
             Action::SpoolQueueRename {

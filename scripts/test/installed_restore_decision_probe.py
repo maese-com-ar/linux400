@@ -25,7 +25,7 @@ def sql(statement):
 
 
 @contextmanager
-def deferred_commit(abort):
+def deferred_commit(abort, sql=sql):
     # Only in the disposable test database. Exercise the actual PostgreSQL
     # decision after the service has sealed the new directory and its XID.
     action = "RAISE EXCEPTION 'synthetic rollback';" if abort else "PERFORM pg_sleep(4);"
@@ -41,8 +41,8 @@ def deferred_commit(abort):
                DROP FUNCTION public.test_restore_vote()""")
 
 
-def state():
-    tx = json.loads((PENDING / ".transaction").read_bytes().split(b"\n", 1)[1])["transaction"]
+def state(pending=PENDING, sql=sql):
+    tx = json.loads((pending / ".transaction").read_bytes().split(b"\n", 1)[1])["transaction"]
     if type(tx["xid"]) is not int:
         raise ValueError("Missing XID")
     return sql(f"SELECT pg_xact_status('{tx['xid']}'::xid8)")

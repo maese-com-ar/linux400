@@ -28,6 +28,11 @@ members = [
 [profile.dev]
 panic = "abort"
 
+# Debug binaries are large. Revalidate every native image on nested calls
+# within the same elapsed budget as a release build.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 panic = "abort"
 

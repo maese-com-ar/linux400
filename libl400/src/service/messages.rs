@@ -369,7 +369,7 @@ impl Manager {
                 "MSG", "MSGTYPE", "TOMSGQ", "KEY", "MSGF", "MSGID", "SEV", "ARG1", "ARG2", "ARG3",
                 "ARG4", "ARG5", "ARG6", "ARG7", "ARG8",
             ],
-            "DSPMSG" => &["MSGQ", "MSGKEY", "MSGTYPE", "ATTENDED", "SEV"],
+            "DSPMSG" => &["MSGQ", "MSGKEY", "MSGTYPE", "ATTENDED", "SEV", "STATUS"],
             "SNDRPY" => &["MSGQ", "MSGKEY", "RPY", "KEY"],
             "L400ACKMSG" | "L400DLTMSG" => &["MSGQ", "MSGKEY", "KEY"],
             "L400RTNMSG" => &[
@@ -394,6 +394,7 @@ impl Manager {
                 fields.get("ATTENDED").map_or("*ALL", String::as_str),
                 fields.get("SEV").map_or("0", String::as_str),
             )?
+            .with_reply_status(fields.get("STATUS").map_or("*ALL", String::as_str))?
         } else {
             crate::messaging::Selection::default()
         };

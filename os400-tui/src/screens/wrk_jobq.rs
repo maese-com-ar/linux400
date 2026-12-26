@@ -444,6 +444,10 @@ fn render_model(model: &Model, frame: &mut Frame) {
     );
 }
 impl Screen for WrkJobQueue {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.model.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         vec![if self.model.preview.is_some() {
             PREVIEW_HELP.into()

@@ -1,110 +1,85 @@
-# Requisitos de aceptación de Linux/400
+# Linux/400 acceptance requirements
 
-Este documento desglosa la [primera entrega](implementation_plan.md#2-alcance-de-la-distribución-objetivo)
-para revisión por producto, operación y QA. Todos los criterios R01–R15,
-N01–N08 y A01–A11 son obligatorios. Cada fila describe un resultado exigido.
-Su estado se registra en la [matriz de verificación](verification_matrix.md).
-Las brechas siguen abiertas aunque un ensayo parcial termine correctamente.
+R01–R15, N01–N08 and the A01–A11 exercises are required for the first
+delivery. This is a specification. See the [verification matrix](verification_matrix.md)
+for evidence and the [project report](../PROJECT.md) for measured results.
 
-## Usuarios, pantallas y evidencia
+## Test environment
 
-Se trabaja en una instalación de prueba sin datos de terceros. Identificar
-cada medio por SHA-256 y commit. Para comparar los dos perfiles instalados,
-usar la misma revisión y conservar la traza de cada uno por separado. Registrar
-rol, pasos, tiempo, teclas, ayuda externa, uso de shell, resultado observado y
-referencia a la evidencia. Omitir contraseñas, claves, SQL sensible, datos
-personales y contenido privado de salida.
+Use synthetic data and a clean installation of each profile from the same
+source commit. Record the profile, ISO SHA-256, role, steps, keystrokes,
+help requested, shell use, elapsed time, result and evidence reference.
+Exclude secrets, personal identifiers, sensitive SQL and private output.
 
-| Rol | Inicio y recorridos esenciales | Límite que debe comprobar |
-| --- | --- | --- |
-| Operación | Sign On, menú, WRKSYSSTS, WRKACTJOB, WRKJOBQ, DSPMSG, WRKSPLF, SIGNOFF | No accede al historial privado ni cambia la red sin autorización. |
-| Seguridad | Consola local, WRKUSRPRF, GRTOBJAUT, DSPOBJAUT, RVKOBJAUT, DSPAUD | No asigna grupos del sistema ni reutiliza una sesión o confirmación de otro trabajo. |
-| Programación | STRPDM, WRKMBRPDM, STRSEU, compilación, diagnóstico, CALL y STRSQL | Rechazar compilación o enlace incorrecto sin sustituir el programa válido. |
-| Aplicación | Menú de pedidos, búsqueda, mantenimiento, confirmación y cierre | El segundo operador no puede consultar ni exportar una salida privada. |
-| Soporte | Estado, DSPLOG, soporte, verificación de copias, WRKPTF e IPL | El diagnóstico omite secretos. Un medio o paquete no confiable no debe cambiar el sistema. |
+Exercise the local console and two independent SSH sessions at 80×24 and
+132×27. Check F1 help, F4 prompting, F5 refresh where available, F12
+cancellation, cursor position on return and denial messages. Verify that
+local-only administration is refused remotely.
 
-Desde una pantalla de 80×24 y otra de 132×27 probar F1 para ayuda,
-F4 en la línea de comandos para parámetros, F5 en vistas actualizables y
-F12 para volver o cancelar. Registrar las teclas disponibles en cada vista,
-la posición tras volver y el mensaje de una operación denegada. Comprobar la
-salida local y dos sesiones SSH independientes. La administración restringida
-a la consola se prueba localmente y se verifica su denegación remota.
+## Functional outcomes
 
-## Contrato funcional
+| ID | Required behavior | Rejection or recovery exercise | Cases |
+| --- | --- | --- | --- |
+| R01 | Authenticate, identify the job, navigate menus and rows, obtain help, cancel and sign off. | Disconnect and reject an invalid identity, profile or channel without alternate access. | A01, A03, A11 |
+| R02 | Resolve type, library, name and member, use library lists and the current library, inspect dependencies and isolate temporary objects. | Reject an unauthorized first match without selecting a later object of the same name. | A02, A03 |
+| R03 | Create users and groups, assign ownership, public and private rights, group rights, lists and special authorities. Audit actor and outcome. | Revoke during two active sessions and with an open descriptor. Reject impersonation. | A02, A08 |
+| R04 | Share validation, defaults, parameters, help and messages between the line, program and prompt. | Reject duplicate and malformed parameters before any effect. Check the diagnostic and escape. | A03, A06 |
+| R05 | Identify jobs, queues, classes, descriptions, limits, priority, subsystem, status and history. | Hold, release and end jobs. After restart distinguish pending work from effects whose outcomes are uncertain. | A05, A06 |
+| R06 | Send and answer messages, use data areas and queues, respect wait limits. | Reject duplicate or unauthorized replies. An expired wait leaves the next record available. | A05, A06 |
+| R07 | Use SQL and record operations over the same files, members, keys, locks, journal and transaction. | Reject duplicate keys and overflow. Interrupt writes and confirm rollback, reopening and prior commits. | A04, A09 |
+| R08 | Create, edit, compile and debug members. Reach a failing source line from a diagnostic. | Reject a stale source, signature, module or identity before publication or execution. | A03 |
+| R09 | Use CL, RPG, COBOL, C and SQL in the order flow while retaining the caller's job. | Reject unsupported constructs, link failures, mismatched arguments and expired resources. | A03, A04 |
+| R10 | Edit display forms and subfiles, validate fields and generate paginated reports with totals. | Cancel without saving. Reject obsolete formats and screen sequences. | A04, A07 |
+| R11 | Inspect, hold, move, release, export and print output. Manage writer state and retention. | Reject private access and early deletion. Reconcile uncertain delivery without a duplicate. | A05, A07 |
+| R12 | Inspect resources, storage, values, network, services and events. Confirm changes and shut down locally. | Detect low capacity, stale revisions and unconfirmed network changes. Recover prior networking at restart. | A01, A05, A11 |
+| R13 | Save under controlled load, verify integrity and restore objects, libraries and the system to another machine. | Reject altered copies, incompatible identities and occupied targets. Demonstrate authorized remapping and journal recovery. | A09 |
+| R14 | Check origin, signatures, requirements, inventory and migration. Confirm maintenance after restart. | Reject the wrong key or version. Interrupt each change and recover or roll back with verified data and inventory. | A10 |
+| R15 | Build from identified sources, install on blank media, upgrade, start services and operate without a checkout. | Loss of a required capability invalidates Full status. Provide a diagnosis and recovery action. | A01, A10, A11 |
 
-Las referencias funcionales y fases proceden de las secciones 2, 6, 8 y
-[11 del plan maestro](implementation_plan.md#11-referencias-de-semántica).
-Los nombres y parámetros de Linux/400 aparecen en la [matriz de comandos](../COMMAND_MATRIX.md).
-Los componentes técnicos son propios del proyecto.
+## Language and application tests
 
-| ID | Fase | Resultado verificable | Prueba negativa o de recuperación | Caso |
-| --- | --- | --- | --- | --- |
-| R01 | F04, F07, F08 | Autenticar, identificar sesión, navegar menú y opciones por fila, pedir ayuda, cancelar y salir en ambas geometrías. | Cortar la conexión y rechazar identidad, perfil o canal inválidos sin acceso alternativo. | A01, A03, A11 |
-| R02 | F04 | Resolver tipo, nombre y biblioteca, cambiar lista y biblioteca actual, observar identidad, atributos, miembros y dependencias. Aislar QTEMP. | Un objeto distinto de igual nombre no recibe la operación. Denegar el primer candidato autorizado por tipo no habilita uno posterior. | A02, A03 |
-| R03 | F04 | Crear perfiles y grupos, asignar propiedad, acceso público, individual, colectivo, listas y autoridades especiales. Identificar actor y resultado. | Revocar en dos sesiones y con un descriptor abierto. Rechazar suplantaciones y controlar cada vía de acceso. | A02, A08 |
-| R04 | F04, F07 | Compartir parámetros, valores por defecto, validación, mensajes y ayuda entre línea, programa y F4. | Rechazar parámetros duplicados y mal formados antes del efecto. Verificar diagnóstico y escape. | A03, A06 |
-| R05 | F05 | Identificar cada trabajo, cola, clase, descripción, límite, prioridad, subsistema, estado e historial. | Retener, liberar y terminar. Al reiniciar, distinguir pendientes de efectos inciertos y evitar duplicados. | A05, A06 |
-| R06 | F05 | Enviar mensajes de programa y operador, contestar QSYSOPR, mantener área y cola de datos y respetar espera. | Respuesta ajena o duplicada rechazada. Vencer espera sin consumir el registro siguiente. | A05, A06 |
-| R07 | F06 | Usar SQL y registros sobre los mismos PF y LF, miembros, tipos, claves, bloqueos, diario y transacción. | Rechazar duplicados y desbordes. Interrumpir cada fase y comprobar rollback, reapertura y confirmaciones previas. | A04, A09 |
-| R08 | F07 | Crear, editar, compilar y depurar miembros. Llegar a la línea del error desde el listado y corregirla. | Detectar fuente, firma, módulo o identidad desactualizados antes de publicar o ejecutar. | A03 |
-| R09 | F07 | Ejecutar CL, RPG, COBOL, C y SQL dentro del flujo de ventas y conservar el trabajo del llamador. | Rechazar operaciones fuera del subconjunto, errores de enlace, argumentos incompatibles y recursos caducados. | A03, A04 |
-| R10 | F07 | Editar formularios y subfiles DSPF desde el programa, validar campos y generar páginas y totales PRTF. | Cancelar sin guardar. Rechazar formato o secuencia de pantalla obsoletos. | A04, A07 |
-| R11 | F05, F07 | Consultar, retener, mover, liberar, exportar e imprimir salidas. Controlar writer y vencimiento. | Rechazar acceso ajeno y borrado prematuro. Resolver entrega incierta sin duplicar. | A05, A07 |
-| R12 | F08 | Consultar recursos, espacio, valores, red, servicios y eventos. Confirmar cambios y apagar desde consola. | Detectar poca capacidad, revisión obsoleta y red sin confirmar. Restaurar la red anterior en el siguiente IPL. | A01, A05, A11 |
-| R13 | F09, F10 | Guardar bajo carga controlada, comprobar integridad y recuperar objetos, bibliotecas y sistema en otro equipo. | Rechazar copia alterada, identidad incompatible y destino ocupado. Demostrar pérdida del medio, remapeo autorizado, dependencias y diario. | A09 |
-| R14 | F09, F10 | Validar procedencia, firmas, requisitos, inventario y migración. Aplicar y confirmar tras IPL. | Rechazar firma o versión incorrecta. Interrumpir cada cambio y recuperar o revertir con inventario y datos verificados. | A10 |
-| R15 | F10, F13 | Construir desde fuentes identificadas, instalar en blanco, actualizar, iniciar servicios y operar sin checkout. | La pérdida de una capacidad revoca el estado full. El operador obtiene explicación y acción de recuperación. | A01, A10, A11 |
+Use cataloged source members. Record the location and explanation for a
+rejected construct in each language. The following are acceptance targets.
+The [compiler guide](../architecture/languages.md) describes implemented subsets.
 
-## Lenguajes y aplicación
+- **CL** covers typed parameters, expressions, conditions, loops, procedures,
+  commands, calls, error monitoring, messages, batch, files, areas and queues.
+- **RPG** covers free form, the documented fixed subset, structures,
+  indicators, procedures, decimal arithmetic, keyed and sequential reads,
+  writes, updates, deletion, display, printing and embedded SQL.
+- **COBOL** covers Data Division records, exact decimals, flow control, calls,
+  sequential and indexed access, formats and embedded SQL through GnuCOBOL.
+- **C** uses the runtime headers and ABI. Check calls across languages,
+  parameters, authority, messages and compilation diagnostics.
+- **SQL** covers schema and data changes, constraints, joins, filters, ordering,
+  aggregates, parameters, cursors and transactions. Compare money values to
+  record access without floating-point rounding.
+- **Formats and linking** cover physical and logical files, selection,
+  duplicate and composite keys, display fields, keys, indicators, subfiles,
+  printer pages and totals. Verify imports, modules, programs, service
+  bindings and resource lifetime after success, error and cancellation.
 
-Para F07 se adoptan los mínimos de la sección 2.2 del plan. Probar las
-operaciones sobre fuentes catalogadas. Registrar ubicación y explicación
-para una construcción rechazada en cada lenguaje.
+For the concurrency case, find customer `C1` through a logical file. Start
+with 100 units of `TAPE` at 0.10. Two operators order 7 and 5 units. Expect
+0.70 and 0.50, two movements and 88 units left in either commit order. Retry
+with a duplicate key, an interruption between header, detail and stock, and
+revocation before commit. The confirmed balances, movements and orders must
+remain intact. Check revision, close and paginated output separately. The
+console walkthrough may use different quantities.
 
-- CL controla parámetros tipados, expresiones, condiciones, bucles, procedimientos,
-  ejecución de comandos, CALL, MONMSG, mensajes, batch, archivos, áreas y colas.
-- RPG IV usa formato libre y el subconjunto fijo documentado, estructuras,
-  indicadores, procedimientos, decimales, CHAIN, SETLL, READ, READE, escritura,
-  actualización, borrado, pantallas, impresión y SQL embebido.
-- COBOL usa GnuCOBOL, registros de Data Division, decimales exactos,
-  control de flujo, CALL, acceso secuencial e indexado, formatos y SQL embebido.
-- C usa c400c, headers y ABI del runtime. Verificar llamada desde otros
-  lenguajes, permisos, entradas y salidas, mensajes y errores de compilación.
-- SQL incluye DDL, DML, restricciones, joins, filtros, orden, agregaciones,
-  parámetros, cursores y transacciones interactivas y embebidas. Contrastar
-  cada resultado monetario con el obtenido por la interfaz de registros.
-- DDS incluye PF, LF, selección, claves duplicadas y compuestas, DSPF con teclas,
-  campos, indicadores y subfiles, y PRTF con formatos, páginas y totales.
-  Comprobar el enlace de módulos, *PGM, *SRVPGM y directorios, la firma
-  importada y el ciclo de vida de los recursos tras éxito, fallo y cancelación.
+## Nonfunctional criteria
 
-En ORDAPP instalar fuentes y datos de prueba. Buscar el cliente C1 por LF.
-Con precio 0,10 y stock inicial de 100 unidades de TAPE, tramitar dos pedidos
-de 7 y 5 unidades. Los importes son 0,70 y 0,50. Verificar saldo 88 y dos
-movimientos, independientemente del orden de confirmación. Duplicar la clave,
-provocar un error entre cabecera, detalle y stock, y revocar el permiso antes
-de un commit. Conservar saldo, movimientos y pedidos ya confirmados. Verificar
-la revisión del pedido, el cierre y su salida paginada por separado. No
-confundir los importes del ensayo de consola con los de esta concurrencia.
-
-## Criterios no funcionales
-
-| ID | Resultado exigido y evidencia |
+| ID | Pass condition |
 | --- | --- |
-| N01 | Pérdida cero de commits confirmados ante caída dentro del contrato de durabilidad. Ausencia de cambios parciales. Incluir pruebas de sincronización, errores de almacenamiento y reinicio. |
-| N02 | Cero operaciones indebidas en la matriz de acceso. Confrontar permisos, eventos, revocación y ausencia de secretos en registros y soporte. El administrador del host pertenece a la base de confianza. |
-| N03 | VM x86_64 con KVM, 4 vCPU, 8 GiB, SSD, 20 sesiones simultáneas, 10 trabajos batch, 1.000.000 de registros y 1.000 salidas. Guardar inventario y medidas. |
-| N04 | Con N03, p95 local de eco y navegación hasta 100 ms y de consulta indexada y listado hasta 1.000 ms. Separar las mediciones SSH. Verificar progreso y cancelación de operaciones largas. |
-| N05 | 86.400 segundos de carga mixta tras preparar N03. Comprobar integridad, efectos únicos, ausencia de bloqueo y crecimiento de recursos según el [protocolo de carga](../architecture/installed-capacity.md). |
-| N06 | Para desastre, 10 GiB lógicos, RPO hasta 900 s y RTO hasta 3.600 s. Comparar todos los registros y el diario, la hora del último commit y el arranque en otro equipo. Para caída del servicio rige N01. |
-| N07 | Al menos tres personas con experiencia AS/400 o IBM i que cubran operación, seguridad y programación. Lograr al menos el 90 % de las tareas sin asistencia del desarrollador y el 100 % de recorridos críticos sin shell. La ayuda integrada está permitida. |
-| N08 | Relacionar requisitos, responsables, decisiones, pruebas reproducibles, versiones, procedencia, actualización y recuperación del contrato anterior declarado compatible. |
+| N01 | No lost confirmed commits or partial changes after a service failure within the durability contract. Include synchronization failures, storage errors and restart. |
+| N02 | Zero unauthorized operations in the access matrix. Compare permissions, audit events and revocation. Logs and support files exclude secrets. The host administrator is trusted. |
+| N03 | On x86_64 KVM with four vCPUs, 8 GiB RAM and SSD storage, demonstrate 20 concurrent sessions, 10 batch jobs, 1,000,000 records and 1,000 outputs. Preserve the inventory. |
+| N04 | Under N03, local p95 is at most 100 ms for echo and navigation and 1,000 ms for indexed queries and listings. Report SSH separately. Check progress and cancellation of long operations. |
+| N05 | After N03 setup, run 86,400 uninterrupted seconds of mixed load per profile. Verify integrity, exactly one effect per operation, progress and bounded resource growth using the [capacity protocol](../architecture/installed-capacity.md). |
+| N06 | Recover 10 GiB after media loss on another machine with RPO at most 900 seconds and RTO at most 3,600 seconds. Compare every record, journal, last commit and boot. Service crashes remain subject to N01. |
+| N07 | For each profile, at least three independent, experienced operators must cover operations, security and programming. All tasks must be completed and recognized without a shell. At least 90% must be completed without developer help. Built-in help is allowed. |
+| N08 | Trace each requirement to responsibility, decisions, reproducible tests, versions, provenance, upgrade and recovery of the supported prior contract. |
 
-## Límites de la entrega
-
-El perfil dev comprueba lógica aislada. Degraded exige instalación con la
-limitación visible. Full exige BTF, BPF LSM, ZFS persistente con xattr=sa,
-cgroups v2 y pruebas de pérdida y recuperación de la protección. Un resultado
-de un perfil no se traslada automáticamente a otro. Los formatos son los de
-Linux/400, sin promesa de compatibilidad binaria ni de fuentes arbitrarias IBM.
-Los clientes R16 y R17 se conservan en el [backlog](future-client-features.md).
+Qualify Full and Degraded independently. Development results only cover the
+tested component. The [plan](implementation_plan.md) records deferred clients
+and distribution decisions.

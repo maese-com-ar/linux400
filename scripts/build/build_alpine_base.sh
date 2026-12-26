@@ -44,6 +44,8 @@ COMMAND_BINARIES=(
     DSPJOBLOG
     WRKJOB
     WRKJOBQ
+    WRKSBS
+    DSPSBS
     HLDJOB
     RLSJOB
     ENDJOB
@@ -53,8 +55,29 @@ COMMAND_BINARIES=(
     WRKCMD
     CRTCMD
     WRKUSRPRF
+    DSPUSRPRF
+    CRTUSRPRF
+    CHGUSRPRF
+    DLTUSRPRF
+    CHGSYSVAL
+    L400OPS
+    CRTAUTL
+    DSPAUTL
+    ADDAUTLE
+    CHGAUTLE
+    RMVAUTLE
+    DLTAUTL
+    WRKSAVF
+    SAVOBJ
+    DSPSAVF
+    RSTOBJ
+    SAVLIB
+    RSTLIB
     WRKSPLF
     WRKOUTQ
+    DSPOUTQ
+    HLDOUTQ
+    RLSOUTQ
     CRTOUTQ
     DLTOUTQ
     DSPSPLF
@@ -95,11 +118,17 @@ COMMAND_BINARIES=(
     CRTCBLPGM
     CRTRPGPGM
     CALL
+    CRTMNU
+    DSPMNU
     GO
     SIGNOFF
     STRPDM
     STRSEU
     STRSQL
+    RUNSQL
+    STRCMTCTL
+    COMMIT
+    ROLLBACK
     WRKMBRPDM
     DLTMBR
     CPYMBR
@@ -125,6 +154,19 @@ COMMAND_BINARIES=(
     RCVDTAQ
     DSPDTAQ
 )
+
+DIST_NOTICES=(LICENSE NOTICE)
+
+require_distribution_notices() {
+    local name path
+    for name in "${DIST_NOTICES[@]}"; do
+        path="$L400_SRC_DIR/$name"
+        if [[ ! -f $path || -L $path || ! -s $path ]]; then
+            echo "ERROR: expected a regular, nonempty distribution notice: $name" >&2
+            return 1
+        fi
+    done
+}
 
 require_rootfs_builder() {
     local tool
@@ -349,9 +391,17 @@ VERIFY
         --rustc-path "${RPG_RUSTC_PATH}" --output "${ROOTFS_DIR}/opt/l400/rpg-toolchain.candidate.json"
 }
 
-install_userspace() {
+install_userspace() (
+    # A private Git checkout can have 0600/0700 source modes. Set the
+    # distribution modes inside this stage, without changing source files.
+    umask 022
     echo ">> Instalando userspace Linux/400..."
-    local binary
+    local binary name
+    require_distribution_notices || return $?
+    install -d -m 0755 "$ROOTFS_DIR/usr/share/doc/linux400" || return $?
+    for name in "${DIST_NOTICES[@]}"; do
+        install -m 0644 "$L400_SRC_DIR/$name" "$ROOTFS_DIR/usr/share/doc/linux400/$name" || return $?
+    done
 
     mkdir -p \
         "${ROOTFS_DIR}/opt/l400/bin" \
@@ -371,23 +421,22 @@ install_userspace() {
     chmod 600 "${ROOTFS_DIR}/opt/l400/live-demo-toolchain.json"
     stage_optional_rpg_toolchain
     cp "${USERSPACE_DIR}/profile" "${ROOTFS_DIR}/opt/l400/profile"
-    python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["package"]["version"])' \
-        "${L400_SRC_DIR}/libl400/Cargo.toml" > "${ROOTFS_DIR}/opt/l400/base-version"
-    chmod 644 "${ROOTFS_DIR}/opt/l400/"{profile,base-version}
-    cp "${RUNTIME_DIR}/l400_live_demo.py" "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
-    chmod +x "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
+    python3 -IB "${L400_SRC_DIR}/scripts/build/release_version.py" \
+        --source "${L400_SRC_DIR}" --stage "${ROOTFS_DIR}/opt/l400"
+    chmod 644 "${ROOTFS_DIR}/opt/l400/"{profile,base-version,release-version}
+    install -m 0755 "${RUNTIME_DIR}/l400_live_demo.py" "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
 
     for binary in "${ROOTFS_USERSPACE_BINARIES[@]}"; do
         cp "${USERSPACE_DIR}/bin/${binary}" "${ROOTFS_DIR}/opt/l400/bin/"
         chmod 755 "${ROOTFS_DIR}/opt/l400/bin/${binary}"
     done
-    cp "${USERSPACE_DIR}/include/l400_runtime.h" "${ROOTFS_DIR}/usr/include/"
-    cp "${USERSPACE_DIR}/include/l400_service_v1.h" "${ROOTFS_DIR}/usr/include/"
-    cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/include/"
-    cp "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/share/gnucobol/copy/"
-    cp "${USERSPACE_DIR}/lib/libl400.a" "${ROOTFS_DIR}/lib/l400/"
+    install -m 0644 "${USERSPACE_DIR}/include/l400_runtime.h" "${ROOTFS_DIR}/usr/include/"
+    install -m 0644 "${USERSPACE_DIR}/include/l400_service_v1.h" "${ROOTFS_DIR}/usr/include/"
+    install -m 0644 "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/include/"
+    install -m 0644 "${USERSPACE_DIR}/include/l400-runtime.cpy" "${ROOTFS_DIR}/usr/share/gnucobol/copy/"
+    install -m 0644 "${USERSPACE_DIR}/lib/libl400.a" "${ROOTFS_DIR}/lib/l400/"
     if [ -f "${USERSPACE_DIR}/lib/libl400.so" ]; then
-        cp "${USERSPACE_DIR}/lib/libl400.so" "${ROOTFS_DIR}/lib/l400/"
+        install -m 0644 "${USERSPACE_DIR}/lib/libl400.so" "${ROOTFS_DIR}/lib/l400/"
     fi
 
     if [ -f "${USERSPACE_DIR}/hooks/l400-ebpf" ]; then
@@ -395,30 +444,32 @@ install_userspace() {
         chmod 644 "${ROOTFS_DIR}/opt/l400/hooks/l400-ebpf"
     fi
 
-    cp "${RUNTIME_DIR}/l400-session.sh" "${ROOTFS_DIR}/usr/local/bin/l400-session"
-    cp "${RUNTIME_DIR}/l400-console-autologin.sh" "${ROOTFS_DIR}/usr/local/bin/l400-console-autologin"
-    cp "${RUNTIME_DIR}/l400-installer.sh" "${ROOTFS_DIR}/usr/local/bin/l400-installer"
-    cp "${RUNTIME_DIR}/l400-support-report.sh" "${ROOTFS_DIR}/usr/local/bin/l400-support-report"
-    cp "${RUNTIME_DIR}/l400-upgrade-check.sh" "${ROOTFS_DIR}/usr/local/bin/l400-upgrade-check"
-    cp "${RUNTIME_DIR}/l400-migrate.sh" "${ROOTFS_DIR}/usr/local/bin/l400-migrate"
-    cp "${RUNTIME_DIR}/l400-runtime-installed.sh" "${ROOTFS_DIR}/usr/local/sbin/l400-runtime-installed"
-    cp "${RUNTIME_DIR}/install_linux400.sh" "${ROOTFS_DIR}/usr/local/sbin/install-linux400"
+    install -m 0755 "${RUNTIME_DIR}/l400-session.sh" "${ROOTFS_DIR}/usr/local/bin/l400-session"
+    install -m 0755 "${RUNTIME_DIR}/l400-console-autologin.sh" "${ROOTFS_DIR}/usr/local/bin/l400-console-autologin"
+    install -m 0755 "${RUNTIME_DIR}/l400-installer.sh" "${ROOTFS_DIR}/usr/local/bin/l400-installer"
+    install -m 0755 "${RUNTIME_DIR}/l400-support-report.sh" "${ROOTFS_DIR}/usr/local/bin/l400-support-report"
+    install -m 0755 "${RUNTIME_DIR}/l400-upgrade-check.sh" "${ROOTFS_DIR}/usr/local/bin/l400-upgrade-check"
+    install -m 0755 "${RUNTIME_DIR}/l400-migrate.sh" "${ROOTFS_DIR}/usr/local/bin/l400-migrate"
+    install -m 0755 "${RUNTIME_DIR}/l400-runtime-installed.sh" "${ROOTFS_DIR}/usr/local/sbin/l400-runtime-installed"
+    install -m 0755 "${RUNTIME_DIR}/install_linux400.sh" "${ROOTFS_DIR}/usr/local/sbin/install-linux400"
 
     # Keep build tooling, test guests and their synthetic accounts off the medium.
     mkdir -p "${ROOTFS_DIR}/opt/l400/scripts/runtime"
-    cp "${RUNTIME_DIR}"/*.{sh,py,json} "${ROOTFS_DIR}/opt/l400/scripts/runtime/"
-    mkdir -p "${ROOTFS_DIR}/opt/l400/examples"
-    cp -r "${L400_SRC_DIR}/examples/"{order_entry,order_close} "${ROOTFS_DIR}/opt/l400/examples/"
-
-    chmod +x \
-        "${ROOTFS_DIR}/usr/local/bin/l400-session" \
-        "${ROOTFS_DIR}/usr/local/bin/l400-console-autologin" \
-        "${ROOTFS_DIR}/usr/local/bin/l400-installer" \
-        "${ROOTFS_DIR}/usr/local/bin/l400-support-report" \
-        "${ROOTFS_DIR}/usr/local/bin/l400-upgrade-check" \
-        "${ROOTFS_DIR}/usr/local/bin/l400-migrate" \
-        "${ROOTFS_DIR}/usr/local/sbin/l400-runtime-installed" \
-        "${ROOTFS_DIR}/usr/local/sbin/install-linux400"
+    install -m 0644 "${RUNTIME_DIR}"/*.{py,json} "${ROOTFS_DIR}/opt/l400/scripts/runtime/"
+    install -m 0755 "${RUNTIME_DIR}"/*.sh "${ROOTFS_DIR}/opt/l400/scripts/runtime/"
+    local project example
+    for project in order_entry order_close; do
+        install -d -m 0755 "${ROOTFS_DIR}/opt/l400/examples/$project"
+        for example in "${L400_SRC_DIR}/examples/$project"/*; do
+            [[ -f "$example" && ! -L "$example" ]] || return 1
+            case "$example" in
+                */README.md|*.c|*.cpy|*.cob|*.clp|*.rpgle|*.dds)
+                    install -m 0644 "$example" "${ROOTFS_DIR}/opt/l400/examples/$project/"
+                    ;;
+                *) echo "Unexpected application source: $example" >&2; return 1 ;;
+            esac
+        done
+    done
 
     ln -sf /opt/l400/bin/os400-tui "${ROOTFS_DIR}/usr/local/bin/os400-tui"
     ln -sf /opt/l400/bin/l400-loader "${ROOTFS_DIR}/usr/local/bin/l400-loader"
@@ -439,7 +490,7 @@ install_userspace() {
         ln -sf /opt/l400/bin/l400cmd "${ROOTFS_DIR}/opt/l400/bin/${command_name}"
         ln -sf /opt/l400/bin/${command_name} "${ROOTFS_DIR}/usr/local/bin/${command_name}"
     done
-}
+)
 
 validate_distribution_toolchain() {
     # Distribution binaries only. Copying tools and shared objects from
@@ -454,6 +505,23 @@ validate_distribution_toolchain() {
     ' || return $?
     chroot "${ROOTFS_DIR}" /usr/bin/python3 -I -B -c \
         'from compression import zstd; assert zstd.decompress(zstd.compress(b"save")) == b"save"' || return $?
+    # The login script must be readable by an ordinary kernel UID. Testing
+    # only the execute bits as the builder misses an unusable 0711 shell.
+    chroot "${ROOTFS_DIR}" /usr/bin/python3 -IB - <<'CHECK' || return $?
+import os
+os.setgroups([])
+os.setgid(65534)
+os.setuid(65534)
+for path in ('/usr/local/bin/l400-session', '/opt/l400/bin/os400-tui'):
+    if not os.access(path, os.R_OK | os.X_OK):
+        raise SystemExit(f'Operator cannot start {path}')
+for path in ('/usr/include/l400_runtime.h', '/usr/include/l400_service_v1.h',
+             '/usr/share/gnucobol/copy/l400-runtime.cpy', '/lib/l400/libl400.a',
+             '/opt/l400/examples/order_entry/master.c', '/opt/l400/examples/order_close/close.cob'):
+    with open(path, 'rb') as data:
+        if not data.read(1):
+            raise SystemExit(f'Empty application input {path}')
+CHECK
     # Check the exact installer applets without passing any account to chpasswd.
     printf 'fixture\n' | chroot "${ROOTFS_DIR}" /bin/busybox mkpasswd -m sha512 -S fixture -P 0 \
         | grep -q '^\$6\$fixture\$' || return $?
@@ -520,6 +588,7 @@ main() {
 
     # Fail before downloads, userspace builds or replacing an earlier rootfs.
     require_rootfs_builder || return $?
+    require_distribution_notices || return $?
     ensure_userspace || return $?
     download_minrootfs || return $?
 

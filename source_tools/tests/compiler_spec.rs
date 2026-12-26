@@ -1,6 +1,53 @@
 use l400_source_tools::{build::Revision, compiler::EntrySpec};
 const SOURCE: &str = include_str!("../../rpg_frontend/examples/compiler_invoice.rpgle");
 #[test]
+fn only_requested_entries_contain_live_statement_and_lexical_cell_hooks() {
+    for (source, format, line) in [
+        (SOURCE, "free", 6),
+        (
+            include_str!("../../rpg_frontend/examples/column_invoice.rpgle"),
+            "column",
+            8,
+        ),
+    ] {
+        let spec =
+            EntrySpec::capture(source, format, "invoice", &["Qty", "Price"], &["Total"]).unwrap();
+        let ordinary = spec.linked_module(source).unwrap();
+        assert!(!ordinary.contains("rpg_debug_stop"));
+        let module = spec.instrumented_module(source).unwrap();
+        assert!(module.contains("__l400_runtime::ffi::rpg_debug_stop"));
+        assert!(module.contains(&format!("driver.before(native::Site::new({line},")));
+        assert!(module.contains("native::SqlBinding::decimal(\"TOTAL\""));
+        assert!(!module.contains("Program::compile("));
+        if format == "free" {
+            assert!(module.contains("let _procedure=\"AMOUNT\""));
+        }
+        assert!(spec.instrumented_module(&format!("{source} ")).is_err());
+    }
+}
+#[test]
+fn traditional_fields_reach_the_real_entry_descriptor_and_preserve_diagnostics() {
+    use l400_source_tools::compiler::Error;
+    let text = include_str!("../../rpg_frontend/examples/column_invoice.rpgle");
+    let spec =
+        EntrySpec::capture(text, "column", "invoice", &["Qty", "Price"], &["Total"]).unwrap();
+    let verified = EntrySpec::from_manifest(&spec.manifest()).unwrap();
+    assert!(
+        verified
+            .linked_module(text)
+            .unwrap()
+            .contains("extern crate l400 as __l400_runtime")
+    );
+    let invalid = text.replace("Price         Total", "Other         Total");
+    assert!(verified.linked_module(&invalid).is_err());
+    let Err(Error::Source(error)) =
+        EntrySpec::capture(&invalid, "column", "invoice", &["Qty", "Price"], &["Total"])
+    else {
+        panic!("Expected a source diagnostic for the second factor");
+    };
+    assert_eq!((error.line, error.column), (8, 36));
+}
+#[test]
 fn option_errors_do_not_fabricate_a_navigable_source_diagnostic() {
     use l400_source_tools::compiler::Error;
     assert!(matches!(

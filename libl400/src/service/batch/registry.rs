@@ -4,7 +4,7 @@ use crate::scheduler::Snapshot;
 use crate::service::ResultTable;
 use std::collections::BTreeMap;
 
-fn subsystem(session: &Session, snapshot: &Snapshot, name: &str) -> io::Result<String> {
+pub(super) fn subsystem(session: &Session, snapshot: &Snapshot, name: &str) -> io::Result<String> {
     if crate::identity::account_identity(session.peer.uid, session.peer.gid)?
         != session.context.identity
     {
@@ -98,7 +98,7 @@ pub(super) fn command(
     }
     const SBS: &[&str] = &["SBS", "OBJID", "STATE", "MAXACT", "VISIBLE_JOBQ"];
     let mut tables = vec![];
-    if command == "L400WRKSBS" {
+    if matches!(command, "L400WRKSBS" | "WRKSBS") {
         let rows = snapshot
             .catalog_subsystems
             .keys()
@@ -169,6 +169,13 @@ mod tests {
         let before = fs::read(&path).unwrap();
         let list = success(&mut session, "L400WRKSBS", "");
         assert_eq!(list.tables[0].rows.len(), 1);
+        assert_eq!(
+            list.tables[0].rows,
+            success(&mut session, "WRKSBS", "").tables[0].rows
+        );
+        assert!(!run(&mut session, "WRKSBS", "IGNORED").succeeded());
+        assert!(!run(&mut session, "WRKSBS", "SBS(QSYS/QBATCHSBS)").succeeded());
+        assert!(!run(&mut session, "DSPSBS", "SBS(QSYS/QBATCHSBS) OBJID(stale)").succeeded());
         let row = &list.tables[0].rows[0];
         assert_eq!(row[0].as_deref(), Some("QSYS/QBATCHSBS"));
         let id = row[1].as_ref().unwrap();
@@ -178,6 +185,13 @@ mod tests {
             &format!("SBS(QSYS/QBATCHSBS) OBJID({id})"),
         );
         assert_eq!(details.tables.len(), 2);
+        let alias = success(
+            &mut session,
+            "DSPSBS",
+            &format!("SBS(QSYS/QBATCHSBS) OBJID({id})"),
+        );
+        assert_eq!(details.tables[0].rows, alias.tables[0].rows);
+        assert_eq!(details.tables[1].rows, alias.tables[1].rows);
         assert_eq!(details.tables[1].rows[0][0].as_deref(), Some("QSYS/QBATCH"));
         assert_eq!(details.tables[1].rows[0][2].as_deref(), Some("HELD"));
         assert_eq!(details.tables[1].rows[0][5].as_ref(), Some(id));

@@ -1,4 +1,4 @@
-/* Generated own borrowed service binding: C ABI2, not IBM ABI. */
+/* Generated Linux/400 borrowed service binding for C ABI2. */
 #ifndef L400_SERVICE_BORROWED_MIXED_COUNTER_74a8a5a30254843d_H
 #define L400_SERVICE_BORROWED_MIXED_COUNTER_74a8a5a30254843d_H
 #ifdef MIXED_COUNTER_BORROWED_BINDING_DEFINED

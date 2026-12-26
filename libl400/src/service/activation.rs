@@ -242,7 +242,7 @@ impl Owner {
         Ok(())
     }
 }
-/// Exact catalog image identity, not an IBM signature or provider attestation.
+/// Identify an exact catalog image. This identity alone cannot authenticate its provider.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     reference: String,

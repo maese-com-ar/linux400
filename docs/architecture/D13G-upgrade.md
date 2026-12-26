@@ -1,71 +1,132 @@
-# D13G · Actualización sobre un disco independiente
+# Maintenance, upgrade and rollback
 
-La transición admitida parte de Linux/400 0.2.0 con 173 comandos de
-sistema (esquema 103) y catálogo PostgreSQL 7. El destino contiene 190
-comandos (esquema 116) y catálogo 8. Los dos medios deben corresponder
-al mismo perfil, `degraded` o `full`. La versión 0.2.0 por sí sola no
-identifica el nivel. Se cotejan las definiciones completas de los comandos.
+Choose the procedure by what changes. A PTF replaces a bounded set of
+inventoried files within a release. `UPDSYS` migrates a specific command and
+database catalog pair on a spare disk. `RSTSYS` restores a complete saved
+system. Start with the [operator procedures](../BACKUP_RESTORE.md) and
+[PTF format](../PTF_FORMAT.md).
 
-## Alcance y vuelta atrás
+## From source files to a reviewed PTF
 
-`UPDSYS` se ejecuta en el medio nuevo, desde la consola de rescate, sin
-sesiones activas y sin red. Se presupone que el operador verificó la ISO y
-su procedencia. Una huella calculada sobre el mismo archivo descargado no
-acredita su origen. El [procedimiento de copia](../BACKUP_RESTORE.md)
-explica cómo separar la copia cifrada, la clave y la huella.
+1. [The creator](../../l400-ptf-create/src/package.rs) stages 1–128 regular,
+   single-link sources in a private location. Check unique basenames,
+   normalized destinations, explicit modes and stable file identity. The
+   staging limits are 256 MiB per source, 512 MiB in aggregate and 513 MiB
+   for the archive. Stable ordering and normalized timestamps make repeated
+   construction comparable.
+2. [The verifier](../../l400-ptf-create/src/verify.rs) reads the manifest,
+   checksums and payload entries without installing or executing them. The
+   checksum list covers content. Validate modes independently. The
+   [read-only inventory](../../libl400/src/ptf/inventory.rs) admits at most
+   128 entries with a total inspection budget of twice the maximum archive.
+   Inspect rejected files individually. A cache entry is not installed state.
+3. [Planning](../../libl400/src/ptf/planning.rs) checks the proposed ordered
+   chain of origins, targets and removals. The installed policy additionally
+   requires an exact current origin, unchanged major and minor versions,
+   increasing patch number, unique active ID and a real content change.
+4. [Detached signing](../../scripts/runtime/l400_ptf_signature.py) covers
+   the versioned domain and all compressed bytes. Verify the Ed25519
+   signature with an independently trusted key. Keep the private key on
+   the signing station. Check the current policy and public key fingerprint
+   separately from the three distributed files.
 
-La actualización parte de una restauración completa. Sólo se escribe en
-el disco vacío que se confirmó al cotejar el inventario. El disco original
-permanece desconectado. Se conservan EFI, kernel, distribución base,
-PostgreSQL 19, identidades, historial de mantenimiento y claves de
-confianza. La instalación debe estar en el nivel inicial, sin PTF cargadas,
-programadas o activas, sin una transición previa y con su configuración de
-compiladores original. Si falla un requisito posterior a la restauración,
-se retira el destino aunque ya contenga datos válidos.
+## Distribution and installed checks
 
-| Punto de control | Evidencia exigida | Efecto de una interrupción |
+[Release delivery](../../l400-ptf-server/l400_ptf_github.py) identifies a
+GitHub Release by `ptf-ID-origin-target-profile-arch` and checks the exact
+three assets. Never select an unqualified latest release. Authorized
+publication reads back a new draft's assets before publishing and checks
+the resulting tag and commit. Preserve an uncertain draft for review.
+The [delivery guide](../ENTREGA.md) also covers offline transfer.
+
+**The absolute ceiling is 2,000,000,000 bytes per file.** Apply the smaller
+[installed limits](../../scripts/runtime/l400_ptf_payload.py) to both
+declared and received sizes.
+
+| Asset | Required bound |
+| --- | --- |
+| `package.tar.gz` | At most 64 MiB compressed and 64 MiB total expanded payload |
+| `signature` | Exactly 64 bytes |
+| `public.pem` | At most 8,192 bytes |
+
+A larger change needs separately usable, individually signed PTFs with
+consecutive levels. Keep a Full loader change together with its eBPF
+artifact. Never split that pair to meet a size limit. Boot files, account
+changes and catalog migrations need their own reviewed procedures.
+
+In rescue, `DSPPTF` reads the confirmed level, loaded package, pending
+actions and key state. `LODPTF` accepts a single verified package from the
+separate `L400PTF` volume. Check trust, revocation, architecture, profile,
+ELF layout, destinations, modes and original hashes. The
+[maintenance ledger](../../scripts/runtime/l400_maintenance.py) lives in
+`/var/lib/l400/maintenance`. An installation without a valid base inventory
+requires migration before maintenance.
+
+`APYPTF` can stage now or defer to IPL. `RMVPTF` removes the top level.
+Preserve originals and synchronize intent, replacement and directory
+updates. Interrupted replacements revert to the last confirmed state. A
+failed trial boot rolls back on the next IPL. Unknown bytes block startup.
+The supervisor confirms only after [platform checks](kernel-policy.md).
+Keep unsigned inspection, signature verification and authorization to
+change a disk as separate decisions.
+
+## Catalog transition on an independent disk
+
+The [upgrade implementation](../../scripts/runtime/l400_upgrade.py) targets
+Linux/400 0.2.0 installations and a 0.3.0 maintenance base. The [catalog validator](../../scripts/runtime/l400_upgrade_catalog.py)
+compares full command definitions. A matching version string is insufficient.
+
+| Check | Source | Destination |
 | --- | --- | --- |
-| Copia | Huella externa, autenticación, geometría, particiones y lectura de control | Descartar la réplica parcial |
-| Preparación | Perfil, clúster, inventario de archivos de sistema, espacio, biblioteca QSYS y GUID del pool en full | El original y la copia siguen disponibles |
-| STAGING | Marcador de instalación incompleta y registro en el disco nuevo | El supervisor impide iniciar el servicio |
-| PENDING | Archivos y comandos verificados y sincronizados | El primer IPL comprueba la instalación y exige catálogo 7 |
-| TRYING | Transición registrada antes de arrancar el servicio de datos | La siguiente apertura se detiene. Volver a recuperar desde la copia |
-| CONFIRMED | Catálogo 8 sin listas heredadas, servicio listo y comprobaciones del perfil | Aperturas posteriores exigen el nivel 8 |
+| Command schema | 103 or 116 | 123 |
+| System commands | 173 or 190 | 195 |
+| PostgreSQL catalog | 7 with 103 or 8 with 116 | 8 |
+| Profile | Full or Degraded | Same as source |
 
-`l400_upgrade.py` prepara y verifica el contenido de `/opt/l400`,
-`/lib/l400`, las cabeceras, los archivos de copia de COBOL y los programas
-de instalación y consola enumerados en `TOOLS`. Compara rutas, modos,
-destinos de enlaces admitidos y SHA-256 del contenido. En los comandos de
-QSYS preexistentes sólo se reemplazan las cinco propiedades de definición
-`user.l400.cmd.*`. Se preservan el identificador y las autoridades del
-objeto. Los comandos nuevos proceden de una inicialización aislada del
-medio. Una colisión o una definición local alterada detiene la operación.
+Use verified rescue media, an authenticated complete backup, a separately
+held key and a confirmed empty spare. Disconnect the original. Verify the
+profile, cluster, compiler configuration, available space, system files,
+`QSYS` and the Full pool GUID. Reject a prior transition or any loaded,
+scheduled or active PTF. Preserve EFI, kernel, base distribution, PostgreSQL
+19, identities, maintenance history and trust keys.
 
-Para volver al nivel anterior, apagar y desconectar el destino. Arrancar
-el original o recuperar la copia con `RSTSYS` en otro disco vacío. El
-retroceso vuelve al estado de esa copia. Mantener el sistema fuera de
-operación hasta confirmar la aplicación. No ejecutar el servicio anterior
-sobre el catálogo 8 ni conectar dos copias del mismo disco o pool.
+| Phase | Required behavior |
+| --- | --- |
+| `STAGING` | An incomplete-installation marker blocks startup. Prepare the system payload and catalog. Existing command identities and grants must survive definition changes. Stop on collisions or unexpected edits. |
+| `PENDING` | Verify and synchronize the new files and definitions. The source command schema fixes the required database level at first boot. |
+| `TRYING` | Persist the trial before starting the data service. If interrupted here, stop and recover again from the verified backup. |
+| `CONFIRMED` | Verify catalog 8, expected initial authorization-list state, service readiness and profile health. Future opens require level 8. |
 
-## Comprobación
+A source at command level 116 must still have its original service header.
+On the first start, the service records one digest of all database
+authorization lists, users and object attachments. Startup must preserve the
+same digest through confirmation. The older level 103 path creates the
+database list tables and checks for zero attachments. The confirmed service
+allows subsequent authorized changes. The transition preserves the signer
+policy and records the new numeric maintenance base.
 
-Las pruebas `test_upgrade_catalog.py` y `test_upgrade_system.py` ejercitan
-xattrs reales, colisiones, perfiles, estado de PTF, cambios de contenido
-y cortes antes de completar el IPL. El ensayo de instalación toma dos ISO
-y sus respectivos commits y SHA-256. Preparar un directorio nuevo y usar
-`--require-kernel` para full. Omitirlo únicamente para degraded.
+For rollback, power down and disconnect the destination. Boot the unchanged
+original or restore the saved system to a separate empty disk. Never open
+catalog 8 with the previous service or attach duplicate copies of the pool.
+
+## Checks
+
+Under `scripts/test/`, exercise `test_ptf_package_construction.py`,
+`test_ptf_staging_integrity.py`, `test_ptf_effect_barrier.py`,
+`test_ptf_content_review.py`, `test_ptf_signature.py`, `test_ptf_github.py`
+and `test_ptf_maintenance.py`. Catalog checks include `test_upgrade_catalog.py`
+and `test_upgrade_system.py`. For A10, pin both ISO digests and commits
+independently. Use a fresh work directory. The following example is for Full.
 
 ```sh
-python3 -B scripts/test/test_ci_iso_install.py \
-  --iso "$ISO_ANTERIOR" --iso-sha256 "$SHA_ANTERIOR" --source-commit "$COMMIT_ANTERIOR" \
-  --upgrade-iso "$ISO_NUEVA" --upgrade-sha256 "$SHA_NUEVA" --upgrade-commit "$COMMIT_NUEVO" \
-  --work-dir "$EVIDENCIA" --accel kvm --require-kernel
+set -- --iso "$OLD_ISO" --iso-sha256 "$OLD_SHA" --source-commit "$OLD_COMMIT" \
+  --upgrade-iso "$ISO" --upgrade-sha256 "$SHA" --upgrade-commit "$COMMIT" \
+  --work-dir "$WORK" --accel kvm --require-kernel
+python3 -B scripts/test/test_ci_iso_install.py "$@"
+python3 -B scripts/test/test_ci_iso_install.py "$@" --verify-only
 ```
 
-Repetir con `--verify-only` para validar el expediente. Se requieren
-máquinas separadas para guardar, actualizar y restaurar el nivel anterior.
-La prueba arranca el disco actualizado dos veces sin la ISO y compara el
-estado de ORDAPP con el anterior y el recuperado. Contrasta los niveles de
-ambos catálogos, las marcas de área de datos y SQL y, en full, la identidad
-del pool. El ensayo de actualización y el de PTF usan instalaciones
-independientes.
+For Degraded omit `--require-kernel`. Use independent machines for capture,
+migration and rollback. Check two boots without the ISO and compare application
+data, catalog levels, markers and pool identity. Keep the signed maintenance
+drill and [disaster recovery exercise](installed-capacity.md) separate.

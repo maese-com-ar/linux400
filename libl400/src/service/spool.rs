@@ -2,6 +2,7 @@
 //! remote activation, real printer destination or automatic deletion.
 mod continuous;
 pub(super) mod export;
+mod inventory;
 mod lifecycle;
 mod ownership;
 pub(in crate::service) mod printer;
@@ -296,8 +297,8 @@ impl Manager {
         let allowed: &[&str] = match command {
             "L400SPOOL" => &["OUTQ", "OUTQID", "KEY", "NAME", "TEXT"],
             "DSPSPLF" => &["SPLF", "OUTQID", "KEY", "DETAIL"],
-            "WRKSPLF" => &["OUTQ", "SPLF", "JOB"],
-            "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" => &["OUTQ"],
+            "WRKSPLF" => &["OUTQ", "SPLF", "JOB", "OUTQID"],
+            "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" => &["OUTQ", "OUTQID"],
             "CHGSPLFA" => &["SPLF", "STATUS", "OUTQ", "RTNDAYS"],
             "DLTSPLF" => &["SPLF", "CONFIRM"],
             _ => &["SPLF"],
@@ -384,9 +385,29 @@ impl Manager {
                 "Spool command cancelled or catalog recovery required",
             ));
         }
-        let query_queue = if command == "L400SPOOL"
-            || matches!(command, "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ")
-            || fields.contains_key("OUTQ")
+        if matches!(
+            command,
+            "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "WRKSPLF"
+        ) {
+            super::command_catalog::authorize_compiled(session, command)?;
+        }
+        let queues = if command == "WRKOUTQ" {
+            inventory::scope(fields.get("OUTQ").map(String::as_str))?
+                .map(|library| self.visible_queues(session, library.as_deref()))
+                .transpose()?
+        } else {
+            None
+        };
+        if matches!(command, "WRKOUTQ" | "WRKSPLF")
+            && fields.contains_key("OUTQID")
+            && (queues.is_some() || !fields.contains_key("OUTQ"))
+        {
+            return Err(invalid("OUTQID requires a specific output queue"));
+        }
+        let query_queue = if queues.is_none()
+            && (command == "L400SPOOL"
+                || matches!(command, "WRKOUTQ" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ")
+                || fields.contains_key("OUTQ"))
         {
             let r = if matches!(command, "L400SPOOL" | "CHGSPLFA") {
                 L400Authority::Change
@@ -395,7 +416,6 @@ impl Manager {
                     session,
                     super::operations::special::Role::SplCtl,
                 ) {
-                    super::command_catalog::authorize_compiled(session, command)?;
                     L400Authority::Change
                 } else {
                     L400Authority::All
@@ -417,15 +437,16 @@ impl Manager {
         let selected_job = fields
             .get("JOB")
             .map(|value| -> io::Result<_> {
-                let number = value.parse::<u64>().map_err(invalid)?;
-                if number == 0 {
-                    return Err(invalid("Positive durable JOB number required"));
-                }
-                session
+                let selected = value.parse::<super::JobSelector>()?;
+                let (job, binding) = session
                     .batch
                     .as_ref()
                     .ok_or_else(|| invalid("Persistent scheduler required for JOB selector"))?
-                    .wait_target(session, number)
+                    .wait_target(session, selected.number())?;
+                if !selected.matches(job.number, &job.context.profile, &job.name) {
+                    return Err(denied());
+                }
+                Ok((job, binding))
             })
             .transpose()?;
         let mut storage = self
@@ -443,6 +464,8 @@ impl Manager {
                 *storage = Some(spool::Store::open(&dir)?);
             } else if command == "WRKSPLF" {
                 return Ok(list_table(vec![]));
+            } else if let Some(queues) = queues {
+                return self.inventory(session, queues, None);
             } else if matches!(command, "WRKOUTQ" | "DSPOUTQ") {
                 return Ok(queue_table(&query_queue.as_ref().unwrap().0, false, 0));
             } else {
@@ -450,6 +473,9 @@ impl Manager {
             }
         }
         let store = storage.as_mut().unwrap();
+        if let Some(queues) = queues {
+            return self.inventory(session, queues, Some(store));
+        }
         if command == "L400SPOOL" {
             let (q, held) = query_queue.unwrap();
             let f = store.admit(
@@ -473,19 +499,7 @@ impl Manager {
             if matches!(command, "HLDOUTQ" | "RLSOUTQ") {
                 store.hold_queue(q.clone(), command == "HLDOUTQ")?;
             }
-            let held = store.queue(&q.object_id)?.is_some_and(|q| q.held);
-            let count = store
-                .files()?
-                .iter()
-                .filter(|f| {
-                    f.queue == q.object_id
-                        && f.state != State::Cancelled
-                        && (f.source.uid == identity.uid && f.source.profile == identity.profile
-                            || self
-                                .authorize(session, &q.spec(), L400Authority::All, Some(&q))
-                                .is_ok())
-                })
-                .count();
+            let (held, count) = self.queue_status(session, Some(store), &q)?;
             return Ok(queue_table(&q, held, count));
         }
         if command == "WRKSPLF" {
@@ -685,24 +699,7 @@ fn list_table(rows: Vec<Vec<Option<String>>>) -> Response {
     }
 }
 fn queue_table(q: &QueueRef, held: bool, count: usize) -> Response {
-    Response {
-        tables: vec![ResultTable {
-            columns: ["OUTQ", "QUEUE_ID", "HELD", "VISIBLE_FILES"]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-            rows: vec![vec![
-                Some(q.spec()),
-                Some(q.object_id.clone()),
-                Some(if held { "YES" } else { "NO" }.into()),
-                Some(count.to_string()),
-            ]],
-        }],
-        ..Response::status(
-            "CPF0000",
-            "Output queue service policy inspected; no writer activation",
-        )
-    }
+    inventory::queue_result(vec![inventory::queue_row(q, held, count)])
 }
 
 #[cfg(test)]
@@ -744,6 +741,10 @@ mod tests {
             )
             .unwrap();
         });
+        crate::bootstrap::fixture_commands(
+            root.path(),
+            &["WRKOUTQ", "WRKSPLF", "DSPOUTQ", "HLDOUTQ", "RLSOUTQ"],
+        );
         let queue = library.join("FIXOUTQ");
         std::fs::write(&queue, []).unwrap();
         xattr::set(&queue, "user.l400.objtype", b"*OUTQ").unwrap();

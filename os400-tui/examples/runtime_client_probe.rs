@@ -1,4 +1,6 @@
 //! Integration probe run by test_runtime_database.py against the real service.
+#[path = "runtime_client_probe/interactive.rs"]
+mod interactive;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use l400::scheduler::JobState;
 use os400_tui::SessionContext;
@@ -135,10 +137,668 @@ fn capture_interrupted_job(session: &SessionContext, number: u64) -> serde_json:
                        "help":detail.contextual_help(), "captures":captures})
 }
 
+fn operator_menu(session: &SessionContext) {
+    use os400_tui::screens::{main_menu::MainMenu, message_queue::MessageQueue};
+    let command = |line: &str| {
+        let args = l400::cl::tokenize(line).unwrap();
+        session.execute_runtime(&args[0], &args[1..]).unwrap()
+    };
+    let pending = "DSPMSG MSGQ(QSYS/QSYSOPR) MSGTYPE(*INQ) STATUS(*PENDING)";
+    for (w, h) in [(80, 24), (132, 27)] {
+        let mut menu = MainMenu::command_menu("OPERATOR", session.clone());
+        command(&format!(
+            "SNDPGMMSG TOMSGQ(QSYS/QSYSOPR) MSGTYPE(*INQ) KEY(ui-{w}) MSG('Review-{w}')"
+        ));
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|frame| menu.render(frame)).unwrap();
+        let text = term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>();
+        for item in [
+            "System Operator Tasks",
+            "Work with pending inquiries",
+            "Display operator events",
+        ] {
+            assert!(text.contains(item), "{text}");
+        }
+        key(&mut menu, KeyCode::Char('1'));
+        let target = menu.handle_key(KeyCode::Enter.into());
+        assert_eq!(target.next, Some(ScreenId::MessageQueue));
+        assert_eq!(target.data.as_deref(), Some(pending));
+        let mut queue = MessageQueue::new(target.data.as_deref(), session.clone());
+        term.draw(|frame| queue.render(frame)).unwrap();
+        let text = term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>();
+        assert!(
+            text.contains("QSYS/QSYSOPR") && text.contains(&format!("Review-{w}")),
+            "{text}"
+        );
+        key(&mut queue, KeyCode::Char('6'));
+        key(&mut queue, KeyCode::Enter);
+        for ch in "PROCEED".chars() {
+            key(&mut queue, KeyCode::Char(ch));
+        }
+        key(&mut queue, KeyCode::Enter);
+        assert_eq!(command(pending).tables[0].rows.len(), 1);
+        key(&mut queue, KeyCode::Enter);
+        let all = command("DSPMSG MSGQ(QSYS/QSYSOPR) MSGTYPE(*INQ)");
+        let table = &all.tables[0];
+        let cell = |column: &str| table.columns.iter().position(|n| n == column).unwrap();
+        assert!(
+            table.rows.iter().any(|row| row[cell("TEXT")].as_deref()
+                == Some(&format!("Review-{w}"))
+                && row[cell("REPLY")].as_deref() == Some("PROCEED")),
+            "{table:?}"
+        );
+        assert!(command(pending).tables[0].rows.is_empty());
+        let answered = command("DSPMSG MSGQ(QSYS/QSYSOPR) STATUS(*ANSWERED) ATTENDED(*NO)");
+        assert_eq!(answered.tables[0].rows.len(), if w == 80 { 1 } else { 2 });
+    }
+    println!("PASS TUI operator inquiries");
+}
+
+fn backup_menu(session: &SessionContext) {
+    use os400_tui::screens::{main_menu::MainMenu, save_files::SaveFiles};
+    let command = |line: &str| {
+        let args = l400::cl::tokenize(line).unwrap();
+        session.execute_runtime(&args[0], &args[1..]).unwrap()
+    };
+    command("CRTLIB LIB(UISAVE)");
+    command("CRTDTAARA DTAARA(UISAVE/PROBE) TYPE(*CHAR) LEN(5) VALUE(IDEAL)");
+    let saved = command("SAVOBJ OBJ(UISAVE/PROBE) OBJTYPE(*DTAARA) SAVF(A000UITEST)");
+    let digest = saved.tables[0].rows[0][4].clone().unwrap();
+    for (w, h) in [(80, 24), (132, 27)] {
+        let mut menu = MainMenu::command_menu("BACKUP", session.clone());
+        key(&mut menu, KeyCode::Char('1'));
+        assert_eq!(
+            menu.handle_key(KeyCode::Enter.into()).next,
+            Some(ScreenId::SaveFiles)
+        );
+        let mut screen = SaveFiles::new(session.clone());
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|frame| screen.render(frame)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        for label in ["WRKSAVF", "A000UITEST", "UNCHECKED", "Modified UTC"] {
+            assert!(text.contains(label), "{label} {text}");
+        }
+        assert!(!text.contains(&digest));
+        for (opt, name) in [('5', "DSPSAVF"), ('6', "RSTOBJ"), ('7', "RSTLIB")] {
+            key(&mut screen, KeyCode::Char(opt));
+            let result = screen.handle_key(KeyCode::Enter.into());
+            assert_eq!(result.next, Some(ScreenId::CommandPrompt));
+            assert_eq!(
+                result.data.as_deref(),
+                Some(format!("{name} SAVF(A000UITEST)").as_str())
+            );
+            let mut prompt =
+                CommandLine::with_command(session.clone(), result.data.as_deref(), true);
+            key(&mut prompt, KeyCode::F(11));
+            terminal.draw(|frame| prompt.render(frame)).unwrap();
+            let prompt_text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect();
+            assert!(
+                prompt_text.contains("A000UITEST") && prompt_text.contains("SHA256"),
+                "{prompt_text}"
+            );
+            assert!(!prompt_text.contains(&digest));
+            key(&mut prompt, KeyCode::F(12));
+        }
+    }
+    command(&format!("DSPSAVF SAVF(A000UITEST) SHA256({digest})"));
+    assert_eq!(command("RTVDTAARA DTAARA(UISAVE/PROBE)").message, "IDEAL");
+    println!("PASS TUI save inventory");
+}
+
+fn menus(session: &SessionContext, profile: &str) {
+    use os400_tui::screens::main_menu::MainMenu;
+    let command = |line: &str| {
+        let args = l400::cl::tokenize(line).unwrap();
+        session.execute_runtime(&args[0], &args[1..]).unwrap()
+    };
+    let create = r#"CRTMNU MENU(QGPL/TUIMENU) TEXT('Operator tools') OPTIONS('[{"number":3,"label":"Work with jobs","command":"WRKACTJOB"},{"number":5,"label":"Review selected order","command":"CALL PGM(QGPL/ORDER)"},{"number":7,"label":"Browse commands","command":"GO MENU(CMDOBJ)"},{"number":8,"label":"Sales libraries","command":"WRKLIB LIB(SALES*)"},{"number":9,"label":"Order members","command":"WRKMBRPDM FILE(QGPL/DEVSRC) MBR(ORD*)"}]')"#;
+    let change = |name: &str| {
+        format!(
+            "CHGUSRPRF USRPRF(*CURRENT) UID({}) INLMNU({name}) CONFIRM(*YES)",
+            l400::identity::current_uid()
+        )
+    };
+    command(create);
+    command(&change("QGPL/TUIMENU"));
+    session.sign_off();
+    session.sign_on(profile).unwrap();
+    let initial = session.snapshot().initial_menu.unwrap();
+    assert_eq!(initial, "*INL");
+    for (w, h) in [(80, 24), (132, 27)] {
+        let mut screen = MainMenu::command_menu(&initial, session.clone());
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|frame| screen.render(frame)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        for value in [
+            "Operator tools",
+            "Work with jobs",
+            "Review selected order",
+            "90. Sign off",
+        ] {
+            assert!(text.contains(value), "{value}: {text}");
+        }
+        for (keycode, expected, action) in [
+            ('3', ScreenId::WorkManagement, None),
+            ('5', ScreenId::CommandPrompt, Some("CALL PGM(QGPL/ORDER)")),
+            ('7', ScreenId::CommandMenu, Some("CMDOBJ")),
+            ('8', ScreenId::WrkLib, Some("SALES*")),
+            ('9', ScreenId::WrkMbrPdm, Some("QGPL/DEVSRC/ORD*")),
+            ('5', ScreenId::CommandPrompt, Some("CALL PGM(QGPL/ORDER)")),
+        ] {
+            key(&mut screen, KeyCode::Char(keycode));
+            let result = screen.handle_key(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(result.next, Some(expected));
+            assert_eq!(result.data.as_deref(), action);
+        }
+        key(&mut screen, KeyCode::Char('5'));
+        let result = screen.handle_key(KeyEvent::from(KeyCode::F(4)));
+        assert_eq!(result.next, Some(ScreenId::CommandPrompt));
+        command("DLTOBJ OBJ(QGPL/TUIMENU) OBJTYPE(*MENU) CONFIRM(*YES)");
+        command(create);
+        let result = screen.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert!(result.next.is_none());
+        assert!(session.snapshot().last_message.unwrap().contains("CPF9802"));
+        command(&change("QGPL/TUIMENU"));
+    }
+    command(&change("MAIN"));
+    command("DLTOBJ OBJ(QGPL/TUIMENU) OBJTYPE(*MENU) CONFIRM(*YES)");
+    backup_menu(session);
+    operator_menu(session);
+    session.sign_off();
+    println!("PASS TUI menus");
+}
+
+fn library_commands(session: &SessionContext) {
+    for (width, height) in [(80, 24), (132, 27)] {
+        let name = format!("UILIB{width}");
+        let lib = format!("LIB({name})");
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let show = |screen: &mut dyn Screen, terminal: &mut Terminal<TestBackend>| {
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+        };
+        let invoke = |source: &str, terminal: &mut Terminal<TestBackend>| {
+            let mut form = CommandLine::with_command(session.clone(), Some(source), true);
+            key(&mut form, KeyCode::F(10));
+            key(&mut form, KeyCode::F(11));
+            show(&mut form, terminal);
+            key(&mut form, KeyCode::Enter);
+            let output = show(&mut form, terminal);
+            assert!(output.contains("CPF0000"), "{source}: {output}");
+        };
+        invoke(&format!("CRTLIB {lib} TEXT('Test library')"), &mut terminal);
+        let obtain = || {
+            let rows = session
+                .catalog_objects("WRKLIB", std::slice::from_ref(&lib))
+                .unwrap();
+            assert_eq!(rows.len(), 1);
+            rows[0]["ID"].clone()
+        };
+        let original = obtain();
+        let mut screen = WrkLib::new(session.clone());
+        key(&mut screen, KeyCode::F(17));
+        type_command(&mut screen, &name);
+        type_command(&mut screen, "4");
+        key(&mut screen, KeyCode::Enter);
+        let dialog = show(&mut screen, &mut terminal);
+        assert!(
+            dialog.contains("F10=Confirm") && dialog.contains(&name),
+            "{dialog}"
+        );
+        key(&mut screen, KeyCode::F(12));
+        assert_eq!(obtain(), original);
+        type_command(&mut screen, "4");
+        session
+            .execute_runtime(
+                "DLTLIB",
+                &[
+                    lib.clone(),
+                    format!("OBJID({original})"),
+                    "CONFIRM(*YES)".into(),
+                ],
+            )
+            .unwrap();
+        session
+            .execute_runtime("CRTLIB", std::slice::from_ref(&lib))
+            .unwrap();
+        let replacement = obtain();
+        assert_ne!(replacement, original);
+        key(&mut screen, KeyCode::F(10));
+        assert_eq!(obtain(), replacement);
+        key(&mut screen, KeyCode::F(5));
+        type_command(&mut screen, "4");
+        key(&mut screen, KeyCode::F(10));
+        assert!(
+            session
+                .catalog_objects("WRKLIB", &[])
+                .unwrap()
+                .iter()
+                .all(|row| row["NAME"] != name)
+        );
+
+        let source = format!("QTEMP/QSRC{width}");
+        let selected = format!("FILE({source})");
+        session
+            .execute_runtime("CRTSRCPF", std::slice::from_ref(&selected))
+            .unwrap();
+        session
+            .execute_runtime(
+                "ADDPFM",
+                &[selected, "MBR(HELLO)".into(), "SRCTYPE(CLP)".into()],
+            )
+            .unwrap();
+        let mut form = CommandLine::with_command(session.clone(), Some("STRPDM LIB(QTEMP)"), true);
+        let route = form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::PdmBrowser));
+        let mut pdm =
+            os400_tui::screens::pdm_browser::PdmBrowser::with_library(session.clone(), route.data);
+        let frame = show(&mut pdm, &mut terminal);
+        assert!(frame.contains(&format!("QSRC{width}")), "{frame}");
+        let edit_line = format!("STRSEU FILE({source}) MBR(HELLO)");
+        let mut form = CommandLine::with_command(session.clone(), Some(&edit_line), true);
+        let route = form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::StrSeu));
+        assert_eq!(route.data, Some(format!("{source}/HELLO")));
+        assert!(
+            session
+                .source_document(&source, "HELLO", None)
+                .unwrap()
+                .content
+                .is_empty()
+        );
+        let power = "PWRDWNSYS OPTION(*RESTART) CONFIRM(*YES)";
+        let mut form = CommandLine::with_command(session.clone(), Some(power), true);
+        let route = form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::PowerDown));
+        let mut screen = os400_tui::screens::power_down::PowerDownSystem::with_option(
+            session.clone(),
+            "*RESTART".to_string(),
+            "*YES".to_string(),
+        );
+        let review = show(&mut screen, &mut terminal);
+        assert!(review.contains("Confirm restart of Linux/400?"), "{review}");
+        assert_eq!(
+            screen.handle_key(KeyEvent::from(KeyCode::F(12))).next,
+            Some(ScreenId::Back)
+        );
+        let file = format!("FILE(QGPL/UIFILE{width})");
+        invoke(
+            &format!("CRTPF {file} FIELDS(ID:INT,NAME:CHAR:32) KEY(ID) UNIQUE(*YES)"),
+            &mut terminal,
+        );
+        invoke(
+            &format!(r#"WRTPFM {file} VALUES('{{"ID":"42","NAME":"Example"}}')"#),
+            &mut terminal,
+        );
+        invoke(
+            &format!("CHKOBJAUT OBJ(QGPL/UIFILE{width}) OBJTYPE(*FILE)"),
+            &mut terminal,
+        );
+        // A same-name QTEMP file would be selected if the screen dropped LIB.
+        invoke(
+            &format!("CRTPF FILE(QTEMP/UIFILE{width}) FIELDS(ID:INT,NAME:CHAR:32)"),
+            &mut terminal,
+        );
+        let query = format!("DSPPFM FILE(UIFILE{width}) LIB(QGPL) MBR(*FIRST) LOCK(*UPDATE)");
+        let mut form = CommandLine::with_command(session.clone(), Some(&query), true);
+        let route = form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::DspPfm));
+        let mut view = DspPfm::new(route.data.as_deref(), session.clone());
+        let blocked = show(&mut view, &mut terminal);
+        assert!(
+            blocked.contains("commitment control") && !blocked.contains("Example"),
+            "{blocked}"
+        );
+        invoke("STRCMTCTL", &mut terminal);
+        key(&mut view, KeyCode::F(5));
+        let locked = show(&mut view, &mut terminal);
+        assert!(
+            locked.contains("Example") && locked.contains("LOCK(*UPDATE)"),
+            "{locked}"
+        );
+        key(&mut view, KeyCode::Char('2'));
+        for _ in 0..128 {
+            key(&mut view, KeyCode::Backspace);
+        }
+        type_command(&mut view, r#"{"ID":"42","NAME":"Reviewed"}"#);
+        let changed = show(&mut view, &mut terminal);
+        assert!(changed.contains("Reviewed"), "{changed}");
+        assert_eq!(
+            session
+                .catalog_objects("DSPPFM", std::slice::from_ref(&file))
+                .unwrap()[0]["NAME"],
+            "Reviewed"
+        );
+        invoke("ROLLBACK", &mut terminal);
+        key(&mut view, KeyCode::F(5));
+        let ended = show(&mut view, &mut terminal);
+        assert!(
+            ended.contains("commitment control") && !ended.contains("Reviewed"),
+            "{ended}"
+        );
+        let mut current = DspPfm::new(Some(&format!("DSPPFM {file}")), session.clone());
+        let observed = show(&mut current, &mut terminal);
+        assert!(
+            observed.contains("Example") && !observed.contains("*REVISION"),
+            "{observed}"
+        );
+        key(&mut current, KeyCode::Char('2'));
+        let writer = SessionContext::with_runtime(
+            u64::from(std::process::id()) + 1,
+            std::env::args().nth(1).unwrap().into(),
+        );
+        let update = |value: &str| {
+            writer
+                .execute_runtime(
+                    "WRTPFM",
+                    &[
+                        file.clone(),
+                        "RRN(1)".into(),
+                        format!(r#"VALUES('{{"NAME":"{value}"}}')"#),
+                    ],
+                )
+                .unwrap();
+        };
+        update("Concurrent");
+        for _ in 0..128 {
+            key(&mut current, KeyCode::Backspace);
+        }
+        type_command(&mut current, r#"{"ID":"42","NAME":"Stale"}"#);
+        let conflict = show(&mut current, &mut terminal);
+        assert!(conflict.contains("02000"), "{conflict}");
+        key(&mut current, KeyCode::F(5));
+        let refreshed = show(&mut current, &mut terminal);
+        assert!(
+            refreshed.contains("Concurrent") && !refreshed.contains("Stale"),
+            "{refreshed}"
+        );
+        update("Example");
+        writer.sign_off();
+        invoke("STRCMTCTL", &mut terminal);
+        invoke(
+            &format!("RUNSQL SQL('DELETE FROM qgpl.uifile{width} WHERE id=42')"),
+            &mut terminal,
+        );
+        invoke("ROLLBACK", &mut terminal);
+        invoke("STRCMTCTL", &mut terminal);
+        invoke("RUNSQL SQL('SELECT 1')", &mut terminal);
+        invoke("COMMIT", &mut terminal);
+        invoke(
+            &format!("STRSQL SELECT name FROM qgpl.uifile{width} WHERE id=42"),
+            &mut terminal,
+        );
+        assert_eq!(
+            session
+                .catalog_objects("DSPPFM", std::slice::from_ref(&file))
+                .unwrap()[0]["NAME"],
+            "Example"
+        );
+    }
+    println!("PASS TUI reviewed library deletion and prompt dispatch");
+}
+
+fn journal_review(session: &SessionContext) {
+    use os400_tui::screens::journal_receivers::Receivers;
+    let run = |command: &str, args: &[&str]| {
+        let response = session
+            .execute_runtime(
+                command,
+                &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+            .unwrap();
+        assert!(response.succeeded(), "{command} {}", response.message);
+        response.message
+    };
+    let file = "FILE(QGPL/CTRLTIME)";
+    run("CRTPF", &[file]);
+    for record in ["FIRST", "SECOND"] {
+        run(
+            "WRTPFM",
+            &[
+                file,
+                &format!(r#"VALUES('{{"KEY":"{record}","DATA":"VALUE"}}')"#),
+            ],
+        );
+    }
+    run("L400JRNRCV", &[file, "OP(CREATE)", "RCV(CLOSE)"]);
+    for (width, height) in [(80, 24), (132, 27)] {
+        let render = |screen: &mut dyn Screen| {
+            let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+            term.draw(|frame| screen.render(frame)).unwrap();
+            term.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+        };
+        let mut form =
+            CommandLine::with_command(session.clone(), Some("L400JRNRCV OP(LIST)"), true);
+        assert!(render(&mut form).contains("(L400JRNRCV)"));
+        for c in "QGPL/CTRLTIME".chars() {
+            key(&mut form, KeyCode::Char(c));
+        }
+        let route = form.handle_key(KeyCode::Enter.into());
+        assert_eq!(
+            route.next,
+            Some(ScreenId::JournalReceivers),
+            "{}",
+            render(&mut form)
+        );
+        let mut list = Receivers::new(session.clone(), &route.data.unwrap());
+        list.activate();
+        let output = render(&mut list);
+        assert!(
+            output.contains("CLOSE") && output.contains("5=View commit times"),
+            "{output}"
+        );
+        key(&mut list, KeyCode::Char('5'));
+        let response = list.handle_key(KeyCode::Enter.into());
+        assert_eq!(response.next, Some(ScreenId::JournalReceivers));
+        let mut times = Receivers::new(session.clone(), &response.data.unwrap());
+        times.activate();
+        let text = render(&mut times);
+        assert!(
+            text.contains("Commit UTC") && !text.contains("FIRST"),
+            "{text}"
+        );
+        key(&mut times, KeyCode::Char('6'));
+        let route = times.handle_key(KeyCode::Enter.into());
+        assert_eq!(
+            route.next,
+            Some(ScreenId::JournalRecovery),
+            "{}",
+            render(&mut times)
+        );
+        let command = route.data.unwrap();
+        assert!(command.contains("ATUTC(") && !command.contains("CONFIRM("));
+        let mut recover = CommandLine::journal_recovery(session.clone(), &command);
+        let text = render(&mut recover);
+        assert!(
+            text.contains("CLOSE") && text.contains("Commit cutoff (UTC)"),
+            "{text}"
+        );
+        let destination = format!("QTEMP/CUT{width}");
+        for c in destination.chars() {
+            key(&mut recover, KeyCode::Char(c));
+        }
+        key(&mut recover, KeyCode::F(12));
+        let target = format!("FILE({destination})");
+        let absent = session
+            .execute_runtime("DSPPFM", std::slice::from_ref(&target))
+            .unwrap_err();
+        assert!(
+            absent.contains("SQLSTATE 42P01") && absent.contains("File not found"),
+            "{absent}"
+        );
+        let mut recover = CommandLine::journal_recovery(session.clone(), &command);
+        for c in destination.chars() {
+            key(&mut recover, KeyCode::Char(c));
+        }
+        key(&mut recover, KeyCode::Enter);
+        let warning = render(&mut recover);
+        assert!(
+            warning.contains("CPF0001") && warning.contains("CONFIRM"),
+            "{warning}"
+        );
+        for c in "*YES".chars() {
+            key(&mut recover, KeyCode::Char(c));
+        }
+        key(&mut recover, KeyCode::Enter);
+        let result = render(&mut recover);
+        assert!(
+            result.contains("CPF0000") && result.contains(&destination),
+            "{result}"
+        );
+        let output = run("DSPPFM", &[&target]);
+        assert!(
+            output.contains("FIRST") && !output.contains("SECOND"),
+            "{output}"
+        );
+        assert!(run("DSPPFM", &[file]).contains("SECOND"));
+    }
+    println!("PASS terminal receiver selection and UTC projection");
+}
+
+/// Exercise the same prompt, command socket and terminal handoff as the UI.
+/// The fixture compiles the distributed free-form invoice member in QGPL.
+fn debug_invoice(session: &SessionContext) {
+    use l400::display_transport::channel::{DisplayEvent, DisplayInput};
+    let job = session
+        .execute_runtime("SESSION", &[])
+        .unwrap()
+        .session
+        .unwrap()
+        .job_id;
+    for (width, height) in [(80, 24), (132, 27)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut draw = |screen: &mut dyn Screen| {
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+        };
+        let mut prompt = CommandLine::with_command(
+            session.clone(),
+            Some("CALL PGM(QGPL/FREE) PARM(12.50 3) DSPMODE(*CHANNEL) BRKPT(16)"),
+            true,
+        );
+        key(&mut prompt, KeyCode::F(10));
+        key(&mut prompt, KeyCode::F(11));
+        let screen = draw(&mut prompt);
+        assert!(
+            screen.contains("BRKPT") && screen.contains("16"),
+            "{screen}"
+        );
+        key(&mut prompt, KeyCode::Enter);
+        let arguments = prompt.take_runtime_call().expect("prompted CALL");
+        let mut steps = [1, 6, 5, 5].into_iter();
+        let response = session.call_runtime_display(&arguments, &mut |frame, help| {
+            let f = steps.next().expect("unexpected statement");
+            assert_eq!(frame.lines.len(), 24);
+            assert!(frame.lines.iter().all(|line| line.len() == 80));
+            assert!(frame.lines[1].contains(&job));
+            assert_eq!(help.is_some(), f == 6);
+            if let Some(h) = help {
+                assert!(h.contains("F6 runs one statement"));
+            }
+            if f == 5 && steps.len() == 0 {
+                assert!(frame.lines[3].contains("Breakpoint YES"));
+                assert!(
+                    frame
+                        .lines
+                        .iter()
+                        .any(|l| l.contains("WORK.NET") && l.contains("37.50"))
+                );
+            }
+            Ok(DisplayInput::Event(DisplayEvent::Function(f)))
+        });
+        assert_eq!(steps.len(), 0, "{response:?}");
+        prompt.finish_runtime_call(response);
+        let output = draw(&mut prompt);
+        assert!(output.contains("TOTAL=37.50"), "{output}");
+        let result = session.call_runtime_display(&arguments, &mut |_, _| {
+            Ok(DisplayInput::Event(DisplayEvent::Function(12)))
+        });
+        assert!(result.unwrap_err().contains("inspection cancelled"));
+        assert_eq!(
+            session
+                .execute_runtime("SESSION", &[])
+                .unwrap()
+                .session
+                .unwrap()
+                .job_id,
+            job
+        );
+    }
+    session.sign_off();
+    println!("PASS TUI native RPG debugger");
+}
+
 fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
     let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--interactive-jobs") {
+        interactive::review(&session);
+        return;
+    }
+    if std::env::args().nth(2).as_deref() == Some("--rpg-debug") {
+        debug_invoice(&session);
+        return;
+    }
+    if std::env::args().nth(2).as_deref() == Some("--journal-review") {
+        journal_review(&session);
+        return;
+    }
+    if std::env::args().nth(2).as_deref() == Some("--library-commands") {
+        library_commands(&session);
+        return;
+    }
+    if std::env::args().nth(2).as_deref() == Some("--menus") {
+        menus(&session, &authenticated.session.unwrap().profile);
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--batch-log") {
         let number = std::env::args().nth(3).unwrap().parse().unwrap();
         println!("{}", capture_interrupted_job(&session, number));
@@ -173,7 +833,11 @@ fn main() {
             assert!(pages[1].contains("SQL TRANSACTION OUTCOME") && pages[1].contains("unknown"));
             lifecycle.push(serde_json::json!({"width":width,"height":height,"pages":pages}));
         }
-        let mut screen = WorkManagement::with_command(Some("WRKACTJOB"), session.clone());
+        let query = format!(
+            "WRKACTJOB SBS(QBATCHSBS) USER(*CURRENT) JOB({}) SEQ(*CPU)",
+            job.qualified_name()
+        );
+        let mut screen = WorkManagement::with_command(Some(&query), session.clone());
         let mut captures = vec![];
         for (width, height) in [(80, 24), (132, 27)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();

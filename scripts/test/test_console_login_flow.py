@@ -64,7 +64,8 @@ class ConsoleEntry(unittest.TestCase):
 
     def test_changed_script_non_executable_unsafe_mode_and_link(self):
         for field, mode in (("etc/shadow", 0o644), (login.ELFS[1], 0o700),
-                            ("usr/local/bin/l400-session", 0o777)):
+                            ("usr/local/bin/l400-session", 0o777),
+                            ("usr/local/bin/l400-session", 0o711)):
             path = self.root / field
             original = path.stat().st_mode
             path.chmod(mode)

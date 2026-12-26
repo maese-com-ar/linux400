@@ -109,12 +109,34 @@ fn unsupported_modifiers_remain_errors_and_second_bank_is_translated() {
 }
 
 #[test]
+fn field_edits_stay_distinct_from_text_and_submissions() {
+    for (code, modifiers, action) in [
+        (KeyCode::Left, KeyModifiers::NONE, Event::Left),
+        (KeyCode::Right, KeyModifiers::NONE, Event::Right),
+        (KeyCode::Delete, KeyModifiers::NONE, Event::Delete),
+        (KeyCode::Insert, KeyModifiers::NONE, Event::Insert),
+        (KeyCode::Char('k'), KeyModifiers::CONTROL, Event::FieldExit),
+        (KeyCode::Char('r'), KeyModifiers::CONTROL, Event::Reset),
+        (KeyCode::Char('e'), KeyModifiers::CONTROL, Event::EraseEnd),
+        (KeyCode::Char('x'), KeyModifiers::CONTROL, Event::FieldPlus),
+        (KeyCode::Char('m'), KeyModifiers::ALT, Event::FieldMinus),
+    ] {
+        let mut key = KeyEvent::new(code, modifiers);
+        assert_eq!(translate_key(key).unwrap(), Some(action));
+        key.kind = KeyEventKind::Release;
+        assert_eq!(translate_key(key).unwrap(), None);
+        if matches!(code, KeyCode::Insert | KeyCode::Char(_)) {
+            key.kind = KeyEventKind::Repeat;
+            assert_eq!(translate_key(key).unwrap(), None);
+        }
+    }
+}
+
+#[test]
 fn unsupported_editor_keys_and_control_characters_are_not_reinterpreted() {
     for code in [
         KeyCode::Esc,
-        KeyCode::Delete,
-        KeyCode::Left,
-        KeyCode::Right,
+        KeyCode::PrintScreen,
         KeyCode::F(25),
         KeyCode::Char('\n'),
         KeyCode::Char('\0'),

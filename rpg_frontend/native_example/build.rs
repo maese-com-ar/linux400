@@ -94,6 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     for (name, path) in [
         ("column_records", "../examples/column_records.rpgle"),
+        ("column_invoice", "../examples/column_invoice.rpgle"),
         ("column_control", "fixtures/column_control.rpgle"),
     ] {
         let source = root.join(path);

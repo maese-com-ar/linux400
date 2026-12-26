@@ -189,7 +189,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "clc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "inkwell",
@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "l400"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cc",
  "clap",
@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "l400-ebpf-common"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "l400-format-bindings"
@@ -559,7 +559,7 @@ version = "0.1.0"
 
 [[package]]
 name = "l400-ptf-create"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "libc",
@@ -840,9 +840,9 @@ dependencies = [
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.107"
+version = "1.0.109"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+checksum = "34611df00ec4384840ce3db3961b9140195898b223594a99760834a95c39a2b0"
 dependencies = [
  "unicode-ident",
 ]

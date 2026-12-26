@@ -20,6 +20,15 @@ pub enum Event {
     Replace(String),
     Character(char),
     Backspace,
+    Left,
+    Right,
+    Delete,
+    Insert,
+    Reset,
+    EraseEnd,
+    FieldExit,
+    FieldPlus,
+    FieldMinus,
     Tab,
     BackTab,
     Up,
@@ -87,6 +96,10 @@ pub struct Session<'a> {
     rows: Vec<Record>,
     selected: Option<usize>,
     focus: Option<Target>,
+    // An absent position follows the draft end, including programmatic
+    // replacements. Drafts are printable ASCII, one byte per display cell.
+    position: Option<usize>,
+    insert: bool,
     errors: Vec<FieldError>,
     closed: bool,
 }
@@ -233,6 +246,8 @@ impl<'a> Session<'a> {
             rows,
             selected,
             focus: None,
+            position: None,
+            insert: false,
             errors: vec![],
             closed: false,
         };
@@ -292,6 +307,7 @@ impl<'a> Session<'a> {
         if let Target::Subfile { id, .. } = &target {
             self.selected = self.rows.iter().position(|r| &r.id == id);
         }
+        self.position = None;
         self.focus = Some(target);
         Ok(())
     }
@@ -303,6 +319,9 @@ impl<'a> Session<'a> {
             return Err(fail("Output field is not editable"));
         }
         check_draft(field, text)?;
+        if self.focus.as_ref() == Some(target) {
+            self.position = None;
+        }
         match target {
             Target::Field(name) => {
                 self.values.insert(name.clone(), text.into());
@@ -344,6 +363,108 @@ impl<'a> Session<'a> {
         order
     }
 
+    fn advance(&mut self, reverse: bool) {
+        let order = self.focus_order();
+        if order.is_empty() {
+            return;
+        }
+        let index = self
+            .focus
+            .as_ref()
+            .and_then(|f| order.iter().position(|t| t == f));
+        let next = if reverse {
+            (index.unwrap_or(0) + order.len() - 1) % order.len()
+        } else {
+            index.map_or(0, |i| (i + 1) % order.len())
+        };
+        self.focus = Some(order[next].clone());
+        self.position = None;
+    }
+
+    fn edit(&mut self, event: Event) -> Result<(), DisplayError> {
+        let target = self
+            .focus
+            .clone()
+            .ok_or_else(|| fail("No editable field is focused"))?;
+        let (field, draft) = self.resolve(&target)?;
+        let mut pos = self.position.unwrap_or(draft.len());
+        let mut text = draft.to_owned();
+        let mut advance = false;
+        match event {
+            Event::Left => pos = pos.saturating_sub(1),
+            Event::Right => pos = (pos + 1).min(text.len()),
+            Event::Home => pos = 0,
+            Event::End => pos = text.len(),
+            Event::Insert => {
+                self.insert = !self.insert;
+                return Ok(());
+            }
+            Event::Reset => {
+                self.insert = false;
+                self.errors.clear();
+                return Ok(());
+            }
+            Event::Character(c) => {
+                if !c.is_ascii() || c.is_ascii_control() {
+                    return Err(fail("Only printable ASCII input is supported"));
+                }
+                if !self.insert && pos < text.len() {
+                    text.remove(pos);
+                }
+                text.insert(pos, c);
+                pos += 1;
+            }
+            Event::Delete => {
+                if pos < text.len() {
+                    text.remove(pos);
+                }
+            }
+            Event::Backspace => {
+                if pos > 0 {
+                    pos -= 1;
+                    text.remove(pos);
+                }
+            }
+            Event::EraseEnd | Event::FieldExit => {
+                text.truncate(pos);
+                advance = event == Event::FieldExit;
+            }
+            Event::FieldPlus | Event::FieldMinus => {
+                if !matches!(field.kind(), DataType::Decimal { .. }) {
+                    return Err(fail("A field sign requires a decimal input field"));
+                }
+                text.truncate(pos);
+                let digits = text.strip_prefix('-').unwrap_or(&text);
+                if digits.starts_with('-') {
+                    return Err(fail("Invalid decimal sign"));
+                }
+                text = if event == Event::FieldMinus {
+                    format!("-{digits}")
+                } else {
+                    digits.to_owned()
+                };
+                field
+                    .raw
+                    .validate_value(&text)
+                    .map_err(|error| fail(error.to_string()))?;
+                advance = true;
+            }
+            _ => unreachable!("expected a field edit"),
+        }
+        // Validate all bytes and width before changing the draft or focus.
+        if text != draft {
+            self.replace_input(&target, &text)?;
+        }
+        if advance {
+            self.advance(false);
+            self.position = Some(0);
+            self.insert = false;
+        } else {
+            self.position = Some(pos);
+        }
+        Ok(())
+    }
+
     fn navigate(&mut self, event: &Event) -> Result<(), DisplayError> {
         let sub = self
             .plan
@@ -364,6 +485,7 @@ impl<'a> Session<'a> {
             _ => unreachable!(),
         };
         if let Some(Target::Subfile { field, .. }) = &self.focus {
+            self.position = None;
             self.focus = Some(Target::Subfile {
                 id: self.rows[selected].id.clone(),
                 field: field.clone(),
@@ -484,43 +606,38 @@ impl<'a> Session<'a> {
                     .ok_or_else(|| fail("No editable field is focused"))?;
                 self.replace_input(&target, &text)?;
             }
-            Event::Character(character) => {
-                if !character.is_ascii() || character.is_ascii_control() {
-                    return Err(fail("Only printable ASCII input is supported"));
-                }
-                let target = self
-                    .focus
-                    .clone()
-                    .ok_or_else(|| fail("No editable field is focused"))?;
-                let mut text = self.resolve(&target)?.1.to_owned();
-                text.push(character);
-                self.replace_input(&target, &text)?;
-            }
-            Event::Backspace => {
-                let target = self
-                    .focus
-                    .clone()
-                    .ok_or_else(|| fail("No editable field is focused"))?;
-                let mut text = self.resolve(&target)?.1.to_owned();
-                text.pop();
-                self.replace_input(&target, &text)?;
-            }
-            Event::Tab | Event::BackTab => {
-                let order = self.focus_order();
-                if !order.is_empty() {
-                    let next = match self
-                        .focus
-                        .as_ref()
-                        .and_then(|f| order.iter().position(|t| t == f))
-                    {
-                        Some(index) if event == Event::BackTab => {
-                            (index + order.len() - 1) % order.len()
-                        }
-                        Some(index) => (index + 1) % order.len(),
-                        None if event == Event::BackTab => order.len() - 1,
-                        None => 0,
+            Event::Tab | Event::BackTab => self.advance(event == Event::BackTab),
+            Event::Backspace => self.edit(event)?,
+            Event::Character(_) if !self.insert => self.edit(event)?,
+            Event::Character(_)
+            | Event::Left
+            | Event::Right
+            | Event::Delete
+            | Event::Insert
+            | Event::Reset
+            | Event::EraseEnd
+            | Event::FieldExit
+            | Event::FieldPlus
+            | Event::FieldMinus => {
+                // An invalid sign or a full field in insert mode must not
+                // terminate the exchange or discard the operator's other edits.
+                if let Err(e) = self.edit(event) {
+                    let Some(target) = self.focus.clone() else {
+                        return Ok(Outcome::Help {
+                            target: None,
+                            message: e.to_string(),
+                        });
                     };
-                    self.focus = Some(order[next].clone());
+                    self.errors = vec![FieldError {
+                        target,
+                        message: e.to_string(),
+                    }];
+                    return Ok(Outcome::ValidationErrors(self.errors.clone()));
+                }
+            }
+            Event::Home | Event::End if self.plan.subfile.is_none() => {
+                if self.focus.is_some() {
+                    self.edit(event)?;
                 }
             }
             Event::Up
@@ -648,11 +765,13 @@ impl<'a> Session<'a> {
                     };
                     let focused = self.focus.as_ref() == Some(&target);
                     if focused && !self.closed {
-                        let offset = if matches!(field.kind(), DataType::Decimal { .. }) {
-                            width - 1
+                        let len = values[name].len();
+                        let start = if matches!(field.kind(), DataType::Decimal { .. }) {
+                            width - len
                         } else {
-                            values[name].len().min(width - 1)
+                            0
                         };
+                        let offset = (start + self.position.unwrap_or(len)).min(width - 1);
                         cursor = Some((origin + field.line(), field.column() + offset));
                     }
                     regions.push(Region {

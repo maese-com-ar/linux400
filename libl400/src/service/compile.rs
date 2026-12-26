@@ -29,6 +29,13 @@ pub(in crate::service) use cobol_records::entry::Selection as CobolContext2;
 
 pub(super) const MAX_PROGRAM: u64 = crate::compiler::MAX_NATIVE_PROGRAM;
 const MAX_DIAGNOSTICS: u64 = 128 * 1024;
+
+pub(super) fn verify_saved_module(reference: &str, expected: &[u8]) -> io::Result<()> {
+    if !reference.contains('/') || modules::capture(reference.to_owned(), true)?.bytes != expected {
+        return Err(invalid("Saved module generation changed"));
+    }
+    Ok(())
+}
 struct CompileInputs<'a> {
     group: Option<&'a super::job_cgroup::Group>,
     source: &'a str,
@@ -278,6 +285,7 @@ impl Toolchain {
             && job
                 .contains_file(library, target.file_name().unwrap().to_str().unwrap())
                 .map_err(invalid)?
+            && object_type != "*PGM"
         {
             return Err(invalid("Name occupied by a database file"));
         }
@@ -403,14 +411,20 @@ impl Toolchain {
         records::manifest(record_config.as_ref(), &mut input_manifest)?;
         cobol_records::manifest(cobol_record_config.as_ref(), &mut input_manifest)?;
         if let Some(descriptor) = &rpg_descriptor {
-            input_manifest
+            let manifest = input_manifest
                 .as_mut()
-                .ok_or_else(|| invalid("Missing RPG source provenance"))?
-                .push_str(&format!(
-                    "rpg_entry_schema=L400RPGARGV1\nrpg_entry_sha256={}\nrpg_source_format={}\n",
-                    crate::spool::digest(descriptor.manifest().as_bytes()),
-                    descriptor.profile
+                .ok_or_else(|| invalid("Missing RPG source provenance"))?;
+            manifest.push_str(&format!(
+                "rpg_entry_schema=L400RPGARGV1\nrpg_entry_sha256={}\nrpg_source_format={}\n",
+                crate::spool::digest(descriptor.manifest().as_bytes()),
+                descriptor.profile
+            ));
+            if report_config.is_none() && record_config.is_none() {
+                manifest.push_str(&format!(
+                    "rpg_debug_schema={}\n",
+                    l400_rpg_frontend::native::inspection::PROTOCOL,
                 ));
+            }
         }
         if let Some(entry) = &module_entry {
             let manifest = input_manifest
@@ -787,6 +801,12 @@ impl Toolchain {
                 .as_ref()
                 .ok_or_else(|| invalid("RPG compiler not configured"))?;
             process.args(config.arguments());
+            if report_config.is_none() && record_config.is_none() {
+                process.args([
+                    "--job-debug",
+                    l400_rpg_frontend::native::inspection::PROTOCOL,
+                ]);
+            }
         }
         if !includes.is_empty() {
             process.args(["--include", "includes"]);

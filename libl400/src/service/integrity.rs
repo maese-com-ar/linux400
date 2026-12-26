@@ -95,18 +95,25 @@ pub(crate) fn execute(mut job: Option<&mut dyn JobSession>, raw: &str) -> Result
             Some(job) => job.contains_file(&library, name)?,
             None => false,
         };
-        ensure(!(exists && pg), "Object exists in both storage catalogs")?;
+        if exists && pg {
+            ensure(
+                fs_type.as_deref() == Some("*PGM"),
+                "Conflicting storage catalogs",
+            )?;
+            ensure(
+                kind != "*ALL",
+                "More than one object has this name. Specify OBJTYPE",
+            )?;
+        }
+        let database_match = pg && matches!(kind.as_str(), "*ALL" | "*FILE");
         if selector.eq_ignore_ascii_case("*LIBL")
             && kind != "*ALL"
-            && ((pg && kind != "*FILE") || fs_type.as_ref().is_some_and(|seen| seen != &kind))
+            && !database_match
+            && fs_type.as_ref() != Some(&kind)
         {
             continue;
         }
-        if pg {
-            ensure(
-                matches!(kind.as_str(), "*ALL" | "*FILE"),
-                "Object type differs",
-            )?;
+        if database_match {
             return job
                 .as_deref_mut()
                 .ok_or_else(|| failure("Data service unavailable"))?
@@ -140,13 +147,24 @@ pub(crate) fn execute(mut job: Option<&mut dyn JobSession>, raw: &str) -> Result
                 }),
                 "Object identity changed; refresh the catalog",
             )?;
-            return Ok(check_filesystem(&path, &object)?.output());
+            let mut report = check_filesystem(&path, &object)?;
+            if object.objtype == "*CMD"
+                && object.attribute.as_deref() == Some(super::user_command::ATTRIBUTE)
+            {
+                super::user_command::verify_binding(&path)
+                    .map_err(|_| failure("Application command binding unavailable"))?;
+                report.pass("BINDING", "Same-library program identity");
+            }
+            return Ok(report.output());
         }
     }
     Err(failure("Object not found"))
 }
 
-fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Result<Report> {
+pub(super) fn check_filesystem(
+    path: &std::path::Path,
+    object: &object::L400Object,
+) -> Result<Report> {
     let mut report = Report::default();
     if object.objtype == "*FILE" && object.attribute.as_deref() == Some("SRC") {
         let project = super::source::catalog::snapshot(path)?;
@@ -191,8 +209,12 @@ fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Resu
     ensure(
         matches!(
             object.objtype.as_str(),
-            "*LIB" | "*PGM" | "*SRVPGM" | "*CMD" | "*AUTL"
-        ),
+            "*LIB" | "*PGM" | "*MODULE" | "*SRVPGM" | "*CMD" | "*AUTL" | "*MENU"
+        ) || (object.objtype == "*FILE"
+            && matches!(
+                object.attribute.as_deref(),
+                Some("PRTF" | "DSPF" | "BNDDIR" | "SRVPKG" | "SRVIMG" | "SRVRES3")
+            )),
         "Content verification unavailable for this object type",
     )?;
     let read = |key: &str| -> Result<String> {
@@ -250,7 +272,100 @@ fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Resu
         "Manifest and runtime/kernel projections agree",
     );
     let metadata = path.symlink_metadata()?;
-    if object.objtype == "*AUTL" {
+    let kind = object.objtype.as_str();
+    let attribute = object.attribute.as_deref().unwrap_or("");
+    if matches!(
+        (kind, attribute),
+        ("*FILE", "BNDDIR" | "SRVPKG" | "SRVIMG" | "SRVRES3")
+            | ("*SRVPGM", "SRVPKG" | "SRVIMG" | "SRVRES3")
+            | ("*PGM", "RSPGM3")
+    ) {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        ensure(
+            metadata.is_file()
+                && metadata.nlink() == 1
+                && metadata.mode() & 0o111 == 0
+                && read(object::L400_SIZE_ATTR)?
+                    .parse::<u64>()
+                    .map_err(failure)?
+                    == metadata.len(),
+            "Invalid service object",
+        )?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let bytes =
+            crate::persistence::read_bounded(file, crate::compiler::MAX_NATIVE_MODULE as u64)?;
+        match attribute {
+            "BNDDIR" => {
+                super::binding_directory::Manifest::decode(&bytes)?;
+            }
+            "RSPGM3" => {
+                super::own_services::Program::decode(&bytes).map_err(failure)?;
+            }
+            _ => {
+                super::service_program::Construction::decode(attribute, &bytes)?;
+            }
+        }
+        if xattr::get(path, crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR)?.is_some() {
+            crate::storage::verify_toolchain_manifest(path).map_err(failure)?;
+        }
+        report.pass(
+            "CONTENT",
+            "Checked service definition and format without loading code",
+        );
+    } else if object.objtype == "*FILE" {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        ensure(
+            metadata.is_file()
+                && metadata.nlink() == 1
+                && read(object::L400_SIZE_ATTR)?
+                    .parse::<u64>()
+                    .map_err(failure)?
+                    == metadata.len(),
+            "Format size or file type differs",
+        )?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let bytes =
+            crate::persistence::read_bounded(file, l400_format_file::MAX_MANIFEST_BYTES as u64)?;
+        let model = crate::report_spool::CompiledFile::from_manifest(&bytes).map_err(failure)?;
+        let name = format!(
+            "{}/{}",
+            object
+                .library
+                .as_deref()
+                .ok_or_else(|| failure("Format library missing"))?,
+            object.name
+        );
+        ensure(
+            model.file().to_string() == name
+                && Some(model.attribute()) == object.attribute.as_deref(),
+            "Unexpected display or printer file definition",
+        )?;
+        report.pass("CONTENT", "Canonical format, file name and type");
+    } else if object.objtype == "*CMD"
+        && object.attribute.as_deref() == Some(super::user_command::ATTRIBUTE)
+    {
+        super::user_command::verify(path)?;
+        report.pass("CONTENT", "Canonical application command");
+    } else if object.objtype == "*MENU" {
+        super::menu::verify(path)?;
+        ensure(
+            read(object::L400_SIZE_ATTR)?
+                .parse::<u64>()
+                .map_err(failure)?
+                == metadata.len(),
+            "Menu size differs from content",
+        )?;
+        report.pass(
+            "CONTENT",
+            "Menu version, structure, options and navigation commands",
+        );
+    } else if object.objtype == "*AUTL" {
         ensure(
             metadata.is_file()
                 && read(object::L400_SIZE_ATTR)?

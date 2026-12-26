@@ -12,14 +12,36 @@ ROOTFS_ARCHIVE="${ROOTFS_ARCHIVE:-}"
 CONTAINER_IMAGE="${CONTAINER_IMAGE:-linux400:local-degraded}"
 CONTAINER_CONTEXT="${CONTAINER_CONTEXT:-${OUTPUT_DIR}/container-build}"
 
+CONTAINER_MODE="${CONTAINER_MODE:-runtime}"
+case "$CONTAINER_MODE" in runtime|terminal) ;; *) echo 'Expected runtime or terminal' >&2; exit 2 ;; esac
+
 if [[ -e "${CONTAINER_CONTEXT}" ]]; then
     echo 'ERROR: container context already exists; previous evidence preserved.' >&2
     exit 2
 fi
 # A marker alone is not installed/full acceptance. Require the distribution's
 # real C/COBOL check as well as the binaries used by this image.
+release=""
+revision=""
+image_labels=()
+if [[ "$CONTAINER_MODE" == terminal ]]; then
+    release="$(python3 -IB "${L400_SRC_DIR}/scripts/build/release_version.py")"
+    image_labels=(--label "org.opencontainers.image.version=$release")
+    if [[ -n "${L400_CONTAINER_REVISION:-}" ]]; then
+        revision="$L400_CONTAINER_REVISION"
+        [[ "$revision" =~ ^[0-9a-f]{40}$ && "$(git -C "$L400_SRC_DIR" rev-parse HEAD)" = "$revision" ]] || {
+            echo 'ERROR: terminal image revision must identify the source checkout.' >&2
+            exit 2
+        }
+        [[ -z "$(git -C "$L400_SRC_DIR" status --porcelain)" ]] || {
+            echo 'ERROR: revision-labelled terminal images require clean sources.' >&2
+            exit 2
+        }
+        image_labels+=(--label "org.opencontainers.image.revision=$revision")
+    fi
+fi
 validate_rootfs() {
-python3 - "$1" "$2" <<'PY'
+python3 -IB - "$1" "$2" "$release" "$revision" "$L400_SRC_DIR" <<'PY'
 import json
 import hashlib
 import re
@@ -38,6 +60,12 @@ if archive:
         name = PurePosixPath(member.name)
         if name.is_absolute() or '..' in name.parts or str(name) in members:
             raise SystemExit('ERROR: unsafe or duplicate rootfs archive path.')
+        if sys.argv[3]:
+            if member.uid or member.gid:
+                raise SystemExit('ERROR: terminal archive must match all-root media ownership.')
+            if (str(name) in ('etc/l400', 'root/.ssh') or str(name).startswith((
+                    'etc/l400/', 'l400/', 'var/lib/l400/', 'root/.ssh/', 'etc/ssh/ssh_host_'))):
+                raise SystemExit('ERROR: terminal archive contains private runtime state.')
         members[str(name)] = member
     def read(name, limit):
         member = members[name]
@@ -86,6 +114,39 @@ else:
 profile = read('opt/l400/profile', 128).strip()
 if profile not in ('artifact_profile=dev', 'artifact_profile=degraded'):
     raise SystemExit('ERROR: ordinary containers support dev/degraded only, not full.')
+release = sys.argv[3]
+if release and (read('opt/l400/release-version', 128) != release + '\n'
+                or read('opt/l400/base-version', 128) != release.split('-')[0] + '\n'):
+    raise SystemExit('ERROR: terminal image version does not match the distribution.')
+if release:
+    name = 'usr/local/bin/l400-session'
+    if archive:
+        shell = members.get(name)
+        safe = shell and shell.isfile() and shell.mode == 0o755
+    else:
+        shell = root / name
+        safe = shell.is_file() and not shell.is_symlink() and shell.stat().st_mode & 0o7777 == 0o755
+    if not safe:
+        raise SystemExit('ERROR: SSH login requires the regular 0755 session script.')
+# Check both distribution input paths and the frozen tar consumed by Docker.
+for filename in ('LICENSE', 'NOTICE'):
+    original = Path(sys.argv[5]) / filename
+    name = 'usr/share/doc/linux400/' + filename
+    if original.is_symlink() or not original.is_file() or not original.stat().st_size:
+        raise SystemExit(f'ERROR: missing distribution notice source: {filename}')
+    expected = original.read_bytes()
+    if archive:
+        file = members.get(name)
+        valid = (file and file.isfile() and file.mode == 0o644 and file.size == len(expected)
+                 and all(str(p) not in members or members[str(p)].isdir() for p in PurePosixPath(name).parents))
+    else:
+        file = root / name
+        valid = (file.is_file() and file.resolve() == root.resolve() / name
+                 and file.stat().st_mode & 0o7777 == 0o644 and file.stat().st_size == len(expected))
+    if not valid or digest(name) != hashlib.sha256(expected).hexdigest():
+        raise SystemExit(f'ERROR: missing or inconsistent distribution notice: {filename}')
+if sys.argv[4] and json.loads(read('opt/l400/rpg/manifest.json', 1048576)).get('source_commit') != sys.argv[4]:
+    raise SystemExit('ERROR: packaged toolchain and image revision differ.')
 report = json.loads(read('opt/l400/toolchain-validation.json', 65536))
 if report.get('result') != 'passed':
     raise SystemExit('ERROR: distribution toolchain validation has not passed.')
@@ -120,6 +181,8 @@ chmod 755 "${CONTAINER_CONTEXT}/entrypoint.sh"
 # Rootfs originates from the distribution builder, not a running host or /l400.
 if [[ -n "${ROOTFS_ARCHIVE}" ]]; then
     cp "${ROOTFS_ARCHIVE}" "${CONTAINER_CONTEXT}/rootfs.tar"
+elif [[ "$CONTAINER_MODE" == terminal ]]; then
+    python3 -IB "$L400_SRC_DIR/scripts/build/terminal_rootfs.py" "$ROOTFS_DIR" "$CONTAINER_CONTEXT/rootfs.tar"
 else
     tar --numeric-owner -C "${ROOTFS_DIR}" -cf "${CONTAINER_CONTEXT}/rootfs.tar" .
 fi
@@ -137,14 +200,19 @@ RUN chmod 0700 /l400 && mkdir -p /run/l400 && chmod 0700 /run/l400
 ENV PATH=/opt/l400/bin:/usr/local/bin:/usr/bin:/bin \
     L400_ROOT=/l400 L400_RUN_DIR=/run/l400 TERM=vt100
 LABEL org.opencontainers.image.title="Linux/400 dev/degraded runtime" \
-      org.opencontainers.image.description="Distribution userspace; not a VM, ISO boot, IBM i compatibility, or full-profile acceptance"
+      org.opencontainers.image.description="Linux/400 distribution userspace for development"
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/opt/l400/container-entrypoint.sh"]
 EOF
-docker build --network=none --pull=false --tag "${CONTAINER_IMAGE}" "${CONTAINER_CONTEXT}"
+if [[ "$CONTAINER_MODE" = terminal ]]; then
+    cp "${L400_SRC_DIR}"/scripts/runtime/{l400_container_terminal,l400_installed_database,l400_installed_access}.py "${CONTAINER_CONTEXT}/"
+    cp "${L400_SRC_DIR}/scripts/build/Containerfile.terminal" "${CONTAINER_CONTEXT}/Dockerfile"
+fi
+docker build --network=none --pull=false "${image_labels[@]}" --tag "${CONTAINER_IMAGE}" "${CONTAINER_CONTEXT}"
 docker image inspect "${CONTAINER_IMAGE}" > "${CONTAINER_CONTEXT}/image-inspect.json"
 sha256sum "${CONTAINER_CONTEXT}/rootfs.tar" "${CONTAINER_CONTEXT}/entrypoint.sh" \
     "${CONTAINER_CONTEXT}/preflight.py" \
     > "${CONTAINER_CONTEXT}/inputs.sha256"
+sha256sum "${CONTAINER_CONTEXT}/Dockerfile" "${CONTAINER_CONTEXT}"/*.py >> "${CONTAINER_CONTEXT}/inputs.sha256"
 echo "Local dev/degraded image built: ${CONTAINER_IMAGE}"
 echo 'Container execution and ISO boot must be validated separately; no release qualification claimed.'

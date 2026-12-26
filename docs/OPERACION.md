@@ -1,140 +1,129 @@
-# Operación desde la terminal de Linux/400
+# Linux/400 operator guide
 
-## Elegir el modo de arranque
+## Boot and sign in
 
-En la ISO se selecciona **Linux/400 Live** de manera predeterminada.
-Para instalar elegí **Linux/400 Install** por su nombre. En los medios
-full actuales es la segunda entrada. En dev y degraded se ofrece además
-**Live PostgreSQL demo** con la tecla **D**. Esa demostración usa datos
-temporales. No guarda el trabajo al apagar la máquina. En las ISO full
-anteriores que todavía muestran esa opción, evitá seleccionarla.
+**Linux/400 Live** is the default ISO entry. Select **Linux/400 Install**
+by name to install, or **Linux/400 Rescue** for [recovery](BACKUP_RESTORE.md).
+The temporary [Live PostgreSQL demo](CONSOLE.md#isolated-live-postgresql-demo)
+is available with D on dev and degraded media. Avoid this option on older
+full media that still display it. Live data disappears at shutdown.
 
-La instalación pide una credencial nueva de `QSECOFR`. Usá la que elegiste
-en ese paso al ingresar al sistema instalado. **Linux/400 Rescue** abre el
-entorno de recuperación, descripto en la [guía de respaldo](BACKUP_RESTORE.md).
+Set a new QSECOFR password during installation. Check the displayed UTC
+time. Enter keeps it, while changing the system and hardware clocks
+requires confirmation with `UTC`. Use QSECOFR on the main local console.
+Operators can sign in on tty2 through tty6.
 
-## Iniciar el turno
+### Enroll SSH terminals during installation
 
-1. Ingresá en la consola local o con una [terminal SSH enrolada](architecture/ssh-terminal-entry.md).
-   Verificá perfil, biblioteca y trabajo en la barra. `SESSION` muestra el
-   contexto actual. `SIGNOFF` termina ese trabajo.
-2. Abrí `WRKSYSSTS` y revisá el perfil efectivo, la hora y el espacio
-   disponible en el catálogo y en el volumen de datos. Si aparece una alerta
-   de espacio, revisá las salidas retenidas y su vencimiento antes de generar
-   más listados. No borres una salida sin autorización de su propietario.
-3. Ejecutá `L400OPS` directamente o entrá por `GO COMM`, opción 3.
-   Se muestran el servicio de trabajos, PostgreSQL, el supervisor de la
-   política del kernel, SSH, memoria disponible, carga y tiempo desde el IPL.
-   `NOT CONFIGURED` indica que falta ese componente en el perfil.
-   La existencia de un proceso por sí sola no certifica el perfil full.
-4. Revisá los trabajos con `WRKACTJOB`, las colas con `WRKJOBQ`, los mensajes
-   con `DSPMSG` y las salidas con `WRKSPLF`. F5 actualiza las vistas.
-   F12 vuelve a la pantalla anterior. Usá F1 para consultar ayuda y F4 en la
-   línea de comandos para completar los parámetros de una operación.
+1. Enter each operator's name, optional application group and local password.
+   Press Enter at an empty profile prompt to finish enrollment. Operators
+   receive individual UIDs and service access through `l400users`. A new
+   application group can be shared. Existing system groups are reserved.
+2. For local access only, leave the key field blank. For SSH, enter only
+   the operator's unique `ssh-ed25519` public key. Verify its fingerprint.
+   Choose an interface with a unique MAC, an IPv4 address with prefix
+   and an optional gateway. Type `SSH` to enable port 22 on that address
+   at the next IPL.
+3. Record the displayed host public key and fingerprint. Verify them before
+   accepting the first connection. Use the enrolled account and a PTY.
+   Each connection starts a new terminal job. Password login, remote
+   commands, shell access, file transfer and forwarding are disabled.
 
-### Consultar un trabajo interrumpido
+The supervisor starts SSH after checking the database and service socket.
+Use the local console if the interface or SSH configuration is unavailable.
 
-1. En `WRKUSRJOB`, seleccioná el trabajo por su número y usá la opción
-   8. Con el número conocido podés abrirlo directamente. Por ejemplo,
-   `WRKJOB JOB(77)`. Verificá el número, usuario, cola y comando. El PID
-   corresponde al proceso nativo y puede cambiar de dueño tras su salida.
-2. F11 avanza de pestaña y F12 retrocede. Consultá `Log` para ver
-   mensajes y comandos, `Spool` para las salidas y `Lifecycle` para las
-   observaciones de ejecución. F5 comprueba de nuevo el acceso.
-   Usá las flechas, `PgUp` y `PgDn` para leer. `Home` y `End` saltan a la
-   primera y a la última fila. F1 muestra la ayuda del trabajo. Cerrá la
-   ayuda con F12 y el detalle con F3.
-3. Si el registro indica que hay más comandos, tomá el número que
-   sigue a `FROM`. Para el trabajo 77 y una página que empieza en 1025
-   se usa `DSPJOBLOG JOB(77) FROM(1025) MAXENT(128)`. En la línea de
-   comandos `PgUp` y `PgDn` desplazan la respuesta ya recibida sin
-   repetir la orden.
-4. Si aparece `Interrupted`, verificá con el responsable los registros,
-   cambios confirmados, mensajes y salidas. Un plazo vencido o un
-   `ENDJOB` durante SQL puede dejar efectos confirmados aunque el
-   programa no haya recibido la respuesta. Tampoco una señal de
-   terminación acredita que se hayan revertido los cambios.
+## Start a shift
 
-Mientras haya dudas, dejá el trabajo pendiente y conservá su número.
-El operador con autoridad `*ALL` sobre la cola puede reconocer una
-interrupción ya revisada desde una sesión sin conexión SQL. Para el
-ejemplo anterior, una vez comprobados los efectos, la orden es
-`RCVJOB JOB(77) CONFIRM(*YES)`. Usá siempre el número verificado.
-El estado sigue en `Interrupted`, el resultado pasa a
-`InterruptedAcknowledged` y se libera la reserva de la clase. La orden
-no reejecuta el programa ni deshace sus efectos.
+1. Check the profile, current library and job on the status bar. Run
+   `SESSION` for details. Finish commitment control before `SIGNOFF` to
+   retire private SQL files and verified temporary objects. An interrupted
+   session or a cleanup warning requires [review](architecture/runtime.md).
+2. Open `WRKSYSSTS`. Check effective profile, time and available catalog and
+   data storage. Investigate held output and expiration before producing
+   more reports when space is low. Obtain owner authorization before deletion.
+3. Run `L400OPS` or select `GO COMM` option 3. Check the job service,
+   PostgreSQL, kernel policy supervisor, SSH, available memory, load and
+   uptime. `NOT CONFIGURED` means that component is absent from the profile.
+   A running process alone cannot establish full enforcement.
+4. Review `WRKACTJOB`, `WRKJOBQ`, `DSPMSG` and `WRKSPLF`. F5 refreshes,
+   F12 returns, F1 opens help and F4 prompts for command parameters.
+   See the [console reference](CONSOLE.md) for individual screens.
 
-### Leer la ayuda y los errores de formularios
+## Interrupted jobs
 
-En los formularios DSPF, si el cuadro de ayuda o validación indica
-varias páginas, recorré el texto con `PgUp` y `PgDn`. La cabecera
-indica la página y el total. Con `Enter` volvés al formulario sin
-modificarlo. Mientras el cuadro está abierto, esa tecla no confirma el
-pedido. `Esc` cancela la operación.
+1. In `WRKUSRJOB` select option 8 by job number, or use `WRKJOB JOB(77)`.
+   Verify number, user, queue and command. The operating system can reuse
+   a native PID after exit.
+2. Move forward with F11 and back with F12. Check **Log** for messages and
+   commands, **Spool** for output and **Lifecycle** for execution history.
+   F5 rechecks access. Use arrows, PgUp, PgDn, Home and End to navigate.
+   F1 opens help, F12 closes it and F3 exits the detail view.
+3. For another log page, use the returned `FROM` value, for example
+   `DSPJOBLOG JOB(77) FROM(1025) MAXENT(128)`. On the command line, PgUp
+   and PgDn scroll the existing reply without resubmitting it.
+4. For `Interrupted`, review records, commits, messages and output with the
+   owner. A timeout or `ENDJOB` during SQL can leave committed changes even
+   if the program received no reply. A termination signal cannot establish
+   rollback. Retain the job number and leave uncertain work pending.
 
-### Dar de alta un operador
+Once effects are known, an operator with `*ALL` on the queue and no SQL
+connection can acknowledge the reviewed interruption. Substitute the
+verified job number in `RCVJOB JOB(77) CONFIRM(*YES)`. The state remains
+`Interrupted`, the result becomes `InterruptedAcknowledged` and the class
+reservation is released. Acknowledgment neither repeats nor undoes work.
 
-Desde la consola local con `QSECOFR`, abrí `WRKUSRPRF`. La lista incluye el
-UID, estado, vía de acceso y grupo de aplicación. Para buscar un único
-perfil usá, por ejemplo, `WRKUSRPRF USRPRF(OPER01)`.
+## Operator accounts
 
-1. Pulsá F6, ingresá el nombre del operador y, si corresponde, un grupo de
-   aplicación nuevo o registrado. Usá nombres distintos de hasta diez letras
-   o dígitos que empiecen con una letra. Tab avanza al siguiente campo.
-2. Escribí dos veces una contraseña de 12 a 128 caracteres ASCII imprimibles
-   sin espacios. Enter permite revisar los datos. F12 cancela el alta.
-3. Confirmá con F10 y verificá el estado `ENABLED`. Comprobá el ingreso por
-   otra terminal. Para habilitar objetos usá `GRTOBJAUT` y verificá el acceso
-   con ese operador. El alta da acceso local. `LOCAL+KEY` identifica a los
-   operadores con clave de SSH registrada durante la instalación.
+Use an interactive QSECOFR job on the local console with no open transaction
+and `*ALL` on the relevant command, `WRKUSRPRF` and `L400OPS`. Never put a
+password in a command. Use `WRKUSRPRF` to review UID, status, access method
+and application group. Filter with `WRKUSRPRF USRPRF(OPER01)`.
 
-El equipo admite hasta 32 operadores además de `QSECOFR`. El alta rechaza
-nombres reservados y cuentas existentes. Si el proceso se interrumpió, usá
-F5 y buscá el estado `PENDING`. Repetí F6 con el mismo perfil y grupo para
-completar esa alta antes de iniciar otra. Si ya se activó la contraseña, se
-conserva la original. Esta opción no permite restablecerla ni borrar cuentas.
+### Create a local operator
 
-### Administrar un perfil existente
+1. Press F6. Enter a profile and optionally a new or registered application
+   group. Use distinct, available names of 1–10 letters or digits beginning
+   with a letter. Tab advances fields.
+2. Type the same password twice using 12–128 printable ASCII characters
+   without spaces. Enter reviews the proposal. F12 cancels.
+3. Confirm with F10. Verify `ENABLED` and test sign-in from another terminal.
+   Grant object access with `GRTOBJAUT` and verify under that profile.
+   `LOCAL+KEY` identifies an SSH key enrolled at installation.
 
-Usá `DSPUSRPRF USRPRF(OPER01)` para consultar el UID y el estado. En
-`WRKUSRPRF` elegí la fila con las flechas. F12 permite volver sin aplicar
-el cambio. Para confirmar, comprobá el nombre y el UID en pantalla y pulsá F10.
+Up to 32 operator profiles are allowed in addition to QSECOFR. Reserved
+names and existing accounts are rejected. After interruption use F5 and
+look for `PENDING`. Repeat F6 with the same profile and group to finish
+that enrollment first. An already activated password is retained.
 
-- F7 cambia la contraseña local de un perfil habilitado. Ingresá dos veces
-  la nueva clave en los campos enmascarados. La clave de SSH queda intacta.
-  El servicio recibe la operación y el UID. La contraseña pasa directamente
-  de la terminal al supervisor por el canal privado de ese proceso.
-- F8 bloquea nuevos ingresos o vuelve a habilitar un perfil con estado
-  `DISABLED`. El bloqueo se aplica también a las nuevas conexiones al servicio.
-  Las sesiones abiertas continúan. Revisalas con `WRKUSRJOB`. Para el estado
-  `LOCKED`, revisá la cuenta con soporte. El producto solo revierte un
-  bloqueo propio.
-- F9 da de baja permanentemente un perfil `DISABLED`. Antes de confirmar,
-  revisá los trabajos, las autoridades y la propiedad de los objetos. Se
-  descarta la credencial de ingreso. El perfil queda `RETIRED`, sin posibilidad
-  de reactivación. Su nombre y UID siguen reservados para preservar
-  titularidad, pertenencia al grupo y trazabilidad. Cuenta en el cupo de 32.
+### Change or retire an account
 
-En la línea de comandos, para un operador de ejemplo cuyo UID actual es 1102
-se puede usar `CHGUSRPRF USRPRF(OPER01) UID(1102) STATUS(*DISABLED) CONFIRM(*YES)`.
-Para habilitarlo usá `STATUS(*ENABLED)`. La baja del perfil deshabilitado
-se realiza con `DLTUSRPRF USRPRF(OPER01) UID(1102) CONFIRM(*YES)`.
-Estas opciones requieren un trabajo interactivo de QSECOFR sin transacción
-abierta y autoridad *ALL sobre el comando, WRKUSRPRF y L400OPS. Consultá los
-eventos de operación si se corta la conexión. Usá F5 para comprobar el
-resultado antes de reintentar. Nunca ingreses una contraseña en un comando.
+Check `DSPUSRPRF USRPRF(OPER01)`. In `WRKUSRPRF` select the row with the
+arrows, check name and UID, then use F10 to confirm or F12 to cancel.
 
-### Autoridades especiales
+| Key | Action and effect |
+| --- | --- |
+| F7 | Change an enabled profile's local password in two masked fields. The terminal sends it directly to the supervisor over a private channel. The SSH key stays unchanged. |
+| F8 | Disable new logins and service connections or re-enable a `DISABLED` profile. Check existing sessions in `WRKUSRJOB`. Refer `LOCKED` accounts to support. |
+| F9 | Permanently retire a `DISABLED` profile after checking jobs, ownership and authorities. The login credential is discarded. The name, UID, group membership, history and slot remain reserved. `RETIRED` cannot be reversed. |
 
-En `WRKUSRPRF`, seleccioná el perfil y pulsá F11. La columna Now muestra
-la asignación actual y New la propuesta. Usá las flechas y la barra
-espaciadora para seleccionar, F8 para quitar todas, Intro para revisar,
-F10 para aplicar o F12 para cancelar. Volvé a abrir F11 si la conexión
-se corta o si otra sesión modificó las asignaciones.
+For a verified UID of 1102, disable with the command below. Substitute
+`STATUS(*ENABLED)` to restore access. After a lost reply inspect operation
+events and refresh with F5 before deciding what to do.
 
-La lista completa sustituye a la anterior. Con `DSPUSRPRF` se obtiene la
-revisión global, el UID, las asignaciones y su vigencia. Para un operador
-con UID 1102 y revisión 4, la secuencia equivalente es
+```text
+CHGUSRPRF USRPRF(OPER01) UID(1102) STATUS(*DISABLED) CONFIRM(*YES)
+```
+
+For permanent retirement of a previously disabled and reviewed account,
+use `DLTUSRPRF USRPRF(OPER01) UID(1102) CONFIRM(*YES)`.
+
+## Special authorities
+
+In `WRKUSRPRF` select the operator and press F11. Compare **Now** with
+**New**. Use arrows and Space to select, F8 to clear all, Enter to review,
+F10 to apply and F12 to cancel. Reopen F11 after a lost connection or a
+concurrent change. Each update replaces the entire list. Read the actual
+UID and global revision before changing it.
 
 ```text
 DSPUSRPRF USRPRF(OPER01)
@@ -142,38 +131,43 @@ CHGUSRPRF USRPRF(OPER01) UID(1102) SPCAUT(*AUDIT *JOBCTL) REVISION(4) CONFIRM(*Y
 DSPUSRPRF USRPRF(OPER01)
 ```
 
-Para revocar todas, indicá `SPCAUT(*NONE)` y la revisión actualizada. Sólo
-QSECOFR con autoridad sobre los comandos puede reemplazar la lista. No se
-admite combinar ese cambio con un cambio de estado o contraseña. Todos los
-operadores empiezan sin asignaciones. Se verifican el perfil, UID, grupo
-primario, pertenencia a l400users y estado de acceso en cada uso. Un bloqueo
-suspende los privilegios de las sesiones en curso. Si se habilita el perfil,
-vuelven a estar vigentes las asignaciones conservadas. Revocalas antes de
-retirar un perfil. Una cuenta inactiva sólo admite quitar todas.
+Only QSECOFR with command authority can replace the list. Change status
+or password separately. Use `SPCAUT(*NONE)` and the latest revision to
+revoke all grants. This is the only permitted change for an inactive
+account. Revoke grants before retirement.
 
-| Autoridad | Alcance interactivo, sujeto a la autoridad del comando |
+| Authority | Interactive scope, subject to command access |
 | --- | --- |
-| `*AUDIT` | `DSPAUD SCOPE(*CATALOG) USER(*ALL)` e historial `L400OPS OP(EVENTS)`. |
-| `*JOBCTL` | `HLDJOBQ` y `RLSJOBQ` con *CHANGE en esa *JOBQ. Sólo afecta despachos. |
-| `*SPLCTL` | `HLDOUTQ` y `RLSOUTQ` con *CHANGE en esa *OUTQ. El contenido sigue protegido. |
-| `*SECADM` | `DSPUSRPRF` para un operador por nombre, sin acceso al perfil de consola, credenciales ni cambios. |
-| `*SERVICE` | Diagnóstico de `L400OPS OP(SUPPORT)`. |
-| `*IOSYSCFG` | `L400OPS OP(STATUS)` con detalle de red actual y propuesto. |
-| `*SAVSYS` | `DSPSAVF` con el recibo SHA-256 y la identidad original. Salvar, restaurar o reasignar permisos sigue requiriendo al administrador. |
-| `*ALLOBJ` | Reservada. Se rechaza su asignación y el servicio sigue comprobando permisos por recurso. |
+| `*AUDIT` | `DSPAUD SCOPE(*CATALOG) USER(*ALL)` and `L400OPS OP(EVENTS)` |
+| `*JOBCTL` | `HLDJOBQ` and `RLSJOBQ` with `*CHANGE` on that job queue. Controls dispatch only. |
+| `*SPLCTL` | `HLDOUTQ` and `RLSOUTQ` with `*CHANGE` on that output queue. Contents remain protected. |
+| `*SECADM` | `DSPUSRPRF` for one named operator. Excludes the console profile, credentials and changes. |
+| `*SERVICE` | `L400OPS OP(SUPPORT)` diagnostics |
+| `*IOSYSCFG` | `L400OPS OP(STATUS)` with current and proposed network details |
+| `*SAVSYS` | `DSPSAVF` with the receipt's SHA-256 and original identity. Saving, restoring and mapping require the administrator. |
+| `*ALLOBJ` | Reserved. Assignment is rejected. |
 
-Los permisos son individuales. Un grupo, programa o trabajo batch no los
-hereda. La revisión es común a todos los perfiles. Cada decisión contiene
-el perfil, UID y GID, el conjunto anterior y posterior, el administrador,
-el trabajo y la hora. La decisión vigente se publica de forma atómica en
-`/l400/.operator-authorities.json`. Antes de reemplazarla se conserva el recibo
-anterior con su revisión. Ambos son privados y forman parte de la imagen
-del sistema. La restauración selectiva de objetos no reasigna estos permisos.
+Operators start without grants. Groups, programs and batch jobs cannot
+inherit them. Each use checks profile, UID, primary group, `l400users`
+membership and access status. Disabling an account suspends privileges
+in existing sessions. Re-enabling restores retained grants.
 
-### Administrar permisos compartidos
+The private register `/l400/.operator-authorities.json` records profile,
+UID, GID, previous and current grants, administrator, job and time. The
+service preserves the preceding revision's receipt before atomic replacement.
+A system image includes both. Selective object recovery cannot change them.
 
-Para dar lectura a OPER01 en un área privada existente, con acceso a su
-biblioteca, ejecutá como responsable de la lista y del objeto
+## Shared access
+
+An authorization list links a verified profile and UID to `*USE`, `*CHANGE`
+or `*EXCLUDE`. An object can have one list. A list can have up to 32 profiles
+and 32 objects. Check authority in order of owner, private grants, list,
+groups and public. Removing a private exclusion can expose an existing grant.
+
+For a catalog list, creating or deleting requires `*ALL` on QSYS. Inspection
+requires `*USE` on the list. Editing requires `*ALL` on the list and linking
+requires `*ALL` on both list and target. To give OPER01 read access to an
+existing private area, first ensure access to the library.
 
 ```text
 CRTAUTL AUTL(VENTAS)
@@ -183,8 +177,9 @@ DSPAUTL AUTL(VENTAS)
 DSPOBJAUT OBJ(QGPL/ZONA) OBJTYPE(*DTAARA)
 ```
 
-Comprobá el perfil, UID, destino y revisión antes de cada cambio. El ejemplo
-supone que nadie más modificó la lista. Para quitar el permiso y el vínculo
+Confirm the profile, UID, target and current revision at each step.
+Membership and links change the revision. If no other changes intervened,
+remove the grant and link, then delete the empty list as follows.
 
 ```text
 RMVAUTLE AUTL(VENTAS) USER(OPER01) REV(3)
@@ -192,11 +187,16 @@ RVKOBJAUT OBJ(QGPL/ZONA) OBJTYPE(*DTAARA) AUTL(VENTAS)
 DLTAUTL AUTL(VENTAS) REV(5) CONFIRM(*YES)
 ```
 
-Volvé a comprobar el acceso efectivo. Puede existir un permiso privado,
-de grupo o público. Consultá la [precedencia y los límites de las listas](architecture/D03B-authorization-lists.md).
+Recheck effective access. Use `CHKOBJINT OBJ(QSYS/VENTAS) OBJTYPE(*AUTL)`
+on an existing list to inspect integrity. Never edit attributes by hand.
+Use a full system image to preserve linked objects together.
 
-Para archivos PF o LF del servicio SQL, agregá `DOMAIN(*DATABASE)` a
-cada operación de lista y calificá el archivo. Por ejemplo
+### Database lists and SQL transactions
+
+Use qualified persistent PF or LF names and `DOMAIN(*DATABASE)` for SQL
+list operations. Names are independent of catalog lists. Administration
+requires `*ALL` on QSYS and list ownership. Linking also requires `*ALL`
+on the file. Library authority still applies.
 
 ```text
 CRTAUTL AUTL(PEDIDOS) DOMAIN(*DATABASE)
@@ -206,126 +206,92 @@ DSPAUTL AUTL(PEDIDOS) DOMAIN(*DATABASE)
 DSPOBJAUT OBJ(VENTAS/CAB) OBJTYPE(*FILE)
 ```
 
-Podés hacerlo en el mismo trabajo que usaste para SQL. Si la transacción
-sigue abierta, revisá los cambios y decidí si corresponde `COMMIT` o
-`ROLLBACK` antes de administrar objetos, colas y autorizaciones.
-`CRTOUTQ`, `HLDOUTQ`, `RLSOUTQ`, `HLDJOBQ`, `RLSJOBQ` y `CHGJOBQ`
-se aplican fuera de la transacción SQL. Si falla la verificación posterior
-al cambio, comprobá el estado de la cola antes de repetirlo.
+Review pending changes and choose `COMMIT` or `ROLLBACK` before managing
+objects, queues or permissions. `CRTOUTQ`, `HLDOUTQ`, `RLSOUTQ`, `HLDJOBQ`,
+`RLSJOBQ` and `CHGJOBQ` operate outside SQL transactions. Check queue state
+after a failed post-change verification. Coordinate reductions in authority
+first. Affected SQL sessions can close and lose uncommitted changes even
+if the authorization change later fails.
 
-Para consultar el journal durante una transacción usá `L400DSPJRN` o
-`L400JRNRCV` con `OP(LIST)` u `OP(HISTORY)`. Esas consultas sólo ven
-cambios confirmados. La creación y la eliminación de un receptor requieren
-que primero termines la transacción.
+During a transaction, `L400DSPJRN` and `L400JRNRCV` with `OP(LIST)` or
+`OP(HISTORY)` show committed changes only. End the transaction before
+creating or deleting receivers. For a re-registered operator, follow
+[UID recovery](BACKUP_RESTORE.md#restoring-authority-after-a-uid-change)
+only after checking both IDs and the person's identity.
 
-Antes de reducir permisos, coordiná con el operador. El servicio cerrará
-las sesiones SQL afectadas y se perderán sus cambios sin confirmar.
+## System values
 
-### Revisar soporte y apagar
+Use `GO DEFINE` option 1 or `WRKSYSVAL`. Standard operators have read access.
+At the administrative console use option 2 on an editable value, review the
+proposal, then press F10 to confirm or F12 to cancel. Refresh stale values
+before deciding. Check the result in `WRKSYSSTS`.
 
-En la consola de QSECOFR, `GO PROBLEM`, opción 6, o
-`L400OPS OP(SUPPORT)` reúne los procesos, el kernel, el nivel confirmado de
-PTF, las versiones del servicio, del catálogo y de la política y el espacio
-disponible. Usá Av Pág para ver el resto. El resumen excluye nombres de
-usuarios, direcciones de red, claves y texto libre de errores. La última
-alerta proviene de los eventos de la instalación. Consultá `WRKPTF` para
-identificar el software activo.
+| Value | Meaning |
+| --- | --- |
+| `QSYSNAME` | System name of 1–10 letters or digits starting with a letter |
+| `QDATEFMT` | ISO, DMY or MDY |
+| `QTIMZON` | UTC or a fixed operator clock offset from -1200 to +1400 |
+| `QSTGLOWLMT` | Warning threshold of 1–50 percent free space |
 
-Antes de apagar, coordiná el fin de los trabajos y revisá los mensajes
-pendientes. Introducí `PWRDWNSYS`, comprobá el destino y confirmá con
-Enter. F12 cancela. La terminal vuelve a verificar el trabajo, el perfil
-QSECOFR y la autoridad sobre el comando en el momento de confirmar.
-`PWRDWNSYS OPTION(*RESTART)` solicita el reinicio ordenado.
+The installation clock, audit timestamps and expiration times use UTC.
 
-### Recuperar un permiso después de cambiar de UID
+## Services and network
 
-Si el mismo operador tiene un UID nuevo, verificá el nombre y los dos
-números antes de restaurar. Usá primero `DSPSAVF` con `IDENTITY(*MAPUID)`
-y `MAPUSER(perfil:anterior:nuevo)`. Seguí los
-[controles de identidad](BACKUP_RESTORE.md#recuperar-permisos-de-un-perfil-que-cambió-de-uid).
-Si se trata de otra persona, revisá las autorizaciones por separado.
+Use local interactive QSECOFR with `*ALL` on `QSYS/L400OPS` for service
+changes. End the job's SQL transaction first. `DSPLOG` displays up to 64
+UTC operation events. For one job use its job log. After an error or lost
+reply inspect current status and events before retrying.
 
-## Actualizar desde rescate
+- `L400OPS OP(ENDSSH) CONFIRM(*YES)` stops new connections until `STARTSSH`
+  or IPL. Use `SIGNOFF` for established sessions.
+- `L400OPS OP(STARTSSH) CONFIRM(*YES)` requires the enrolled interface,
+  keys and profiles. Stay on the local console if it fails.
+- `L400OPS OP(STATUS)` displays interfaces and the network revision, which
+  is independent of the system values revision.
 
-Con el servicio detenido y una copia `SAVSYS` verificada, seguí el
-[procedimiento de actualización](BACKUP_RESTORE.md#actualización-con-vuelta-atrás).
-Usá `UPDSYS` en la opción 4 del medio nuevo y reservá un disco vacío.
-Conservá el original desconectado durante la prueba. Ante una interrupción,
-retirá la réplica y recuperá el nivel anterior antes de aceptar usuarios.
+### Trial a network address
 
-## Probar un cálculo desde el editor
-
-1. En `WRKMBRPDM`, usá la opción 2 del miembro. F22 (Mayús + F10) abre la
-   depuración con el texto que ves, incluidos los cambios sin guardar.
-2. En CL, C y COBOL usá las flechas para elegir una instrucción, F9 para
-   poner o quitar un punto de parada y F5 para avanzar hasta esa línea.
-   El signo `>` señala la próxima instrucción. F6 ejecuta una sola. Tab
-   alterna entre fuente y variables. En RPG elegí primero el formato
-   indicado en pantalla. F1 explica las teclas disponibles.
-3. Verificá el resultado y volvé con F12. La vista previa no envía mensajes
-   ni modifica objetos. Si una instrucción necesita el servicio, aislá el
-   cálculo en otro miembro. Consultá los [límites de F22](architecture/D07FJ-scalar-debugger.md).
-4. F14 guarda y compila el miembro. Ante un error usá F15 para llegar al
-   diagnóstico y corregir la fuente. Tras la compilación, F3 y opción 16 en
-   PDM llaman al programa de catálogo con tu perfil.
-
-## Cambiar valores
-
-En `GO DEFINE`, opción 1, o `WRKSYSVAL`, consultá los valores actuales.
-Los operadores estándar tienen acceso de lectura. En la consola administrativa
-seleccioná la opción 2 en un valor editable. Revisá la propuesta y usá F10
-para confirmar o F12 para cancelarla. Verificá el resultado en `WRKSYSSTS`.
-Si el valor cambió desde la consulta, actualizá la pantalla antes de decidir.
-
-`QSYSNAME` identifica al sistema ante el operador. `QDATEFMT` admite ISO,
-DMY y MDY. `QTIMZON` aplica un desplazamiento fijo entre -1200 y +1400 al
-reloj del operador. El reloj del equipo se configura en UTC al instalar.
-`QSTGLOWLMT` fija el umbral de advertencia entre 1 y 50 por ciento libre.
-Las marcas de auditoría y los vencimientos siguen en UTC.
-
-## Control de servicios y red
-
-Para consultar `DSPLOG` o cambiar servicios, usá una sesión interactiva
-QSECOFR en la consola local con autoridad `*ALL` sobre `QSYS/L400OPS`.
-Terminá la transacción SQL del trabajo antes de pedir un cambio. `DSPLOG`
-muestra hasta 64 eventos de operación en UTC. Para investigar un trabajo
-específico usá su job log. Ante un error o respuesta perdida, revisá el
-estado y los eventos antes de repetir la orden.
-
-- `L400OPS OP(ENDSSH) CONFIRM(*YES)` interrumpe nuevas conexiones hasta
-  `STARTSSH` o un IPL. Las sesiones establecidas terminan con `SIGNOFF`.
-- `L400OPS OP(STARTSSH) CONFIRM(*YES)` requiere la interfaz, las claves y
-  los perfiles registrados al instalar. Si falla, continuá por consola.
-- `L400OPS OP(STATUS)` muestra las interfaces locales y la revisión de red
-  vigente. La revisión de los valores del sistema es independiente.
-
-### Probar una dirección
-
-Mantené acceso a la consola local. El ejemplo usa una red de documentación.
-Sustituí interfaz, dirección y revisión por las que correspondan al equipo.
-Indicá una IPv4 para la puerta de enlace y el servidor DNS si hacen falta.
-`*NONE` omite el recurso. El producto conserva la configuración de un
-resolver ajeno y rechaza intentar reemplazarla.
+Keep local console access. Replace the example interface, address and
+revisions with actual values. Use IPv4 for optional gateway and DNS or
+`*NONE` to omit them. An existing third-party resolver is protected.
 
 ```text
 L400OPS OP(SETNET) IFC(ETH0) ADDRESS(192.0.2.10/24) GATEWAY(*NONE) DNS(*NONE) REVISION(0) CONFIRM(*YES)
 ```
 
-1. Verificá `PENDING` y la nueva revisión. Para cancelar antes del reinicio
-   usá `L400OPS OP(CANCELNET) REVISION(1) CONFIRM(*YES)` con la revisión
-   que indica el equipo.
-2. Apagá con `PWRDWNSYS` después de revisar las sesiones activas y volvé
-   a iniciar. Comprobá `TRIAL` en `L400OPS`. Un reinicio del servicio en el
-   mismo IPL mantiene la prueba. Verificá conectividad y acceso con otro
-   operador antes de aceptar.
-3. Con la revisión que figura en pantalla, ejecutá por ejemplo
-   `L400OPS OP(ACCEPTNET) REVISION(2) CONFIRM(*YES)`. Comprobá
-   `CONFIRMED` y `ACCEPTNET COMPLETED` en el historial.
-4. Si falla la prueba, reiniciá desde la consola sin aceptar el cambio. El
-   siguiente IPL recupera la última configuración confirmada. Si todavía no
-   existía una, recupera la configuración del instalador. Verificá
-   `ROLLBACK` en el historial.
+1. Verify `PENDING` and the new revision. To cancel before reboot use
+   `L400OPS OP(CANCELNET) REVISION(1) CONFIRM(*YES)` with that revision.
+2. Review sessions, shut down with `PWRDWNSYS` and boot again. Verify
+   `TRIAL` in `L400OPS`. Restarting the service during that IPL keeps the
+   trial active. Test connectivity and another operator's access.
+3. If successful use the displayed revision, for example
+   `L400OPS OP(ACCEPTNET) REVISION(2) CONFIRM(*YES)`. Confirm `CONFIRMED`
+   and check history for `ACCEPTNET COMPLETED`.
+4. If unsuccessful reboot from the console without accepting. The next
+   IPL restores the last confirmed configuration or the installer settings.
+   Verify `ROLLBACK` in history.
 
-La dirección se aplica en un único adaptador identificado por MAC. Cambiar
-la dirección no registra claves nuevas. Si al [recuperar el equipo](BACKUP_RESTORE.md)
-cambia la MAC, seleccioná la nueva interfaz desde la consola local.
+The address applies to one MAC-identified adapter. An address change cannot
+enroll new keys. If a restored system has a different MAC, select the new
+interface at the local console.
+
+## Support and shutdown
+
+Use `GO PROBLEM` option 6 or `L400OPS OP(SUPPORT)` for processes, kernel,
+confirmed PTF level, service, catalog and policy versions, storage and the
+latest installation alert. PgDn shows more. The summary excludes usernames,
+network addresses, keys and free-form errors. Check `WRKPTF` for active
+software and [PTF maintenance](PTF_FORMAT.md) for the rescue procedure.
+
+Coordinate job completion and review pending messages before shutdown.
+After SQL, finish any pending transaction with `COMMIT` or `ROLLBACK`.
+The same job can request shutdown once the transaction ends.
+Enter `PWRDWNSYS`, check the destination and press Enter to confirm or F12
+to cancel. The terminal rechecks the job, QSECOFR profile and command
+authority. Use `PWRDWNSYS OPTION(*RESTART)` for an orderly restart.
+
+For an [upgrade with rollback](BACKUP_RESTORE.md#upgrade-with-rollback),
+stop services, verify `SAVSYS` and use `UPDSYS` under rescue option 4 on
+the new medium. Keep the original disk disconnected during the trial.
+After interruption, remove the partial replica and recover the prior level
+before admitting users.

@@ -27,6 +27,7 @@ mod journal_receivers;
 mod metadata;
 mod overrides;
 mod records;
+mod signoff;
 mod temporal;
 mod transfer;
 pub(crate) use crate::data::CopyTarget;
@@ -57,6 +58,13 @@ fn literal(value: &str) -> String {
 }
 fn table(id: i64) -> String {
     format!("l400_data.pf_{id}")
+}
+
+// Like a positioned record cursor, a short-lived edit must identify the
+// observed tuple, including another update by the very same transaction.
+// The caller supplies the revision only as a bound value. It grants no rights.
+fn row_revision(id: i64) -> String {
+    format!("'{id}:' || tableoid::text || ':' || xmin::text || ':' || ctid::text")
 }
 fn key_order(keys: &[String], descending: &[String], alias: &str, reverse: bool) -> Vec<String> {
     keys.iter()
@@ -429,12 +437,21 @@ impl Database {
         authority.check_database(self.lifetime.as_ref())?;
         let mut client =
             connection::JobConnection::connect(config, authority.clone(), health.clone())?;
-        let pid = client.query_one("SELECT pg_backend_pid()", &[])?.get(0);
+        let backend = client.query_one(
+            "SELECT pg_backend_pid(), current_user::regrole::oid::bigint, current_user::text",
+            &[],
+        )?;
+        if backend.get::<_, &str>(2) != role {
+            return Err(invalid("Unexpected database job role"));
+        }
+        let pid = backend.get(0);
+        let role_oid = backend.get(1);
         authority.check_database(self.lifetime.as_ref())?;
         Ok(Job {
             client: Some(client),
             uid,
             role,
+            role_oid,
             principal,
             job_id,
             pid,
@@ -452,6 +469,7 @@ pub struct Job {
     client: Option<connection::JobConnection>,
     uid: u32,
     role: String,
+    role_oid: i64,
     principal: String,
     job_id: String,
     pid: i32,
@@ -775,7 +793,7 @@ impl Job {
         values: &Values,
         rrn: Option<i64>,
     ) -> Result<i64> {
-        self.write_record_checked(file, member, values, rrn, std::convert::identity)
+        self.write_record_checked(file, member, values, rrn, None, std::convert::identity)
     }
 
     fn write_record_checked(
@@ -784,11 +802,12 @@ impl Job {
         member: &str,
         values: &Values,
         rrn: Option<i64>,
+        revision: Option<&str>,
         invalid_text: fn(Error) -> Error,
     ) -> Result<i64> {
         self.check_authority(file, 2)?;
         if file.base_id.is_some() {
-            return Err(invalid("Writes require a PF"));
+            return Err(invalid_text(invalid("Writes require a PF")));
         }
         let member = name(member)?;
         if values.is_empty()
@@ -796,7 +815,7 @@ impl Job {
                 .keys()
                 .any(|key| !file.fields.iter().any(|field| &field.name == key))
         {
-            return Err(invalid("Unknown or missing record fields"));
+            return Err(invalid_text(invalid("Unknown or missing record fields")));
         }
         let mut parameters: Vec<&(dyn ToSql + Sync)> = vec![&member];
         let mut columns = Vec::new();
@@ -819,18 +838,27 @@ impl Job {
         }
         let sql = if let Some(ref rrn) = rrn {
             parameters.push(rrn);
+            let position = parameters.len();
+            let guard = if let Some(ref expected) = revision {
+                parameters.push(expected);
+                format!(" AND ({})=${}", row_revision(file.id), parameters.len())
+            } else {
+                String::new()
+            };
             format!(
-                "UPDATE {} SET {} WHERE _member=$1 AND _rrn=${} RETURNING _rrn",
+                "UPDATE {} SET {} WHERE _member=$1 AND _rrn=${position}{guard} RETURNING _rrn",
                 table(file.id),
                 columns
                     .iter()
                     .zip(&expressions)
                     .map(|(column, expression)| format!("{column}={expression}"))
                     .collect::<Vec<_>>()
-                    .join(","),
-                parameters.len()
+                    .join(",")
             )
         } else {
+            if revision.is_some() {
+                return Err(invalid_text(invalid("REVISION requires RRN")));
+            }
             format!(
                 "INSERT INTO {}(_member,{}) VALUES($1,{}) RETURNING _rrn",
                 table(file.id),
@@ -838,10 +866,20 @@ impl Job {
                 expressions.join(",")
             )
         };
-        let row = self
-            .client()
-            .query_opt(&sql, &parameters)?
-            .ok_or_else(|| invalid("Record not found"))?;
+        let row = self.client().query_opt(&sql, &parameters)?.ok_or_else(|| {
+            if revision.is_some() {
+                // The UPDATE actually ran and matched zero rows. It was
+                // neither a pre-dispatch refusal nor a transport failure.
+                Error::EmbeddedSql(crate::embedded_sql::wire::Fault {
+                    state: Some("02000".into()),
+                    origin: "Session".into(),
+                    effect: "Completed".into(),
+                    message: "Record changed or removed. Refresh before editing.".into(),
+                })
+            } else {
+                invalid("Record not found")
+            }
+        })?;
         Ok(row.get(0))
     }
 
@@ -850,6 +888,16 @@ impl Job {
         file: &FileDefinition,
         member: &str,
         lock: bool,
+    ) -> Result<ResultTable> {
+        self.select_records(file, member, lock, false)
+    }
+
+    fn select_records(
+        &mut self,
+        file: &FileDefinition,
+        member: &str,
+        lock: bool,
+        edit: bool,
     ) -> Result<ResultTable> {
         if !self.has_member(file, member)? {
             // No row query, SELECT FOR UPDATE or other job effect was sent.
@@ -862,10 +910,15 @@ impl Job {
             self.check_authority(file, 2)?;
         }
         if lock && self.transaction_state()?.is_none() {
-            return Err(invalid("Record locks require commitment control"));
+            // The record query has not been sent. Report the same local
+            // transaction state as the SQL adapter and keep this job usable.
+            return Err(Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local(
+                "25P01",
+                "Start commitment control for locks",
+            )));
         }
         let member = name(member)?;
-        let projection = file
+        let mut projection = file
             .fields
             .iter()
             .map(|field| {
@@ -876,6 +929,14 @@ impl Job {
             })
             .collect::<Vec<_>>()
             .join(",");
+        if edit {
+            projection.push(',');
+            if file.base_id.is_some() {
+                projection.push_str("NULL::text");
+            } else {
+                projection.push_str(&row_revision(file.id));
+            }
+        }
         let mut order = key_order(&file.keys, &file.descending, "r.", false);
         order.push("_rrn".into());
         let rows = self.client().query(
@@ -889,13 +950,14 @@ impl Job {
         )?;
         let mut columns = vec!["RRN".into()];
         columns.extend(file.fields.iter().map(|field| field.name.clone()));
+        if edit {
+            columns.push("*REVISION".into());
+        }
         let rows = rows
             .into_iter()
             .map(|row| {
                 let mut values = vec![Some(row.get::<_, i64>(0).to_string())];
-                values.extend(
-                    (0..file.fields.len()).map(|index| row.get::<_, Option<String>>(index + 1)),
-                );
+                values.extend((1..columns.len()).map(|index| row.get::<_, Option<String>>(index)));
                 values
             })
             .collect();

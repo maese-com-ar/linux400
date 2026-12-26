@@ -1,4 +1,6 @@
 //! Durable namespace and xattr changes. Only the daemon accesses this journal.
+mod application_file;
+pub(super) use application_file::remove_application_file;
 pub(super) mod audit_view;
 mod owned_attributes;
 pub(super) use owned_attributes::PublicationRegistry;
@@ -69,6 +71,14 @@ enum Action {
         from: PathBuf,
         to: PathBuf,
         identity: Identity,
+    },
+    RemoveEmptyLibrary {
+        path: PathBuf,
+        identity: Identity,
+        object_id: String,
+    },
+    RemoveApplicationFile {
+        file: application_file::Removal,
     },
     Remove {
         path: PathBuf,
@@ -210,6 +220,34 @@ fn apply_using(
                     .ok_or_else(|| invalid("Missing source parent"))?,
             )
         }
+        Action::RemoveApplicationFile { file } => file.apply(root),
+        Action::RemoveEmptyLibrary {
+            path,
+            identity,
+            object_id: expected,
+        } => {
+            let name = path.to_str().ok_or_else(|| invalid("Invalid library"))?;
+            validate_removable_library(name)?;
+            let path = resolve(root, path)?;
+            match fs::symlink_metadata(&path) {
+                Ok(metadata) => {
+                    identity.check(&path)?;
+                    if !metadata.is_dir()
+                        || metadata.dev() != fs::metadata(root)?.dev()
+                        || object_id(&path)? != *expected
+                        || xattr::get(&path, "user.l400.objtype")?.as_deref() != Some(b"*LIB")
+                        || xattr::get(&path, crate::auth::L400_AUTH_LIST_ATTR)?.is_some()
+                    {
+                        return Err(invalid("Library identity or binding changed"));
+                    }
+                    // Never use recursive deletion here, including during recovery.
+                    fs::remove_dir(&path)?;
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+            sync_directory(root)
+        }
         Action::Remove { path, identity } => {
             let path = resolve(root, path)?;
             if path.exists() {
@@ -303,7 +341,33 @@ fn commit_using(
         &payload,
         0o600,
     )?;
-    resume_using(root, &mut operation, live_spool)
+    // Capture the actual staged inodes before the first rename. Evidence can
+    // only be issued by the live owner after the audit commit succeeds.
+    let publications: Vec<_> = operation
+        .actions
+        .iter()
+        .filter_map(|action| {
+            let (from, to, id) = match action {
+                Action::Move { from, to, identity } => (from, to, identity),
+                Action::Attributes { path, identity, .. } => (path, path, identity),
+                _ => return None,
+            };
+            let staged = from.starts_with(STAGE) && from.components().count() == 3;
+            super::signoff::prepare(
+                &operation.job,
+                &operation.command,
+                from,
+                to,
+                (id.device, id.inode),
+                staged,
+            )
+        })
+        .collect();
+    resume_using(root, &mut operation, live_spool)?;
+    for publication in publications {
+        publication.complete();
+    }
+    Ok(())
 }
 pub(crate) fn pending(root: &Path) -> io::Result<bool> {
     Ok(fs::read_dir(root.join(PENDING))?.next().is_some()
@@ -454,6 +518,39 @@ fn attribute_action(
         values,
     })
 }
+pub(super) fn validate_removable_library(name: &str) -> io::Result<()> {
+    crate::object::validate_object_name(name).map_err(invalid)?;
+    if name != name.to_ascii_uppercase() || matches!(name, "QSYS" | "QGPL" | "QUSRSYS" | "QTEMP") {
+        return Err(invalid("Reserved or noncanonical library"));
+    }
+    Ok(())
+}
+
+pub(super) fn remove_empty_library(root: &Path, name: &str, expected: &str) -> io::Result<()> {
+    validate_removable_library(name)?;
+    let path = root.join(name);
+    let identity = Identity::read(&path)?;
+    if identity.device != fs::metadata(root)?.dev()
+        || object_id(&path)? != expected
+        || xattr::get(&path, "user.l400.objtype")?.as_deref() != Some(b"*LIB")
+        || xattr::get(&path, crate::auth::L400_AUTH_LIST_ATTR)?.is_some()
+    {
+        return Err(invalid("Library identity or binding changed"));
+    }
+    if fs::read_dir(&path)?.next().transpose()?.is_some() {
+        return Err(invalid("Library is not empty"));
+    }
+    commit(
+        root,
+        "DLTLIB",
+        vec![Action::RemoveEmptyLibrary {
+            path: name.into(),
+            identity,
+            object_id: expected.into(),
+        }],
+    )
+}
+
 pub(crate) fn create_library(root: &Path, name: &str, text: &str) -> io::Result<()> {
     let target = root.join(name);
     if target.exists() {
@@ -1754,6 +1851,36 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn empty_library_removal_cannot_descend_or_adopt_a_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("REVIEW");
+        fs::create_dir(&dir).unwrap();
+        xattr::set(&dir, "user.l400.objtype", b"*LIB").unwrap();
+        xattr::set(&dir, ID_ATTR, b"reviewed").unwrap();
+        let action = Action::RemoveEmptyLibrary {
+            path: "REVIEW".into(),
+            identity: Identity::read(&dir).unwrap(),
+            object_id: "reviewed".into(),
+        };
+        let hidden = dir.join(".keep");
+        fs::write(&hidden, b"retain").unwrap();
+        assert!(apply(root.path(), &action).is_err());
+        assert_eq!(fs::read(&hidden).unwrap(), b"retain");
+        fs::remove_file(hidden).unwrap();
+        let original = File::open(&dir).unwrap();
+        apply(root.path(), &action).unwrap();
+        apply(root.path(), &action).unwrap();
+        fs::create_dir(&dir).unwrap();
+        xattr::set(&dir, "user.l400.objtype", b"*LIB").unwrap();
+        xattr::set(&dir, ID_ATTR, b"reviewed").unwrap();
+        assert!(apply(root.path(), &action).is_err());
+        assert_ne!(
+            original.metadata().unwrap().ino(),
+            dir.metadata().unwrap().ino()
+        );
+    }
+
     #[test]
     fn outq_staging_recovers_published_move_without_replacing_identity() {
         let root = tempfile::tempdir().unwrap();

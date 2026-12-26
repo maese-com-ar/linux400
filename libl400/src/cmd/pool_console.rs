@@ -1,4 +1,4 @@
-//! Logical pool console contract. No IBM physical-pool compatibility claim.
+//! Console operations for logical pools. Physical memory pools are outside this interface.
 use super::{CommandMetadata, CommandParameter};
 const PARAMETERS: &[CommandParameter] = &[
     CommandParameter {

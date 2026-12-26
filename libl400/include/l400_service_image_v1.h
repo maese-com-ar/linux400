@@ -1,7 +1,7 @@
 #ifndef L400_SERVICE_IMAGE_V1_H
 #define L400_SERVICE_IMAGE_V1_H
 #include <stdint.h>
-/* Optional local C image callbacks. No IBM ABI, pointer retention or unwind.
+/* Optional local C image callbacks must never retain pointers or unwind.
    The host supplies one zeroed, private aligned buffer with reviewed size.
    init returns0 only after successful construction; dispose returns0 only when
    the buffer needs no further native cleanup. A nonzero status may have effects

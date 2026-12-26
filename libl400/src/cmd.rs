@@ -1,4 +1,6 @@
 mod pool_console;
+mod runtime_catalog;
+mod runtime_examples;
 mod runtime_jobs;
 pub use runtime_jobs::{runtime_command_examples, runtime_command_metadata};
 
@@ -19,18 +21,69 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 116;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 130;
+
+/// Application commands are always qualified, including when their
+/// short name is also a shared command. QSYS remains the compiled catalog.
+pub fn application_command(spec: &str) -> Option<(&str, &str)> {
+    let (library, name) = spec.split_once('/')?;
+    if matches!(library, "QSYS" | "QTEMP") || library.len() > 10 || name.len() > 10 {
+        return None;
+    }
+    for part in [library, name] {
+        if part.is_empty()
+            || part.starts_with('.')
+            || !part
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b"_-.@#$".contains(&b))
+        {
+            return None;
+        }
+    }
+    Some((library, name))
+}
+
+pub const APPLICATION_COMMAND: CommandMetadata = CommandMetadata {
+    name: "*CMD",
+    text: "Call the native program bound to this command",
+    authority: "*USE on library, command, CALL and program",
+    parameters: &[CALL_PARAMS[1]],
+};
+
+pub fn builtin_menu(target: &str) -> bool {
+    matches!(
+        target,
+        "MAIN"
+            | "USER"
+            | "ORDAPP"
+            | "OFFICE"
+            | "GENERAL"
+            | "BACKUP"
+            | "OPERATOR"
+            | "FILES"
+            | "PROGRAM"
+            | "COMM"
+            | "DEFINE"
+            | "PROBLEM"
+            | "MENUS"
+            | "L400"
+            | "CMDOBJ"
+            | "CMDSQL"
+            | "CMDSYS"
+    )
+}
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
         match self.name {
-            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" => "L1",
-            "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV" | "CRTBNDDIR" | "DSPBNDDIR" | "DSPPGM"
-            | "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM"
-            | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA"
-            | "CHGDTAARA" | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD"
-            | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT"
-            | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ"
+            "STRPDM" | "STRSEU" | "PWRDWNSYS" => "L2",
+            "GO" | "SIGNOFF" | "CRTMNU" | "DSPMNU" | "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV"
+            | "CRTBNDDIR" | "DSPBNDDIR" | "DSPPGM" | "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF"
+            | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ"
+            | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ"
+            | "DLTMSGQ" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT"
+            | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "RUNSQL" | "STRCMTCTL"
+            | "COMMIT" | "ROLLBACK" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ"
             | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "CPYSPLF" | "DSPFFD" | "CRTSRCPF"
             | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
             | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD"
@@ -38,22 +91,21 @@ impl CommandMetadata {
             | "RCVMSG" | "DSPMSG" | "L400DSPMDE" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG"
             | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR"
             | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD"
-            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "L400CRTSBSD"
-            | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE"
-            | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER"
-            | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "WRKPOOL" | "L400CRTRTG"
-            | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS"
-            | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR"
-            | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT"
-            | "L400DSPJRN" | "L400JRNRCV" | "CRTPRTF" | "CRTDSPF" | "L400DSPDSP" | "L400DSPPRT"
-            | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ"
-            | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ"
-            | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG"
-            | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF" | "DSPUSRPRF" | "CRTUSRPRF"
-            | "CRTAUTL" | "DSPAUTL" | "ADDAUTLE" | "CHGAUTLE" | "RMVAUTLE" | "DLTAUTL"
-            | "CHGUSRPRF" | "DLTUSRPRF" | "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => {
-                "L2"
-            }
+            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS"
+            | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
+            | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR"
+            | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "WRKPOOL"
+            | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD"
+            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
+            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG"
+            | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "CRTPRTF" | "CRTDSPF"
+            | "L400DSPDSP" | "L400DSPPRT" | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ"
+            | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL"
+            | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
+            | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF"
+            | "DSPUSRPRF" | "CRTUSRPRF" | "CRTAUTL" | "DSPAUTL" | "ADDAUTLE" | "CHGAUTLE"
+            | "RMVAUTLE" | "DLTAUTL" | "CHGUSRPRF" | "DLTUSRPRF" | "WRKSAVF" | "SAVOBJ"
+            | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -76,10 +128,16 @@ impl CommandMetadata {
 
     pub fn examples(&self) -> &'static [&'static str] {
         match self.name {
+            "GO" => &["GO MENU(*INL)", "GO MENU(QGPL/MYTOOLS)"],
+            "CRTMNU" => &[
+                r#"CRTMNU MENU(QGPL/MYTOOLS) TEXT('My tools') OPTIONS('[{"number":1,"label":"Jobs","command":"WRKACTJOB"}]')"#,
+            ],
+            "DSPMNU" => &["DSPMNU MENU(QGPL/MYTOOLS)"],
             "WRKOBJ" => &["WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)"],
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
             "DSPPOLICY" => &["DSPPOLICY SCOPE(*RUNTIME)"],
             "L400OPS" => &["L400OPS OP(STATUS)", "L400OPS OP(EVENTS)"],
+            "WRKSAVF" => &["WRKSAVF", "WRKSAVF SAVF(MON1)", "WRKSAVF AFTER(MON1)"],
             "SAVOBJ" => &[
                 "SAVOBJ OBJ(QGPL/BALANCE) OBJTYPE(*DTAARA) SAVF(MON1)",
                 "SAVOBJ OBJ(DATA/SALES) OBJTYPE(*FILE) SAVF(TUE1)",
@@ -116,6 +174,10 @@ impl CommandMetadata {
             "PWRDWNSYS" => &["PWRDWNSYS OPTION(*RESTART) CONFIRM(*YES)"],
             "CRTPF" => &["CRTPF FILE(QGPL/CUST) RCDLEN(80)"],
             "STRSQL" => &["STRSQL SELECT * FROM QGPL/CUST"],
+            "RUNSQL" => &["RUNSQL SQL('SELECT 1')"],
+            "STRCMTCTL" => &["STRCMTCTL"],
+            "COMMIT" => &["COMMIT"],
+            "ROLLBACK" => &["ROLLBACK"],
             "GRTOBJAUT" => &[
                 "GRTOBJAUT OBJ(QGPL/HELLO) OBJTYPE(*PGM) USER(QPGMR) AUT(*USE)",
                 "GRTOBJAUT OBJ(APP/ORDERS) OBJTYPE(*DTAQ) AUTL(SALES)",
@@ -391,6 +453,14 @@ const ENDJOB_PARAMS: &[CommandParameter] = &[
         default: "*CNTRLD",
     },
 ];
+const OBJECT_TYPES: &str = "*ALL,*PGM,*FILE,*USRPRF,*LIB,*DTAQ,*CMD,*SRVPGM,*OUTQ,*JOBQ,*SPLF,*AUTL,*SAVF,*MSGQ,*SBSD,*DTAARA,*JOBD,*CLS,*RTGE,*MSGF,*MODULE,*MENU";
+const SELECTED_OBJECT_ID: CommandParameter = CommandParameter {
+    name: "OBJID",
+    type_: "CHAR",
+    required: false,
+    values: "identity from the selected catalog row",
+    default: "",
+};
 const OBJ_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "OBJ",
@@ -403,14 +473,14 @@ const OBJ_PARAMS: &[CommandParameter] = &[
         name: "FILTER",
         type_: "NAME",
         required: false,
-        values: "object filter",
-        default: "*ALL",
+        values: "alternative to OBJ",
+        default: "",
     },
     CommandParameter {
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*ALL,*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -418,7 +488,7 @@ const OBJ_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*ALL",
+        default: "",
     },
 ];
 const OBJ_REQUIRED_PARAMS: &[CommandParameter] = &[
@@ -433,7 +503,7 @@ const OBJ_REQUIRED_PARAMS: &[CommandParameter] = &[
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -441,7 +511,7 @@ const OBJ_REQUIRED_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
 ];
 const OBJ_DELETE_PARAMS: &[CommandParameter] = &[
@@ -456,7 +526,7 @@ const OBJ_DELETE_PARAMS: &[CommandParameter] = &[
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -464,7 +534,7 @@ const OBJ_DELETE_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "CONFIRM",
@@ -473,6 +543,7 @@ const OBJ_DELETE_PARAMS: &[CommandParameter] = &[
         values: "*YES,*NO",
         default: "*NO",
     },
+    SELECTED_OBJECT_ID,
 ];
 const COPY_OBJ_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -494,20 +565,20 @@ const COPY_OBJ_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "source library",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "TOLIB",
         type_: "NAME",
         required: false,
         values: "target library",
-        default: "*CURLIB",
+        default: "",
     },
     CommandParameter {
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -517,6 +588,7 @@ const COPY_OBJ_PARAMS: &[CommandParameter] = &[
         values: "*YES,*NO",
         default: "*YES",
     },
+    SELECTED_OBJECT_ID,
 ];
 const CHANGE_OBJ_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -530,7 +602,7 @@ const CHANGE_OBJ_PARAMS: &[CommandParameter] = &[
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
@@ -538,7 +610,7 @@ const CHANGE_OBJ_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "TEXT",
@@ -554,6 +626,7 @@ const CHANGE_OBJ_PARAMS: &[CommandParameter] = &[
         values: "object attribute",
         default: "",
     },
+    SELECTED_OBJECT_ID,
 ];
 const OBJ_AUTH_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -568,13 +641,13 @@ const OBJ_AUTH_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
 ];
@@ -591,22 +664,23 @@ const OBJ_INTEGRITY_PARAMS: &[CommandParameter] = &[
         type_: "NAME",
         required: false,
         values: "library name",
-        default: "*LIBL",
+        default: "",
     },
     CommandParameter {
         name: "OBJTYPE",
         type_: "CHAR",
         required: false,
-        values: "*PGM,*FILE,*DTAQ,*CMD,*LIB,*OUTQ,*ALL",
+        values: OBJECT_TYPES,
         default: "*ALL",
     },
     CommandParameter {
         name: "REPAIR",
         type_: "CHAR",
         required: false,
-        values: "*YES,*NO",
+        values: "*NO",
         default: "*NO",
     },
+    SELECTED_OBJECT_ID,
 ];
 const AUTH_LIST_DOMAIN: CommandParameter = CommandParameter {
     name: "DOMAIN",
@@ -851,7 +925,7 @@ const RENAME_OBJ_PARAMS: &[CommandParameter] = &[
         name: "OBJID",
         type_: "CHAR",
         required: false,
-        values: "optional reviewed OUTQ identity",
+        values: "identity from the selected catalog row",
         default: "",
     },
 ];
@@ -912,8 +986,15 @@ const CALL_PARAMS: &[CommandParameter] = &[
         name: "DSPMODE",
         type_: "CHAR",
         required: false,
-        values: "*NONE,*CHANNEL (resource3 existing-channel display)",
+        values: "*NONE,*CHANNEL (display or RPG inspection)",
         default: "*NONE",
+    },
+    CommandParameter {
+        name: "BRKPT",
+        type_: "CHAR",
+        required: false,
+        values: "*ENTRY or up to 16 statement lines (RPG, DSPMODE(*CHANNEL))",
+        default: "",
     },
 ];
 const CLPGM_PARAMS: &[CommandParameter] = &[
@@ -993,21 +1074,21 @@ const RPGPGM_PARAMS: &[CommandParameter] = &[
         name: "SRCFMT",
         type_: "CHAR",
         required: false,
-        values: "*FREE,*COLUMN (Linux/400 subset, not traditional fixed RPG)",
+        values: "*FREE or *COLUMN (standalone D, fixed C and column-limited free statements)",
         default: "*FREE",
     },
     CommandParameter {
         name: "PARMVAR",
         type_: "CHAR",
         required: false,
-        values: "*NONE or1..64 ordered distinct global/qualified field names for text arguments",
+        values: "*NONE or 1..64 ordered distinct global/qualified field names for text arguments",
         default: "*NONE",
     },
     CommandParameter {
         name: "RESULTVAR",
         type_: "CHAR",
         required: false,
-        values: "*NONE or1..64 ordered distinct global/qualified field names for text result messages",
+        values: "*NONE or 1..64 ordered distinct global/qualified field names for text result messages",
         default: "*NONE",
     },
     CommandParameter {
@@ -1177,13 +1258,22 @@ const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() 
     result
 }
 const CBLPGM_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 4] = cobol_program_parameters();
-const MENU_PARAMS: &[CommandParameter] = &[CommandParameter {
-    name: "MENU",
-    type_: "NAME",
-    required: true,
-    values: "menu name",
-    default: "MAIN",
-}];
+const MENU_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MENU",
+        type_: "QUAL",
+        required: true,
+        values: "built-in, *INL or [library/]menu",
+        default: "MAIN",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: false,
+        values: "optional persistent identity",
+        default: "",
+    },
+];
 const SEU_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "FILE",
@@ -2070,7 +2160,7 @@ const SAVE_LIBRARY: CommandParameter = CommandParameter {
     name: "LIB",
     type_: "NAME",
     required: true,
-    values: "permanent PF, LF, *DTAARA and *DTAQ data library",
+    values: "permanent application or data library with supported objects",
     default: "",
 };
 const SAVE_IDENTITY: CommandParameter = CommandParameter {
@@ -2242,13 +2332,33 @@ const WRITER_RECON_PARAMS: &[CommandParameter] = &[
         default: "*NO",
     },
 ];
-const SERVICE_OUTQ_PARAMS: &[CommandParameter] = &[CommandParameter {
-    name: "OUTQ",
-    type_: "NAME",
-    required: true,
-    values: "LIB/OUTQ; current authority required",
+const SERVICE_OUTQ_ID: CommandParameter = CommandParameter {
+    name: "OUTQID",
+    type_: "CHAR",
+    required: false,
+    values: "original object ID with one qualified OUTQ",
     default: "",
-}];
+};
+const SERVICE_WORK_OUTQ_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OUTQ",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL, LIB/*ALL or LIB/OUTQ",
+        default: "*ALL",
+    },
+    SERVICE_OUTQ_ID,
+];
+const SERVICE_OUTQ_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OUTQ",
+        type_: "NAME",
+        required: true,
+        values: "LIB/OUTQ; current authority required",
+        default: "",
+    },
+    SERVICE_OUTQ_ID,
+];
 const SERVICE_SPLF_LIST_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "OUTQ",
@@ -2266,11 +2376,12 @@ const SERVICE_SPLF_LIST_PARAMS: &[CommandParameter] = &[
     },
     CommandParameter {
         name: "JOB",
-        type_: "DEC",
+        type_: "CHAR",
         required: false,
-        values: "positive durable job number; current JOBQ/SBSD and OUTQ authorities apply",
+        values: "number or number/user/name with current job and queue authority",
         default: "",
     },
+    SERVICE_OUTQ_ID,
 ];
 const SERVICE_SPOOL_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -3294,6 +3405,13 @@ const INQUIRY_DISPLAY_PARAMS: &[CommandParameter] = &[
         values: "optional durable inquiry number",
         default: "",
     },
+    CommandParameter {
+        name: "STATUS",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL|*PENDING|*ANSWERED",
+        default: "*ALL",
+    },
 ];
 const INQUIRY_REPLY_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -3542,8 +3660,8 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "L400JRNRCV",
-        text: "Create sealed PostgreSQL event copies or explicitly retire a reviewed receiver; source journal retained",
-        authority: "Permanent PF *ALL; CREATE/DELETE require ended commitment control; no replay or backup contract",
+        text: "Manage sealed PF journal receivers and recover committed rows to a new QTEMP file",
+        authority: "Permanent PF *ALL. End commitment control for changes. RECOVER requires CRTPF and QTEMP *CHANGE",
         parameters: &[
             CommandParameter {
                 name: "FILE",
@@ -3563,42 +3681,56 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 name: "OP",
                 type_: "CHAR",
                 required: true,
-                values: "CREATE,LIST,HISTORY,DELETE",
+                values: "CREATE,LIST,HISTORY,POINTS,RECOVER,DELETE",
                 default: "",
             },
             CommandParameter {
                 name: "RCV",
                 type_: "NAME",
                 required: false,
-                values: "per-PF receiver name; required by CREATE/DELETE",
+                values: "per-PF receiver name for CREATE, POINTS, RECOVER or DELETE",
                 default: "",
             },
             CommandParameter {
                 name: "RCVID",
                 type_: "UINT",
                 required: false,
-                values: "exact reviewed receiver ID required by DELETE",
+                values: "exact reviewed receiver ID for POINTS, RECOVER or DELETE",
                 default: "",
             },
             CommandParameter {
                 name: "CONFIRM",
                 type_: "CHAR",
                 required: false,
-                values: "DELETE requires *YES",
+                values: "RECOVER and DELETE require *YES",
+                default: "",
+            },
+            CommandParameter {
+                name: "TOFILE",
+                type_: "CHAR",
+                required: false,
+                values: "new QTEMP/name for RECOVER only",
+                default: "",
+            },
+            CommandParameter {
+                name: "ATUTC",
+                type_: "CHAR",
+                required: false,
+                values: "inclusive YYYY-MM-DDTHH:MM:SS.ffffffZ for RECOVER. Omit to use the sealed snapshot",
                 default: "",
             },
             CommandParameter {
                 name: "FROMID",
                 type_: "UINT",
                 required: false,
-                values: "positive inclusive ID for LIST/HISTORY",
+                values: "positive inclusive ID for LIST, HISTORY or POINTS",
                 default: "",
             },
             CommandParameter {
                 name: "MAXENT",
                 type_: "UINT",
                 required: false,
-                values: "1..128 for LIST/HISTORY",
+                values: "1..128 for LIST, HISTORY or POINTS",
                 default: "",
             },
         ],
@@ -4109,6 +4241,27 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         ],
     },
     CommandMetadata {
+        name: "WRKSAVF",
+        text: "List private save files for verification or recovery",
+        authority: "interactive service owner with *ALL",
+        parameters: &[
+            CommandParameter {
+                name: "SAVF",
+                type_: "NAME",
+                required: false,
+                values: "*ALL or a local save name",
+                default: "*ALL",
+            },
+            CommandParameter {
+                name: "AFTER",
+                type_: "NAME",
+                required: false,
+                values: "start after this name when SAVF is *ALL",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
         name: "SAVOBJ",
         text: "Save a data area, data queue or physical file with its authorities",
         authority: "interactive service owner with *ALL",
@@ -4136,13 +4289,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "SAVLIB",
-        text: "Save a complete PF, LF, data area and data queue library",
+        text: "Save an application or data library including programs and sources",
         authority: "interactive service owner with *ALL",
         parameters: &[SAVE_LIBRARY, SAVE_NAME],
     },
     CommandMetadata {
         name: "RSTLIB",
-        text: "Restore all members into the original empty data library",
+        text: "Restore all supported members into the original empty library",
         authority: "interactive service owner with *ALL",
         parameters: &[
             SAVE_LIBRARY,
@@ -4167,10 +4320,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CHGUSRPRF",
-        text: "Change status, replace special authorities or reset password with F7",
-        authority: "installed interactive QSECOFR and command *ALL",
+        text: "Change initial menu, status, special authorities or password (F7)",
+        authority: "interactive *CURRENT for INLMNU or administrator and command *ALL",
         parameters: &[
-            PROFILE_TARGET,
+            CommandParameter {
+                values: "installed operator or *CURRENT for INLMNU",
+                ..PROFILE_TARGET
+            },
             PROFILE_UID,
             CommandParameter {
                 name: "STATUS",
@@ -4198,6 +4354,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 type_: "DEC",
                 required: false,
                 values: "current DSPUSRPRF revision for SPCAUT only",
+                default: "",
+            },
+            CommandParameter {
+                name: "INLMNU",
+                type_: "QUAL",
+                required: false,
+                values: "MAIN, built-in or library/menu as a separate operation",
                 default: "",
             },
             PROFILE_CONFIRM,
@@ -4451,9 +4614,9 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "WRKOUTQ",
-        text: "Inspect one authorized output queue service policy",
+        text: "Work with authorized output queues and visible file counts",
         authority: "*USE",
-        parameters: SERVICE_OUTQ_PARAMS,
+        parameters: SERVICE_WORK_OUTQ_PARAMS,
     },
     CommandMetadata {
         name: "CRTOUTQ",
@@ -4656,6 +4819,18 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Acknowledge exactly reviewed legacy uncertainty without replay",
         authority: "Original job UID/profile + current QSYS *ALL",
         parameters: LEGACY_RECOVERY_PARAMS,
+    },
+    CommandMetadata {
+        name: "WRKSBS",
+        text: "Display authorized pinned subsystem registry",
+        authority: "*USE",
+        parameters: NO_PARAMS,
+    },
+    CommandMetadata {
+        name: "DSPSBS",
+        text: "Display reviewed subsystem and authorized queue associations",
+        authority: "*USE",
+        parameters: BATCH_SBS_DISPLAY_PARAMS,
     },
     CommandMetadata {
         name: "L400WRKSBS",
@@ -5233,6 +5408,38 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: CALL_PARAMS,
     },
     CommandMetadata {
+        name: "CRTMNU",
+        text: "Create a private navigation menu",
+        authority: "*CHANGE",
+        parameters: &[
+            CommandParameter {
+                values: "library/menu",
+                default: "",
+                ..MENU_PARAMS[0]
+            },
+            CommandParameter {
+                name: "TEXT",
+                type_: "CHAR",
+                required: true,
+                values: "title up to 40 characters",
+                default: "",
+            },
+            CommandParameter {
+                name: "OPTIONS",
+                type_: "CHAR",
+                required: true,
+                values: "JSON array of 1 to 11 number, label and command entries",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
+        name: "DSPMNU",
+        text: "Display a menu definition",
+        authority: "*USE",
+        parameters: MENU_PARAMS,
+    },
+    CommandMetadata {
         name: "GO",
         text: "Show menu",
         authority: "*USE",
@@ -5255,6 +5462,36 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         text: "Start SEU",
         authority: "*USE",
         parameters: SEU_PARAMS,
+    },
+    CommandMetadata {
+        name: "STRCMTCTL",
+        text: "Start commitment control for the current database job",
+        authority: "*USE",
+        parameters: &[],
+    },
+    CommandMetadata {
+        name: "COMMIT",
+        text: "Commit pending record and SQL changes in this job",
+        authority: "*USE",
+        parameters: &[],
+    },
+    CommandMetadata {
+        name: "ROLLBACK",
+        text: "Roll back pending record and SQL changes in this job",
+        authority: "*USE",
+        parameters: &[],
+    },
+    CommandMetadata {
+        name: "RUNSQL",
+        text: "Run one SQL statement in the current database job",
+        authority: "*USE",
+        parameters: &[CommandParameter {
+            name: "SQL",
+            type_: "CHAR",
+            required: true,
+            values: "Quoted SQL statement",
+            default: "",
+        }],
     },
     CommandMetadata {
         name: "STRSQL",
@@ -5454,6 +5691,8 @@ mod tests {
         "WRKJOB",
         "WRKJOBQ",
         "WRKPOOL",
+        "WRKSBS",
+        "DSPSBS",
         "L400WRKSBS",
         "L400DSPSBS",
         "L400DSPCUR",
@@ -5487,6 +5726,7 @@ mod tests {
         "CRTUSRPRF",
         "CHGUSRPRF",
         "DLTUSRPRF",
+        "WRKSAVF",
         "SAVOBJ",
         "DSPSAVF",
         "RSTOBJ",
@@ -5541,11 +5781,17 @@ mod tests {
         "CRTCBLPGM",
         "CRTRPGPGM",
         "CALL",
+        "CRTMNU",
+        "DSPMNU",
         "GO",
         "SIGNOFF",
         "STRPDM",
         "STRSEU",
         "STRSQL",
+        "RUNSQL",
+        "STRCMTCTL",
+        "COMMIT",
+        "ROLLBACK",
         "WRKMBRPDM",
         "DLTMBR",
         "CPYMBR",

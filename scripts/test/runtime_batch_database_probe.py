@@ -97,6 +97,15 @@ int main(int argc, char **argv) {
         check('console and active service report same native PID', str(console['pid']), active['PID'])
         check('WRKJOB shows lifecycle observations without promising SQL settlement at both widths',
               [(p['width'], p['height']) for p in console['lifecycle']], [(80, 24), (132, 27)])
+    qualified = f"{number:06}/{active['USER']}/{active['NAME']}"
+    subsystem = next(row for row in rows('WRKSBS') if row['SBS'] == 'QSYS/QBATCHSBS')
+    scope = ["SBS(QSYS/QBATCHSBS)", "USER(*CURRENT)", f"OBJID('{subsystem['OBJID']}')"]
+    filtered = rows('WRKACTJOB', *scope, f'JOB({qualified})', 'SEQ(*CPU)')
+    check('active worker resolves through pinned subsystem, account and qualified job',
+          len(filtered) == 1 and filtered[0]['PID'] == active['PID'])
+    check('mismatched job name cannot select an active worker',
+          not rows('WRKACTJOB', *scope, f"JOB({number}/{active['USER']}/OTHER)", 'SEQ(*STG)'))
+    session.call('WRKACTJOB', 'SBS(QSYS/QBATCHSBS)', 'OBJID(wrong)', succeeds=False)
     history = None
     while time.monotonic() < deadline:
         history = rows('WRKJOB', f'JOB({number})')[0]

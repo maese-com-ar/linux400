@@ -1,5 +1,5 @@
 //! Delegate the existing integrated-data implementation without opening extra sessions.
-use super::{Database, Job};
+use super::{Database, Job, admin::Sql};
 use crate::{
     data::{CatalogRow, CopyTarget, Engine, JobSession, Result},
     embedded_sql::wire,
@@ -27,6 +27,9 @@ impl Engine for Database {
     }
 }
 impl JobSession for Job {
+    fn sign_off(&mut self, job_id: &str, uid: u32) -> Result<()> {
+        self.retire_private_files(job_id, uid)
+    }
     fn authorization_list(
         &self,
         request: &crate::service::catalog::autl::database::Request,
@@ -85,6 +88,20 @@ impl JobSession for Job {
     }
     fn embedded_exchange(&mut self, request: wire::Request, library: &str) -> wire::Envelope {
         Job::embedded_exchange(self, request, library)
+    }
+    fn require_empty_library(&self, library: &str) -> Result<()> {
+        let library = super::name(library)?;
+        let occupied: bool = self
+            .admin()?
+            .query_one(
+                "SELECT EXISTS(SELECT FROM l400_catalog.objects WHERE library=$1)",
+                &[&library],
+            )?
+            .get(0);
+        if occupied {
+            return Err(super::invalid("Library is not empty"));
+        }
+        Ok(())
     }
     fn catalog_rows(&self, library: &str, filter: &str) -> Result<Vec<CatalogRow>> {
         Job::catalog_rows(self, library, filter)

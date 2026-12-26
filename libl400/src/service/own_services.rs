@@ -95,7 +95,7 @@ impl ReviewedServices {
 const MAGIC: &[u8] = b"L400RESOURCEPGM3\n";
 pub(super) const ATTRIBUTE: &str = "RSPGM3";
 pub(super) const SERVICE_ATTRIBUTE: &str = "SRVRES3";
-/// Local native-service application entry, not a general IBM *PGM/ILE or ELF.
+/// Application entry for the local native service format.
 /// Data pins cannot approve code. Execution retains the caller job/SQL context.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -193,7 +193,7 @@ pub(super) struct Job {
     delivery: Option<cl_job::Delivery>,
     delivery_deadline: Option<std::time::Instant>,
     sql: Option<resources::job::Parked>,
-    display_operations: crate::display_transport::channel::Operations,
+    pub(super) display_operations: crate::display_transport::channel::Operations,
     shared_sql: bool,
     sql_scope: Option<u64>,
     sql_aliases: std::collections::BTreeMap<String, l400_sql_session::Cursor>,
@@ -668,6 +668,7 @@ impl Job {
                 &next.current_library,
             )?;
         }
+        session.library_use.update(&next);
         session.context = next;
         Ok(())
     }
@@ -800,7 +801,10 @@ pub(super) fn native_identity(session: &Session) -> io::Result<()> {
 /// queries and admission epochs are safe; publication may query the data engine.
 pub(super) fn allowed_while_bound(request: &super::Request) -> bool {
     let name = request.command.trim().to_ascii_uppercase();
-    if crate::embedded_sql::commands::handles(&name) || data::context_command(&name) {
+    if crate::embedded_sql::commands::handles(&name)
+        || data::context_command(&name)
+        || crate::cmd::application_command(&name).is_some()
+    {
         return true;
     }
     match name.as_str() {

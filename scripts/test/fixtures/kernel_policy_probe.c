@@ -464,7 +464,7 @@ int main(int argc,char **argv) {
     attr("user.l400.owner_uid","2000");attr("user.l400.objtype","*PGMX");check("type suffix rejected",1001,42,0,0);
     const char *objects[] = {"*FILE", "*USRPRF", "*LIB", "*DTAQ", "*CMD", "*SRVPGM", "*OUTQ",
                              "*JOBQ", "*SPLF", "*AUTL", "*SAVF", "*MSGQ", "*SBSD", "*DTAARA",
-                             "*JOBD", "*CLS", "*RTGE", "*MSGF", "*MODULE"};
+                             "*JOBD", "*CLS", "*RTGE", "*MSGF", "*MODULE", "*MENU"};
     for (size_t i=0; i<sizeof(objects)/sizeof(objects[0]); ++i) {
         char label[96];
         attr("user.l400.objtype", objects[i]);

@@ -1,5 +1,7 @@
 """Report preservation and adversarial checks for real UID integration."""
 import argparse
+from contextlib import redirect_stderr
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -34,6 +36,9 @@ class NativeReports(unittest.TestCase):
     def test_late_phase_collisions_abort_before_starting_workers(self):
         for file, flags in [
                 ("entry-candidate.json", dict(entry=True, faults=True)),
+                ("entry-candidate.json", dict(entry=True, races=True)),
+                ("entry-races-initial.log", dict(entry=True, races=True)),
+                ("entry-races-database-crash-reopen.json", dict(entry=True, races=True)),
                 ("entry-database-crash-reopen.log", dict(entry=True)),
                 ("entry-faults-orderly-reopen.log", dict(entry=True, faults=True)),
                 ("close-runtime-crash-reopen.json", dict(close=True))]:
@@ -44,6 +49,31 @@ class NativeReports(unittest.TestCase):
                     check_order_outputs(self.root / "trial.json", **flags)
                 self.assertEqual(path.read_text(), "retained")
                 path.unlink()
+
+    def test_competing_order_contracts_are_rejected(self):
+        with self.assertRaises(ValueError):
+            check_order_outputs(self.root / "trial.json", entry=True, faults=True, races=True)
+
+    def test_order_exercise_requires_an_unambiguous_scope_before_startup(self):
+        from test_order_entry_faults import main as workers
+        from test_runtime_database import main as database
+        trial = ["--call", "--order-entry", "--evidence", str(self.root / "trial.json")]
+        candidate = ["--order-entry-candidate", "a" * 40]
+        direct = ["--runtime-socket", "unused", "--candidate", "a" * 40, "--candidate-manifest",
+                  "unused", "--jobq", "TESTQ", "--evidence", str(self.root / "worker.json")]
+        for main, args in [
+                (database, trial + ["--order-entry-races"]),
+                (database, trial + ["--order-entry-faults"]),
+                (database, trial + candidate),
+                (database, trial + candidate + ["--order-entry-races", "--order-entry-faults"]),
+                (workers, direct),
+                (workers, direct + ["--races-only", "--include-cuts"])]:
+            with self.subTest(args=args), patch("sys.argv", ["probe", *args]), redirect_stderr(io.StringIO()):
+                with patch("subprocess.Popen", side_effect=AssertionError("Unexpected startup")):
+                    with self.assertRaises(SystemExit) as error:
+                        main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertFalse(list(self.root.iterdir()))
 
     def test_report_created_after_preflight_survives(self):
         path = prepare_outputs(self.root, self.cases)

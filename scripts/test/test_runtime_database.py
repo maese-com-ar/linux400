@@ -113,25 +113,28 @@ def main():
     parser.add_argument("--authorities", action="store_true", help="Exercise data authorities through different kernel UIDs")
     parser.add_argument("--catalog", action="store_true", help="Exercise object catalog and lifecycle commands")
     parser.add_argument("--journal", action="store_true", help="Inspect committed journal metadata, transaction ordering and restart; not receiver/replay acceptance")
-    parser.add_argument("--journal-receivers", action="store_true", help="Sealed event copies and manual retention; requires --journal, no replay/backup claim")
+    parser.add_argument("--journal-receivers", action="store_true", help="Sealed snapshots, private PF recovery and manual retention. Requires --journal")
     parser.add_argument("--batch", action="store_true", help="Verify native SBMJOB -> PostgreSQL -> WRKACTJOB within 30s")
     parser.add_argument("--long-batch", action="store_true", help="Opt-in45s host fixture, >30s native jobs and SQL cancellation")
     parser.add_argument("--decimal-data-areas", action="store_true", help="Decimal area/PF namespace collision and independent filesystem journal versus SQL rollback")
     parser.add_argument("--order-close", action="store_true", help="Compile D11C and run D11D against this isolated PostgreSQL fixture, including runtime/database crash reopen")
     parser.add_argument("--order-close-concurrency", action="store_true", help="Also require the independent D11D two-worker overlap case; requires --order-close")
     parser.add_argument("--order-entry", action="store_true", help="Compile consolidated D11G/H/I ORDAPP and exercise lifecycle plus three real reopen phases in this isolated fixture")
-    parser.add_argument("--order-entry-faults", action="store_true", help="D11P native races and worker cuts before/after COMMIT; requires --order-entry and exact candidate")
-    parser.add_argument("--order-entry-candidate", help="Exact 40-hex business source commit, required with --order-entry-faults")
+    order_matrix = parser.add_mutually_exclusive_group()
+    order_matrix.add_argument("--order-entry-races", action="store_true", help="Two-worker order races without forced worker termination")
+    order_matrix.add_argument("--order-entry-faults", action="store_true", help="D11P native races and worker cuts before/after COMMIT; requires --order-entry and exact candidate")
+    parser.add_argument("--order-entry-candidate", help="Exact 40-hex business source commit, required with --order-entry-races or --order-entry-faults")
     parser.add_argument("--retention-only", action="store_true",
                         help="Check job isolation, disconnect rollback and retained QTEMP after runtime crash only")
     args = parser.parse_args()
     if args.retention_only and any(value is True for key, value in vars(args).items() if key != "retention_only"):
         parser.error("--retention-only cannot be combined with other scenarios")
-    if args.order_entry_faults and (not args.order_entry or args.order_entry_candidate is None):
-        parser.error("--order-entry-faults requires --order-entry and --order-entry-candidate")
-    if args.order_entry_candidate and not args.order_entry_faults:
-        parser.error("--order-entry-candidate requires --order-entry-faults")
-    if args.order_entry_faults:
+    matrix = "races" if args.order_entry_races else "faults" if args.order_entry_faults else None
+    if matrix and (not args.order_entry or args.order_entry_candidate is None):
+        parser.error(f"--order-entry-{matrix} requires --order-entry and --order-entry-candidate")
+    if args.order_entry_candidate is not None and not matrix:
+        parser.error("--order-entry-candidate requires --order-entry-races or --order-entry-faults")
+    if matrix:
         from order_entry_fault_sources import source_manifest
         source_manifest(Path(__file__).resolve().parents[2], args.order_entry_candidate)
     if args.order_entry and (not args.call or args.evidence is None):
@@ -147,7 +150,7 @@ def main():
     if args.evidence:
         try:
             check_order_outputs(args.evidence, entry=args.order_entry,
-                                faults=args.order_entry_faults, close=args.order_close)
+                                faults=args.order_entry_faults, races=args.order_entry_races, close=args.order_close)
         except argparse.ArgumentTypeError as error:
             parser.error(str(error))
         args.evidence.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -255,7 +258,7 @@ def main():
         def start():
             nonlocal child
             with runtime_log.open("a") as log:
-                child = subprocess.Popen([str(binaries / "l400-runtime"), "--root", str(root),
+                child = subprocess.Popen([str(binaries / "l400-runtime"), "--require-command-catalog", "--root", str(root),
                                           "--socket", str(runtime_socket), "--database-config", str(config), *toolchain_arguments],
                                          stdout=log, stderr=log)
             def listening():
@@ -326,12 +329,12 @@ def main():
         try:
             run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}")
             storage_arguments = []
-            server_arguments = ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe", "-c", "listen_addresses="]
+            server_arguments = ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe", "-c", "listen_addresses=", "-c", "track_commit_timestamp=on"]
             if args.pg_tmpfs_mb:
                 storage_arguments = ["--tmpfs", f"/var/lib/postgresql:rw,size={args.pg_tmpfs_mb}m", "--entrypoint", "sh"]
                 # Keep this NEW container alive while the real postmaster dies;
                 # Docker unmounts a container tmpfs when that container stops.
-                supervisor = 'while :; do docker-entrypoint.sh postgres -c unix_socket_directories=/var/run/postgresql,/probe -c listen_addresses= & child=$!; printf "%s\\n" "$child" > /tmp/l400-pg-child; wait "$child"; sleep 0.1; done'
+                supervisor = 'while :; do docker-entrypoint.sh postgres -c unix_socket_directories=/var/run/postgresql,/probe -c listen_addresses= -c track_commit_timestamp=on & child=$!; printf "%s\\n" "$child" > /tmp/l400-pg-child; wait "$child"; sleep 0.1; done'
                 server_arguments = ["-c", supervisor]
                 evidence["pg_storage"] = {"kind": "container tmpfs", "size_mb": args.pg_tmpfs_mb, "crash_scope": "real postmaster SIGKILL with container kept alive", "disk_container_restart_and_power_durability_qualified": False}
             run("docker", "create", "--name", container, "--network", "none",
@@ -483,16 +486,33 @@ def main():
                 from runtime_authority_probe import exercise
                 exercise(first, runtime_socket, binaries, admin, check, blocked=blocked)
             if args.catalog:
+                from runtime_library_probe import exercise as exercise_library
+                exercise_library(first, second, admin, check)
                 from runtime_catalog_probe import exercise as exercise_catalog
                 exercise_catalog(first, second, admin, check)
+                from runtime_signoff_probe import exercise as exercise_signoff
+                exercise_signoff(connect, admin, check)
                 from runtime_copy_probe import exercise as exercise_copy
                 exercise_copy(first, second, admin, check)
                 from runtime_integrity_probe import exercise as exercise_integrity
                 exercise_integrity(first, second, admin, check)
                 from runtime_description_probe import exercise as exercise_descriptions
                 exercise_descriptions(first, second, admin, check)
+                if args.call:
+                    from runtime_signoff_probe import exercise_compiled
+                    exercise_compiled(connect, root, admin, check)
+                    from runtime_catalog_pairs import exercise as exercise_pairs
+                    exercise_pairs(first, check)
+                    from runtime_application_save_probe import exercise as exercise_application_save
+                    exercise_application_save(connect, root, toolchain / "c400c", check)
             structured = first.call("STRSQL", "SELECT E'a\\tb\\nc' AS value, NULL::text AS absent", structured=True)
             check("structured results preserve separators and null", structured["tables"][0]["rows"], [["a\tb\nc", None]])
+            prompted = first.call("STRSQL", "STMT('SELECT ''Á  b'' AS txt')", structured=True)
+            check("STRSQL prompt preserves literal spaces and UTF-8",
+                  prompted["tables"][0]["rows"], [["Á  b"]])
+            invalid = first.call("STRSQL", "STMT(SELECT 1)", "STMT(SELECT 2)", succeeds=False)
+            check("STRSQL rejects a second prompted statement before SQL dispatch",
+                  invalid["code"] == "CPF0006" and not invalid.get("tables"))
             if args.clients:
                 repository = Path(__file__).resolve().parents[2]
                 fixture = Path(__file__).parent / "fixtures"
@@ -507,6 +527,21 @@ def main():
                     str(toolchain / "libl400.a"), "-ldl", "-lpthread", "-lm", "-o", str(c_program))
                 run(str(c_program), env=client_env)
                 check("C API keeps one job and quotes keyword values", "C data with ' quotes and ) delimiters" in first.sql("SELECT data FROM qgpl.clresult"))
+                libraries = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket),
+                                "--library-commands", env=client_env)
+                check("TUI reviewed library deletion and record F4 dispatch at both widths",
+                      "PASS TUI reviewed library deletion and prompt dispatch" in libraries.stdout)
+                active_jobs = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket),
+                                  "--interactive-jobs", env=client_env)
+                check("interactive details and bounded job history work at both widths",
+                      all(f"PASS {size} live jobs" in active_jobs.stdout for size in ("80x24", "132x27")))
+                menus = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), "--menus", env=client_env)
+                check("TUI verifies the profile menu, prompts before calls and refuses replacements at both widths",
+                      "PASS TUI menus" in menus.stdout)
+                check("operator replies require confirmation and stay separate from acknowledgment at both widths",
+                      "PASS TUI operator inquiries" in menus.stdout)
+                check("save inventory and verify and restore prompts retain only the local name at both widths",
+                      "PASS TUI save inventory" in menus.stdout)
                 probe = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), env=client_env)
                 check("TUI screens use one real job and transaction", "PASS TUI" in probe.stdout)
                 check("TUI authority batches confirm, cancel and reject replaced PostgreSQL objects", "PASS TUI authority batches" in probe.stdout)
@@ -635,7 +670,7 @@ def main():
                     last_entry_evidence = target
                 order_entry_phase("initial")
                 first, second = refresh_entry_observers("initial-lifecycle")
-                if args.order_entry_faults:
+                if matrix:
                     # Hash only public build artifacts; never database config,
                     # session environment or credentials. Same files on reopen.
                     import hashlib
@@ -652,35 +687,37 @@ def main():
                     with entry_fault_manifest.open("x") as manifest:
                         json.dump({"commit": args.order_entry_candidate, "files": artifact_hashes}, manifest, indent=2)
                     sid, qid = prepare_workers(runtime_socket, first, "OAPROBES", "OAPROBEQ")
-                    entry["faults"] = {"phases": [], "candidate_manifest": str(entry_fault_manifest),
+                    entry[matrix] = {"phases": [], "candidate_manifest": str(entry_fault_manifest),
                                        "private_batch_objects": {"sbs": sid, "jobq": qid, "max_active": 2},
                                        "scope": "New logical batch objects in this disposable root; host services and execution limits unchanged"}
-                    initial_fault_evidence = args.evidence.with_name(args.evidence.stem + "-order-entry-faults-initial.json")
-                    last_fault_evidence = None
-                    def order_entry_fault_phase(label, previous=None):
-                        nonlocal last_fault_evidence
-                        target = args.evidence.with_name(args.evidence.stem + "-order-entry-faults-" + label + ".json")
+                    from order_entry_fault_support import CONTRACT, RACE_CONTRACT
+                    expected_contract = RACE_CONTRACT if args.order_entry_races else CONTRACT
+                    last_matrix_evidence = None
+                    def order_entry_matrix_phase(label, previous=None):
+                        nonlocal last_matrix_evidence
+                        target = args.evidence.with_name(f"{args.evidence.stem}-order-entry-{matrix}-{label}.json")
                         argv = ["python3", str(entry_repository / "scripts/test/test_order_entry_faults.py"),
                                 "--runtime-socket", str(runtime_socket), "--evidence", str(target),
                                 "--candidate", args.order_entry_candidate, "--candidate-manifest", str(entry_fault_manifest),
-                                "--jobq", "OAPROBEQ"]
+                                "--jobq", "OAPROBEQ", "--races-only" if args.order_entry_races else "--include-cuts"]
                         if previous is not None:
                             argv += ["--verify-restart", str(previous)]
                         with target.with_suffix(".log").open("x") as log:
-                            # Aggregate40-worker matrix; individual execution/SQL/lock limits stay intact.
+                            # Aggregate matrix; individual execution/SQL/lock limits stay intact.
                             result = subprocess.run(argv, env=entry_env, stdout=log, stderr=subprocess.STDOUT, timeout=900)
-                        entry["faults"]["phases"].append({"phase": label, "exit": result.returncode, "evidence": str(target)})
+                        entry[matrix]["phases"].append({"phase": label, "exit": result.returncode, "evidence": str(target)})
                         if result.returncode:
-                            raise AssertionError(f"order-entry faults {label} failed; inspect {target}, no retry")
+                            raise AssertionError(f"order-entry {matrix} {label} failed; inspect {target}, no retry")
                         report = json.loads(target.read_text())
-                        check("order-entry faults " + label + " candidate evidence", report["result"] == "PASS" and report["contract"] == "order-entry-faults-v3")
-                        last_fault_evidence = target
+                        check(f"order-entry {matrix} {label} candidate evidence",
+                              report["result"] == "PASS" and report["contract"] == expected_contract)
+                        last_matrix_evidence = target
                     for observer in (first, second):
                         observer.call("STRCMTCTL")
                         observer.call("ROLLBACK")
                         observer.close()
-                    order_entry_fault_phase("initial")
-                    first, second = refresh_entry_observers("initial-fault-matrix")
+                    order_entry_matrix_phase("initial")
+                    first, second = refresh_entry_observers("initial-race-matrix" if args.order_entry_races else "initial-fault-matrix")
 
             first.call("CRTPF", "FILE(QGPL/ACCOUNTS)", "FIELDS(ID:CHAR:12,TEAM:CHAR:8,BAL:DEC:31:2)", "KEY(ID)", "UNIQUE(*YES)")
             first.call("CRTPF", "FILE(QGPL/ENTRIES)")
@@ -710,7 +747,14 @@ def main():
                     exercise_programs(connect(), check)
             if args.journal_receivers:
                 from runtime_journal_receiver_probe import exercise as exercise_receivers
+                from runtime_journal_recovery_probe import exercise as exercise_recovery
                 receiver_state = exercise_receivers(connect(), connect, admin, check)
+                exercise_recovery(connect, admin, check)
+                if args.clients:
+                    review = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket),
+                                 "--journal-review", env=client_env)
+                    check("TUI lists and selects an entire transaction in 80 and 132 columns",
+                          "PASS terminal receiver selection and UTC projection" in review.stdout)
                 if args.call:
                     from runtime_journal_receiver_probe import exercise_programs as exercise_receiver_programs
                     exercise_receiver_programs(connect(), receiver_state, check)
@@ -720,6 +764,10 @@ def main():
             check("clear member affects only selected member", "33.33" not in first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")["message"] and "10.10" in first.sql("SELECT bal FROM qgpl.accounts"))
             first.call("ROLLBACK")
             check("clear member participates in rollback", "33.33" in first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")["message"])
+            idle = first.call("DSPPFM", "FILE(ACCOUNTS)", "LIB(QGPL)", "LOCK(*UPDATE)", succeeds=False)
+            check("read for update before commitment control keeps the same job usable",
+                  "25P01 (Session/NotSent)" in idle["message"]
+                  and "10.10" in first.call("DSPPFM", "FILE(ACCOUNTS)", "LIB(QGPL)")["message"])
             first.call("STRCMTCTL")
             first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "LOCK(*UPDATE)")
             check("read-for-update blocks another writer", "55P03" in second.write("QGPL/ACCOUNTS", {"BAL": "1.00"}, "RRN(1)", succeeds=False)["message"])
@@ -832,8 +880,8 @@ def main():
             if args.order_close:
                 order_close_phase("orderly-reopen", initial_application_evidence)
             if args.order_entry:
-                if args.order_entry_faults:
-                    order_entry_fault_phase("orderly-reopen", last_fault_evidence)
+                if matrix:
+                    order_entry_matrix_phase("orderly-reopen", last_matrix_evidence)
                 else:
                     order_entry_phase("orderly-reopen", last_entry_evidence)
             if args.journal_receivers:
@@ -883,8 +931,8 @@ def main():
             if args.order_close:
                 order_close_phase("runtime-crash-reopen", initial_application_evidence)
             if args.order_entry:
-                if args.order_entry_faults:
-                    order_entry_fault_phase("runtime-crash-reopen", last_fault_evidence)
+                if matrix:
+                    order_entry_matrix_phase("runtime-crash-reopen", last_matrix_evidence)
                 else:
                     order_entry_phase("runtime-crash-reopen", last_entry_evidence)
             check("runtime crash preserves commit and rolls back active job", "77.77" in recovered.sql("SELECT bal FROM qgpl.accounts") and "55.55" not in recovered.sql("SELECT bal FROM qgpl.accounts"))
@@ -916,8 +964,8 @@ def main():
             if args.order_close:
                 order_close_phase("database-crash-reopen", initial_application_evidence)
             if args.order_entry:
-                if args.order_entry_faults:
-                    order_entry_fault_phase("database-crash-reopen", last_fault_evidence)
+                if matrix:
+                    order_entry_matrix_phase("database-crash-reopen", last_matrix_evidence)
                 else:
                     order_entry_phase("database-crash-reopen", last_entry_evidence)
             if args.journal_receivers:

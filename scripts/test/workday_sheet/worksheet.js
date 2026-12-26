@@ -3,21 +3,21 @@
 const setup = /*FORM*/;
 const candidate = setup.blank.candidate;
 const profiles = Object.keys(candidate.media_sha256).sort();
-const roles = {operacion: "Operación", seguridad: "Seguridad", programacion: "Programación"};
+const roles = {operacion: "Operations", seguridad: "Security", programacion: "Programming"};
 const titles = {
-  A01: "Instalación y acceso", A02: "Usuarios y grupos",
-  A03: "Edición y compilación", A04: "Pedidos simultáneos",
-  A05: "Colas y trabajos", A06: "Mensajes y datos", A07: "Informes",
-  A08: "Autoridades", A09: "Respaldo y restauración", A10: "Mantenimiento",
-  A11: "Operación del sistema", "A05-bloqueo": "Trabajo bloqueado",
-  "A08-denegacion": "Acceso revocado", "A06-error": "Error de aplicación",
-  "A09-perdida": "Pérdida del equipo", "A10-corte": "Corte durante el PTF"
+  A01: "Installation and access", A02: "Users and groups",
+  A03: "Editing and compiling", A04: "Concurrent orders",
+  A05: "Queues and jobs", A06: "Messages and data", A07: "Reports",
+  A08: "Authorities", A09: "Backup and restore", A10: "Maintenance",
+  A11: "System operations", "A05-bloqueo": "Blocked job",
+  "A08-denegacion": "Revoked access", "A06-error": "Application error",
+  "A09-perdida": "Machine loss", "A10-corte": "Interrupted PTF"
 };
 const questions = {
-  steps: "Pasos", seconds: "Segundos", built_in_help: "Consultas de ayuda",
-  unexpected_steps: "Pasos inesperados", errors: "Errores",
-  completed: "¿Terminó el recorrido?", developer_help: "¿Recibió ayuda del desarrollador?",
-  shell: "¿Usó una shell?", recognized: "¿Reconoció los conceptos y teclas?"
+  steps: "Steps", seconds: "Seconds", built_in_help: "Built-in help requests",
+  unexpected_steps: "Unexpected steps", errors: "Errors",
+  completed: "Completed the exercise?", developer_help: "Received developer help?",
+  shell: "Used a shell?", recognized: "Recognized the concepts and keys?"
 };
 const byId = id => document.getElementById(id);
 const element = (tag, text, className) => {
@@ -57,7 +57,7 @@ function sameKeys(object, model) {
 // A draft can contain unanswered questions. Never import observations for a
 // different pair, rearrange their identities or assign evidence in this tool.
 function validateDraft(data) {
-  const check = ok => { if (!ok) throw new Error("Datos del borrador inválidos."); };
+  const check = ok => { if (!ok) throw new Error("Invalid draft data."); };
   check(sameKeys(data, setup.blank) && data.format === setup.blank.format);
   const id = data.candidate;
   check(sameKeys(id, candidate) && id.source_commit === candidate.source_commit &&
@@ -94,14 +94,14 @@ function canExport() {
 
 function status() {
   const count = record.observations.filter(complete).length;
-  byId("total").textContent = count + " de " + record.observations.length + " documentados";
+  byId("total").textContent = count + " of " + record.observations.length + " documented";
   byId("progress").value = count;
   for (const p of profiles) {
     const rows = observations(p);
     byId(p).querySelector("span").textContent = rows.filter(complete).length + "/" + rows.length;
   }
   const n = record.participants.filter(ready).length;
-  byId("readiness").textContent = n + " de " + record.participants.length + " participantes habilitados.";
+  byId("readiness").textContent = n + " of " + record.participants.length + " participants ready.";
   byId("export").disabled = !canExport();
   if (section !== "team") {
     observations(section).forEach((row, i) => {
@@ -109,12 +109,12 @@ function status() {
       const item = byId("list").children[i];
       const title = row.task + " · " + titles[row.task];
       item.lastChild.textContent = done ? "✓" : "";
-      item.setAttribute("aria-label", title + (done ? ", documentado" : ", pendiente"));
+      item.setAttribute("aria-label", title + (done ? ", documented" : ", pending"));
       byId("compact").options[i].text = (done ? "✓ " : "") + title;
     });
   }
   if (count === record.observations.length && !canExport())
-    byId("notice").textContent = "Verificá todos los participantes y al menos tres responsables distintos por perfil.";
+    byId("notice").textContent = "Verify all participants and assign at least three different people per profile.";
 }
 
 function changed() {
@@ -125,8 +125,8 @@ function changed() {
 
 function question(row, key, text, locked = false) {
   const input = element("select");
-  input.add(new Option("Elegir…", ""));
-  input.add(new Option("Sí", "true"));
+  input.add(new Option("Choose…", ""));
+  input.add(new Option("Yes", "true"));
   input.add(new Option("No", "false"));
   input.value = row[key] === null ? "" : String(row[key]);
   input.disabled = locked;
@@ -143,7 +143,7 @@ function roster() {
   record.participants.forEach((person, i) => {
     const used = person.code !== null && record.observations.some(row => row.code === person.code);
     const group = element("fieldset");
-    group.append(element("legend", "Participante " + (i + 1) + (used ? " · Con recorridos asignados" : "")));
+    group.append(element("legend", "Participant " + (i + 1) + (used ? " · Exercises assigned" : "")));
     const code = element("input");
     code.type = "text";
     code.autocomplete = "off";
@@ -173,15 +173,15 @@ function roster() {
       choices.append(choice);
     }
     block.append(element("strong", "Roles"), choices);
-    const remove = element("button", "Quitar");
+    const remove = element("button", "Remove");
     remove.disabled = used || record.participants.length === 3;
     remove.onclick = () => {
       record.participants.splice(i, 1);
       roster();
       changed();
     };
-    group.append(label("Código", code), block, question(person, "experienced", "¿Tiene experiencia?", used),
-      question(person, "independent", "¿Es independiente?", used), remove);
+    group.append(label("Code", code), block, question(person, "experienced", "Experienced in these roles?", used),
+      question(person, "independent", "Independent of development?", used), remove);
     list.append(group);
   });
 }
@@ -191,8 +191,8 @@ function checkFields() {
   byId("roster").querySelectorAll("input[type=text]").forEach((input, i) => {
     const code = codes[i];
     const duplicate = code !== null && codes.indexOf(code) !== codes.lastIndexOf(code);
-    input.setCustomValidity(duplicate ? "Este código ya está asignado." :
-      code !== null && !validCode(code) ? "Usá P y entre tres y seis dígitos." : "");
+    input.setCustomValidity(duplicate ? "This code is already assigned." :
+      code !== null && !validCode(code) ? "Use P followed by three to six digits." : "");
   });
   return document.querySelector("input:invalid");
 }
@@ -212,13 +212,13 @@ function entry() {
     byId("compact").add(new Option(item.task, index));
   });
   byId("compact").value = String(i);
-  byId("position").textContent = section + " · " + (i + 1) + " de " + rows.length;
+  byId("position").textContent = section + " · " + (i + 1) + " of " + rows.length;
   byId("role").textContent = roles[setup.roles[row.task]];
   byId("name").textContent = row.task + " · " + titles[row.task];
   byId("direction").textContent = setup.directions[row.task];
   byId("filename").textContent = section + "-" + row.task;
   const select = byId("operator");
-  select.replaceChildren(new Option("Sin asignar", ""));
+  select.replaceChildren(new Option("Unassigned", ""));
   for (const person of record.participants) {
     if (eligible(row, person)) select.add(new Option(person.code, person.code));
   }
@@ -251,7 +251,7 @@ function entry() {
   byId("back").onclick = () => i ? show(section, i - 1) :
     section === "full" ? show("degraded", rows.length - 1) : show("team");
   const last = i + 1 === rows.length;
-  byId("next").textContent = !last ? "Siguiente →" : section === "full" ? "Revisar equipo" : "Ir a Full →";
+  byId("next").textContent = !last ? "Next →" : section === "full" ? "Review team" : "Go to Full →";
   byId("next").onclick = () => !last ? show(section, i + 1) :
     section === "degraded" ? show("full", 0) : show("team");
 }
@@ -294,7 +294,7 @@ function save(final) {
   validateDraft(record);
   const blob = new Blob([JSON.stringify(record, null, 2) + "\n"], {type: "application/json"});
   if (blob.size > 1024 * 1024) {
-    byId("notice").textContent = "El registro supera 1 MiB. Revisá la lista de participantes.";
+    byId("notice").textContent = "The record exceeds 1 MiB. Review the participant list.";
     return;
   }
   const link = element("a");
@@ -303,7 +303,7 @@ function save(final) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   dirty = false;
-  byId("notice").textContent = "Se solicitó la descarga. Comprobá el archivo antes de cerrar la planilla.";
+  byId("notice").textContent = "Download requested. Verify the file before closing this worksheet.";
 }
 
 byId("open").onclick = () => byId("file").click();
@@ -321,17 +321,17 @@ byId("file").onchange = async event => {
     // rejects duplicate keys and numbers rounded by the JSON parser.
     if (text.replace(/[ \r\n\t]/g, "") !== JSON.stringify(draft)) throw new Error();
   } catch {
-    byId("notice").textContent = "Borrador inválido o de otras imágenes. Se conservan los datos actuales.";
+    byId("notice").textContent = "Invalid draft or different images. Your current data is unchanged.";
     return;
   }
-  if (dirty && !confirm("¿Reemplazar los cambios sin guardar por este borrador?")) return;
+  if (dirty && !confirm("Replace unsaved changes with this draft?")) return;
   record = draft;
   dirty = false;
   byId("roster").replaceChildren();
   byId("numbers").replaceChildren();
   for (const p of profiles) positions[p] = 0;
   show("team");
-  byId("notice").textContent = "Borrador cargado.";
+  byId("notice").textContent = "Draft loaded.";
 };
 
 byId("save").onclick = () => save(false);
@@ -346,8 +346,8 @@ byId("add").onclick = () => {
 byId("begin").onclick = () => show("degraded");
 byId("compact").onchange = event => show(section, Number(event.target.value));
 for (const tab of ["team", ...profiles]) byId(tab).onclick = () => show(tab);
-byId("version").textContent = "Versión " + candidate.version + " · Ver huellas";
-for (const [name, hash] of Object.entries({"Fuente": candidate.source_commit, ...candidate.media_sha256}))
+byId("version").textContent = "Version " + candidate.version + " · View digests";
+for (const [name, hash] of Object.entries({"Source": candidate.source_commit, ...candidate.media_sha256}))
   byId("media").append(element("dt", name), element("dd", hash));
 window.addEventListener("beforeunload", event => {
   if (!dirty) return;

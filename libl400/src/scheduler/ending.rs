@@ -16,8 +16,8 @@ pub struct Delay {
     seconds: u32,
 }
 impl Delay {
-    /// An explicit finite subset under the caller's remaining host budget.
-    /// Not an IBM default/range parser or support for *NOLIMIT.
+    /// Accept an explicit delay within the caller's remaining host budget.
+    /// The delay must be finite. There is no default or `*NOLIMIT` option.
     pub fn bounded(seconds: u32, remaining_host_seconds: u32) -> io::Result<Self> {
         if u64::from(remaining_host_seconds) > super::execution::MAX_SECONDS
             || seconds > remaining_host_seconds

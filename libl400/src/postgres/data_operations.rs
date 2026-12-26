@@ -136,6 +136,31 @@ impl Operations for Job {
     ) -> Result<ResultTable> {
         Job::read_records(self, file, member, lock)
     }
+    fn read_for_edit(
+        &mut self,
+        file: &FileDefinition,
+        member: &str,
+        lock: bool,
+    ) -> Result<ResultTable> {
+        self.select_records(file, member, lock, true)
+    }
+    fn update_reviewed(
+        &mut self,
+        file: &FileDefinition,
+        member: &str,
+        values: &Values,
+        rrn: i64,
+        revision: &str,
+    ) -> Result<i64> {
+        self.write_record_checked(
+            file,
+            member,
+            values,
+            Some(rrn),
+            Some(revision),
+            Error::before_command,
+        )
+    }
     fn write_record(
         &mut self,
         file: &FileDefinition,
@@ -144,6 +169,6 @@ impl Operations for Job {
         rrn: Option<i64>,
     ) -> Result<i64> {
         // Only lexical validation, before constructing or sending the write.
-        self.write_record_checked(file, member, values, rrn, Error::before_command)
+        self.write_record_checked(file, member, values, rrn, None, Error::before_command)
     }
 }

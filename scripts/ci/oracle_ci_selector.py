@@ -4,7 +4,10 @@
 Eligibility does not acquire a global lease or authorize runner assignment.
 The caller must supply verified GitHub metadata and a root-reviewed manifest.
 """
+import hashlib
 import json
+import os
+from pathlib import Path
 import re
 import sys
 
@@ -18,6 +21,27 @@ REFS = tuple('refs/heads/' + name for name in (
     'develop', 'testing', 'main', 'wip/cloud-f05-writers-2026-10-08'))
 PRODUCT_GATES = ('native-runtime-postgresql', 'cross-x86_64-musl',
                  'rootfs-iso-x86_64', 'boot-x86_64', 'full-enforcement')
+
+
+def trusted_platform_manifest(path, info, payload):
+    """Accept an unmapped host owner only in the launcher's read-only sandbox."""
+    if info.st_mode & 0o022:
+        return False
+    if info.st_uid == 0:
+        return True
+    if (info.st_uid != 65534 or path != '/platform.json'
+            or not os.statvfs(path).f_flag & os.ST_RDONLY
+            or hashlib.sha256(payload).hexdigest() != os.environ.get('ORACLE_CI_MANIFEST_SHA256')):
+        return False
+    # The nested user namespace maps the worker alone. The root-owned file
+    # verified by the launcher consequently appears with the overflow UID.
+    uid = os.geteuid()
+    mappings = Path('/proc/self/uid_map').read_text().splitlines()
+    if uid == 0 or len(mappings) != 1 or mappings[0].split() != [str(uid), '0', '1']:
+        return False
+    status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
+    return (status.get('NoNewPrivs', '').strip() == '1'
+            and re.fullmatch('0+', status.get('CapEff', '').strip()) is not None)
 
 
 def native_platform_qualified(manifest):
