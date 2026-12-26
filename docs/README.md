@@ -2,7 +2,7 @@
 
 | Task | Guide |
 | --- | --- |
-| Check what works and what remains | [Project status](PROJECT.md) · [Current checkpoint](plan/resume.md) |
+| Check what works and what remains | [Project status](PROJECT.md) · [Preview verification](plan/preview-0.3.0-alpha.1.md) · [Current checkpoint](plan/resume.md) |
 | Build, contribute or reproduce a result | [Development](DEVELOPMENT.md) · [Dependency policy](DEPENDENCIES.md) · [Branches](BRANCHES.md) · [CI](ci/README.md) |
 | Understand the system | [Platform profiles](KERNEL.md) · [Architecture](architecture/README.md) |
 | Prepare or verify a delivery | [Handover](ENTREGA.md) · [Acceptance](plan/gates/README.md) |

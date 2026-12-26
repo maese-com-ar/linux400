@@ -6,20 +6,30 @@ allocating a VM. A log entry showing a start is insufficient to claim a pass.
 
 ## Continue the installed review
 
-1. Check the isolated RC18 queue. At this checkpoint Full was running the
+The [0.3.0-alpha.1 report](preview-0.3.0-alpha.1.md) identifies the locally
+verified media and Docker archive. Use the exact source and digests in
+that report for further qualification. Keep its results separate from the
+two older jobs below.
+
+1. Check the RC18 queue. At this checkpoint Full was running the
    86,400-second series and Degraded was scheduled next. This host can
    run one reference VM at a time. Preserve the first attempt and keep
    physical installation disks untouched during technical qualification.
+   The Full measurement overlapped local builds and smaller functional
+   VM tests. Retain its results as diagnostic evidence and repeat the
+   measurement in isolation before accepting it.
 2. Inspect `RESULT.json`, the guest log, independent replay and the per-round
    report for each profile. Compare against [RC18](calificacion-rc18.md).
    Review `final/revision.json` and `final/incidents.json` before accepting
    either run. Restart an interrupted series for its full duration.
-3. Keep the new candidate separate. Its queued rebuild uses the frozen
-   source `468b896590fd`. The queue waits for a completed RC18 review without
-   load incidents. Rebuild both profiles, then repeat installation, recovery,
-   upgrade, rollback and reference load. A later documentation commit does
-   not change an already frozen build or its packaged manuals.
-4. Complete independent [operator exercises](gates/exercises.md), resolve
+3. The queued maintenance rebuild uses `468b896590fd`. It waits for a
+   completed RC18 review without load incidents and requires more than
+   65 GiB free at build time. The last check found insufficient space.
+   Check storage again before allocating the host. This
+   older build cannot qualify the preview.
+4. Reserve the reference machine exclusively for the preview's
+   [workload and recovery drills](gates/qualification.md). Complete
+   independent [operator exercises](gates/exercises.md), resolve
    dependency constraints and review license declarations. Record explicit
    decisions before preparing a signed handover. No publication is implied.
 
@@ -27,6 +37,12 @@ allocating a VM. A log entry showing a start is insufficient to claim a pass.
 
 These paths describe a single workstation. Use the [build procedure](../DEVELOPMENT.md)
 and [review commands](gates/qualification.md) to create fresh evidence elsewhere.
+For the preview, `target/alpha1/preview-location.txt` locates the private
+build folder. Check its `frozen-commit`, `audit-candidate.json` and both
+original `ISO.sha256` files against the preview report and dependency
+audit. Keep the original media and evidence directories in place. The
+local `embedded-files.txt` describes how to recover temporary staging
+copies of the two compressed root filesystems from the original ISOs.
 
 | Unit | Relative evidence path under `target/l400-dec24/` |
 | --- | --- |
@@ -51,10 +67,9 @@ held by parent requirements. Update those consumers or adapt the affected
 interfaces and repeat the relevant gates. See [history](history.md) for
 older investigations and original evidence.
 
-## Preview verification
+## Service checks leading to the preview
 
-On 2026-12-26 the development branch advanced to the `0.3.0-alpha.1`
-preview with command schema 127 and SQL catalog 8. The
+The first checks used command schema 127 and SQL catalog 8. The
 [command contract test](../../scripts/test/test_command_surface.py)
 verified 199 definitions and denied altered definitions. The
 [authority fixture](../../scripts/test/test_runtime_authority_domain.py)
@@ -85,7 +100,7 @@ decimal value, cancelled execution, refused to continue after a source edit
 and kept the original database connection. The terminal probe repeated the
 prompt, help, step and cancellation path with both screen dimensions.
 The [installed checks](../../scripts/test/fixtures/installed_checks.json)
-must be repeated using the corresponding media before qualifying this build.
+subsequently passed on both preview images with command schema 130.
 
 The earlier `92694fad` Full installation exposed two issues. Its event
 panel labels the authorized `DSPLOG` command directly. The install verifier
@@ -93,8 +108,8 @@ now checks the older event label only for the recorded RC18 source.
 The console then refused a power review after an order and a read-only SQL
 query. A private PostgreSQL job reproduced the refusal even after rollback.
 Power review now requires idle SQL, the original authorized console job
-and a matching power option. Repeat the order and shutdown drill on fresh
-media. Treat both earlier attempts as failed installations for qualification.
+and a matching power option. The order and shutdown drill subsequently
+passed on fresh media. Retain both earlier attempts as failed installations.
 
 Both `17893e91` laboratory builds completed the console drills,
 recovered the application on a blank virtual disk and ran the interrupted
@@ -139,7 +154,8 @@ RC18 passed 40 checks against the new command fingerprint. The complete
 PostgreSQL 19 matrix passed 543 checks with no blocked cases. The library
 suite passed 2,045 checks and left 61 environment-dependent cases separate.
 The media preflight found both `lsblk` and `findmnt` at 2.42.4 and no
-remaining builder tool differences. Check the actual ISO inventories again.
+remaining builder tool differences. Both final ISO inventories confirmed
+these tool versions.
 
 The first local integration run after the connected job changes failed
 an outdated three-field prompt assertion. Both batch fixtures now verify
@@ -168,7 +184,12 @@ See the [local procedure](../DEVELOPMENT.md#local-tn5250-experiment).
 
 Set `BIN` to the private directory containing the runtime binaries, compilers,
 native library and terminal probes. Prepare a new `QA` directory and the
-[pinned test containers](../../scripts/test/fixture_images.py).
+[pinned test containers](../../scripts/test/fixture_images.py). Configure
+the C and GnuCOBOL tools, development headers and libraries before running
+the database and close checks. For a private SDK, use the environment
+prepared by `configure_cobol` in the [workspace driver](../../scripts/test/test_workspace.py).
+Follow the [order procedure](../architecture/orders.md#evidence-and-limits)
+for the separate two-worker races.
 
 ```sh
 umask 077
@@ -179,8 +200,13 @@ python3 -B scripts/test/test_runtime_job_metadata.py --bin-dir "$BIN" \
 python3 -B scripts/test/test_runtime_authority_domain.py --bin-dir "$BIN" \
   --journal --journal-receivers --postgres-backup --evidence "$QA/authority.json"
 python3 -B scripts/test/test_runtime_database.py --bin-dir "$BIN" --catalog \
-  --clients --call --records --dds --journal --journal-receivers --batch \
+  --clients --call --cobol --records --dds --journal --journal-receivers \
+  --batch --decimal-data-areas \
   --evidence "$QA/database.json"
+python3 -B scripts/test/test_runtime_database.py --bin-dir "$BIN" --call \
+  --order-entry --evidence "$QA/entry.json"
+python3 -B scripts/test/test_runtime_database.py --bin-dir "$BIN" --call \
+  --cobol --order-close --order-close-concurrency --evidence "$QA/close.json"
 ```
 
 ## Application library recovery
@@ -220,9 +246,10 @@ python3 -B scripts/test/test_application_restore_local.py \
   --upgrade-from "$RC18_BIN" --evidence "$QA/restore-application.json"
 ```
 
-Repeat this drill on each installed profile. The local fixture uses the
-original account and boot. It does not establish recovery after media loss
-or recovery to an arbitrary journal position.
+The installed application checks passed on both profiles at `16976682`.
+The local fixture uses the original account and boot. Review
+[media loss](../BACKUP_RESTORE.md#full-disk-recovery) and recovery to a
+selected journal point separately.
 
 ## Preview release checks
 
@@ -249,5 +276,5 @@ The [review tests](../../scripts/test/test_candidate_review.py) now compare
 the shared types, C probe and inventory before boot and reject a transcript
 without those checks. A fresh run with the corrected inventory verified
 203 checks in a snapshot and 182 in a diskless guest. The original release
-attempt remains failed. Repeat the complete build and installation checks
-for both profiles.
+attempt remains failed. The [new build](preview-0.3.0-alpha.1.md) at
+`16976682` completed both release gates with the corrected checks.

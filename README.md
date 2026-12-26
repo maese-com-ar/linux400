@@ -4,8 +4,8 @@ Linux/400 is a multiuser Linux system with a text console, an object catalog,
 job queues, program compilers and transactional data services. It includes
 an order-entry application and tools for backup, recovery and signed updates.
 
-**Status** — Release candidate under evaluation. See the [verified results](docs/PROJECT.md)
-before choosing installation media.
+**Status** — [0.3.0-alpha.1](docs/plan/preview-0.3.0-alpha.1.md) is a private
+preview. Check the [verified scope](docs/PROJECT.md) before installing.
 
 ## Quick start
 

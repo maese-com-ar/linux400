@@ -1,11 +1,13 @@
 # Linux/400 project status
 
-**Under evaluation.** Linux/400 0.2.0 has been installed and exercised in
-x86_64 UEFI virtual machines in both Full and Degraded configurations.
-The [RC18 report](plan/calificacion-rc18.md) identifies the tested images.
-Independent acceptance and release authorization remain open.
+**Private preview.** Linux/400 0.3.0-alpha.1 passed local installation,
+functional recovery, upgrade from 0.2.0 and rollback on x86_64 UEFI
+virtual machines in both Full and Degraded configurations. See the
+[preview report](plan/preview-0.3.0-alpha.1.md) for media hashes, the SSH
+container and pending checks. Independent acceptance and release
+authorization remain open.
 
-## Preview under development
+## Preview scope
 
 The distribution label is `0.3.0-alpha.1`. Its numeric maintenance level
 is `0.3.0`. Read both values from the [manifest](../libl400/Cargo.toml)
@@ -31,8 +33,7 @@ connects a client started by a development account to a private job. It
 exercises menus, command prompts and row options. Installed and container
 terminals retain their existing SSH access policy.
 
-The installed evidence for the previous candidate does not cover this
-preview. No independent operational fidelity score has been established.
+No independent operational fidelity score has been established.
 
 ## What the system does
 
@@ -50,6 +51,7 @@ preview. No independent operational fidelity score has been established.
 
 | Revision | Evidence | Remaining work |
 | --- | --- | --- |
+| [`16976682`, preview](plan/preview-0.3.0-alpha.1.md) | Both installation profiles, disk loss, interrupted maintenance, upgrade, rollback, two SSH image trials and a separate 32-profile exercise | Reference load and 10 GiB recovery on these ISOs, independent operators, dependency and license review, release decisions. |
 | `0be8d35fa85e`, RC18 | Both installed profiles, recovery after disk loss, upgrade and rollback, 600-second capacity baseline | Review the uninterrupted 24-hour run per profile, operator exercises, dependency constraints and licensing. |
 | `468b896590fd`, maintenance changes | Local backup and installer checks, signed packages, simulated GitHub Releases, local application and removal, terminal tests | Rebuild both profiles and repeat the installed checks. No live release was created by these tests. |
 | `17893e91`, local preview exercise | Both UEFI installations, disk-only restarts, two SSH sessions, console orders, offline restore, maintenance interruption and rollback | Repeat on the distribution images with the [corrected tool paths](DEPENDENCIES.md). This run did not measure reference capacity. |
