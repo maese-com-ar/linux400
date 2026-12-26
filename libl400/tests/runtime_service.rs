@@ -548,6 +548,51 @@ fn restart_preserves_isolated_qtemp_and_confirmed_queue_data() {
 }
 
 #[test]
+fn restart_ignores_private_interactive_history_temporaries_without_replacing_committed_state() {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let mut runtime = Runtime::start();
+    let mut client = runtime.connect();
+    let job = call(&mut client, "SESSION").session.unwrap().job_id;
+    assert!(call(&mut client, "CRTDTAQ DTAQ(QGPL/PERSIST)").succeeded());
+    assert!(call(&mut client, "SNDDTAQ DTAQ(QGPL/PERSIST) MSG(confirmed)").succeeded());
+
+    // Keep the client connected so no session closure races the simulated crash.
+    let directory = runtime.root.join(".interactive-logs");
+    let header = directory.join(format!("{job}.json"));
+    let committed = std::fs::read(&header).unwrap();
+    let pid = runtime.child.id();
+    let truncated = b"{\"version\":";
+    let pending = ["l400", "history-page"].map(|prefix| {
+        let path = directory.join(format!(".{prefix}-{pid}-31.tmp"));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap();
+        file.write_all(truncated).unwrap();
+        file.sync_all().unwrap();
+        (identity(&path), path)
+    });
+
+    runtime.crash_and_restart();
+    let mut next = runtime.connect();
+    assert_ne!(call(&mut next, "SESSION").session.unwrap().job_id, job);
+    assert_eq!(
+        call(&mut next, "RCVDTAQ DTAQ(QGPL/PERSIST)").message,
+        "confirmed"
+    );
+    assert_eq!(std::fs::read(header).unwrap(), committed);
+    for (original, path) in pending {
+        assert_eq!(identity(&path), original);
+        let metadata = path.symlink_metadata().unwrap();
+        assert_eq!(metadata.mode() & 0o777, 0o600);
+        assert_eq!(metadata.len(), truncated.len() as u64);
+    }
+}
+
+#[test]
 fn persistent_client_does_not_reconnect_or_replay_after_transport_failure() {
     let mut runtime = Runtime::start();
     let mut client = l400::service::RuntimeSession::new(runtime.socket.clone());
