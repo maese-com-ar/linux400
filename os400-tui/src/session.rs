@@ -32,6 +32,14 @@ fn present_result(command: &str, response: &mut l400::service::Response) {
     let summary = match command.to_ascii_uppercase().as_str() {
         "RUNSQL" | "STRSQL" if response.message.contains('\n') => "Query completed",
         "WRKMBRPDM" => "Member list refreshed",
+        "DSPPFM"
+            if response.tables[0]
+                .columns
+                .last()
+                .is_some_and(|c| c == "*REVISION") =>
+        {
+            "Record list refreshed"
+        }
         "GO" => "Menu selected",
         "L400SRC" | "STRSEU" => "Source member synchronized",
         "ADDPFM" if response.tables[0].columns == ["CONTENT", "REVISION", "SRCTYPE", "TEXT"] => {

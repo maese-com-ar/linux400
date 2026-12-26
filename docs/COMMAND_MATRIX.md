@@ -37,7 +37,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 128
+## Schema 129
 
 199 commands. L2 (171), L3 (28).
 
@@ -123,7 +123,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `DSPOBJD` | L3 | - | OBJ | OBJTYPE LIB |
 | `DSPOUTQ` | L2 | - | OUTQ | OUTQID |
 | `DSPOVR` | L2 | - | LVL | FILE MRGOVR |
-| `DSPPFM` | L2 | Job | FILE | MBR LOCK LIB |
+| `DSPPFM` | L2 | Job | FILE | MBR LOCK LIB DETAIL |
 | `DSPPGM` | L2 | - | PGM | DETAIL |
 | `DSPPOLICY` | L2 | - | - | SCOPE |
 | `DSPSAVF` | L2 | - | SAVF SHA256 | IDENTITY MAPUSER |
@@ -241,4 +241,4 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `WRKUSRJOB` | L2 | - | - | USER |
 | `WRKUSRPRF` | L2 | - | - | USRPRF ACTION GROUP CONFIRM |
 | `WRKWTR` | L2 | - | - | WTR OUTQ |
-| `WRTPFM` | L2 | Job | FILE | MBR VALUES KEY DATA RRN LIB |
+| `WRTPFM` | L2 | Job | FILE | MBR VALUES KEY DATA RRN LIB REVISION |

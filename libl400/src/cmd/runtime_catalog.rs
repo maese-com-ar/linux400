@@ -31,6 +31,7 @@ const KIND: P = P {
     ..super::OBJ_AUTH_PARAMS[2]
 };
 const MEMBER: P = field("MBR", "Member name or *FIRST", false, "*FIRST");
+const MEMBER_DETAIL: P = field("DETAIL", "*DATA,*EDIT", false, "*DATA");
 const SOURCE_FILTER: P = field("MBR", "Source member name, prefix* or *ALL", false, "*ALL");
 const OBJ_ID: P = P {
     required: true,
@@ -88,6 +89,12 @@ const WRITE: &[P] = &[
     field("DATA", "Data paired with KEY", false, ""),
     field("RRN", "Relative record number for an update", false, ""),
     LIBRARY,
+    field(
+        "REVISION",
+        "Row revision from DSPPFM DETAIL(*EDIT), requires RRN",
+        false,
+        "",
+    ),
 ];
 const GRANT: &[P] = &[
     OBJ,
@@ -181,6 +188,7 @@ pub(super) fn project(mut m: CommandMetadata) -> CommandMetadata {
                     default: "*NONE",
                 },
                 LIBRARY,
+                MEMBER_DETAIL,
             ]
         }
         "WRTPFM" => WRITE,

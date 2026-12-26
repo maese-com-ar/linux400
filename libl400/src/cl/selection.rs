@@ -101,11 +101,12 @@ pub struct DisplayMember {
     pub file: String,
     pub member: String,
     pub update: bool,
+    pub edit_detail: bool,
 }
 
 impl DisplayMember {
     pub fn parse(args: &[String]) -> Result<Self, SyntaxError> {
-        let mut values = fields(args, "FILE", &["LIB", "MBR", "LOCK"])?;
+        let mut values = fields(args, "FILE", &["LIB", "MBR", "LOCK", "DETAIL"])?;
         let mut file = values.remove("FILE").unwrap_or_default();
         if let Some(lib) = values.remove("LIB") {
             if file.contains('/') {
@@ -125,10 +126,16 @@ impl DisplayMember {
             Some("*UPDATE") => true,
             _ => return Err(SyntaxError::new(0, "LOCK requires *NONE or *UPDATE")),
         };
+        let edit_detail = match values.get("DETAIL").map(String::as_str) {
+            None | Some("*DATA") => false,
+            Some("*EDIT") => true,
+            _ => return Err(SyntaxError::new(0, "DETAIL requires *DATA or *EDIT")),
+        };
         Ok(Self {
             file,
             member,
             update,
+            edit_detail,
         })
     }
 
@@ -143,6 +150,9 @@ impl DisplayMember {
         let mut args = self.target();
         if self.update {
             args.push("LOCK(*UPDATE)".into());
+        }
+        if self.edit_detail {
+            args.push("DETAIL(*EDIT)".into());
         }
         args
     }
@@ -208,12 +218,13 @@ mod tests {
     #[test]
     fn display_read_and_write_share_the_selected_file_and_member() {
         let query = DisplayMember::parse(
-            &tokenize("LIB('app') file(orders) MBR('paid') lock(*update)").unwrap(),
+            &tokenize("LIB('app') file(orders) MBR('paid') lock(*update) DETAIL(*EDIT)").unwrap(),
         )
         .unwrap();
         assert_eq!(query.file, "APP/ORDERS");
         assert_eq!(query.member, "PAID");
         assert!(query.update);
+        assert!(query.edit_detail);
         assert_eq!(query, DisplayMember::parse(&query.arguments()).unwrap());
         assert_eq!(query.target(), ["FILE='APP/ORDERS'", "MBR='PAID'"]);
         assert_eq!(
@@ -228,6 +239,8 @@ mod tests {
             "FILE(F) LOCK()",
             "F MBR(../A)",
             "F LOCK(*UPDATE) LOCK(*NONE)",
+            "F DETAIL(*UNKNOWN)",
+            "F DETAIL(*EDIT) DETAIL(*DATA)",
             "F FILE(B)",
             "A B",
             "F LIB(*ALL)",

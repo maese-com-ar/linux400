@@ -19,6 +19,10 @@ pub(crate) fn help(status: &str, prompting: bool) -> Vec<String> {
         .then(|| text.strip_prefix("SQLSTATE ")?.split_whitespace().next())
         .flatten();
     let (cause, recovery) = match (code, sqlstate) {
+        (_, Some("02000")) => (
+            "The request no longer matches a current row.",
+            "Use F5 to read the current data. Check the record and any other changes before editing again.",
+        ),
         (_, Some("42P01")) | ("CPF9801", _) => (
             "The selected file or object could not be found.",
             "Use WRKOBJ to check the qualified name and type. QTEMP belongs to the current job.",
@@ -92,6 +96,7 @@ mod tests {
     #[test]
     fn sqlstate_prefix_selects_guidance_without_interpreting_arbitrary_text() {
         for (state, instruction) in [
+            ("02000", "F5"),
             ("42P01", "QTEMP"),
             ("23505", "key"),
             ("23514", "DSPFFD"),

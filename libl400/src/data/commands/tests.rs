@@ -276,6 +276,45 @@ fn invalid_record_inputs_never_reach_write_hook() {
     assert!(f.writes.is_empty());
     assert_eq!(f.calls.borrow().len(), 4); // Existing lookup order, no write effect.
 }
+
+#[test]
+fn record_input_rejects_exact_encoded_and_normalized_duplicates_before_copy() {
+    for source in [
+        r#"{"A":"first","A":null}"#,
+        r#"{"A":null,"\u0041":"second"}"#,
+        r#"{" A ":null,"a":null}"#,
+        r#"{"ID":"1"} {"ID":"2"}"#,
+        r#"{"N":1}"#,
+        "{}",
+    ] {
+        assert!(record_values(source).is_err(), "{source}");
+    }
+    assert_eq!(
+        record_values(r#"{" key ":"a","data":null}"#).unwrap()["KEY"],
+        Some("a".into())
+    );
+}
+
+#[test]
+fn reviewed_edits_never_fall_back_to_ordinary_reads_or_writes() {
+    let mut f = Fixture::default();
+    for extra in [
+        "REVISION(token)",
+        "RRN(-1)",
+        "RRN(0)",
+        "RRN(1) REVISION('')",
+        "RRN(2) REVISION('bad value')",
+        "RRN(1) REVISION(token)",
+    ] {
+        let raw = format!("FILE(QGPL/ORDERS) KEY(A) DATA(B) {extra}");
+        assert!(execute(&mut f, "WRTPFM", &raw, "QGPL").is_err(), "{extra}");
+    }
+    for extra in ["DETAIL(*EDIT)", "DETAIL(*BAD)"] {
+        let raw = format!("FILE(QGPL/ORDERS) {extra}");
+        assert!(execute(&mut f, "DSPPFM", &raw, "QGPL").is_err());
+    }
+    assert!(f.reads.is_empty() && f.writes.is_empty());
+}
 #[test]
 fn read_preserves_lock_choice_default_member_and_structured_nulls() {
     let mut f = Fixture::default();

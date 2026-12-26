@@ -510,6 +510,44 @@ fn library_commands(session: &SessionContext) {
             ended.contains("commitment control") && !ended.contains("Reviewed"),
             "{ended}"
         );
+        let mut current = DspPfm::new(Some(&format!("DSPPFM {file}")), session.clone());
+        let observed = show(&mut current, &mut terminal);
+        assert!(
+            observed.contains("Example") && !observed.contains("*REVISION"),
+            "{observed}"
+        );
+        key(&mut current, KeyCode::Char('2'));
+        let writer = SessionContext::with_runtime(
+            u64::from(std::process::id()) + 1,
+            std::env::args().nth(1).unwrap().into(),
+        );
+        let update = |value: &str| {
+            writer
+                .execute_runtime(
+                    "WRTPFM",
+                    &[
+                        file.clone(),
+                        "RRN(1)".into(),
+                        format!(r#"VALUES('{{"NAME":"{value}"}}')"#),
+                    ],
+                )
+                .unwrap();
+        };
+        update("Concurrent");
+        for _ in 0..128 {
+            key(&mut current, KeyCode::Backspace);
+        }
+        type_command(&mut current, r#"{"ID":"42","NAME":"Stale"}"#);
+        let conflict = show(&mut current, &mut terminal);
+        assert!(conflict.contains("02000"), "{conflict}");
+        key(&mut current, KeyCode::F(5));
+        let refreshed = show(&mut current, &mut terminal);
+        assert!(
+            refreshed.contains("Concurrent") && !refreshed.contains("Stale"),
+            "{refreshed}"
+        );
+        update("Example");
+        writer.sign_off();
         invoke("STRCMTCTL", &mut terminal);
         invoke(
             &format!("RUNSQL SQL('DELETE FROM qgpl.uifile{width} WHERE id=42')"),

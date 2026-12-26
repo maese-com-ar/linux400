@@ -569,17 +569,8 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
                 if !cursor.update {
                     return Err(Error::parameter("Cursor is input only"));
                 }
-                let values: Values = serde_json::from_str(required(&fields, "VALUES")?)
-                    .map_err(|e| Error::parameter(e.to_string()))?;
-                let mut normalized = Values::new();
-                for (key, value) in values {
-                    if normalized
-                        .insert(name(&key).map_err(Error::before_command)?, value)
-                        .is_some()
-                    {
-                        return Err(Error::parameter("Duplicate record field"));
-                    }
-                }
+                let normalized =
+                    crate::data::commands::record_values(required(&fields, "VALUES")?)?;
                 let rrn = if operation == "UPDATE" {
                     Some(job.cursor_current(&cursor)?)
                 } else {
@@ -590,6 +581,7 @@ pub(super) fn execute(job: &mut Job, raw: &str) -> Result<CommandOutput> {
                     &cursor.member,
                     &normalized,
                     rrn,
+                    None,
                     Error::before_command,
                 );
                 if rrn.is_some() {

@@ -111,6 +111,15 @@ screen sizes, the original job after refusal, explicit record locks,
 an edited value and rollback. The command contract test passed with
 171 partial definitions and 28 at level 3.
 
+Schema 129 adds `DSPPFM DETAIL(*EDIT)` and conditional
+`WRTPFM REVISION(...)` for a physical row. The previous PostgreSQL
+matrix completed 528 checks on schema 128. Six additional checks on
+schema 129 covered stale writes across two jobs, two updates in a
+transaction, rollback, reused record numbers and duplicate input fields.
+Both console sizes refused an old edit and F5 showed the second writer's
+data. The catalog test covered all 199 commands and the RC18 application
+upgrade drill passed 40 checks with the new fingerprint.
+
 ### Local terminal interoperability
 
 The [client exercise](../../scripts/test/test_tn5250_local.py) passed 20

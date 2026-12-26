@@ -34,7 +34,8 @@ operators use 80×24 and 132×27 terminals. Each checks command prompts,
 diagnostic help, operator and recovery menus, queue views, member selection
 and a private `QTEMP` object. Both step through a compiled program and test
 loss of debug authority. One recovers from requesting a record lock before
-starting commitment control, selects a UTC commit from a journal receiver and
+starting commitment control, rejects a stale row edit after another job
+writes to that record, selects a UTC commit from a journal receiver and
 recovers a separate copy of the first row. Signing off one operator must
 preserve the other's session and retire only the first job's private data.
 After restart, key rotation and container replacement the test checks the

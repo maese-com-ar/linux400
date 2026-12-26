@@ -10,6 +10,37 @@ fn invalid(message: impl Into<String>) -> super::Error {
     super::Error::Invalid(message.into())
 }
 
+/// Normalize while reading JSON. Decoding directly into a map would silently
+/// retain only the last value when a caller sends exactly the same key twice.
+pub(crate) fn record_values(source: &str) -> Result<Values> {
+    use serde::de::{Deserializer, MapAccess, Visitor};
+    struct Fields;
+    impl<'de> Visitor<'de> for Fields {
+        type Value = Values;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an object with unique field names and text or null values")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> std::result::Result<Values, M::Error> {
+            let mut values = Values::new();
+            while let Some((key, value)) = map.next_entry::<String, Option<String>>()? {
+                let key = name(&key).map_err(serde::de::Error::custom)?;
+                if values.insert(key, value).is_some() {
+                    return Err(serde::de::Error::custom("Duplicate record field"));
+                }
+            }
+            if values.is_empty() {
+                return Err(serde::de::Error::custom("Missing record fields"));
+            }
+            Ok(values)
+        }
+    }
+    let mut input = serde_json::Deserializer::from_str(source);
+    let syntax = |error: serde_json::Error| Error::parameter(error.to_string());
+    let fields = input.deserialize_map(Fields).map_err(syntax)?;
+    input.end().map_err(syntax)?;
+    Ok(fields)
+}
+
 fn required<'a>(fields: &'a BTreeMap<String, String>, key: &str) -> Result<&'a str> {
     fields
         .get(key)
@@ -220,8 +251,10 @@ fn execute_record<B: Operations + ?Sized>(
         ],
         "DSPFD" => &["FILE", "LIB", "TYPE", "OUTPUT"],
         "DSPDBR" => &["FILE", "LIB", "MBR", "RCDFMT", "OUTPUT"],
-        "WRTPFM" => &["FILE", "LIB", "MBR", "VALUES", "KEY", "DATA", "RRN"],
-        "DSPPFM" => &["FILE", "LIB", "MBR", "LOCK"],
+        "WRTPFM" => &[
+            "FILE", "LIB", "MBR", "VALUES", "KEY", "DATA", "RRN", "REVISION",
+        ],
+        "DSPPFM" => &["FILE", "LIB", "MBR", "LOCK", "DETAIL"],
         "ADDPFM" => &["FILE", "LIB", "MBR"],
         "CLRPFM" => &["FILE", "LIB", "MBR", "CONFIRM"],
         "STRCMTCTL" | "COMMIT" | "ROLLBACK" => &[],
@@ -442,7 +475,11 @@ fn execute_record<B: Operations + ?Sized>(
                 "*UPDATE" => true,
                 _ => return Err(Error::parameter("LOCK requires *NONE or *UPDATE")),
             };
-            let table = job.read_records(&definition, member, lock)?;
+            let table = match fields.get("DETAIL").map(String::as_str).unwrap_or("*DATA") {
+                "*DATA" => job.read_records(&definition, member, lock)?,
+                "*EDIT" => job.read_for_edit(&definition, member, lock)?,
+                _ => return Err(Error::parameter("DETAIL requires *DATA or *EDIT")),
+            };
             return Ok((table.display(), vec![table]));
         }
         "WRTPFM" => {
@@ -450,18 +487,7 @@ fn execute_record<B: Operations + ?Sized>(
                 if fields.contains_key("KEY") || fields.contains_key("DATA") {
                     return Err(Error::parameter("VALUES cannot be combined with KEY/DATA"));
                 }
-                let values: Values =
-                    serde_json::from_str(source).map_err(|e| Error::parameter(e.to_string()))?;
-                let mut normalized = Values::new();
-                for (key, value) in values {
-                    if normalized
-                        .insert(name(&key).map_err(Error::before_command)?, value)
-                        .is_some()
-                    {
-                        return Err(Error::parameter("Duplicate record field"));
-                    }
-                }
-                normalized
+                record_values(source)?
             } else {
                 [
                     (
@@ -487,13 +513,25 @@ fn execute_record<B: Operations + ?Sized>(
                 .get("RRN")
                 .map(|v| {
                     v.parse::<i64>()
-                        .map_err(|_| Error::parameter("Invalid RRN"))
+                        .ok()
+                        .filter(|rrn| *rrn > 0)
+                        .ok_or_else(|| Error::parameter("Invalid RRN"))
                 })
                 .transpose()?;
-            Ok(format!(
-                "Record written: RRN({})",
-                job.write_record(&definition, member, &values, rrn)?
-            ))
+            let written = match fields.get("REVISION") {
+                Some(revision) => {
+                    let rrn = rrn.ok_or_else(|| Error::parameter("REVISION requires RRN"))?;
+                    if revision.is_empty()
+                        || revision.len() > 128
+                        || !revision.bytes().all(|b| b.is_ascii_graphic())
+                    {
+                        return Err(Error::parameter("Invalid record revision"));
+                    }
+                    job.update_reviewed(&definition, member, &values, rrn, revision)?
+                }
+                None => job.write_record(&definition, member, &values, rrn)?,
+            };
+            Ok(format!("Record written: RRN({written})"))
         }
         _ => Err(Error::parameter("Unsupported database command")),
     }?;

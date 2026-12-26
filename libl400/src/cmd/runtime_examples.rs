@@ -68,6 +68,7 @@ pub(super) fn additional(name: &str) -> &'static [&'static str] {
         "DSPPFM" => &[
             "DSPPFM FILE(APP/ORDERS)",
             "DSPPFM FILE(ORDERS) LIB(APP) MBR(*FIRST) LOCK(*NONE)",
+            "DSPPFM FILE(APP/ORDERS) DETAIL(*EDIT)",
         ],
         "DSPSAVF" => &[
             "DSPSAVF SAVF(MON1) SHA256(0000000000000000000000000000000000000000000000000000000000000000)",

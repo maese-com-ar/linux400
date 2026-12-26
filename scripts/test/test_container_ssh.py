@@ -145,6 +145,14 @@ def selections(screen, admin, user):
         press(request, 'QGPL/CASHBOOK', 'LOCK(*UPDATE)', 'FIRST', 'SECOND')
         press(F12, MAIN)
         screen.execute('ROLLBACK', 'Changes rolled back')
+        press(b'DSPPFM FILE(QGPL/CASHBOOK)\r', '2=Edit', 'committed', 'FIRST')
+        press(b'2', 'Edit record values', 'FIRST')
+        admin('WRTPFM', 'FILE(QGPL/CASHBOOK)', 'RRN(1)', """VALUES('{"DATA":"Changed"}')""")
+        press(b'\r', 'DSPPFM', '02000')
+        press(F1, 'Cause:', 'Recovery:', 'F5', 'current data')
+        press(F12, 'DSPPFM', '02000')
+        press(F5, 'FIRST', 'Changed')
+        press(F12, MAIN)
 
 
 INVOICE = 'QGPL/INVOICE'

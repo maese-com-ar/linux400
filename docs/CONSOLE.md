@@ -175,6 +175,17 @@ submits the edited JSON values for the selected relative record number.
 Return to command entry and commit or roll back in the same job to release
 the locks. Review active file overrides with `DSPOVR` first.
 
+The database editor checks the displayed revision even without a lock.
+If another job changed the row, the update affects zero rows and reports
+SQLSTATE `02000`. Press F5 and compare the current values before editing
+again. A logical file has no editable revision. Select its physical file.
+For a command client use `DSPPFM FILE(APP/ORDERS) DETAIL(*EDIT)`, then
+pass the exact `*REVISION` value in `REVISION('value')` along with `RRN`
+on `WRTPFM`. An ordinary read returns the original columns. Omitting the
+revision on a direct write leaves concurrency control to the caller.
+Record input accepts a single JSON object with unique field names.
+Use a string for an exact amount and JSON null for a missing value.
+
 Use the arrow keys or Page Up and Page Down to move through records.
 Option 5 shows all fields, including text that does not fit in the table.
 Text appears in quotes. An unquoted `null` is a database null. F12

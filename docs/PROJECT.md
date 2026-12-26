@@ -14,7 +14,8 @@ The current [matrix](COMMAND_MATRIX.md) has 199 definitions. The console
 supports field editing, additional prompt parameters, keyword labels,
 diagnostic help on visible CPF messages, per-profile menus,
 qualified job names, queue selection, operator inquiries and local save
-file review. The runtime can distinguish a program from a database file of
+file review. The record editor detects a changed database row before
+replacing it. The runtime can distinguish a program from a database file of
 the same name and restore supported application libraries. Operators
 can review a journaled physical file in QTEMP at a sealed capture or
 an available UTC commit time.
@@ -50,6 +51,7 @@ preview. No independent operational fidelity score has been established.
 | --- | --- | --- |
 | `0be8d35fa85e`, RC18 | Both installed profiles, recovery after disk loss, upgrade and rollback, 600-second capacity baseline | Review the uninterrupted 24-hour run per profile, operator exercises, dependency constraints and licensing. |
 | `468b896590fd`, maintenance changes | Local backup and installer checks, signed packages, simulated GitHub Releases, local application and removal, terminal tests | Rebuild both profiles and repeat the installed checks. No live release was created by these tests. |
+| `17893e91`, local preview exercise | Both UEFI installations, disk-only restarts, two SSH sessions, console orders, offline restore, maintenance interruption and rollback | Repeat on the distribution images with the [corrected tool paths](DEPENDENCIES.md). This run did not measure reference capacity. |
 
 The [development plan](plan/implementation_plan.md) gives the exit criteria.
 The [checkpoint](plan/resume.md) identifies where to resume. A build, a CI

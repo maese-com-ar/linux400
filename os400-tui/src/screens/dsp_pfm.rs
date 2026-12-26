@@ -16,6 +16,7 @@ use l400::cl::DisplayMember;
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DataRow {
     rrn: usize,
+    revision: Option<String>,
     key: String,
     cells: Vec<String>,
     values: Option<std::collections::BTreeMap<String, Option<String>>>,
@@ -58,6 +59,7 @@ impl DspPfm {
                     file: String::new(),
                     member: String::new(),
                     update: false,
+                    edit_detail: false,
                 },
                 Some(error.to_string()),
             ),
@@ -100,15 +102,26 @@ impl DspPfm {
         self.horizontal = 0;
         self.lf_detail = None;
         if self.session.uses_runtime() {
+            self.selection.edit_detail = true;
             let args = self.selection.arguments();
             match self.session.execute_runtime("DSPPFM", &args) {
                 Ok(mut response) => {
-                    if let Some(table) = response.tables.pop() {
+                    if let Some(mut table) = response.tables.pop() {
+                        let reviewed = table.columns.last().is_some_and(|key| key == "*REVISION");
+                        if reviewed {
+                            table.columns.pop();
+                        }
                         self.headers = table.columns;
                         self.rows = table
                             .rows
                             .into_iter()
-                            .map(|cells| {
+                            .map(|mut cells| {
+                                let revision = if reviewed && cells.len() == self.headers.len() + 1
+                                {
+                                    cells.pop().flatten().filter(|value| !value.is_empty())
+                                } else {
+                                    None
+                                };
                                 let rrn = cells
                                     .first()
                                     .and_then(Option::as_deref)
@@ -119,10 +132,11 @@ impl DspPfm {
                                     .iter()
                                     .cloned()
                                     .zip(cells.iter().cloned())
-                                    .filter(|(name, _)| name != "RRN")
+                                    .skip(1)
                                     .collect();
                                 DataRow {
                                     rrn,
+                                    revision,
                                     key: String::new(),
                                     cells: cells
                                         .into_iter()
@@ -171,6 +185,7 @@ impl DspPfm {
                     .enumerate()
                     .map(|(idx, (key, data))| DataRow {
                         values: None,
+                        revision: None,
                         rrn: idx + 1,
                         key: String::from_utf8_lossy(&key).to_string(),
                         cells: pf_cells(idx + 1, &schema, &key, &data),
@@ -207,6 +222,7 @@ impl DspPfm {
                     .enumerate()
                     .map(|(idx, (secondary, primary))| DataRow {
                         values: None,
+                        revision: None,
                         rrn: idx + 1,
                         key: String::from_utf8_lossy(&secondary).to_string(),
                         cells: vec![
@@ -272,9 +288,17 @@ impl DspPfm {
         self.mode = Mode::Browse;
     }
 
+    fn can_edit(&self) -> bool {
+        self.lf_detail.is_none()
+            && (!self.session.uses_runtime()
+                || self
+                    .selected()
+                    .is_some_and(|row| row.rrn > 0 && row.revision.is_some()))
+    }
+
     fn begin_edit(&mut self) {
-        if self.lf_detail.is_some() {
-            self.status = "CPF0006 Select the base physical file to edit a local index row.".into();
+        if !self.can_edit() {
+            self.status = "CPF0006 Select a physical file record with a current revision.".into();
             return;
         }
         if let Some(row) = self.selected() {
@@ -293,10 +317,14 @@ impl DspPfm {
 
     fn finish_edit(&mut self) {
         if self.session.uses_runtime() {
-            if let Some(row) = self.selected() {
+            if let Some(row) = self.selected()
+                && let Some(revision) = &row.revision
+                && row.rrn > 0
+            {
                 let values = &self.input.value;
                 let mut args = self.selection.target();
                 args.push(format!("RRN({})", row.rrn));
+                args.push(l400::cl::encode_field("REVISION", revision));
                 args.push(l400::cl::encode_field("VALUES", values));
                 self.cancel_input();
                 match self.session.execute_runtime("WRTPFM", &args) {
@@ -395,7 +423,8 @@ impl Screen for DspPfm {
                 "DSPPFM - Display Physical File Member".into(),
                 "Use the arrows, Home, End and paging keys to select a row. 5 displays every field.".into(),
                 "F10 and F11 move between columns. F17 narrows the displayed rows.".into(),
-                "2 edits a record. A read with LOCK(*UPDATE) needs commitment control and change authority.".into(),
+                "2 edits a physical record. If it changed, press F5 to read it again.".into(),
+                "LOCK(*UPDATE) needs commitment control and change authority.".into(),
                 "F5 rereads the same selection. End commitment control in this job to release locks.".into(),
             ],
         }
@@ -553,6 +582,7 @@ mod record_display_tests {
         screen.rows = (1..=rows)
             .map(|i| DataRow {
                 rrn: i,
+                revision: None,
                 key: i.to_string(),
                 cells: vec![i.to_string(), i.to_string(), (41 + i).to_string()],
                 values: None,

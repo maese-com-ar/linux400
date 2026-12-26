@@ -81,10 +81,10 @@ impl DspPfm {
                     ellipsize(format!("Filter . . . : {filter}"), width),
                     STYLE_NORMAL,
                 );
-                let choices = if self.lf_detail.is_some() {
-                    "5=Display"
-                } else {
+                let choices = if self.can_edit() {
                     "2=Edit   5=Display"
+                } else {
+                    "5=Display"
                 };
                 classic::line(frame, area, 4, 1, choices, STYLE_NORMAL);
             } else {

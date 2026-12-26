@@ -32,7 +32,7 @@ def recipe(image, identity, inputs, archive, run_id):
     return dict(schema='linux400-ssh-1', image=image, image_id=identity, run_id=run_id,
                 archive_sha256=archive, inputs_sha256=inputs, platform='linux/amd64',
                 checks=['ssh-80x24', 'ssh-132x27', 'key-rotation', 'no-remote-shell',
-                        'initial-menu-revocation', 'member-selection', 'record-lock',
+                        'initial-menu-revocation', 'member-selection', 'record-lock', 'stale-edit',
                         'journal-review', 'native-debug-revocation', 'signoff-isolation',
                         'persistent-sql', 'restart', 'replacement'], result='passed')
 

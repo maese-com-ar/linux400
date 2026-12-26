@@ -94,3 +94,58 @@ def exercise(owner, other, admin, check):
     check("source members and filesystem entries prevent recursive deletion",
           "not empty" in refuse("KEEPSRC", catalog, confirm)
           and show("WRKMBRPDM", "FILE(KEEPSRC/QCLSRC)")[0]["TEXT"] == "Start batch")
+    reviewed_edits(owner, other, check)
+
+
+def reviewed_edits(first, second, check):
+    """An operator's read is not a license to overwrite a later version of the row."""
+    name = "QGPL/ROWREV"
+    file = f"FILE({name})"
+
+    def load(*args):
+        table, = first.call("DSPPFM", file, *args, structured=True)["tables"]
+        return [dict(zip(table["columns"], row, strict=True)) for row in table["rows"]]
+
+    def edit(row, value, succeeds=True):
+        return first.write(name, {"DATA": value}, f"RRN({row['RRN']})",
+                           f"REVISION('{row['*REVISION']}')", succeeds=succeeds)
+
+    def create():
+        first.call("CRTPF", file)
+        first.write(name, {"KEY": "A", "DATA": "Original"})
+        return load("DETAIL(*EDIT)")[0]
+
+    def remove():
+        first.call("DLTOBJ", f"OBJ({name})", "OBJTYPE(*FILE)", "CONFIRM(*YES)")
+
+    original = create()
+    check("record revisions are opt-in and do not replace an application column",
+          original["*REVISION"] and "*REVISION" not in load()[0])
+    first.write(name, {"DATA": "Invalid"}, f"REVISION('{original['*REVISION']}')", succeeds=False)
+    first.call("WRTPFM", file, f"RRN({original['RRN']})",
+               """VALUES('{"DATA":null,"DATA":"last"}')""", succeeds=False)
+    check("revision without RRN and duplicate JSON keys cannot insert or change a record",
+          load("DETAIL(*EDIT)") == [original])
+    second.write(name, {"DATA": "New"}, f"RRN({original['RRN']})")
+    conflict = edit(original, "Stale", succeeds=False)
+    changed, = load("DETAIL(*EDIT)")
+    check("another writer invalidates the observed row and keeps the reader usable",
+          "02000 (Session/Completed)" in conflict["message"] and changed["DATA"] == "New"
+          and original["*REVISION"] != changed["*REVISION"])
+    first.call("STRCMTCTL")
+    edit(changed, "Reviewed")
+    same_tx, = load("DETAIL(*EDIT)")
+    edit(same_tx, "Twice")
+    stale = edit(same_tx, "Stale", succeeds=False)
+    check("two writes in the same transaction have distinct revisions",
+          "02000 (Session/Completed)" in stale["message"] and load()[0]["DATA"] == "Twice")
+    first.call("ROLLBACK")
+    check("rollback restores the earlier record without applying the stale edit",
+          load("DETAIL(*EDIT)") == [changed])
+    remove()
+    replacement = create()
+    stale = edit(original, "Wrong file", succeeds=False)
+    check("a replaced file can reuse the RRN without inheriting a pending edit",
+          "02000 (Session/Completed)" in stale["message"] and original["RRN"] == replacement["RRN"]
+          and original["*REVISION"] != replacement["*REVISION"] and load()[0]["DATA"] == "Original")
+    remove()
