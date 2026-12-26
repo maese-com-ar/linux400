@@ -35,6 +35,22 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
+The Waimanu Linux branding change was audited on 2026-12-26 at 21:32 UTC
+with `--check-locks --alpine-cache <private-cache> --media-tools`. The
+report SHA-256 is
+`19d13220e33accb8d68d07d00fd7ae32e11e8a01625d1f83bd40dc6dc0dc9fbb`.
+Both Alpine 3.25.1 minirootfs targets, the pinned builder digest, both
+cached x86_64 APK indexes, seven media-tool pins and Rust 1.101.0 matched
+upstream. Cargo now accepts newer `async-trait` (0.1.92 → 0.1.95)
+and `proc-macro2` (1.0.109 → 1.0.112), affecting nine lockfiles;
+29 existing constrained versions remain. The auditor does not return
+a latest-dependency pass. Update these two compatible crate versions in
+a separate coherent dependency change and re-run the complete gates.
+This presentation-only change deliberately retains the previously
+locked and tested dependency graph; it did not run a full distribution
+media or deployment qualification.
+
+
 The 2026-12-26 14:21 UTC audit covers the Apache 2.0 project manifests
 and read-only notice inputs to the Alpine builders. The workspace,
 display terminal and source tools now lock `kasuari` 0.4.15. All 61 inputs, 31

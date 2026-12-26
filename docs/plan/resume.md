@@ -4,6 +4,20 @@ Recorded on 2026-12-26 UTC. The [project status](../PROJECT.md) distinguishes
 the installed candidate from subsequent changes. Verify live jobs before
 allocating a VM. A log entry showing a start is insufficient to claim a pass.
 
+## Distribution identity: Waimanu Linux
+
+Linux/400 remains the internal engineering project; Waimanu Linux is the
+distribution. The previously published 0.3.0-alpha.1 artifacts and their
+SHA-256 manifest retain the original Linux/400 label. Future builds use
+the [branding policy](../../branding/README.md), while preserving API,
+package, service, command, tag, filename, disk label and signature
+identifiers. Local validation: 86 focused Python tests; 462 Rust TUI
+tests; two actual GRUB/xorriso fixture volume labels. These results do
+not qualify the next full media build. The new [dependency audit](../DEPENDENCIES.md)
+identifies two compatible crate updates to resolve separately before a
+new release. Do not apply the new brand to immutable published assets by
+altering their bytes.
+
 ## Prepare the public alpha
 
 The [0.3.0-alpha.1 report](preview-0.3.0-alpha.1.md) identifies the locally
