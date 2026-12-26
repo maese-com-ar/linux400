@@ -35,7 +35,9 @@ Use the local console if the interface or SSH configuration is unavailable.
 ## Start a shift
 
 1. Check the profile, current library and job on the status bar. Run
-   `SESSION` for details and `SIGNOFF` to end the job and close the connection.
+   `SESSION` for details. Finish commitment control before `SIGNOFF` to
+   retire private SQL files and close the connection. An interrupted
+   session or retained filesystem content requires [review](architecture/runtime.md).
 2. Open `WRKSYSSTS`. Check effective profile, time and available catalog and
    data storage. Investigate held output and expiration before producing
    more reports when space is low. Obtain owner authorization before deletion.

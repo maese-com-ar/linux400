@@ -75,6 +75,7 @@ mod system_status;
 mod system_values;
 use kernel_guard::KernelGuard;
 mod session_client;
+mod signoff;
 pub use root_lock::lock_catalog_root;
 pub use session_client::{CommandOutput, ResultTable, RuntimeSession};
 
@@ -963,6 +964,7 @@ struct Session {
     session_cleanup_attempted: bool,
     resource_cleanup_attempted: bool,
     directory_identity: Option<(u64, u64)>,
+    terminal_namespace: Option<Arc<signoff::Namespace>>,
     // All Session resources are destroyed before this original lease.
     lifetime: lifetime::Lease,
 }
@@ -1025,6 +1027,7 @@ impl Session {
             session_cleanup_attempted: false,
             resource_cleanup_attempted: false,
             directory_identity: None, // A lifetime lease is not namespace-disposal authority.
+            terminal_namespace: self.terminal_namespace.clone(),
             lifetime: self.lifetime.clone(),
         };
         snapshot.lifetime.check_root(&snapshot.context.root)?;
@@ -1128,6 +1131,7 @@ impl Session {
             session_cleanup_attempted: false,
             resource_cleanup_attempted: false,
             directory_identity: None,
+            terminal_namespace: None,
             lifetime,
         };
         session.lifetime.check_root(root)?;
@@ -1815,7 +1819,7 @@ impl Drop for Session {
         // RetainOnly: dropping local state neither proves all borrowers closed
         // nor grants namespace retirement. Keep files and cache entries intact;
         // an empty cache or a generated directory name is not disposal authority.
-        // Explicit descriptor-bound retirement remains unavailable.
+        // Only an explicit interactive SIGNOFF can request retirement.
     }
 }
 
@@ -1854,6 +1858,12 @@ fn serve_connection(
     }
     session.batch = Some(managers.batch);
     session.messages = Some(managers.messages);
+    session.terminal_namespace = match signoff::Namespace::capture(&session) {
+        Ok(namespace) => Some(namespace),
+        // Older development kernels cannot prove descriptor-relative ownership.
+        Err(error) if error.raw_os_error() == Some(libc::ENOSYS) => None,
+        Err(error) => return Err(error),
+    };
     if let Err(error) = managers.interactive_log.start(&session) {
         let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
         return Err(error);
@@ -1863,6 +1873,7 @@ fn serve_connection(
     session.writer_catalog = Some(catalog_lock.clone());
     session.writer_shutdown = Some(managers.shutdown);
     let mut resource_job = own_services::Job::for_channel();
+    let mut requested_signoff = false;
     let result = (|| {
         loop {
             let request = match read_frame::<Request>(&mut stream) {
@@ -1892,6 +1903,7 @@ fn serve_connection(
                     "Service is stopping",
                 ));
             }
+            let signoff = request.command.trim().eq_ignore_ascii_case("SIGNOFF");
             let mut response = execute_request_with_resources(
                 &mut session,
                 request,
@@ -1904,6 +1916,10 @@ fn serve_connection(
                 return Err(invalid(
                     "Display channel ended; command framing not resumed",
                 ));
+            }
+            if signoff && response.succeeded() {
+                requested_signoff = true;
+                return Ok(());
             }
             let delivery_deadline = resource_job.take_cl_delivery_deadline();
             resource_job.verify_cl_delivery(
@@ -1927,11 +1943,26 @@ fn serve_connection(
         ))),
         _ => result,
     };
+    let result = if requested_signoff && result.is_ok() && !session.interactive_history_failed {
+        signoff::retire(&mut session, &catalog_lock)
+    } else {
+        result
+    };
     let result = connection_failure::merge(result, session.close_database());
     session.interactive_log.as_ref().unwrap().finish(
         &session,
         result.is_ok() && !session.interactive_history_failed,
     )?;
+    if requested_signoff {
+        let response = match &result {
+            Ok(()) => Response::status("CPF0000", "Signed off. Temporary library retired."),
+            Err(_) => Response::status(
+                "CPF9898",
+                "Session closed. Temporary storage retirement unconfirmed. Inspect the job log before recovery.",
+            ),
+        };
+        write_frame(&mut stream, &response)?;
+    }
     result
 }
 
@@ -2227,6 +2258,24 @@ fn execute_request_inner(
         explicit_source_candidate
             && crate::context::with_context(&session.context, || source::manages(&raw))
     };
+    if command == "SIGNOFF" {
+        if !request.arguments.is_empty()
+            || channel.is_none()
+            || session.terminal_namespace.is_none()
+            || session.call_depth != 0
+            || session.control.is_some()
+            || !session.owns_directory
+        {
+            return Response::status(
+                "CPF0001",
+                "SIGNOFF requires the interactive job channel and no parameters",
+            );
+        }
+        if let Err(error) = command_catalog::authorize_compiled(session, "SIGNOFF") {
+            return Response::status("CPF2204", error);
+        }
+        return Response::status("CPF0000", "Interactive sign-off requested");
+    }
     let source_addpfm = command == "ADDPFM" && is_source_addpfm(session, &request);
     if command == "CPYSPLF" {
         let result = spool::export::copy(

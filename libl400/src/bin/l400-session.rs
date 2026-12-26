@@ -55,7 +55,11 @@ fn run(args: Args) -> io::Result<bool> {
     }
     let mut successful = execute(&mut client, "SESSION", args.json, args.structured)?;
     for line in io::stdin().lock().lines() {
-        successful &= execute(&mut client, &line?, args.json, args.structured)?;
+        let line = line?;
+        successful &= execute(&mut client, &line, args.json, args.structured)?;
+        if line.trim().eq_ignore_ascii_case("SIGNOFF") {
+            break;
+        }
     }
     Ok(successful)
 }

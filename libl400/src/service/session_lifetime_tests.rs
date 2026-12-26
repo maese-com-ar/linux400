@@ -30,6 +30,37 @@ fn jobs(root: &Path) -> usize {
 }
 
 #[test]
+fn signoff_never_retires_a_borrowed_job_or_replays_after_a_late_release() {
+    let (_outer, _service, mut session, _peer) = fixture();
+    session.terminal_namespace = Some(signoff::Namespace::capture(&session).unwrap());
+    let mut writer = session
+        .writer_snapshot(Arc::new(AtomicBool::new(false)))
+        .unwrap();
+    let catalog = std::sync::RwLock::new(());
+    let path = session.context.qtemp.clone();
+    assert!(signoff::retire(&mut session, &catalog).is_err());
+    assert!(signoff::retire(&mut writer, &catalog).is_err());
+    drop(writer);
+    assert!(signoff::retire(&mut session, &catalog).is_err());
+    drop(session);
+    assert!(path.is_dir());
+}
+
+#[test]
+fn a_preexisting_retirement_directory_is_never_replaced() {
+    let (_outer, service, mut session, _peer) = fixture();
+    session.terminal_namespace = Some(signoff::Namespace::capture(&session).unwrap());
+    let collision = service
+        .root
+        .join(".jobs")
+        .join(format!(".signoff-{}", session.job_id));
+    fs::create_dir(&collision).unwrap();
+    assert!(signoff::retire(&mut session, &std::sync::RwLock::new(())).is_err());
+    assert!(session.context.qtemp.is_dir());
+    assert!(collision.is_dir());
+}
+
+#[test]
 fn actual_session_retains_original_lock_and_namespace_after_service_drop() {
     let (_outer, service, mut session, _peer) = fixture();
     let root = service.root.clone();

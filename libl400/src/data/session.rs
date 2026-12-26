@@ -64,6 +64,12 @@ pub(crate) trait Engine: Send + Sync {
 /// Catalog rows use the existing service columns and logical i64 object IDs.
 /// Authority, transaction and resource lifetime remain the implementation's responsibility.
 pub(crate) trait JobSession: CatalogLookup + Send {
+    /// Explicit authenticated terminal exit. A regular close is insufficient.
+    fn sign_off(&mut self, _job_id: &str, _uid: u32) -> Result<()> {
+        Err(super::Error::Invalid(
+            "Provider cannot retire private files".into(),
+        ))
+    }
     /// Explicit owned transport close. Unsupported providers cannot invent success.
     fn close(&mut self) -> Result<()> {
         Err(super::Error::Invalid(

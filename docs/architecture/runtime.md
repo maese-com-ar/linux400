@@ -44,6 +44,20 @@ adopt old jobs or reconstruct missing scheduler metadata. New jobs get fresh
 namespaces. A controlled stop or a dropped local handle alone cannot prove
 all borrowers have exited.
 
+An explicit interactive `SIGNOFF` follows a separate path. The runtime
+finishes program resources, joins the job's writers and checks the original
+directory descriptors and library ID. With an empty filesystem QTEMP and
+no open SQL transaction, it checks backend exit and retires the job's
+PostgreSQL files, schema and role in one transaction. Logical files go
+first. Permanent bases, audit and record history survive. The service then
+isolates the directory without replacing an entry, verifies it again and
+removes only the empty directories. The SQL commit and directory removal
+are separate steps. A failed acknowledgment requires inspection.
+
+An unexpected disconnect, a batch job, an uncertain close, a changed
+identity, an outstanding borrower or a filesystem payload does not grant
+permission to remove the namespace. Keep that evidence for review.
+
 ## Objects and authority
 
 [Object resolution](../../libl400/src/object.rs) validates each path component

@@ -156,6 +156,74 @@ fn qtemp_namespaces(runtime: &Runtime) -> std::collections::BTreeMap<PathBuf, (u
 }
 
 #[test]
+fn signoff_retires_only_the_owned_job_and_cannot_reopen_its_channel() {
+    use l400::service::RuntimeSession;
+    let runtime = Runtime::start_source();
+    let mut owner = RuntimeSession::new(&runtime.socket);
+    let mut other = runtime.connect();
+    let first = owner.command("SESSION", &[]).unwrap().session.unwrap();
+    let second = call(&mut other, "SESSION").session.unwrap();
+    let jobs = runtime.root.join(".jobs");
+    let path = jobs.join(&first.job_id);
+    let sibling = jobs.join(&second.job_id);
+    let before = identity(&sibling);
+    assert!(
+        !owner
+            .command("SIGNOFF", &[format!("JOB({})", second.job_id)])
+            .unwrap()
+            .succeeded()
+    );
+    assert!(path.join("QTEMP").is_dir());
+    owner.sign_off().unwrap();
+    assert!(!path.try_exists().unwrap());
+    assert_eq!(identity(&sibling), before);
+    assert!(owner.command("SESSION", &[]).is_err());
+    assert!(call(&mut other, "SIGNOFF").succeeded());
+    assert!(!sibling.try_exists().unwrap());
+}
+
+#[test]
+fn signoff_never_follows_replaced_directories_or_discards_untracked_content() {
+    let runtime = Runtime::start_source();
+    for variant in ["file", "symlink", "replacement", "tag", "job"] {
+        let mut owner = runtime.connect();
+        let first = call(&mut owner, "SESSION").session.unwrap();
+        let path = runtime.root.join(".jobs").join(&first.job_id);
+        let temp = path.join("QTEMP");
+        let saved = runtime.root.join(format!("original-{variant}"));
+        let marker = temp.join("orphan");
+        let original = identity(&temp);
+        match variant {
+            "file" => std::fs::write(&marker, b"keep").unwrap(),
+            "symlink" | "replacement" => {
+                std::fs::rename(&temp, &saved).unwrap();
+                if variant == "symlink" {
+                    std::os::unix::fs::symlink(&saved, &temp).unwrap();
+                } else {
+                    std::fs::create_dir(&temp).unwrap();
+                    l400::catalog_object(&temp, "*LIB", None, None).unwrap();
+                }
+            }
+            "tag" => xattr::set(&temp, l400::object::L400_ID_ATTR, b"invalid").unwrap(),
+            _ => {
+                std::fs::rename(&path, &saved).unwrap();
+                std::fs::create_dir(&path).unwrap();
+                std::fs::create_dir(&temp).unwrap();
+            }
+        }
+        let result = call(&mut owner, "SIGNOFF");
+        assert!(!result.succeeded(), "{variant}");
+        assert!(temp.try_exists().unwrap(), "{variant}");
+        match variant {
+            "file" => assert_eq!(std::fs::read(marker).unwrap(), b"keep"),
+            "symlink" | "replacement" => assert_eq!(identity(&saved), original),
+            "job" => assert_eq!(identity(&saved.join("QTEMP")), original),
+            _ => assert_eq!(identity(&temp), original),
+        }
+    }
+}
+
+#[test]
 fn sessions_have_kernel_identity_private_qtemp_and_independent_library_context() {
     let runtime = Runtime::start();
     let mut first = runtime.connect();

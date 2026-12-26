@@ -263,6 +263,19 @@ def main():
         for library in ["QSYS", "QGPL"]:
             bootstrap_admin.call("GRTOBJAUT", f"OBJ(QSYS/{library})", "OBJTYPE(*LIB)",
                                  "USER(PROBEOWNER)", "AUT(*ALL)")
+        exiting, survivor = NativeSession(1001), NativeSession(65534)
+        for job in (exiting, survivor):
+            job.call("CRTPF", "FILE(QTEMP/PRIVATE)")
+            job.write("QTEMP/PRIVATE", {"KEY": "A", "DATA": str(job.uid)})
+        exiting.call("SIGNOFF", f"JOB({survivor.info['job_id']})", succeeds=False)
+        exiting.call("SIGNOFF")
+        check("explicit sign-off retires only the caller across independent kernel UIDs",
+              admin("SELECT count(*) FROM l400_catalog.objects "
+                    f"WHERE scope='{exiting.info['job_id']}'") == "0"
+              and "65534" in survivor.call("DSPPFM", "FILE(QTEMP/PRIVATE)")["message"])
+        survivor.call("SIGNOFF")
+        exiting.close()
+        survivor.close()
         owner = AuthorityJobs(1001)
         first_job = owner.info["job_id"]
         # All branches, including the third UID, are mandatory in this domain.

@@ -27,6 +27,9 @@ impl Engine for Database {
     }
 }
 impl JobSession for Job {
+    fn sign_off(&mut self, job_id: &str, uid: u32) -> Result<()> {
+        self.retire_private_files(job_id, uid)
+    }
     fn authorization_list(
         &self,
         request: &crate::service::catalog::autl::database::Request,

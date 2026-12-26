@@ -383,16 +383,19 @@ impl SessionContext {
             records.clear();
         }
         if self.uses_runtime() {
+            let mut message = "Signed off".to_string();
             if let Some(runtime) = &self.runtime
                 && let Ok(mut runtime) = runtime.lock()
             {
                 let socket = runtime.socket().to_path_buf();
-                runtime.close();
+                if runtime.sign_off().is_err() {
+                    message = "Signed off. Temporary storage retirement was not confirmed.".into();
+                }
                 *runtime = l400::service::RuntimeSession::new(socket);
             }
             let mut state = self.inner.lock().expect("session lock poisoned");
             state.runtime_job_id = None;
-            state.last_message = Some("Signed off".into());
+            state.last_message = Some(message);
             return;
         }
         {

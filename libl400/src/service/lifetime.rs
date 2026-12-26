@@ -284,6 +284,10 @@ impl Lease {
         Ok(())
     }
 
+    pub(super) fn root_directory(&self) -> io::Result<&File> {
+        self.check()?;
+        Ok(&self.original.directory)
+    }
     pub(super) fn check_root(&self, root: &Path) -> io::Result<()> {
         self.check()?;
         if root != self.original.root {

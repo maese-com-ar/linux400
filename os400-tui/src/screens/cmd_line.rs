@@ -598,7 +598,11 @@ impl CommandLine {
                     }
                 }
             }
-            "SIGNOFF" => Some(ScreenResult::goto(ScreenId::SignOn)),
+            "SIGNOFF" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::SignOn)),
+            "SIGNOFF" => {
+                self.show_usage_error("SIGNOFF takes no parameters.");
+                Some(ScreenResult::none())
+            }
             "STRPDM" => Some(ScreenResult::goto(ScreenId::PdmBrowser)),
             "STRSQL" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::StrSql)),
             "SBMJOB" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::SubmitJob)),

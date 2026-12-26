@@ -27,6 +27,7 @@ mod journal_receivers;
 mod metadata;
 mod overrides;
 mod records;
+mod signoff;
 mod temporal;
 mod transfer;
 pub(crate) use crate::data::CopyTarget;
@@ -429,12 +430,21 @@ impl Database {
         authority.check_database(self.lifetime.as_ref())?;
         let mut client =
             connection::JobConnection::connect(config, authority.clone(), health.clone())?;
-        let pid = client.query_one("SELECT pg_backend_pid()", &[])?.get(0);
+        let backend = client.query_one(
+            "SELECT pg_backend_pid(), current_user::regrole::oid::bigint, current_user::text",
+            &[],
+        )?;
+        if backend.get::<_, &str>(2) != role {
+            return Err(invalid("Unexpected database job role"));
+        }
+        let pid = backend.get(0);
+        let role_oid = backend.get(1);
         authority.check_database(self.lifetime.as_ref())?;
         Ok(Job {
             client: Some(client),
             uid,
             role,
+            role_oid,
             principal,
             job_id,
             pid,
@@ -452,6 +462,7 @@ pub struct Job {
     client: Option<connection::JobConnection>,
     uid: u32,
     role: String,
+    role_oid: i64,
     principal: String,
     job_id: String,
     pid: i32,

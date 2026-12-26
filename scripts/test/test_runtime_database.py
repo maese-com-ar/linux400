@@ -485,6 +485,8 @@ def main():
             if args.catalog:
                 from runtime_catalog_probe import exercise as exercise_catalog
                 exercise_catalog(first, second, admin, check)
+                from runtime_signoff_probe import exercise as exercise_signoff
+                exercise_signoff(connect, admin, check)
                 from runtime_copy_probe import exercise as exercise_copy
                 exercise_copy(first, second, admin, check)
                 from runtime_integrity_probe import exercise as exercise_integrity
