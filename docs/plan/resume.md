@@ -6,6 +6,19 @@ Recorded on 2026-12-26 UTC. The [project status](../PROJECT.md) distinguishes
 the installed candidate from subsequent changes. Verify live jobs before
 allocating a VM. A log entry showing a start is insufficient to claim a pass.
 
+## Local cleanup
+
+On 2026-12-26 the workstation retired 35 disposable virtual disks, including
+the RC18, preview and published alpha test installations. ISO images, logs,
+checksums, reports and Git recovery bundles were retained. The old results
+describe the runs at the time. Checks that read the original guest disks
+require a fresh installation and a new recovery run. Keep new results
+separate from historical records.
+
+Both CL workspaces use the top-level runtime. The toolchain demo checks the
+object type on freshly compiled programs. The [dependency audit](../DEPENDENCIES.md)
+records the two compatible updates and the remaining constraints.
+
 ## Distribution identity
 
 Linux/400 remains the internal engineering project. The previously published 0.3.0-alpha.1 artifacts and their
@@ -14,10 +27,7 @@ the [branding policy](../../branding/README.md), while preserving API,
 package, service, command, tag, filename, disk label and signature
 identifiers. Local validation: 86 focused Python tests; 462 Rust TUI
 tests; two actual GRUB/xorriso fixture volume labels. These results do
-not qualify the next full media build. The new [dependency audit](../DEPENDENCIES.md)
-identifies two compatible crate updates to resolve separately before a
-new release. Do not apply the new brand to immutable published assets by
-altering their bytes.
+not qualify the next full media build. Keep the published media unchanged.
 
 The follow-up ran 480 TUI tests and the native PTY probe, including
 F1 and F12. The builders mount the original logo read-only. A new

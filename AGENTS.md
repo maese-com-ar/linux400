@@ -165,7 +165,7 @@ Use the complete [type table](l400-ebpf-common/src/lib.rs). Some types share a s
 
 ### Workspace Notes
 
-- `cl_compiler/clc` links against the top-level `libl400`, not `cl_compiler/libl400`.
+- `cl_compiler/clc` uses the top-level `libl400` runtime in both Cargo workspaces.
 - `l400-ebpf-common/` is `#![no_std]`; keep it limited to shared core types/constants.
 - `l400-loader` checks several [artifact locations](l400-loader/src/main.rs), including `/opt/l400/hooks/l400-ebpf` on installed systems.
 - Prefer paths relative to the current repo root. Some older scripts/docs still contain historical absolute paths.
