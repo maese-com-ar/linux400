@@ -22,13 +22,26 @@ fi
 # A marker alone is not installed/full acceptance. Require the distribution's
 # real C/COBOL check as well as the binaries used by this image.
 release=""
+revision=""
 image_labels=()
 if [[ "$CONTAINER_MODE" == terminal ]]; then
     release="$(python3 -IB "${L400_SRC_DIR}/scripts/build/release_version.py")"
     image_labels=(--label "org.opencontainers.image.version=$release")
+    if [[ -n "${L400_CONTAINER_REVISION:-}" ]]; then
+        revision="$L400_CONTAINER_REVISION"
+        [[ "$revision" =~ ^[0-9a-f]{40}$ && "$(git -C "$L400_SRC_DIR" rev-parse HEAD)" = "$revision" ]] || {
+            echo 'ERROR: terminal image revision must identify the source checkout.' >&2
+            exit 2
+        }
+        [[ -z "$(git -C "$L400_SRC_DIR" status --porcelain)" ]] || {
+            echo 'ERROR: revision-labelled terminal images require clean sources.' >&2
+            exit 2
+        }
+        image_labels+=(--label "org.opencontainers.image.revision=$revision")
+    fi
 fi
 validate_rootfs() {
-python3 - "$1" "$2" "$release" <<'PY'
+python3 -IB - "$1" "$2" "$release" "$revision" <<'PY'
 import json
 import hashlib
 import re
@@ -47,6 +60,12 @@ if archive:
         name = PurePosixPath(member.name)
         if name.is_absolute() or '..' in name.parts or str(name) in members:
             raise SystemExit('ERROR: unsafe or duplicate rootfs archive path.')
+        if sys.argv[3]:
+            if member.uid or member.gid:
+                raise SystemExit('ERROR: terminal archive must match all-root media ownership.')
+            if (str(name) in ('etc/l400', 'root/.ssh') or str(name).startswith((
+                    'etc/l400/', 'l400/', 'var/lib/l400/', 'root/.ssh/', 'etc/ssh/ssh_host_'))):
+                raise SystemExit('ERROR: terminal archive contains private runtime state.')
         members[str(name)] = member
     def read(name, limit):
         member = members[name]
@@ -99,6 +118,8 @@ release = sys.argv[3]
 if release and (read('opt/l400/release-version', 128) != release + '\n'
                 or read('opt/l400/base-version', 128) != release.split('-')[0] + '\n'):
     raise SystemExit('ERROR: terminal image version does not match the distribution.')
+if sys.argv[4] and json.loads(read('opt/l400/rpg/manifest.json', 1048576)).get('source_commit') != sys.argv[4]:
+    raise SystemExit('ERROR: packaged toolchain and image revision differ.')
 report = json.loads(read('opt/l400/toolchain-validation.json', 65536))
 if report.get('result') != 'passed':
     raise SystemExit('ERROR: distribution toolchain validation has not passed.')
@@ -133,6 +154,8 @@ chmod 755 "${CONTAINER_CONTEXT}/entrypoint.sh"
 # Rootfs originates from the distribution builder, not a running host or /l400.
 if [[ -n "${ROOTFS_ARCHIVE}" ]]; then
     cp "${ROOTFS_ARCHIVE}" "${CONTAINER_CONTEXT}/rootfs.tar"
+elif [[ "$CONTAINER_MODE" == terminal ]]; then
+    python3 -IB "$L400_SRC_DIR/scripts/build/terminal_rootfs.py" "$ROOTFS_DIR" "$CONTAINER_CONTEXT/rootfs.tar"
 else
     tar --numeric-owner -C "${ROOTFS_DIR}" -cf "${CONTAINER_CONTEXT}/rootfs.tar" .
 fi

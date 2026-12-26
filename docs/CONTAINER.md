@@ -10,18 +10,26 @@ the installation media.
 
 The preview tag is a distribution target. Until it has been published,
 build locally from a validated, fresh Degraded root filesystem. Use the same
-checkout for the media and container. Supply a new output directory and a
-numeric-owner root filesystem tar, with paths relative to its root. Exclude
-mounted data and credentials. The container builder verifies the toolchain
-manifest against the archive before Docker receives the build context.
+checkout for the media and container. Use a fresh output directory outside
+the clean checkout. Set `STAGE` to its Degraded `rootfs-build` tree.
+The builder preserves numeric root ownership and the packaged helper mode,
+then checks the toolchain manifest against the frozen archive. The optional
+revision label must match both Git and the packaged RPG toolchain.
+Keep mounts, existing user data and credentials outside the stage.
 
 ```sh
 export L400_IMAGE=linux400:local-preview
 CONTAINER_MODE=terminal CONTAINER_IMAGE="$L400_IMAGE" \
-  OUTPUT_DIR="$OUTPUT" ROOTFS_ARCHIVE="$ARCHIVE" \
+  OUTPUT_DIR="$OUTPUT" ROOTFS_DIR="$STAGE" \
+  L400_CONTAINER_REVISION="$(git rev-parse HEAD)" \
   bash scripts/build/build_container.sh
 L400_CONTAINER_TEST_IMAGE="$L400_IMAGE" python3 -IB scripts/test/test_container_ssh.py
 ```
+
+A numeric-owner archive is also accepted through `ROOTFS_ARCHIVE`. Use
+uncompressed tar with paths relative to the image root. For an offline
+preview, verify the supplied `SHA256SUMS` and load the image with
+`docker image load --input "$IMAGE_ARCHIVE"` before starting Compose.
 
 The integration test uses temporary keys and a private Compose project. It
 checks two simultaneous terminal sizes, rejection of remote commands, wrong
