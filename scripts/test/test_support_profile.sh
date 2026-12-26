@@ -42,7 +42,7 @@ printf 'live\n' > "${DEV_RUN}/boot-mode"
 DEV_OUTPUT="$(L400_RUN_DIR="${DEV_RUN}" sh "${ROOT_DIR}/scripts/runtime/l400-support-report.sh" --write)"
 printf '%s\n' "${DEV_OUTPUT}"
 grep -q '^loader_mode=dev$' <<<"${DEV_OUTPUT}"
-grep -q '^expected_policy_version=v2\.8$' <<<"${DEV_OUTPUT}"
+grep -q '^expected_policy_version=v2\.9$' <<<"${DEV_OUTPUT}"
 grep -q '^loader_status_available=yes$' <<<"${DEV_OUTPUT}"
 export FIXTURE_HOOKS="$(sed -n 's/^expected_hooks=//p' <<<"$DEV_OUTPUT")"
 [[ "$(awk -F, '{print NF}' <<<"$FIXTURE_HOOKS")" = 25 ]]
