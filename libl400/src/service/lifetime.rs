@@ -28,6 +28,7 @@ struct Original {
     catalog: OnceLock<CatalogOrigins>,
     lock: File,
     open: AtomicBool,
+    require_command_catalog: AtomicBool,
 }
 
 /// The sole producer, acquired at the actual Service root-lock boundary.
@@ -68,10 +69,19 @@ impl Owner {
                 lock,
                 catalog: OnceLock::new(),
                 open: AtomicBool::new(true),
+                require_command_catalog: AtomicBool::new(false),
             }),
         };
         owner.lease()?;
         Ok(owner)
+    }
+
+    // Only the original service can opt in, before starting workers. Leases
+    // for interactive jobs, native calls and scheduled work share this bit.
+    pub(super) fn require_command_catalog(&self) {
+        self.original
+            .require_command_catalog
+            .store(true, Ordering::Release);
     }
 
     /// Bound exactly once by real Service::bind after RetainOnly admission.
@@ -115,6 +125,10 @@ impl Drop for Owner {
 }
 
 impl Lease {
+    pub(super) fn requires_command_catalog(&self) -> bool {
+        self.original.require_command_catalog.load(Ordering::Acquire)
+    }
+
     pub(crate) fn downgrade(&self) -> WeakOriginal {
         WeakOriginal {
             original: Arc::downgrade(&self.original),

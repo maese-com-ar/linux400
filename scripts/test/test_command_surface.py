@@ -37,7 +37,7 @@ def records(table):
 def run(bins, report):
     expected = documented()
     schema = command_schema()
-    with PrivateRuntime(bins) as rt:
+    with PrivateRuntime(bins, require_command_catalog=True) as rt:
         qsys = rt.root / 'QSYS'
         definitions = {path.name: catalog.read_entry(path) for path in qsys.iterdir()
                        if os.getxattr(path, 'user.l400.objtype') == b'*CMD'}
@@ -47,6 +47,18 @@ def run(bins, report):
                 or {e['CMD'] for e in entries} != set(expected)
                 or len({e['ID'] for e in entries}) != len(entries)):
             raise ValueError('Command inventory differs from the compiled matrix')
+        # A real mutation must have no effect while its definition is stale.
+        with stale_command_schema(qsys / 'CRTLIB', b'0'):
+            denied = rt.call('CRTLIB', 'LIB(DONTMAKE)', success=False)
+            if denied['code'] != 'CPF2204' or (rt.root / 'DONTMAKE').exists():
+                raise ValueError('Stale command modified the catalog')
+        pinned = definitions['CRTLIB']['user.l400.id'].decode('ascii')
+        for action, field in [('RNMOBJ', 'NEWNAME(BADNAME)'), ('DLTOBJ', 'CONFIRM(*YES)'),
+                              ('CHGOBJD', "TEXT('Edit')")]:
+            denied = rt.call(action, 'OBJ(QSYS/CRTLIB)', 'OBJTYPE(*CMD)', f'OBJID({pinned})',
+                             field, success=False)
+            if 'catalog upgrade' not in denied['message']:
+                raise ValueError(f'{action} did not protect the compiled definition: {denied["message"]}')
         report['fingerprint'] = catalog.CURRENT[2]
         report['levels'] = dict(Counter(row['LEVEL'] for row in entries))
         for level, count in report['levels'].items():
@@ -77,8 +89,12 @@ def run(bins, report):
                         denied = job.call('DSPCMD', f'CMD({name})', structured=True, succeeds=False)
                         if denied.get('tables'):
                             raise ValueError(f'Stale {name} leaked a partial definition')
+                        rejected = job.call(name.lower(), 'INVALID(*TEST)', structured=True, succeeds=False)
+                        if (rejected.get('tables') or rejected['code'] != 'CPF2204'
+                                or not rejected['message'].startswith('QSYS/' + name + ':')):
+                            raise ValueError(f'Stale {name} reached command dispatch')
                     report['checks'].append(dict(name=name, level=level, required=required, optional=optional,
-                                                 examples=len(examples), stale=denied['code']))
+                                                 examples=len(examples), stale=denied['code'], dispatch=rejected['code']))
         if rt.call('WRKCMD')['tables'][0]['rows'] != [list(entry.values()) for entry in entries]:
             raise ValueError('The read-only inventory changed after restoration')
         catalog.validate({name: catalog.read_entry(qsys / name) for name in definitions}, catalog.CURRENT)
@@ -91,7 +107,7 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     bins = args.bin_dir.resolve()
-    report = dict(result='FAIL', scope='Command definitions, help and stale-schema refusals only',
+    report = dict(result='FAIL', scope='Command definitions, help and stale-schema dispatch refusals',
                   binaries={name: hashlib.sha256((bins / name).read_bytes()).hexdigest()
                             for name in ('l400-runtime', 'l400-bootstrap')}, checks=[])
     with args.evidence.open('x') as stream:

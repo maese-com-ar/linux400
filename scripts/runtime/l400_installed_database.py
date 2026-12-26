@@ -202,7 +202,7 @@ def supervise(account):
     if group == 0:
         raise RuntimeError('Invalid terminal group')
     endpoint = RUN / 'runtime.sock'
-    command = [RUNTIME, '--root', '/l400', '--socket', endpoint, '--notify-ready',
+    command = [RUNTIME, '--root', '/l400', '--socket', endpoint, '--notify-ready', '--require-command-catalog',
                '--database-config', config / 'database.conf',
                '--toolchain-config', config / 'toolchain.json']
     profile = read_config(Path('/opt/l400/profile'), private=False).strip()

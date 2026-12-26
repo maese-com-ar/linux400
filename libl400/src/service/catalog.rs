@@ -367,6 +367,14 @@ pub(crate) fn execute(
             }
             return Ok("Object copied".to_string().into());
         }
+        if library == "QSYS"
+            && row[2].as_deref() == Some("*CMD")
+            && crate::cmd::command_metadata(name).is_some()
+        {
+            return Err(invalid(
+                "A compiled QSYS command can only be changed by a catalog upgrade",
+            ));
+        }
         library_authority(library, L400Authority::Change)?;
         let value = match command {
             "CHGOBJD" => fields

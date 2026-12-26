@@ -616,6 +616,14 @@ impl Service {
         Ok(service)
     }
 
+    /// Enforce the compiled QSYS definition and its current *USE grant
+    /// before dispatch. Bare development fixtures can omit the catalog.
+    #[must_use]
+    pub fn with_command_catalog(self) -> Self {
+        self.lifetime_owner.require_command_catalog();
+        self
+    }
+
     /// Use only the supervisor's delegation. This never enables host controllers.
     pub fn with_job_cgroups(mut self) -> io::Result<Self> {
         let guard = self
@@ -2253,6 +2261,15 @@ fn execute_request_inner(
         return Response::status("CPF9898", "Execution cancelled");
     }
     let command = request.command.trim().to_ascii_uppercase();
+    // Apply the same admission to aliases, SQL and nested or queued requests.
+    // History already holds the intent. Do this before parking resources,
+    // selecting a handler, or interpreting any command arguments.
+    if session.lifetime.requires_command_catalog()
+        && crate::cmd::command_metadata(&command).is_some()
+        && let Err(error) = command_catalog::authorize_compiled(session, &command)
+    {
+        return Response::status("CPF2204", format!("QSYS/{command}: {error}"));
+    }
     // ADDPFM has two implementations. A catalog SRC member must use the
     // existing source-command policy and journal, never the SQL PF facade.
     let is_source_addpfm = |session: &Session, request: &Request| {

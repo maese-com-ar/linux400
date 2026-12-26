@@ -255,7 +255,7 @@ def main():
         def start():
             nonlocal child
             with runtime_log.open("a") as log:
-                child = subprocess.Popen([str(binaries / "l400-runtime"), "--root", str(root),
+                child = subprocess.Popen([str(binaries / "l400-runtime"), "--require-command-catalog", "--root", str(root),
                                           "--socket", str(runtime_socket), "--database-config", str(config), *toolchain_arguments],
                                          stdout=log, stderr=log)
             def listening():

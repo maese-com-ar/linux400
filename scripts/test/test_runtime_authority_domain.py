@@ -181,7 +181,7 @@ def main():
     def start():
         nonlocal daemon
         daemon = subprocess.Popen(["docker", "exec", name, "sh", "-c",
-            "echo $$ > /run/probe/runtime.pid; exec /opt/l400-runtime --root /l400 "
+            "echo $$ > /run/probe/runtime.pid; exec /opt/l400-runtime --require-command-catalog --root /l400 "
             "--socket /run/probe/runtime.sock --database-config /run/probe/database.conf"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if not select.select([daemon.stdout], [], [], 20)[0] or "runtime ready" not in daemon.stdout.readline():
@@ -264,6 +264,19 @@ def main():
             bootstrap_admin.call("GRTOBJAUT", f"OBJ(QSYS/{library})", "OBJTYPE(*LIB)",
                                  "USER(PROBEOWNER)", "AUT(*ALL)")
         exiting, survivor = NativeSession(1001), NativeSession(65534)
+        # Keep both sessions open. Command access must be rechecked even
+        # when the SQL role, job identity and backend remain unchanged.
+        grant = ["OBJ(QSYS/STRSQL)", "OBJTYPE(*CMD)", "USER(NOBODY)"]
+        survivor.call("STRSQL", "SELECT 41")
+        bootstrap_admin.call("GRTOBJAUT", *grant, "AUT(*EXCLUDE)")
+        denied = survivor.call("STRSQL", "SELECT 42", succeeds=False)
+        check("a revoked command stops SQL before dispatch on a live job",
+              denied["code"] == "CPF2204" and not denied.get("tables")
+              and "QSYS/STRSQL" in denied["message"]
+              and "42" in exiting.call("STRSQL", "SELECT 42")["message"])
+        bootstrap_admin.call("RVKOBJAUT", *grant, "AUT(*ALL)")
+        check("removing a command exclusion restores use on the same job",
+              "43" in survivor.call("STRSQL", "SELECT 43")["message"])
         inventory = bootstrap_admin.call("WRKSAVF")
         check("only the interactive service owner can enumerate private saves",
               inventory["tables"][0]["rows"] == []

@@ -13,6 +13,15 @@ operational path within its supported scope. A command name does not establish
 that every invocation is available. Authority, job type, profile and the current
 transaction still apply.
 
+Installed, live and SSH container supervisors use
+`--require-command-catalog`. For each public command the service checks
+the authenticated identity, the QSYS library, the command definition and
+its current `*USE` grant before dispatch. A missing or modified definition
+returns `CPF2204`. Replace system definitions only during a catalog upgrade.
+Target object and operation checks still apply.
+Development runtimes without a bootstrapped library may omit this option.
+Private transport messages are outside this public inventory.
+
 The table lists parameter names in service order. **Required** and **Optional**
 reflect the metadata flags. Use the installed help for defaults, value sets and
 conditional rules. A **Job** entry marks [service-specific metadata](../libl400/src/cmd/runtime_jobs.rs)

@@ -192,7 +192,7 @@ def serve():
         env = environment()
         subprocess.run(['/opt/l400/bin/l400-bootstrap', '--quiet'], env=env, check=True, timeout=60)
         runtime = subprocess.Popen(['/opt/l400/bin/l400-runtime', '--root', env['L400_ROOT'],
-                                    '--socket', str(BASE/'runtime.sock'), '--database-config', str(config),
+                                    '--socket', str(BASE/'runtime.sock'), '--require-command-catalog', '--database-config', str(config),
                                     '--toolchain-config', str(TOOLCHAIN)], env=env)
         deadline = time.monotonic()+60
         while not (BASE/'runtime.sock').exists():

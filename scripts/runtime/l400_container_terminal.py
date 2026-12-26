@@ -135,7 +135,7 @@ def serve(account, users):
                 or db.query('linux400', 'SELECT current_database()') != 'linux400'):
             raise RuntimeError('Unexpected PostgreSQL cluster')
         child = subprocess.Popen(
-            [db.RUNTIME, '--root', CATALOG, '--socket', endpoint, '--notify-ready',
+            [db.RUNTIME, '--root', CATALOG, '--socket', endpoint, '--notify-ready', '--require-command-catalog',
              '--database-config', CONFIG / 'database.conf', '--toolchain-config', CONFIG / 'toolchain.json'],
             env=dict(db.ENV, L400_ROOT=str(CATALOG), L400_RUN_DIR=str(db.RUN),
                      L400_LIB_PATH='/lib/l400', L400_ZFS_CREATE_DATASETS='0'),
