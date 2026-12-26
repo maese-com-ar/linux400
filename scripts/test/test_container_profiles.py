@@ -1,6 +1,6 @@
 """Exercise the SSH enrollment limit with distinct, simultaneous terminal jobs."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import os
 from pathlib import Path
@@ -23,8 +23,8 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def checked(*args, env=None, timeout=30):
-    return subprocess.check_output(args, env=env, text=True, timeout=timeout).strip()
+def checked(*args, env=None, timeout=30, stdin=None):
+    return subprocess.check_output(args, env=env, text=True, timeout=timeout, input=stdin).strip()
 
 
 def fingerprint():
@@ -56,16 +56,20 @@ def select_jobs(sessions):
                     require(other == user or '/' + other.upper() + '/' not in text, 'Job disclosed to another UID')
 
 
+def ssh_options(compose, folder, port):
+    key = compose('exec', '-T', 'linux400', 'cat', '/etc/l400/ssh_host_ed25519_key.pub')
+    require(key.startswith('ssh-ed25519 ') and '\n' not in key, 'Expected one Ed25519 host key')
+    (folder / 'known_hosts').write_text(f'[127.0.0.1]:{port} {key}\n')
+    return ['ssh', '-F', '/dev/null', '-p', str(port), '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',
+            '-o', 'StrictHostKeyChecking=yes', '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'ConnectTimeout=10',
+            '-o', f'UserKnownHostsFile={folder}/known_hosts', '-tt']
+
+
 def exercise(compose, folder, port, users):
     def guest(*args):
         return compose('exec', '-T', 'linux400', *args)
 
-    key = guest('cat', '/etc/l400/ssh_host_ed25519_key.pub')
-    require(key.startswith('ssh-ed25519 ') and '\n' not in key, 'Expected one Ed25519 host key')
-    (folder / 'known_hosts').write_text(f'[127.0.0.1]:{port} {key}\n')
-    args = ['ssh', '-F', '/dev/null', '-p', str(port), '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',
-            '-o', 'StrictHostKeyChecking=yes', '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'ConnectTimeout=10',
-            '-o', f'UserKnownHostsFile={folder}/known_hosts', '-tt']
+    args = ssh_options(compose, folder, port)
     job_dir = '/l400/.jobs'
     with ExitStack() as clients:
         sessions = {}
@@ -96,11 +100,10 @@ def exercise(compose, folder, port, users):
             require(remaining == jobs, 'Unexpected change in job directories')
 
 
-def run(image, identity, commit, output):
+@contextmanager
+def isolated_project(image, identity, commit, users):
     os.umask(0o077)
-    initial = fingerprint()
     inspect_image(image, identity, commit)
-    users = {f'terminal{i:02d}': f'TEST{i:03d}' for i in range(32)}
     project = 'linux400-profiles-' + secrets.token_hex(12)
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
@@ -115,9 +118,9 @@ def run(image, identity, commit, output):
         env = {k: v for k, v in os.environ.items() if not k.startswith(('L400_', 'COMPOSE_'))}
         env.update(L400_PUBLIC_KEYS=str(keys), L400_IMAGE=image, L400_SSH_PORT=str(port))
 
-        def compose(*args):
+        def compose(*args, stdin=None):
             return checked('docker', 'compose', '--env-file', '/dev/null', '-f', ROOT / 'compose.yaml',
-                           '-p', project, *args, env=env, timeout=210)
+                           '-p', project, *args, env=env, timeout=210, stdin=stdin)
 
         try:
             compose('up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '120')
@@ -126,11 +129,18 @@ def run(image, identity, commit, output):
                     and checked('docker', 'container', 'inspect', '--format', '{{.Image}}', cid) == identity,
                     'Unexpected Compose image')
             require(compose('port', 'linux400', '22') == f'127.0.0.1:{port}', 'Expected a private SSH port')
-            exercise(compose, work, port, users)
+            yield compose, work, port
             require(compose('ps', '--quiet', 'linux400') == cid, 'Container replaced')
         finally:
             compose('down', '--volumes')
     inspect_image(image, identity, commit)
+
+
+def run(image, identity, commit, output):
+    initial = fingerprint()
+    users = {f'terminal{i:02d}': f'TEST{i:03d}' for i in range(32)}
+    with isolated_project(image, identity, commit, users) as (compose, work, port):
+        exercise(compose, work, port, users)
     require(fingerprint() == initial, 'Test inputs changed')
     write_report(output, dict(schema='linux400-ssh-profiles-1', result='passed', image=image, image_id=identity,
                               source_commit=commit, tests_sha256=initial, sessions=len(users),

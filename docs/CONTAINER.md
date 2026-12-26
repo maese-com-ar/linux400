@@ -64,6 +64,24 @@ This short exercise measures isolation at the enrollment limit. Use the
 [installed workload](plan/gates/qualification.md#capacity-and-latency)
 for capacity, latency and stability.
 
+### Verify all command prompts
+
+Use the same image and source identifiers as the profile test. Run the
+[prompt exercise](../scripts/test/test_container_prompts.py) with the
+[command matrix](COMMAND_MATRIX.md) matching the image.
+
+```sh
+python3 -IB scripts/test/test_container_prompts.py --image "$L400_IMAGE" \
+  --image-id "$IMAGE_ID" --source-commit "$COMMIT" --evidence "$QA/prompts.json"
+```
+
+One enrolled account reads `WRKCMD` and `DSPCMD`. At 80×24 and 132×27 it
+opens each F4 form, checks F10 and F11 against the field order and defaults,
+uses both paging keys when needed and requests F1 help on every field.
+F12 returns to the original command and clears the line. The test never
+submits a form. A second catalog read must match the first. Execution and
+authority checks remain separate.
+
 ## Verify an offline preview
 
 See [private evaluation](ENTREGA.md#private-evaluation) for the two
