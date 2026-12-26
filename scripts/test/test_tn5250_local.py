@@ -112,6 +112,16 @@ def exercise(rt, terminal, client, wide, report):
         press(screen, F12, 'Work with Libraries', library)
         press(screen, F12, MAIN)
         checks.append('Tab to a visible library and open option 5 for that object')
+        for keys in [f"WRKLIB LIB('{library}*')\r".encode(), b'\x1b[15~']:
+            required = library
+            if keys.startswith(b'\x1b'):
+                required += 'MORE'
+                rt.call('CRTLIB', f'LIB({required})')
+            view = press(screen, keys, 'Work with Libraries', 'Opt', required, 'Bottom')
+            if any(line.strip() in ('QSYS', 'QGPL') for line in view.splitlines()):
+                raise AssertionError('WRKLIB displayed a row outside the requested selection')
+        press(screen, F12, MAIN)
+        checks.append('Explicit library selection on entry and refresh')
         with stale_command_schema(rt.root/'QSYS/CRTLIB', b'0'):
             press(screen, b'CRTLIB LIB(REFUSED)\r', 'CPF2204', 'CRTLIB')
             if (rt.root/'REFUSED').exists():

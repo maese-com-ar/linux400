@@ -283,21 +283,26 @@ impl MainMenu {
         }
     }
     fn route_command(&self, command: &str) -> ScreenResult {
-        if crate::cl_parser::checked_command(command).is_err() {
+        let Ok(tokens) = crate::cl_parser::checked_command(command) else {
             return ScreenResult::with_data(ScreenId::CommandLine, command);
+        };
+        // Use the same selections as command entry, without pushing a blank
+        // command screen between a valid menu option and its parent.
+        match super::cmd_line::selection_route(command, &tokens, &self.session) {
+            Ok(Some(route)) => return route,
+            Err(_) => return ScreenResult::with_data(ScreenId::CommandLine, command),
+            Ok(None) => {}
         }
         let uppercase = command.to_uppercase();
-        if let Ok(tokens) = l400::cl::tokenize(command)
-            && tokens
-                .first()
-                .is_some_and(|token| token.eq_ignore_ascii_case("GO"))
+        if tokens
+            .first()
+            .is_some_and(|token| token.eq_ignore_ascii_case("GO"))
             && let Some(route) = menu_route(&tokens[1..], self.session.uses_runtime())
         {
             return route;
         }
         match uppercase.as_str() {
             "SIGNOFF" => ScreenResult::goto(ScreenId::SignOn),
-            "WRKLIB" => ScreenResult::goto(ScreenId::WrkLib),
             "WRKSAVF" if self.session.uses_runtime() => ScreenResult::goto(ScreenId::SaveFiles),
             "SAVOBJ"
             | "SAVLIB"
@@ -311,13 +316,11 @@ impl MainMenu {
             "WRKACTJOB" => ScreenResult::goto(ScreenId::WorkManagement),
             "WRKJOBQ" => ScreenResult::goto(ScreenId::WrkJobQueue),
             "DSPDTAQ" => ScreenResult::with_data(ScreenId::DataQueueViewer, command),
-            "DSPPFM" => ScreenResult::goto(ScreenId::DspPfm),
             "CMD" => ScreenResult::goto(ScreenId::CommandLine),
             "SBMJOB" => ScreenResult::goto(ScreenId::SubmitJob),
             "STRPDM" => ScreenResult::goto(ScreenId::PdmBrowser),
             "STRSQL" => ScreenResult::goto(ScreenId::StrSql),
             "PWRDWNSYS" => ScreenResult::goto(ScreenId::PowerDown),
-            "WRKSYSVAL" => ScreenResult::goto(ScreenId::WrkSysVal),
             "WRKSYSSTS"
             | "DSPCMD"
             | "WRKCMD"

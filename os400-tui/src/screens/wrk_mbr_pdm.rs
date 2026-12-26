@@ -48,6 +48,7 @@ pub struct WrkMbrPdm {
     session: crate::session::SessionContext,
     library: String,
     file: String,
+    pattern: String,
     members: Vec<MemberInfo>,
     table: SubfileTable,
     queued_options: VecDeque<(MemberInfo, String)>,
@@ -68,10 +69,21 @@ impl WrkMbrPdm {
         file: String,
         session: crate::session::SessionContext,
     ) -> Self {
-        let mut screen = Self {
+        let mut screen = Self::with_selection(library, file, "*ALL".into(), session);
+        screen.refresh();
+        screen
+    }
+    pub(crate) fn with_selection(
+        library: String,
+        file: String,
+        pattern: String,
+        session: crate::session::SessionContext,
+    ) -> Self {
+        Self {
             session,
             library,
             file,
+            pattern,
             members: Vec::new(),
             table: SubfileTable::new(vec!["Opt", "Member", "Type", "Text"], vec![3, 20, 12, 36]),
             queued_options: VecDeque::new(),
@@ -81,9 +93,7 @@ impl WrkMbrPdm {
             status_message: None,
             compile_prompt: None,
             references: None,
-        };
-        screen.refresh();
-        screen
+        }
     }
 
     fn lib_path(&self) -> std::path::PathBuf {
@@ -92,13 +102,13 @@ impl WrkMbrPdm {
 
     fn load_members(&self) -> Result<Vec<MemberInfo>, String> {
         if self.session.uses_runtime() {
-            let response = self.session.execute_runtime(
-                "WRKMBRPDM",
-                &[format!(
-                    "FILE({})",
-                    l400::cl::quote_value(&format!("{}/{}", self.library, self.file))
-                )],
-            )?;
+            let query = l400::cl::MemberSelection {
+                file: format!("{}/{}", self.library, self.file),
+                pattern: self.pattern.clone(),
+            };
+            let response = self
+                .session
+                .execute_runtime("WRKMBRPDM", &query.arguments())?;
             let table = response.tables.first().ok_or("Runtime omitted members")?;
             return table
                 .rows
@@ -132,7 +142,13 @@ impl WrkMbrPdm {
                 .collect();
         }
         list_members(&self.lib_path(), &self.file)
-            .map(|members| members.into_iter().map(Self::map_member).collect())
+            .map(|members| {
+                members
+                    .into_iter()
+                    .filter(|member| l400::cl::selection_matches(&self.pattern, &member.file_name))
+                    .map(Self::map_member)
+                    .collect()
+            })
             .map_err(|error| error.to_string())
     }
 
@@ -663,7 +679,10 @@ impl Screen for WrkMbrPdm {
             area,
             2,
             2,
-            format!("File: {}    Library: {}", self.file, self.library),
+            format!(
+                "File: {}    Library: {}    Member: {}",
+                self.file, self.library, self.pattern
+            ),
             STYLE_NORMAL,
         );
         classic::line(

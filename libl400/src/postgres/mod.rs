@@ -873,7 +873,12 @@ impl Job {
             self.check_authority(file, 2)?;
         }
         if lock && self.transaction_state()?.is_none() {
-            return Err(invalid("Record locks require commitment control"));
+            // The record query has not been sent. Report the same local
+            // transaction state as the SQL adapter and keep this job usable.
+            return Err(Error::EmbeddedSql(crate::embedded_sql::wire::Fault::local(
+                "25P01",
+                "Start commitment control for locks",
+            )));
         }
         let member = name(member)?;
         let projection = file

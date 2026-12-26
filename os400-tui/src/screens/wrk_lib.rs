@@ -1,6 +1,6 @@
 use crate::screens::classic;
 use crossterm::event::{KeyCode, KeyEvent};
-use l400::{create_library, delete_object, list_libraries, resolve_l400_root};
+use l400::{create_library, delete_object, resolve_l400_root};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -31,6 +31,7 @@ pub struct WrkLib {
     identities: BTreeMap<String, String>,
     filtered_indices: Vec<usize>,
     table: SubfileTable,
+    selector: String,
     filter: String,
     edit_mode: Option<EditMode>,
     edit_buffer: String,
@@ -44,11 +45,19 @@ pub struct WrkLib {
 
 impl WrkLib {
     pub fn new(session: SessionContext) -> Self {
-        let mut screen = Self {
+        let mut screen = Self::with_selection(session, None);
+        screen.refresh();
+        screen
+    }
+
+    // App calls activate on entry and on each return from a child display.
+    pub(crate) fn with_selection(session: SessionContext, selector: Option<String>) -> Self {
+        Self {
             libraries: Vec::new(),
             identities: BTreeMap::new(),
             filtered_indices: Vec::new(),
             table: SubfileTable::new(vec!["Opt", "Library"], vec![4, 16]).with_title("Libraries"),
+            selector: selector.unwrap_or_else(|| "*ALL".into()),
             filter: String::new(),
             edit_mode: None,
             edit_buffer: String::new(),
@@ -58,9 +67,7 @@ impl WrkLib {
             status_message: None,
             pending_delete: None,
             pending_rename: None,
-        };
-        screen.refresh();
-        screen
+        }
     }
 
     fn refresh(&mut self) {
@@ -69,7 +76,8 @@ impl WrkLib {
             .map(|name| self.library_selection(name));
         if self.session.uses_runtime() {
             self.identities.clear();
-            match self.session.catalog_objects("WRKLIB", &[]) {
+            let args = [l400::cl::encode_field("LIB", &self.selector)];
+            match self.session.catalog_objects("WRKLIB", &args) {
                 Ok(rows) => {
                     self.libraries.clear();
                     for mut row in rows {
@@ -109,7 +117,19 @@ impl WrkLib {
             }
             return;
         }
-        match list_libraries(&resolve_l400_root()) {
+        let root = resolve_l400_root();
+        let names = match self.selector.as_str() {
+            "*CURLIB" => Ok(vec![self.session.snapshot().current_library]),
+            "*LIBL" => Ok(self.session.snapshot().library_list),
+            "*ALL" | "*ALLUSR" => l400::object::resolve_library_names(&root, &self.selector),
+            pattern => l400::list_libraries(&root).map(|names| {
+                names
+                    .into_iter()
+                    .filter(|name| l400::cl::selection_matches(pattern, name))
+                    .collect()
+            }),
+        };
+        match names {
             Ok(libraries) => {
                 self.libraries = libraries;
                 self.status_message = None;
@@ -486,7 +506,9 @@ impl Screen for WrkLib {
         }
         if let Some(mode) = &self.edit_mode {
             let instruction = match mode {
-                EditMode::Filter => "Enter a library name filter; blank shows all libraries.",
+                EditMode::Filter => {
+                    "Filter the selected libraries by name. Blank clears this filter."
+                }
                 EditMode::Create => "Enter the name of the new library.",
                 EditMode::Rename => "Enter the new name, then confirm the rename.",
             };
@@ -508,7 +530,7 @@ impl Screen for WrkLib {
             "Each deletion/rename requires confirmation; cancellation stops the batch.",
             "Missing or replaced targets stop remaining options; they are never retargeted.",
             "F5 refreshes the list and preserves the selected target when still available.",
-            "F6 creates a library; F17 changes the library filter.",
+            "F6 creates a library. F17 filters only the libraries selected by LIB.",
         ]
         .into_iter()
         .map(str::to_string)
@@ -657,10 +679,17 @@ impl WrkLib {
     fn render_header(&self, frame: &mut Frame, area: Rect) {
         classic::title(frame, area, "", "Work with Libraries");
         let text = match self.edit_mode {
-            Some(EditMode::Filter) => format!("Library . . . . . . . : {}", self.edit_buffer),
+            Some(EditMode::Filter) => format!(
+                "Filter within {} . . . : {}",
+                self.selector, self.edit_buffer
+            ),
             Some(EditMode::Create) => format!("New library . . . . . : {}", self.edit_buffer),
             Some(EditMode::Rename) => format!("New name  . . . . . . : {}", self.edit_buffer),
-            None => format!("Library . . . . . . . : {}", display_filter(&self.filter)),
+            None => format!(
+                "Library . . . . . . . : {}    Filter . . . : {}",
+                self.selector,
+                display_filter(&self.filter)
+            ),
         };
         classic::line(frame, area, 2, 1, text, STYLE_NORMAL);
         classic::line(
@@ -687,12 +716,7 @@ impl WrkLib {
 
     fn render_status(&self, frame: &mut Frame, area: Rect) {
         let message = self.status_message.clone().unwrap_or_default();
-        let cpf = if message.to_ascii_lowercase().contains("error") {
-            CpfMessage::error("CPF9898", message)
-        } else {
-            CpfMessage::info("CPF0000", message)
-        };
-        cpf.render(frame, area);
+        CpfMessage::from_status(message).render(frame, area);
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {

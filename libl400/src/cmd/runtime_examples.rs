@@ -65,7 +65,10 @@ pub(super) fn additional(name: &str) -> &'static [&'static str] {
         "DSPOBJD" => &["DSPOBJD OBJ(APP/ORDERS) OBJTYPE(*FILE)"],
         "DSPOUTQ" => &["DSPOUTQ OUTQ(APP/PRINT)"],
         "DSPOVR" => &["DSPOVR FILE(INPUT) LVL(*JOB)"],
-        "DSPPFM" => &["DSPPFM FILE(APP/ORDERS)"],
+        "DSPPFM" => &[
+            "DSPPFM FILE(APP/ORDERS)",
+            "DSPPFM FILE(ORDERS) LIB(APP) MBR(*FIRST) LOCK(*NONE)",
+        ],
         "DSPSAVF" => &[
             "DSPSAVF SAVF(MON1) SHA256(0000000000000000000000000000000000000000000000000000000000000000)",
         ],
@@ -185,8 +188,11 @@ pub(super) fn additional(name: &str) -> &'static [&'static str] {
         "SNDRPY" => &["SNDRPY MSGQ(APP/INBOX) MSGKEY(42) RPY('Continue') KEY(reply-42)"],
         "STRPDM" => &["STRPDM", "STRPDM LIB(APP)"],
         "STRSEU" => &["STRSEU FILE(APP/QCLSRC) MBR(START)"],
-        "WRKLIB" => &["WRKLIB LIB(APP)"],
-        "WRKMBRPDM" => &["WRKMBRPDM FILE(APP/QCLSRC)"],
+        "WRKLIB" => &["WRKLIB LIB(APP)", "WRKLIB LIB(SALES*)"],
+        "WRKMBRPDM" => &[
+            "WRKMBRPDM FILE(APP/QCLSRC)",
+            "WRKMBRPDM FILE(APP/QCLSRC) MBR(ORD*)",
+        ],
         "WRKOUTQ" => &["WRKOUTQ OUTQ(APP/*ALL)"],
         "WRKPOOL" => &["WRKPOOL ACTION(*DSP)"],
         "WRKSBS" => &["WRKSBS"],

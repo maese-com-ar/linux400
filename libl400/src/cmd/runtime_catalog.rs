@@ -31,6 +31,7 @@ const KIND: P = P {
     ..super::OBJ_AUTH_PARAMS[2]
 };
 const MEMBER: P = field("MBR", "Member name or *FIRST", false, "*FIRST");
+const SOURCE_FILTER: P = field("MBR", "Source member name, prefix* or *ALL", false, "*ALL");
 const OBJ_ID: P = P {
     required: true,
     ..super::SELECTED_OBJECT_ID
@@ -159,22 +160,29 @@ pub(super) fn project(mut m: CommandMetadata) -> CommandMetadata {
             values: "One to 250 distinct library names separated by spaces",
             default: "",
         }],
-        "WRKMBRPDM" => &[FILE],
+        "WRKLIB" => &[P {
+            values: "Name, prefix*, *ALL, *ALLUSR, *CURLIB or *LIBL",
+            ..LIB_FILTER
+        }],
+        "WRKMBRPDM" => &[FILE, SOURCE_FILTER],
         "CHGPFM" => super::MEMBER_CHANGE_PARAMS,
         "CRTPF" => CREATE_PF,
         "CRTLF" => CREATE_LF,
-        "DSPPFM" => &[
-            FILE,
-            MEMBER,
-            P {
-                name: "LOCK",
-                type_: "CHAR",
-                required: false,
-                values: "*NONE,*UPDATE",
-                default: "*NONE",
-            },
-            LIBRARY,
-        ],
+        "DSPPFM" => {
+            m.authority = "File *USE. LOCK(*UPDATE) requires *CHANGE and commitment control";
+            &[
+                FILE,
+                MEMBER,
+                P {
+                    name: "LOCK",
+                    type_: "CHAR",
+                    required: false,
+                    values: "*NONE,*UPDATE",
+                    default: "*NONE",
+                },
+                LIBRARY,
+            ]
+        }
         "WRTPFM" => WRITE,
         "CLRPFM" => &[FILE, MEMBER, CONFIRM, LIBRARY],
         "GRTOBJAUT" => GRANT,

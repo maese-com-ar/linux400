@@ -96,13 +96,28 @@ Power review now requires idle SQL, the original authorized console job
 and a matching power option. Repeat the order and shutdown drill on fresh
 media. Treat both earlier attempts as failed installations for qualification.
 
+Both `17893e91` laboratory builds completed the console drills,
+recovered the application on a blank virtual disk and ran the interrupted
+maintenance and rollback checks. The SSH container passed the multiuser
+exercise, including native RPG inspection and authority revocation.
+The Full and Degraded images used earlier host utilities. Keep these
+[tool findings](../DEPENDENCIES.md#verified-inputs) with their results.
+
+Command schema 128 retains 199 definitions. The service and terminal
+share selection rules for `WRKLIB`, `WRKMBRPDM` and `DSPPFM`. A request
+for `LOCK(*UPDATE)` without commitment control now reports SQLSTATE
+`25P01` before sending the row query. A PostgreSQL 19 probe checked both
+screen sizes, the original job after refusal, explicit record locks,
+an edited value and rollback. The command contract test passed with
+171 partial definitions and 28 at level 3.
+
 ### Local terminal interoperability
 
-The [client exercise](../../scripts/test/test_tn5250_local.py) passed 18
+The [client exercise](../../scripts/test/test_tn5250_local.py) passed 20
 checks with tn5250 0.18.0 and repeated them with the locally installed
 development build reporting 0.19.0. Each run used six jobs on one ordinary
 account with two display sizes. It checked additional parameters, labels,
-help on invalid input, library creation, row selection, command revocation,
+help on invalid input, library creation, filtered refresh, row selection, command revocation,
 isolated temporary data, client loss and a clean sign-off. The exercise
 changed a private catalog definition to verify denial, then restored it.
 

@@ -47,6 +47,12 @@ directory. A local stream test verified 65,302,150 bytes against their
 source SHA-256 with the Docker log driver disabled on that temporary
 builder. Diagnostic output remained available on standard error.
 
+The inventories from `17893e91` identified a host tool discrepancy.
+`lsblk` and `findmnt` resolved to util-linux 2.42.2. Both media remain
+laboratory builds. The private 2.42.4 installation was checked separately.
+Put its binary directory ahead of the host paths for both builds and
+require an empty `tools_to_review` before preparing a preview.
+
 | Component | Version checked | Source of truth |
 | --- | --- | --- |
 | Stable Rust | 1.101.0 | [Toolchain](../rust-toolchain.toml) |

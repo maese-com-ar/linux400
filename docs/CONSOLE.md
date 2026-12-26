@@ -136,7 +136,11 @@ Check grants again after recreation.
 
 ### Libraries and records
 
-Use `WRKLIB` to review the authorized inventory. Option 2 changes the
+Use `WRKLIB` to review the authorized inventory. Specify `LIB(APP)` for
+one name or `LIB(APP*)` for a prefix. The other selectors are `*ALL`,
+`*ALLUSR`, `*CURLIB` and `*LIBL`. F5 repeats the selected query and
+F17 narrows its result locally. Clearing F17 keeps the original selection.
+Option 2 changes the
 current library, 3 lists its contents and 5 displays its attributes.
 `DSPLIB LIB(APP)` displays accessible objects from both storage providers.
 `ADDLIBLE LIB(APP) POSITION(*LAST)` appends to the list. To replace the
@@ -161,6 +165,23 @@ confirmation. `STRSQL` accepts raw SQL or one `STMT` parameter.
 `STRCMTCTL`, then `COMMIT` or `ROLLBACK` in the **same session** for
 related SQL and record changes. These three commands take no arguments.
 A new shell process starts a different job. F12 only exits the prompt.
+
+`DSPPFM FILE(ORDERS) LIB(APP) MBR(*FIRST)` selects the same target as
+`DSPPFM FILE(APP/ORDERS)`. Use either spelling. An unqualified name without
+`LIB` uses the job library list. The default is `LOCK(*NONE)`. To review
+and edit with record locks, start commitment control, then request
+`LOCK(*UPDATE)` with change authority. F5 repeats that request. Option 2
+submits the edited JSON values for the selected relative record number.
+Return to command entry and commit or roll back in the same job to release
+the locks. Review active file overrides with `DSPOVR` first.
+
+Use the arrow keys or Page Up and Page Down to move through records.
+Option 5 shows all fields, including text that does not fit in the table.
+Text appears in quotes. An unquoted `null` is a database null. F12
+returns to the selected record. F10 and F11 move between columns.
+F17 accepts a filter such as `NAME=Garcia`. Field names ignore case.
+The text must match the case of the stored value. Clear the filter
+and press Enter to show all rows from the current query.
 
 ### Objects with the same name
 
@@ -535,7 +556,10 @@ for the supported settings and `WRKSYSSTS` for resulting time and space.
 
 ## Source members
 
-In `WRKMBRPDM` choose the library and source file. F6 creates a member.
+In `WRKMBRPDM` choose the library and source file. To list a subset use
+`WRKMBRPDM FILE(APP/QCLSRC) MBR(ORD*)`. An exact name includes its
+extension when present. The default `MBR(*ALL)` lists all members.
+F6 creates a member.
 Specify an extension such as `CALC.RPGLE`, `DRIVER.CLP`, `FIX.C`, `SAY.CBL`,
 `INPUT.DSPF`, `LIST.PRTF` or `TOTAL.SQL`. Row options run in screen order.
 Use 2 to edit, 5 for read-only source, 14 to compile and 16 to run a

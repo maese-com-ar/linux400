@@ -69,8 +69,8 @@ impl Definition {
                 .ok_or_else(|| invalid("Missing menu command"))?
                 .to_ascii_uppercase();
             cl::validate_arguments(&tokens[1..]).map_err(invalid)?;
-            let metadata =
-                crate::command_metadata(&action).ok_or_else(|| invalid("Unknown menu command"))?;
+            let metadata = crate::cmd::runtime_command_metadata(&action)
+                .ok_or_else(|| invalid("Unknown menu command"))?;
             // Even valid options run only as this profile. Explicit calls
             // must pass through a second, visible command prompt.
             match action.as_str() {
@@ -94,8 +94,20 @@ impl Definition {
                     }
                     qualified(&cl::decode_value(&value).to_ascii_uppercase())?;
                 }
-                "WRKOBJ" | "DSPOBJD" | "DSPOBJAUT" | "DSPPFM" | "WRKACTJOB" | "WRKUSRJOB"
-                | "WRKJOB" | "WRKJOBQ" | "WRKSBS" | "DSPSBS" | "WRKOUTQ" | "WRKSPLF" | "DSPMSG" => {
+                "WRKLIB" => {
+                    cl::library_selector(&tokens[1..]).map_err(invalid)?;
+                }
+                "STRPDM" => {
+                    cl::pdm_library(&tokens[1..]).map_err(invalid)?;
+                }
+                "DSPPFM" if tokens.len() > 1 => {
+                    cl::DisplayMember::parse(&tokens[1..]).map_err(invalid)?;
+                }
+                "WRKMBRPDM" if tokens.len() > 1 => {
+                    cl::MemberSelection::parse(&tokens[1..]).map_err(invalid)?;
+                }
+                "WRKOBJ" | "DSPOBJD" | "DSPOBJAUT" | "WRKACTJOB" | "WRKUSRJOB" | "WRKJOB"
+                | "WRKJOBQ" | "WRKSBS" | "DSPSBS" | "WRKOUTQ" | "WRKSPLF" | "DSPMSG" => {
                     for arg in &tokens[1..] {
                         let (key, _) = cl::named_argument(arg)
                             .map_err(invalid)?
@@ -105,7 +117,7 @@ impl Definition {
                         }
                     }
                 }
-                "WRKLIB" | "WRKSYSSTS" | "WRKSYSVAL" | "DSPLOG" | "STRPDM" | "STRSQL"
+                "WRKMBRPDM" | "DSPPFM" | "WRKSYSSTS" | "WRKSYSVAL" | "DSPLOG" | "STRSQL"
                     if tokens.len() == 1 => {}
                 _ => {
                     return Err(invalid(

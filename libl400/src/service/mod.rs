@@ -2337,6 +2337,9 @@ fn execute_request_inner(
     {
         return Response::status("CPF2204", format!("QSYS/{command}: {error}"));
     }
+    if let Err(error) = crate::cl::normalize_selection(&command, &mut request.arguments) {
+        return Response::status("CPF0006", error.message);
+    }
     // SQL through an explicit statement or the structured client adapter
     // requires the same underlying authority even on a retained job.
     if command == "RUNSQL" {

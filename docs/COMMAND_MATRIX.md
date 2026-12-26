@@ -37,7 +37,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 127
+## Schema 128
 
 199 commands. L2 (171), L3 (28).
 
@@ -228,8 +228,8 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `WRKCMD` | L3 | - | - | CMD AUTH STATUS |
 | `WRKJOB` | L3 | Job | JOB | - |
 | `WRKJOBQ` | L3 | Job | - | JOBQ |
-| `WRKLIB` | L3 | - | - | LIB |
-| `WRKMBRPDM` | L2 | Job | FILE | - |
+| `WRKLIB` | L3 | Job | - | LIB |
+| `WRKMBRPDM` | L2 | Job | FILE | MBR |
 | `WRKOBJ` | L3 | - | - | OBJ FILTER OBJTYPE LIB |
 | `WRKOUTQ` | L2 | - | - | OUTQ OUTQID |
 | `WRKPOOL` | L2 | - | - | ACTION POOL GEN PARENT PARGEN CPUUS MEMMB HIGHMB PIDS CPUWGT IOWGT JOBQ JOB REVIEW CONFIRM |

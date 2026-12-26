@@ -52,6 +52,14 @@ def exercise(owner, other, admin, check):
     data = create("KEEPPF")
     owner.call("CRTPF", "FILE(KEEPPF/ORDERS)", "FIELDS(ID:INT,NAME:CHAR:32)", "KEY(ID)", "UNIQUE(*YES)")
     owner.write("KEEPPF/ORDERS", {"ID": "42", "NAME": "Example"})
+    check("explicit unqualified file and library select the same rows",
+          show("DSPPFM", "LIB(keeppf)", "FILE('orders')", "LOCK(*NONE)")
+          == show("DSPPFM", "KEEPPF/ORDERS") != [])
+    for bad in [("FILE(KEEPPF/ORDERS)", "LIB(QGPL)"), ("KEEPPF/ORDERS", "FILE(ORDERS)"),
+                ("FILE(ORDERS)", "LOCK(*OTHER)"), ("FILE(KEEPPF/ORDERS)", "BAD")]:
+        result = owner.call("DSPPFM", *bad, structured=True, succeeds=False)
+        check("ambiguous or invalid file read rejected " + str(bad),
+              result['code'] == "CPF0006" and not result.get('tables'))
     owner.call("CHKOBJAUT", "OBJ(KEEPPF/ORDERS)", "OBJTYPE(*FILE)", "USER(*CURRENT)", "AUT(*USE)")
     check("DSPLIB includes the configured database and protects data",
           [r["NAME"] for r in show("DSPLIB", "LIB(KEEPPF)")] == ["ORDERS"]
@@ -62,9 +70,27 @@ def exercise(owner, other, admin, check):
     check("explicit clear preserves the file but removes its rows",
           show("DSPPFM", "FILE(KEEPPF/ORDERS)", "MBR(*FIRST)", "LOCK(*NONE)") == [])
     catalog = create("KEEPSRC")
+    check("prefix, exact and positional WRKLIB select only matching libraries",
+          {row['NAME'] for row in show("WRKLIB", "LIB('keep*')")} == {"KEEPPF", "KEEPSRC"}
+          and show("WRKLIB", "KEEPSRC") == show("WRKLIB", "LIB(KEEPSRC)")
+          and not show("WRKLIB", "EEPS*"))
     owner.call("CRTSRCPF", "FILE(KEEPSRC/QCLSRC)")
     owner.call("ADDPFM", "FILE(KEEPSRC/QCLSRC)", "MBR(START)", "SRCTYPE(CLP)")
     owner.call("CHGPFM", "FILE(KEEPSRC/QCLSRC)", "MBR(START)", "TEXT('Start batch')")
+    owner.call("ADDPFM", "FILE(KEEPSRC/QCLSRC)", "MBR(STOP)", "SRCTYPE(CLP)")
+    check("member filters apply to complete names and preserve revisions",
+          show("WRKMBRPDM", "KEEPSRC/QCLSRC", "MBR('sta*')")
+          == show("WRKMBRPDM", "MBR(START)", "FILE(KEEPSRC/QCLSRC)")
+          == show("WRKMBRPDM", "FILE(KEEPSRC/QCLSRC)")[:1]
+          and not show("WRKMBRPDM", "KEEPSRC/QCLSRC", "MBR(TA*)"))
+    for command, args in [
+            ("WRKLIB", ("BAD", "LIB(KEEPSRC)")), ("WRKLIB", ("LIB()",)),
+            ("WRKLIB", ("LIB(KEEPSRC)", "USER(*ALL)")),
+            ("WRKMBRPDM", ("BAD", "FILE(KEEPSRC/QCLSRC)")),
+            ("WRKMBRPDM", ("FILE(KEEPSRC/QCLSRC)", "MBR(*BAD)"))]:
+        result = owner.call(command, *args, structured=True, succeeds=False)
+        check(f"{command} refuses invalid selection {args}",
+              result['code'] == "CPF0006" and not result.get('tables'))
     check("source members and filesystem entries prevent recursive deletion",
           "not empty" in refuse("KEEPSRC", catalog, confirm)
           and show("WRKMBRPDM", "FILE(KEEPSRC/QCLSRC)")[0]["TEXT"] == "Start batch")

@@ -575,7 +575,7 @@ impl App {
                 data.as_deref(),
                 self.session.clone(),
             )),
-            ScreenId::WrkLib => Box::new(WrkLib::new(self.session.clone())),
+            ScreenId::WrkLib => Box::new(WrkLib::with_selection(self.session.clone(), data)),
             ScreenId::ObjectBrowser => {
                 if self.session.uses_runtime()
                     && let Some(filter) = data
@@ -619,8 +619,18 @@ impl App {
             )),
             ScreenId::PdmBrowser => Box::new(PdmBrowser::with_library(self.session.clone(), data)),
             ScreenId::WrkMbrPdm => {
-                let (library, file) = parse_library_file_spec(data.as_deref(), &self.session);
-                Box::new(WrkMbrPdm::with_session(library, file, self.session.clone()))
+                let spec = data.as_deref().unwrap_or_default();
+                let (parent, pattern) = spec
+                    .rsplit_once('/')
+                    .filter(|(parent, _)| parent.contains('/'))
+                    .unwrap_or((spec, "*ALL"));
+                let (library, file) = parse_library_file_spec(Some(parent), &self.session);
+                Box::new(WrkMbrPdm::with_selection(
+                    library,
+                    file,
+                    pattern.to_owned(),
+                    self.session.clone(),
+                ))
             }
             ScreenId::StrSeu | ScreenId::DisplaySource => {
                 let (library, file, member) = parse_member_spec(data.as_deref(), &self.session);

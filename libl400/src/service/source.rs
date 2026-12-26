@@ -272,7 +272,7 @@ pub(crate) fn execute(
         "CHGMBRD" | "CHGPFM" => &["FILE", "MBR", "SRCTYPE", "TEXT", "REVISION"],
         "DLTMBR" => &["FILE", "MBR", "CONFIRM", "REVISION"],
         "RMVM" => &["FILE", "MBR", "REVISION"],
-        "WRKMBRPDM" => &["FILE"],
+        "WRKMBRPDM" => &["FILE", "MBR"],
         "L400SRC" => &["FILE", "MBR", "OP", "CONTENT", "REVISION"],
         _ => return Err(invalid("Unsupported source command")),
     };
@@ -324,7 +324,9 @@ pub(crate) fn execute(
         },
     )?;
     if command == "WRKMBRPDM" {
+        let pattern = fields.get("MBR").map(String::as_str).unwrap_or("*ALL");
         let mut members = fs::read_dir(&file)?
+            .take(1001)
             .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
             .collect::<std::io::Result<Vec<_>>>()?;
         if members.len() > 1000 {
@@ -333,6 +335,9 @@ pub(crate) fn execute(
         members.sort();
         let mut rows = vec![];
         for member in members {
+            if !crate::cl::selection_matches(pattern, &member) {
+                continue;
+            }
             let data = snapshot(&file, &member)?;
             rows.push(vec![
                 Some(member),

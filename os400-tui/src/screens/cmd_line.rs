@@ -1,4 +1,5 @@
 mod prompt;
+mod selection;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
@@ -6,6 +7,7 @@ use ratatui::{
     text::{Line, Text},
     widgets::Paragraph,
 };
+pub(super) use selection::selection_route;
 use std::process::Command;
 
 use crate::cl_parser::{extract_command_arg, tokenize_cl_command};
@@ -325,16 +327,10 @@ impl CommandLine {
             "WRKACTJOB" => {
                 return ScreenResult::goto(ScreenId::WorkManagement);
             }
-            "WRKLIB" => {
-                return ScreenResult::goto(ScreenId::WrkLib);
-            }
             "WRKOBJ" => {
                 return ScreenResult::goto(ScreenId::ObjectBrowser);
             }
             "DSPDTAQ" => return ScreenResult::goto(ScreenId::DataQueueViewer),
-            cmd if cmd.starts_with("DSPPFM") => {
-                return ScreenResult::with_data(ScreenId::DspPfm, cmd);
-            }
             "HELP" => {
                 self.output.push("Available commands:".to_string());
                 self.output
@@ -635,6 +631,14 @@ impl CommandLine {
         let tokens = tokenize_cl_command(command);
         let action = tokens.first()?.to_uppercase();
 
+        match selection_route(command, &tokens, &self.session) {
+            Ok(Some(route)) => return Some(route),
+            Err(message) => {
+                self.show_usage_error(&message);
+                return Some(ScreenResult::none());
+            }
+            Ok(None) => {}
+        }
         match action.as_str() {
             "GO" => {
                 match crate::screens::main_menu::menu_route(
@@ -708,7 +712,6 @@ impl CommandLine {
                 Some(ScreenResult::with_data(ScreenId::JournalReceivers, command))
             }
             "WRKJOBQ" => Some(ScreenResult::with_data(ScreenId::WrkJobQueue, command)),
-            "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
             "WRKOBJ" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::ObjectBrowser)),
             "WRKOBJ" if self.session.uses_runtime() => {
                 super::object_browser::ObjectBrowser::query(command)?;
@@ -721,7 +724,6 @@ impl CommandLine {
             "DSPPOLICY" => Some(ScreenResult::with_data(ScreenId::DspPolicy, command)),
             "DSPAUD" => Some(ScreenResult::with_data(ScreenId::PolicyAudit, command)),
             "DSPCMD" | "WRKCMD" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),
-            "DSPPFM" => Some(ScreenResult::with_data(ScreenId::DspPfm, command)),
             "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS" => {
                 Some(ScreenResult::with_data(ScreenId::BatchRegistry, command))
             }
@@ -730,7 +732,6 @@ impl CommandLine {
                 Some(ScreenResult::with_data(ScreenId::OutputQueues, command))
             }
             "WRKSPLF" | "WRKOUTQ" => Some(ScreenResult::with_data(ScreenId::SpoolOutq, command)),
-            "WRKSYSVAL" => Some(ScreenResult::goto(ScreenId::WrkSysVal)),
             "WRKSYSSTS" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),
             "DSPOBJD" | "DSPOBJAUT" => {
                 if tokens.len() > 1
@@ -745,24 +746,6 @@ impl CommandLine {
                     ScreenId::ObjectAuthority
                 };
                 Some(ScreenResult::with_data(screen, command))
-            }
-            "WRKMBRPDM" => {
-                let file = extract_command_arg(&tokens[1..], "FILE").or_else(|| {
-                    tokens
-                        .get(1)
-                        .filter(|token| !token.contains('('))
-                        .map(|value| value.to_string())
-                });
-                match file.filter(|value| !value.trim().is_empty()) {
-                    Some(file) => Some(ScreenResult::with_data(
-                        ScreenId::WrkMbrPdm,
-                        normalize_file_spec(&file, &self.session),
-                    )),
-                    None => {
-                        self.show_usage_error("Usage: WRKMBRPDM FILE(QGPL/QCLSRC)");
-                        Some(ScreenResult::none())
-                    }
-                }
             }
             "STRSEU" => Some(match l400::cl::editor_target(&tokens[1..]) {
                 Ok((file, member)) => ScreenResult::with_data(
@@ -1232,6 +1215,8 @@ fn normalize_file_spec(spec: &str, session: &SessionContext) -> String {
             library.trim().to_uppercase(),
             file.trim().to_uppercase()
         )
+    } else if session.uses_runtime() {
+        format!("*LIBL/{}", spec.to_uppercase())
     } else {
         format!(
             "{}/{}",
@@ -1716,6 +1701,53 @@ mod tests {
                 .filter(|f| matches!(f.name, "PLAN" | "KEY" | "CONFIRM"))
                 .all(|f| f.value.is_empty())
         );
+    }
+
+    #[test]
+    fn routed_screens_never_discard_explicit_selection_parameters() {
+        let root = tempfile::tempdir().unwrap();
+        let session =
+            SessionContext::with_runtime(700100, root.path().join("never-connected.sock"));
+        let mut screen = CommandLine::with_session(session);
+        for (cmd, next, data) in [
+            ("WRKLIB LIB('sales*')", ScreenId::WrkLib, "SALES*"),
+            ("WRKLIB *CURLIB", ScreenId::WrkLib, "*CURLIB"),
+            (
+                "WRKMBRPDM FILE('app/qsrc') MBR(ord*)",
+                ScreenId::WrkMbrPdm,
+                "APP/QSRC/ORD*",
+            ),
+            ("WRKMBRPDM FILE(qsrc)", ScreenId::WrkMbrPdm, "*LIBL/QSRC"),
+            ("WRKMBRPDM", ScreenId::CommandPrompt, "WRKMBRPDM"),
+            ("DSPPFM", ScreenId::CommandPrompt, "DSPPFM"),
+            (
+                "DSPPFM FILE(F) LIB(APP) LOCK(*UPDATE)",
+                ScreenId::DspPfm,
+                "DSPPFM FILE(F) LIB(APP) LOCK(*UPDATE)",
+            ),
+        ] {
+            screen.command = cmd.into();
+            let route = screen.execute_command();
+            assert_eq!(route.next, Some(next), "{cmd}");
+            assert_eq!(route.data.as_deref(), Some(data), "{cmd}");
+        }
+        for cmd in [
+            "WRKLIB Q LIB(APP)",
+            "WRKLIB NAME(ARCHIVE)",
+            "WRKSYSVAL ABC",
+            "WRKMBRPDM FILE(QGPL/SRC) EXTRA(TRUE)",
+            "WRKMBRPDM FILE(QGPL/SRC) MBR(*STA*)",
+            "DSPPFM FILE(APP/F) LIB(OTHER)",
+            "DSPPFM FILE(F) LOCK(*XYZ)",
+            "DSPPFM VAL FILE(APP/F)",
+        ] {
+            screen.command = cmd.into();
+            assert_eq!(screen.execute_command().next, None, "{cmd}");
+            assert!(
+                screen.show_output && screen.output[0].starts_with("CPF0006"),
+                "{cmd}"
+            );
+        }
     }
 
     #[test]

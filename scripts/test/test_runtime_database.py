@@ -753,6 +753,10 @@ def main():
             check("clear member affects only selected member", "33.33" not in first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")["message"] and "10.10" in first.sql("SELECT bal FROM qgpl.accounts"))
             first.call("ROLLBACK")
             check("clear member participates in rollback", "33.33" in first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "MBR(SECOND)")["message"])
+            idle = first.call("DSPPFM", "FILE(ACCOUNTS)", "LIB(QGPL)", "LOCK(*UPDATE)", succeeds=False)
+            check("read for update before commitment control keeps the same job usable",
+                  "25P01 (Session/NotSent)" in idle["message"]
+                  and "10.10" in first.call("DSPPFM", "FILE(ACCOUNTS)", "LIB(QGPL)")["message"])
             first.call("STRCMTCTL")
             first.call("DSPPFM", "FILE(QGPL/ACCOUNTS)", "LOCK(*UPDATE)")
             check("read-for-update blocks another writer", "55P03" in second.write("QGPL/ACCOUNTS", {"BAL": "1.00"}, "RRN(1)", succeeds=False)["message"])

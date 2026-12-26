@@ -21,7 +21,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 127;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 128;
 
 /// Application commands are always qualified, including when their
 /// short name is also a shared command. QSYS remains the compiled catalog.

@@ -273,7 +273,7 @@ fn menus(session: &SessionContext, profile: &str) {
         let args = l400::cl::tokenize(line).unwrap();
         session.execute_runtime(&args[0], &args[1..]).unwrap()
     };
-    let create = r#"CRTMNU MENU(QGPL/TUIMENU) TEXT('Operator tools') OPTIONS('[{"number":3,"label":"Work with jobs","command":"WRKACTJOB"},{"number":5,"label":"Review selected order","command":"CALL PGM(QGPL/ORDER)"},{"number":7,"label":"Browse commands","command":"GO MENU(CMDOBJ)"}]')"#;
+    let create = r#"CRTMNU MENU(QGPL/TUIMENU) TEXT('Operator tools') OPTIONS('[{"number":3,"label":"Work with jobs","command":"WRKACTJOB"},{"number":5,"label":"Review selected order","command":"CALL PGM(QGPL/ORDER)"},{"number":7,"label":"Browse commands","command":"GO MENU(CMDOBJ)"},{"number":8,"label":"Sales libraries","command":"WRKLIB LIB(SALES*)"},{"number":9,"label":"Order members","command":"WRKMBRPDM FILE(QGPL/DEVSRC) MBR(ORD*)"}]')"#;
     let change = |name: &str| {
         format!(
             "CHGUSRPRF USRPRF(*CURRENT) UID({}) INLMNU({name}) CONFIRM(*YES)",
@@ -309,6 +309,8 @@ fn menus(session: &SessionContext, profile: &str) {
             ('3', ScreenId::WorkManagement, None),
             ('5', ScreenId::CommandPrompt, Some("CALL PGM(QGPL/ORDER)")),
             ('7', ScreenId::CommandMenu, Some("CMDOBJ")),
+            ('8', ScreenId::WrkLib, Some("SALES*")),
+            ('9', ScreenId::WrkMbrPdm, Some("QGPL/DEVSRC/ORD*")),
             ('5', ScreenId::CommandPrompt, Some("CALL PGM(QGPL/ORDER)")),
         ] {
             key(&mut screen, KeyCode::Char(keycode));
@@ -465,6 +467,48 @@ fn library_commands(session: &SessionContext) {
         invoke(
             &format!("CHKOBJAUT OBJ(QGPL/UIFILE{width}) OBJTYPE(*FILE)"),
             &mut terminal,
+        );
+        // A same-name QTEMP file would be selected if the screen dropped LIB.
+        invoke(
+            &format!("CRTPF FILE(QTEMP/UIFILE{width}) FIELDS(ID:INT,NAME:CHAR:32)"),
+            &mut terminal,
+        );
+        let query = format!("DSPPFM FILE(UIFILE{width}) LIB(QGPL) MBR(*FIRST) LOCK(*UPDATE)");
+        let mut form = CommandLine::with_command(session.clone(), Some(&query), true);
+        let route = form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::DspPfm));
+        let mut view = DspPfm::new(route.data.as_deref(), session.clone());
+        let blocked = show(&mut view, &mut terminal);
+        assert!(
+            blocked.contains("commitment control") && !blocked.contains("Example"),
+            "{blocked}"
+        );
+        invoke("STRCMTCTL", &mut terminal);
+        key(&mut view, KeyCode::F(5));
+        let locked = show(&mut view, &mut terminal);
+        assert!(
+            locked.contains("Example") && locked.contains("LOCK(*UPDATE)"),
+            "{locked}"
+        );
+        key(&mut view, KeyCode::Char('2'));
+        for _ in 0..128 {
+            key(&mut view, KeyCode::Backspace);
+        }
+        type_command(&mut view, r#"{"ID":"42","NAME":"Reviewed"}"#);
+        let changed = show(&mut view, &mut terminal);
+        assert!(changed.contains("Reviewed"), "{changed}");
+        assert_eq!(
+            session
+                .catalog_objects("DSPPFM", std::slice::from_ref(&file))
+                .unwrap()[0]["NAME"],
+            "Reviewed"
+        );
+        invoke("ROLLBACK", &mut terminal);
+        key(&mut view, KeyCode::F(5));
+        let ended = show(&mut view, &mut terminal);
+        assert!(
+            ended.contains("commitment control") && !ended.contains("Reviewed"),
+            "{ended}"
         );
         invoke("STRCMTCTL", &mut terminal);
         invoke(

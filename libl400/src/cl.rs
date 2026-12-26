@@ -6,6 +6,10 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+mod selection;
+pub(crate) use selection::normalize_selection;
+pub use selection::{DisplayMember, MemberSelection, library_selector, selection_matches};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyntaxError {
     pub offset: usize,
@@ -300,11 +304,7 @@ pub fn editor_target(args: &[String]) -> Result<(String, String), SyntaxError> {
     };
     let file = file.to_ascii_uppercase();
     let member = member.to_ascii_uppercase();
-    let (lib, name) = file.split_once('/').unwrap_or(("*CURLIB", &file));
-    if !matches!(lib, "*LIBL" | "*CURLIB") && crate::object::validate_object_name(lib).is_err()
-        || crate::object::validate_object_name(name).is_err()
-        || crate::object::validate_object_name(&member).is_err()
-    {
+    if !selection::valid_file(&file) || crate::object::validate_object_name(&member).is_err() {
         return Err(bad());
     }
     Ok((file, member))

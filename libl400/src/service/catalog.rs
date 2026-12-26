@@ -179,7 +179,16 @@ pub(crate) fn execute(
     }
     if command == "WRKLIB" {
         let filter = fields.get("LIB").map(String::as_str).unwrap_or("*ALL");
-        let libraries = object::resolve_library_names(&root, filter).map_err(failure)?;
+        let libraries = if filter.ends_with('*') {
+            let pattern = pattern(filter)?;
+            object::list_libraries(&root)
+                .map_err(failure)?
+                .into_iter()
+                .filter(|name| matches(name, &pattern))
+                .collect()
+        } else {
+            object::resolve_library_names(&root, filter).map_err(failure)?
+        };
         let mut rows = Vec::new();
         for library in libraries {
             if library_authority(&library, L400Authority::Use).is_ok() {

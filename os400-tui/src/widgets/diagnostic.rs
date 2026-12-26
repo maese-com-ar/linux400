@@ -31,6 +31,10 @@ pub(crate) fn help(status: &str, prompting: bool) -> Vec<String> {
             "The record violates a data constraint.",
             "Use DSPFFD to check required fields and review related records before correcting the input.",
         ),
+        (_, Some("25P01")) => (
+            "The current job has no active transaction.",
+            "Use STRCMTCTL in this job before requesting record locks. End with COMMIT or ROLLBACK.",
+        ),
         (_, Some("25P02")) => (
             "A previous operation failed in this transaction.",
             "Read the first diagnostic. Review uncommitted work before using ROLLBACK to discard it.",
@@ -91,6 +95,7 @@ mod tests {
             ("42P01", "QTEMP"),
             ("23505", "key"),
             ("23514", "DSPFFD"),
+            ("25P01", "STRCMTCTL"),
             ("25P02", "ROLLBACK"),
             ("40001", "unit of work"),
             ("40P01", "unit of work"),
