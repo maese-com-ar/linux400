@@ -1,4 +1,6 @@
-# Linux/400 documentation
+# Linux/400 project documentation
+
+Waimanu Linux is the distribution name; Linux/400 identifies the engineering project.
 
 | Task | Guide |
 | --- | --- |

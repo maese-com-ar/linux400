@@ -76,7 +76,7 @@ impl MainMenu {
             return &menu.title;
         }
         match self.kind.as_str() {
-            "MAIN" => "Linux/400 Main Menu",
+            "MAIN" => "Waimanu Linux Main Menu",
             "USER" => "User Tasks",
             "ORDAPP" => "Work with Orders",
             "OFFICE" => "Office Tasks",
@@ -89,7 +89,7 @@ impl MainMenu {
             "DEFINE" => "Define or Change the System",
             "PROBLEM" => "Problem Handling",
             "MENUS" => "Display a Menu",
-            "L400" => "Linux/400 Tasks",
+            "L400" => "System Tasks",
             "CMDOBJ" => "Object Commands",
             "CMDSQL" => "SQL Commands",
             _ => "System Commands",
@@ -116,7 +116,7 @@ impl MainMenu {
                 ("7", "Define or change the system", "GO DEFINE"),
                 ("8", "Problem handling", "GO PROBLEM"),
                 ("9", "Display a menu", "GO MENUS"),
-                ("11", "Linux/400 tasks", "GO L400"),
+                ("11", "System tasks", "GO L400"),
                 ("90", "Sign off", "SIGNOFF"),
             ],
             "USER" => {

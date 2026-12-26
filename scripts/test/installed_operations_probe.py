@@ -84,7 +84,7 @@ def exercise_values(runtime, terminal, credentials, check):
             screen.send(b"2\r")
             screen.see("read-only profile", lambda text: "QSYSNAME is display-only" in text)
             screen.send(F12)
-            screen.see("menu", lambda text: "Linux/400 Main Menu" in text)
+            screen.see("menu", lambda text: "Waimanu Linux Main Menu" in text)
             screen.send(b"SIGNOFF\r")
             if screen.proc.wait(timeout=15):
                 raise AssertionError("Second operator terminal signoff")

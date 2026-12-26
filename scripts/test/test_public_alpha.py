@@ -54,6 +54,7 @@ class PublicAlpha(unittest.TestCase):
         (self.args.preview / 'compose.yaml').write_bytes((alpha.ROOT / 'compose.yaml').read_bytes())
         for name in ('operator-review.html', 'README.md', 'index.html', 'verify_terminal_archive.py'):
             (self.args.preview / name).write_text('QA-only')
+        (self.args.preview / 'waimanu-linux.png').write_bytes((alpha.ROOT / 'branding/waimanu-linux.png').read_bytes())
         self.refresh()
         alpha.build_ptf_server.build(self.args.tools / 'l400-ptf-server')
         (self.args.tools / 'l400-ptf-create').write_bytes(b'validator')
@@ -91,7 +92,7 @@ class PublicAlpha(unittest.TestCase):
         checksum = alpha.prepare(self.args)
         self.assertEqual({p.name for p in self.args.output.iterdir()}, {'assets', 'repository'})
         files = {p.relative_to(self.repository).as_posix() for p in self.repository.rglob('*') if p.is_file()}
-        self.assertEqual(files, {'README.md', 'manifest.json', 'SPONSORSHIP.md', '.github/FUNDING.yml', 'LICENSE', 'NOTICE'})
+        self.assertEqual(files, {'README.md', 'manifest.json', 'SPONSORSHIP.md', '.github/FUNDING.yml', 'LICENSE', 'NOTICE', 'waimanu-linux.png'})
         for name in ('SPONSORSHIP.md', '.github/FUNDING.yml', 'LICENSE', 'NOTICE'):
             self.assertEqual((self.repository / name).read_bytes(), (alpha.ROOT / name).read_bytes())
         self.assertEqual(alpha.digest(self.repository / 'LICENSE'),
@@ -113,6 +114,10 @@ class PublicAlpha(unittest.TestCase):
         self.assertEqual(data['docker']['image_id'], IMAGE)
         readme = (self.repository / 'README.md').read_text()
         self.assertIn('](SPONSORSHIP.md)', readme)
+        self.assertIn('# Waimanu Linux', readme)
+        self.assertIn('src="waimanu-linux.png"', readme)
+        self.assertEqual((self.repository / 'waimanu-linux.png').read_bytes(),
+                         (alpha.ROOT / 'branding/waimanu-linux.png').read_bytes())
         for profile in alpha.PROFILES:
             self.assertIn('https://github.com/maese-com-ar/linux400-releases/releases/download/'
                           f'release%2F{VERSION}/{alpha.iso(VERSION, profile)}', readme)

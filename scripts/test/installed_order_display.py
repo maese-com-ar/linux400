@@ -34,7 +34,7 @@ def console(user, width, height, credentials):
 
 
 def select_orders(screen, user, width):
-    data = screen.see('operator sign on', lambda s: 'Linux/400 Main Menu' in s and user.upper() + '/QGPL ' in s)
+    data = screen.see('operator sign on', lambda s: 'Waimanu Linux Main Menu' in s and user.upper() + '/QGPL ' in s)
     status, = [line for line in data.splitlines() if user.upper() + '/QGPL ' in line]
     job = re.search(r'/QGPL ([a-f0-9]{8})\b', status)
     if not job or len(status) != width:

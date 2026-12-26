@@ -46,9 +46,11 @@ class Delivery(unittest.TestCase):
         self.assertEqual(links.files, {'full.iso', 'degraded.iso', 'terminal.tar.gz', 'compose.yaml',
                                        'verify_terminal_archive.py', 'components-full.json',
                                        'components-degraded.json', 'operator-review.html', 'SHA256SUMS',
-                                       'README.md', 'candidate.json', 'verification.json'})
+                                       'README.md', 'candidate.json', 'verification.json', 'waimanu-linux.png'})
         self.assertEqual({p.name for p in self.output.iterdir()}, links.files | {'index.html'})
         self.assertIn(IMAGE, (self.output / 'README.md').read_text())
+        self.assertEqual((self.output / 'waimanu-linux.png').read_bytes(),
+                         (preview.ROOT / 'branding/waimanu-linux.png').read_bytes())
         self.assertIn(candidate['source_commit'], (self.output / 'operator-review.html').read_text())
         self.assertEqual(json.loads((self.output / 'candidate.json').read_text()), candidate)
         result = subprocess.check_output(['sha256sum', '--check', 'SHA256SUMS'], cwd=self.output)

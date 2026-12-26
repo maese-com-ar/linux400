@@ -30,8 +30,15 @@ def verify_digest(iso, expected):
 
 def install_selection(serial):
     """Choose Install on both the current menu and prior media with the live demo."""
-    before, label, _ = serial.partition("Linux/400 Install")
-    menu = re.findall(r"Linux/400 (Live(?: PostgreSQL demo)?|Rescue)", before)
+    pattern = r"(Waimanu Linux|Linux/400) Install"
+    match = re.search(pattern, serial)
+    if match is None:
+        raise ValueError("Unrecognized distribution boot menu before Install")
+    before, label = serial[:match.start()], match[1]
+    entries = re.findall(r"(Waimanu Linux|Linux/400) (Live(?: PostgreSQL demo)?|Rescue)", before)
+    menu = [entry for brand, entry in entries if brand == label]
+    if len(menu) != len(entries):
+        raise ValueError("Mixed distribution boot menu")
     if not label or menu not in (["Live"], ["Live", "Live PostgreSQL demo"]):
         raise ValueError("Unrecognized Linux/400 boot menu before Install")
     return b"\x1b[B" * len(menu) + b"\r"
@@ -446,7 +453,7 @@ def installed_session(guest, marker, sql_marker, create, observed, exercise=None
     if exercise:
         exercise()
     guest.send(b'PWRDWNSYS\r')
-    guest.see('poweroff confirmation', lambda text: 'Confirm power down of Linux/400?' in visible_text(text), 30)
+    guest.see('poweroff confirmation', lambda text: any('Confirm power down of ' + brand + '?' in visible_text(text) for brand in ('Waimanu Linux', 'Linux/400')), 30)
     guest.send(b'\r')
     guest.poweroff()
     observed('Installed guest powered off via TUI')
@@ -569,9 +576,9 @@ def main():
         with (pair.server(install, work / 'install.log', password)
               if pair else Guest(install, work / 'install.log', password)) as guest:
             evidence['install_argv'] = guest.args
-            guest.see('GRUB install entry', lambda text: 'Linux/400 Install' in text, 240)
+            guest.see('GRUB install entry', lambda text: any(brand + ' Install' in text for brand in ('Waimanu Linux', 'Linux/400')), 240)
             guest.send(install_selection(guest.serial))
-            guest.see('disk selection', lambda text: 'Linux/400 Installation Manager' in text
+            guest.see('disk selection', lambda text: any(brand + ' Installation Manager' in text for brand in ('Waimanu Linux', 'Linux/400'))
                       and 'Ingrese el disco destino' in text
                       and bool(re.search(rf'(?m)^/dev/vda\s+{size}\b', text)))
             observed(f'Installer displayed the new {size} virtio guest disk')
@@ -594,7 +601,7 @@ def main():
                 guest.send(b'\r')
                 guest.see('no SSH by default', lambda text: 'Acceso remoto desactivado.' in text)
             guest.see('successful install and power-off menu',
-                      lambda text: '=== Linux/400 instalado ===' in text
+                      lambda text: any('=== ' + brand + ' instalado ===' in text for brand in ('Waimanu Linux', 'Linux/400'))
                       and 'Instalacion completada.' in text and '[P]oweroff' in text)
             observed('Installer completed and offered guest poweroff')
             guest.send(b'P\r')

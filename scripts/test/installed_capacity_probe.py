@@ -190,7 +190,7 @@ def exercise(plan, deadline, first):
         for name, width, height in zip(USERS, [80, 132], [24, 27], strict=True):
             screen = stack.enter_context(console(name, width, height, credentials))
             marker = name.upper() + "/QGPL "
-            text = screen.see("menu", lambda s: "Linux/400 Main Menu" in s and marker in s)
+            text = screen.see("menu", lambda s: "Waimanu Linux Main Menu" in s and marker in s)
             status = text.splitlines()[height-1]
             require(len(status) == width, "Wrong local geometry")
             sessions.append(re.search(marker+r"([0-9a-fA-F]{8}) ", status).group(1))

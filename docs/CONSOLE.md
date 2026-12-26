@@ -1,4 +1,4 @@
-# Linux/400 console reference
+# Waimanu Linux console reference
 
 The green-screen terminal selects 80×24 or 132×27 according to the
 available space. Sign-on uses the system account. The runtime determines
@@ -755,7 +755,7 @@ review.
 
 ## Isolated Live PostgreSQL demo
 
-Select **Linux/400 Live PostgreSQL demo (ephemeral)** or press D on dev or
+Select **Waimanu Linux Live PostgreSQL demo (ephemeral)** or press D on dev or
 degraded media. The installer, installed system, rescue and full profile
 reject this mode. Both consoles share synthetic data and the service under
 `/run/l400-live-demo`. PostgreSQL 19 uses a private Unix socket without

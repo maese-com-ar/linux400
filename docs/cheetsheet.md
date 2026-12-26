@@ -1,4 +1,4 @@
-# Linux/400 command quick reference
+# Waimanu Linux command quick reference
 
 Use these examples in a signed-on job. Replace sample names and job numbers
 with values from that session. Check F1 for help, F4 for parameters, F5 for

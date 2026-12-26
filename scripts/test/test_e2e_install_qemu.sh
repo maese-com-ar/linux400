@@ -151,7 +151,7 @@ expect {
 
 send -- "install-linux400 /dev/vda\r"
 expect {
-    -re {=== Linux/400 instalado ===} {}
+    -re {=== Waimanu Linux instalado ===} {}
     timeout {
         send_user "ERROR: la instalación no terminó dentro del tiempo esperado\n"
         exit 1

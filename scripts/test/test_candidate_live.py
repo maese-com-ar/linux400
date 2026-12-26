@@ -33,8 +33,8 @@ class TestCandidateLive(unittest.TestCase):
                       arguments=guest_arguments(self.iso, self.code, work / "OVMF_VARS.fd", accel="kvm"),
                       qemu_version="qemu", qemu_sha256="1"*64, firmware_sha256="2"*64,
                       vars_template_sha256="3"*64, offsets=[], checks=[])
-        menu = "Linux/400 Main Menu Selection or command"
-        screens = {"demo-menu": "Linux/400 Live PostgreSQL demo",
+        menu = "Waimanu Linux Main Menu Selection or command"
+        screens = {"demo-menu": "Waimanu Linux Live PostgreSQL demo",
                    "sign-on": "Sign On Password Enter=Sign on",
                    "menu": menu, "menu-after-submit": menu, "menu-before-data": menu,
                    "submitted": "CMD: SBMJOB CMD(CALL PGM(QGPL/BATCHPG)) JOB(DBDEMO) CPF0000 Job 7 submitted durably",

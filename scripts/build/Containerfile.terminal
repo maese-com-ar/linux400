@@ -14,7 +14,7 @@ COPY --from=media / /
 COPY *.py /opt/l400/container/
 EXPOSE 22
 ENV PATH=/opt/l400/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-LABEL org.opencontainers.image.title="Linux/400 Degraded" \
+LABEL org.opencontainers.image.title="Waimanu Linux Degraded" \
       org.opencontainers.image.description="Multiuser SSH terminal with local PostgreSQL"
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=3 \

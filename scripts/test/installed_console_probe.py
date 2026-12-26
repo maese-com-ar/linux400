@@ -18,9 +18,9 @@ def steps(oid, operations=False):
         (F12, 'Change cancelled', 'F5=Refresh'),
         (b'\x1bOSSYSOPER\r', 'New  SYSOPER', 'F10=Apply'),
         (F10, 'System value changed', 'SYSOPER'),
-        (F12, 'Linux/400 Main Menu', 'Selection or command'),
+        (F12, 'Waimanu Linux Main Menu', 'Selection or command'),
         (b'WRKSYSSTS\r', 'SYSTEM_NAME', 'SYSOPER'),
-        (F12, 'Linux/400 Main Menu', 'Selection or command'),
+        (F12, 'Waimanu Linux Main Menu', 'Selection or command'),
     ]
     return (administration if operations else []) + [
         (b'GO ORDAPP\r', 'Work with Orders', 'Install the sample order application'),
@@ -31,11 +31,11 @@ def steps(oid, operations=False):
         (b'1\r', 'Enter=Review', 'Reference widget'),
         (f'{oid}\tC2\t2\x1b[B7\r'.encode(), 'Review order', '3.20'),
         (b'Y\r', 'Work with Orders', f'Order {oid} saved. Net 3.20'),
-        (F12, 'Linux/400 Main Menu', 'Selection or command'),
+        (F12, 'Waimanu Linux Main Menu', 'Selection or command'),
         (f"RUNSQL SQL('SELECT net FROM ordapp.ordhdr WHERE oid=''{oid}''')\r".encode(),
          'Query completed', '3.20'),
-        (F12, 'Linux/400 Main Menu', 'Selection or command'),
-        (b'PWRDWNSYS\r', 'Confirm power down of Linux/400?', 'PWRDWNSYS'),
+        (F12, 'Waimanu Linux Main Menu', 'Selection or command'),
+        (b'PWRDWNSYS\r', 'Confirm power down of Waimanu Linux?', 'PWRDWNSYS'),
     ]
 
 

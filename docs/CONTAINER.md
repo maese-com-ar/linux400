@@ -1,4 +1,4 @@
-# Linux/400 over SSH in Docker
+# Waimanu Linux over SSH in Docker
 
 Use the [Compose file](../compose.yaml) on a Linux x86_64 host with Docker
 Engine, Compose v2, OpenSSH and storage supporting user extended attributes.
@@ -95,7 +95,7 @@ before running any supplied tool. Inspect the candidate revision, version,
 image ID and archive digest in the verified delivery record. The
 [offline checker](../scripts/build/verify_terminal_archive.py) uses Python
 3.11 or later. It compares Docker and OCI references, layer contents and
-the SSH entry point without connecting to a daemon. It supports the Linux/400
+the SSH entry point without connecting to a daemon. It supports the Waimanu Linux
 preview exported by Docker Engine with two uncompressed filesystem layers
 inside the gzip archive. It does not authenticate the publisher.
 

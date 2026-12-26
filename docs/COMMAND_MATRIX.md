@@ -1,4 +1,4 @@
-# Linux/400 command matrix
+# Waimanu Linux command matrix
 
 Use `WRKCMD CMD(WRK*)` to search the installed catalog and `DSPCMD CMD(WRKUSRJOB)`
 to inspect a definition. Press F4 to prompt for values. See the

@@ -1,4 +1,4 @@
-# Linux/400 backup and recovery
+# Waimanu Linux backup and recovery
 
 Use a selective save for an accidentally lost object in an intact installation.
 Use a library save to recover a supported application in its original library.
@@ -365,7 +365,7 @@ python3 -B scripts/test/test_savsys_transfer.py --age-bin /usr/bin
 2. Select option 4, `UPDSYS`. Choose the backup and a blank disk of identical
    size and sector geometry. Enter the recorded digest and private key.
    Review the inventory and confirm the exact target name. The upgrade
-   replaces Linux/400 software, compilers and catalog while retaining the
+   replaces Waimanu Linux software, compilers and catalog while retaining the
    Alpine base, EFI and kernel.
 3. Remove the backup volume. Boot only the upgraded disk. Wait for automatic
    first-IPL confirmation. Check `DSPCMD`, `WRKSYSSTS`, an application read

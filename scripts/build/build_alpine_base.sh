@@ -602,6 +602,7 @@ main() {
     ensure_default_user
     install_userspace
     configure_shell_environment
+    python3 -IB "${L400_SRC_DIR}/scripts/build/stage_distribution_brand.py" "${ROOTFS_DIR}"
     configure_console_login
     validate_distribution_toolchain || return $?
 

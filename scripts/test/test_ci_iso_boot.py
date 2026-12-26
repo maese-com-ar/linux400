@@ -149,7 +149,7 @@ def stage_visible(serial, stage):
 
 def form_visible(text, stage):
     required = {"sign-on": ("Sign On", "Password", "Enter=Sign on"),
-                "menu": ("Linux/400 Main Menu", "Selection or command")}[stage]
+                "menu": ("Waimanu Linux Main Menu", "Selection or command")}[stage]
     return all(part in text for part in required)
 
 
@@ -179,7 +179,7 @@ DEMO = ("demo-menu", *LOGIN, "submitted", "menu-after-submit", "active-job",
 def observes(label, screen, facts):
     """Match only visible cells. Bind the detail and log to the single submitted job."""
     if label == "demo-menu":
-        return "Linux/400 Live PostgreSQL demo" in screen
+        return "Waimanu Linux Live PostgreSQL demo" in screen
     if label in LOGIN or label in ("menu-after-submit", "menu-before-data"):
         return form_visible(screen, "sign-on" if label == "sign-on" else "menu")
     if label == "submitted":

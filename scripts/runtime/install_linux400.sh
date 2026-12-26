@@ -464,7 +464,7 @@ set timeout=5
 set default=0
 search --no-floppy --file /EFI/BOOT/BOOTX64.EFI --set=root
 
-menuentry "Linux/400" {
+menuentry "Waimanu Linux" {
     linux /EFI/LINUX400/VMLINUZ root=LABEL=linux400-root rw quiet console=tty0 console=ttyS0,115200 l400.installed=1 l400.efi=LABEL=L400EFI
     initrd /EFI/LINUX400/INITRD.IMG
 }
@@ -657,7 +657,7 @@ main() {
         POOL_MOUNTED=0
     fi
 
-    echo "=== Linux/400 instalado ==="
+    echo "=== Waimanu Linux instalado ==="
     echo "Disco : ${disk}"
     echo "EFI   : ${EFI_PART}"
     echo "Root  : ${ROOT_PART}"

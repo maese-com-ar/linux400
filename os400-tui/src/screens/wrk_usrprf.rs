@@ -181,7 +181,7 @@ impl WrkUsrPrf {
                     &value,
                     "*USRPRF",
                     Some("USRPRF"),
-                    Some("Linux/400 user profile"),
+                    Some("Waimanu Linux user profile"),
                 ) {
                     Ok(_) => self.status = format!("Profile {value} created."),
                     Err(error) => self.status = format!("Error creating profile {value}: {error}"),

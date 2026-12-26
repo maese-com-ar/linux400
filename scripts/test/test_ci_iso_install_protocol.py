@@ -36,14 +36,14 @@ class SerialFixture:
 
     def __init__(self, session, result, create=False, value=SQL_MARKER):
         self.password = 'synthetic-fixture'
-        menu = 'Linux/400 Main Menu\r\nSelection or command'
+        menu = 'Waimanu Linux Main Menu\r\nSelection or command'
         screens = ['Sign On Password Enter=Sign on', menu, session, menu, result, menu]
         if create:
             screens.extend([response('CRTPF FILE(QGPL/RCSQL)', 'Physical file created'), menu,
                             response(f'WRTPFM FILE(QGPL/RCSQL) KEY(BOOT) DATA({SQL_MARKER})',
                                      'Record written: RRN(1)'), menu])
         screens.extend([response(SELECT, 'Query completed') + f'val\r\n{value}\r\n', menu,
-                        'Confirm power down of Linux/400?'])
+                        'Confirm power down of Waimanu Linux?'])
         self.screens = iter(screens)
         self.sent = []
         self.off = False
@@ -61,12 +61,16 @@ class SerialFixture:
 
 class InstallationProtocolTests(unittest.TestCase):
     def test_installer_selection_tracks_the_visible_menu_on_old_and_current_media(self):
-        live = "Linux/400 Live\n"
-        demo = "Linux/400 Live PostgreSQL demo (ephemeral)\n"
-        install = "Linux/400 Install"
+        live = "Waimanu Linux Live\n"
+        demo = "Waimanu Linux Live PostgreSQL demo (ephemeral)\n"
+        install = "Waimanu Linux Install"
         self.assertEqual(install_selection(live + install), b"\x1b[B\r")
         self.assertEqual(install_selection(live + demo + install), b"\x1b[B\x1b[B\r")
-        for menu in (live, install, demo + install, live * 2 + install, live + "Linux/400 Rescue" + install):
+        self.assertEqual(install_selection((live + demo + install).replace("Waimanu Linux", "Linux/400")),
+                         b"\x1b[B\x1b[B\r")
+        with self.assertRaises(ValueError):
+            install_selection(live + install.replace("Waimanu Linux", "Linux/400"))
+        for menu in (live, install, demo + install, live * 2 + install, live + "Waimanu Linux Rescue" + install):
             with self.assertRaises(ValueError):
                 install_selection(menu)
 

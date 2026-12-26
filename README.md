@@ -1,8 +1,13 @@
-# Linux/400
+# Waimanu Linux®
 
-Linux/400 is a multiuser Linux system with a text console, an object catalog,
+<img src="branding/waimanu-linux.png" alt="Waimanu Linux logo" width="240">
+
+Waimanu Linux is a multiuser Linux system with a text console, an object catalog,
 job queues, program compilers and transactional data services. It includes
 an order-entry application and tools for backup, recovery and signed updates.
+Linux/400 is the internal engineering project; Waimanu Linux is the
+distribution name. The published 0.3.0-alpha.1 images predate this branding.
+See the [branding and compatibility policy](branding/README.md).
 
 **0.3.0-alpha.1** is experimental. Check [public releases](https://github.com/maese-com-ar/linux400-releases/releases)
 for the Full and Degraded ISO images and [Docker Hub](https://hub.docker.com/r/acastiglia/linux400)
@@ -32,5 +37,7 @@ not install a system or require a kernel policy.
 Original Linux/400 code is licensed under the [Apache License 2.0](LICENSE).
 Third-party components retain their own [licenses and notices](NOTICE).
 
-[Sponsor Linux/400](https://github.com/sponsors/andrescastiglia) to help
+[Sponsor Waimanu Linux](https://github.com/sponsors/andrescastiglia) to help
 equip the [SLS and DAX research lab](SPONSORSHIP.md).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

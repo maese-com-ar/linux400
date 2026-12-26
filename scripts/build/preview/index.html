@@ -2,8 +2,8 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Linux/400 __VERSION__ · Local preview</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Waimanu Linux® __VERSION__ · Local preview</title>
 <style>
 :root{color-scheme:light;--green:#086046;--ink:#0e312b}
 *{box-sizing:border-box}
@@ -13,6 +13,7 @@ header>div>div,footer{display:flex;flex-wrap:wrap;justify-content:space-between;
 .mono,code,pre{font:14px/1.5 ui-monospace,"Liberation Mono",monospace;overflow-wrap:anywhere}
 header b,.flag{color:#9aefb0;font-weight:600}
 h1{margin:36px 0 0;font-size:clamp(40px,7.8vw,76px);font-weight:650;letter-spacing:-.07em;line-height:1.2}
+header .brand-logo{width:112px;height:112px;object-fit:contain;background:#fff;border-radius:12px}
 header p{color:#c4dace;margin:8px 0 0}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:18px;margin:28px 0}
 article{background:white;border:1px solid #cad7ce;border-radius:12px;padding:22px;display:flex;flex-direction:column}
@@ -30,8 +31,8 @@ pre{color:#e2ffe7;background:#103b32;padding:18px;overflow:auto;white-space:pre-
 footer{padding:18px 0 35px;border-top:1px solid #b7c9be}
 @media(max-width:780px){section.note{grid-template-columns:1fr;gap:5px}}
 </style>
-<header><div><div class="mono"><b>LINUX/400</b><span class="flag">PRIVATE PREVIEW · __VERSION__</span></div>
-<h1>Linux/400</h1><p>Local images for x86_64 systems. Check the files before booting or loading a container.</p></div></header>
+<header><div><div class="mono"><b>WAIMANU LINUX®</b><span class="flag">PRIVATE PREVIEW · __VERSION__</span></div>
+<div><h1>Waimanu Linux®</h1><a href="waimanu-linux.png" download><img class="brand-logo" src="waimanu-linux.png" alt="Waimanu Linux logo"></a></div><p>Local images for x86_64 systems. Check the files before booting or loading a container.</p></div></header>
 <main>
 <section aria-label="Local files" class="cards">__CARDS__</section>
 <section class="note">
@@ -45,6 +46,6 @@ sha256sum -c SHA256SUMS</pre>
 <p>Use a blank virtual disk with UEFI and Secure Boot disabled. The installer replaces the selected disk. For SSH, load the local image and enroll your public key first.</p>
 <p><a href="README.md">Setup instructions</a> · <a href="compose.yaml" download>Docker Compose</a> · <a href="verify_terminal_archive.py" download>Archive checker</a></p>
 <p><a href="operator-review.html">Open the operator worksheet</a><br>16 exercises per profile. Independent review is pending.</p></div></section>
-<footer><span class="mono">Source __TIP__</span><span>Local evaluation only</span></footer>
+<footer><span class="mono">Source __TIP__</span><span>Local evaluation only</span><small>Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.</small></footer>
 </main>
 </html>

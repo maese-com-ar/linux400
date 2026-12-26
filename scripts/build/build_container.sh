@@ -199,8 +199,8 @@ COPY preflight.py /opt/l400/container-preflight.py
 RUN chmod 0700 /l400 && mkdir -p /run/l400 && chmod 0700 /run/l400
 ENV PATH=/opt/l400/bin:/usr/local/bin:/usr/bin:/bin \
     L400_ROOT=/l400 L400_RUN_DIR=/run/l400 TERM=vt100
-LABEL org.opencontainers.image.title="Linux/400 dev/degraded runtime" \
-      org.opencontainers.image.description="Linux/400 distribution userspace for development"
+LABEL org.opencontainers.image.title="Waimanu Linux dev/degraded runtime" \
+      org.opencontainers.image.description="Waimanu Linux distribution userspace for development"
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/opt/l400/container-entrypoint.sh"]
 EOF

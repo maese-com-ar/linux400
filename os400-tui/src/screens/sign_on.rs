@@ -82,7 +82,7 @@ impl SignOnScreen {
         }
 
         if user.eq_ignore_ascii_case("ROOT") {
-            self.message = Some("Profile ROOT is not available on Linux/400.".to_string());
+            self.message = Some("Profile ROOT is not available on Waimanu Linux.".to_string());
             self.fields[1].clear();
             self.active_field = ActiveField::User;
             return ScreenResult::none();
@@ -177,7 +177,7 @@ impl Screen for SignOnScreen {
     fn render(&mut self, frame: &mut Frame) {
         use crate::screens::classic;
         let area = crate::screens::screen_area(frame);
-        classic::title(frame, area, "", "Sign On");
+        classic::title(frame, area, "", "Waimanu Linux Sign On");
         let right = area.width.saturating_sub(25);
         classic::line(frame, area, 3, right, "Subsystem: QINTER", STYLE_NORMAL);
         classic::line(frame, area, 4, right, "Display:   DSP01", STYLE_NORMAL);
@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(result.next, None);
         assert_eq!(
             screen.message.as_deref(),
-            Some("Profile ROOT is not available on Linux/400.")
+            Some("Profile ROOT is not available on Waimanu Linux.")
         );
     }
 

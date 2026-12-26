@@ -4,7 +4,7 @@ import secrets
 from test_ci_iso_boot import stage_visible, visible_text
 
 F12 = b'\x1b[24~'
-MENU = ('Linux/400 Main Menu', 'Selection or command')
+MENU = ('Waimanu Linux Main Menu', 'Selection or command')
 FILES = {'create': 'installed-boot.log', 'retrieve': 'installed-reopen.log'}
 RC18 = '0be8d35fa85ec0d3b7a2bfa0f52511b8db216c21'
 

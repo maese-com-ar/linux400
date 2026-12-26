@@ -156,6 +156,8 @@ def write_assets(folder, candidate, verification, inputs, artifacts):
     save(folder, 'verification.json', verification)
     save(folder, 'operator-review.html', worksheet(candidate))
     setup = (ASSETS / 'setup.txt').read_text(encoding='utf-8')
+    logo = ROOT / 'branding/waimanu-linux.png'
+    duplicate(folder, logo, digest(logo))
     save(folder, 'README.md', setup.format(version=version, tip=commit, docker=artifacts[-1][0].name,
                                           image_id=container['image_id'], archive_hash=container['archive_sha256']))
     index = (ASSETS / 'index.html').read_text(encoding='utf-8')

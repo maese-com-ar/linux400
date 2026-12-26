@@ -1,5 +1,5 @@
 #!/bin/sh
-# l400-installer.sh - Instalador textual de Linux/400 para el modo boot install
+# l400-installer.sh - Instalador textual de Waimanu Linux para el modo boot install
 
 set -eu
 
@@ -16,12 +16,12 @@ fi
 export L400_INSTALLER_ACTIVE=1
 
 if [ "$(id -u)" -ne 0 ]; then
-    echo "Linux/400 installer: se requieren privilegios root." >&2
+    echo "Waimanu Linux installer: se requieren privilegios root." >&2
     exec "${fallback_shell}"
 fi
 
 if [ ! -t 0 ] || [ ! -t 1 ]; then
-    echo "Linux/400 installer: se requiere una consola interactiva." >&2
+    echo "Waimanu Linux installer: se requiere una consola interactiva." >&2
     exec "${fallback_shell}"
 fi
 
@@ -61,13 +61,13 @@ show_header() {
     clear_screen
     cat <<'EOF'
 ============================================================
- Linux/400 Installation Manager
+ Waimanu Linux Installation Manager
 ============================================================
 
 Este asistente va a:
   1. Particionar el disco destino en GPT
   2. Crear EFI + root ext4
-  3. Copiar el sistema Linux/400 completo
+  3. Copiar el sistema Waimanu Linux completo
   4. Instalar el boot UEFI para arrancar sin la ISO
 
 ATENCION: el disco elegido sera borrado por completo.
@@ -161,7 +161,7 @@ main() {
         exec "$0"
     fi
 
-    printf '\nInstalando Linux/400 en %s...\n\n' "${disk}"
+    printf '\nInstalando Waimanu Linux en %s...\n\n' "${disk}"
     if install-linux400 "${disk}"; then
         finish_menu
     fi

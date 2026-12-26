@@ -176,7 +176,7 @@ expected=(--id PTF001 --origin 0.3.0 --profile full --arch x86_64
 ### GitHub Releases
 
 Use a connected maintenance station. The tool is pinned to the public
-[Linux/400 releases](https://github.com/maese-com-ar/linux400-releases/releases)
+[Waimanu Linux releases](https://github.com/maese-com-ar/linux400-releases/releases)
 repository. Each PTF has a separate release and the exact tag
 `ptf-ID-origin-target-profile-arch`. The example
 `ptf-PTF001-0.3.0-0.3.1-full-x86_64` illustrates a future update from the

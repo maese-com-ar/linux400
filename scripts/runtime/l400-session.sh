@@ -20,7 +20,7 @@ export LD_LIBRARY_PATH="/lib/l400${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 installed=0
 if [ -f /etc/l400/installed ] || [ "$(cat /run/l400/boot-mode 2>/dev/null || true)" = installed ]; then
     if [ ! -f /etc/l400/installed ] || [ "$(cat /run/l400/boot-mode)" != installed ]; then
-        echo 'Linux/400: instalación o montaje incompleto.' >&2
+        echo 'Waimanu Linux: instalación o montaje incompleto.' >&2
         exit 1
     fi
     installed=1
@@ -38,22 +38,22 @@ if [ "$installed" = 1 ] || [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINA
         shift 2
     fi
     if [ "$#" -ne 0 ] || [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
-        echo "Linux/400: esta conexión sólo admite la terminal del producto." >&2
+        echo "Waimanu Linux: esta conexión sólo admite la terminal del producto." >&2
         exit 1
     fi
     if [ ! -t 0 ] || [ ! -t 1 ]; then
-        echo "Linux/400: solicite una terminal interactiva para esta conexión." >&2
+        echo "Waimanu Linux: solicite una terminal interactiva para esta conexión." >&2
         exit 1
     fi
     if [ -n "${L400_TUI_ACTIVE:-}" ]; then
-        echo "Linux/400: la sesión del producto ya está activa." >&2
+        echo "Waimanu Linux: la sesión del producto ya está activa." >&2
         exit 1
     fi
     if [ ! -x "${os400_tui_bin}" ] && [ -x /opt/l400/bin/os400-tui ]; then
         os400_tui_bin="/opt/l400/bin/os400-tui"
     fi
     if [ ! -x "${os400_tui_bin}" ]; then
-        echo "Linux/400: no se pudo iniciar la terminal del producto." >&2
+        echo "Waimanu Linux: no se pudo iniciar la terminal del producto." >&2
         exit 1
     fi
     if [ "$installed" = 1 ]; then
@@ -62,7 +62,7 @@ if [ "$installed" = 1 ] || [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINA
         attempts=0
         while [ ! -S "$L400_RUNTIME_SOCKET" ] || [ -L "$L400_RUNTIME_SOCKET" ]; do
             if [ "$attempts" -ge 30 ]; then
-                echo 'Linux/400: servicio autenticado no disponible.' >&2
+                echo 'Waimanu Linux: servicio autenticado no disponible.' >&2
                 exit 1
             fi
             sleep 1
@@ -115,13 +115,13 @@ if [ -z "${L400_SKIP_BOOTSTRAP:-}" ]; then
     fi
     if [ -x "${bootstrap_bin}" ]; then
         "${bootstrap_bin}" --quiet >/dev/null 2>&1 || \
-            echo "Linux/400: no se pudo inicializar el catalogo base." >&2
+            echo "Waimanu Linux: no se pudo inicializar el catalogo base." >&2
     fi
 fi
 
 case "${boot_mode}" in
     rescue)
-        echo "=== Linux/400 Rescue Mode ==="
+        echo "=== Waimanu Linux Rescue Mode ==="
         echo "Opciones:"
         echo "  1) Montar /l400"
         echo "  2) Support report"
@@ -243,7 +243,7 @@ while true; do
     stty sane 2>/dev/null || true
 
     if [ ! -x "${os400_tui_bin}" ]; then
-        echo "Linux/400: os400-tui no está disponible; reiniciando sesión OS/400." >&2
+        echo "Waimanu Linux: os400-tui no está disponible; reiniciando sesión Waimanu Linux." >&2
         sleep 1
         continue
     fi
@@ -258,6 +258,6 @@ while true; do
 
     unset L400_TUI_ACTIVE
     stty sane 2>/dev/null || true
-    echo "Linux/400: os400-tui terminó inesperadamente; reiniciando sesión OS/400." >&2
+    echo "Waimanu Linux: os400-tui terminó inesperadamente; reiniciando sesión Waimanu Linux." >&2
     sleep 1
 done

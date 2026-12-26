@@ -35,7 +35,7 @@ printf 'RESULT:%s\\n' "$disk"
         result = self.select('/dev/TESTONLY\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, 'RESULT:/dev/TESTONLY\n')
-        self.assertIn('Linux/400 Installation Manager', result.stderr)
+        self.assertIn('Waimanu Linux Installation Manager', result.stderr)
         self.assertIn('Synthetic test fixture', result.stderr)
         self.assertIn('Ingrese el disco destino', result.stderr)
 

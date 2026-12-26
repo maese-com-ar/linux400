@@ -31,7 +31,7 @@ def iso(version, profile):
 
 def checksums(folder, version):
     expected = {'candidate.json', 'verification.json', 'compose.yaml', 'README.md', 'index.html',
-                'operator-review.html', 'verify_terminal_archive.py',
+                'operator-review.html', 'verify_terminal_archive.py', 'waimanu-linux.png',
                 f'linux400-{version}-ssh-amd64.docker.tar.gz',
                 *(iso(version, profile) for profile in PROFILES),
                 *(f'components-{profile}.json' for profile in PROFILES)}
@@ -88,10 +88,12 @@ def inspect_preview(folder, commit, docker_digest):
             'Docker image does not match the verified preview')
     require(sums['compose.yaml'] == digest(ROOT / 'compose.yaml'), 'Unexpected Compose file')
     # The public schema is constructed explicitly. Never forward QA report fields.
-    for name in ('README.md', 'index.html', 'operator-review.html', 'verify_terminal_archive.py',
+    for name in ('README.md', 'index.html', 'operator-review.html', 'verify_terminal_archive.py', 'waimanu-linux.png',
                  f'linux400-{version}-ssh-amd64.docker.tar.gz'):
         with evidence_file(folder / name) as stream:
             require(hashlib.file_digest(stream, 'sha256').hexdigest() == sums[name], f'Preview file changed: {name}')
+    require(sums['waimanu-linux.png'] == digest(ROOT / 'branding/waimanu-linux.png'),
+            'Preview must use the original Waimanu Linux logo')
     docker = dict(repository=DOCKER, digest=docker_digest, image_id=image['image_id'],
                   platform='linux/amd64', tags=tags)
     return dict(**candidate, release_tag='release/' + version, maintenance_level=base, docker=docker), components, sums
@@ -131,10 +133,13 @@ def readme(manifest):
     tag = quote(manifest['release_tag'], safe='')
     releases = f'https://github.com/{REPOSITORY}/releases'
     url = f'{releases}/download/{tag}'
-    return f"""# Linux/400 {version}
+    return f"""# Waimanu Linux® {version}
 
-Linux/400 is a multiuser Linux system with a green-screen terminal,
+<img src="waimanu-linux.png" alt="Waimanu Linux logo" width="240">
+
+Waimanu Linux is a multiuser Linux system with a green-screen terminal,
 typed objects, interactive and batch jobs, print queues and PostgreSQL.
+It is produced by the Linux/400 engineering project.
 
 ## Try the alpha
 
@@ -164,13 +169,15 @@ Third-party components retain their own terms.
 [Licenses and notices]({url}/linux400-{version}-notices.zip) ·
 [Third-party sources]({url}/linux400-{version}-sources.zip)
 
-[Sponsor Linux/400](https://github.com/sponsors/andrescastiglia) to help
+[Sponsor Waimanu Linux](https://github.com/sponsors/andrescastiglia) to help
 equip the [SLS and DAX research lab](SPONSORSHIP.md).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.
 """
 
 
 def guide(manifest):
-    return f"""# Linux/400 {manifest['version']} evaluation guide
+    return f"""# Waimanu Linux® {manifest['version']} evaluation guide
 
 ## Verify downloads
 
@@ -185,7 +192,7 @@ not authenticate the publisher.
 
 Use x86_64 UEFI with Secure Boot disabled. Attach only a blank disposable
 disk and one ISO. Full includes ZFS and kernel enforcement. Degraded uses
-runtime checks and offers a temporary PostgreSQL demo. Choose Linux/400
+runtime checks and offers a temporary PostgreSQL demo. Choose Waimanu Linux
 Live for a temporary session. Install replaces the selected disk and asks
 for a QSECOFR password. Eject the ISO before restarting from disk.
 
@@ -244,6 +251,8 @@ Check the receipt and signer. Only transfer the verified `package.tar.gz`,
 Save a recovery image first. On trusted rescue media verify the signing
 key against local policy before using `LODPTF` and `DSPPTF`. Downloading
 a PTF never applies it. Disk maintenance requires an installed system.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.
 """
 
 
@@ -280,6 +289,7 @@ def prepare(args):
         manifest['assets_sha256'] = hashes
         preview.save(repository, 'manifest.json', manifest)
         preview.save(repository, 'README.md', readme(manifest))
+        copy_asset(repository, folder / 'waimanu-linux.png', sums['waimanu-linux.png'])
         (repository / '.github').mkdir()
         for name in ('.github/FUNDING.yml', 'SPONSORSHIP.md', 'LICENSE', 'NOTICE'):
             source = ROOT / name
