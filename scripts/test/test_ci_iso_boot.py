@@ -167,8 +167,11 @@ def observes(label, screen, facts):
         return True
     number = facts["job_number"]
     if label == "active-job":
+        # The active list uses six columns for the number. Keep accepting
+        # earlier unpadded receipts, but reject partial or excessive padding.
+        identifier = rf"(?:{number}|{number:06d})"
         return ("Work with Active Jobs" in screen
-                and re.search(rf"\b{number}[ \t]+DBDEMO[ \t]+QSECOFR[ \t]+ACTIVE[ \t]+QBATCH\b", screen) is not None)
+                and re.search(rf"(?<!\S){identifier}[ \t]+DBDEMO[ \t]+QSECOFR[ \t]+ACTIVE[ \t]+QBATCH\b", screen) is not None)
     if label in ("completed-job", "native-postgres-log"):
         if not re.search(rf"\bWRKJOB Number {number}\b", screen):
             return False

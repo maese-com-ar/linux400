@@ -121,6 +121,9 @@ class ProtocolTests(unittest.TestCase):
         self.assertFalse(observes("submitted", submitted + "\nCPF0000 Job 17 submitted durably", facts))
         self.assertEqual(facts, {})
         self.assertTrue(observes("submitted", submitted + "\nCPF0000 Job 7 submitted durably", facts))
+        self.assertTrue(observes("active-job", active.replace("7", "000007"), facts))
+        for other in ["07", "00007", "0000007", "000017", "7000007", "A000007", "-000007"]:
+            self.assertFalse(observes("active-job", active.replace("7", other), facts))
         for label, screen, invalid in (
             ("active-job", active, [("7", "17"), ("ACTIVE", "HELD"), ("   DBDEMO", "\n DBDEMO")]),
             ("completed-job", detail, [("Number 7", "Number 17"), (": 7", ": 17"), ("827", "0"),
