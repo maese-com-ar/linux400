@@ -41,10 +41,13 @@ if [[ -n "${L400_RPG_RUST_HOME:-}" ]]; then
 fi
 
 # Keep /build temporary in the disposable container. The two trees are exported
-# through stdout. The kernel packages never run initramfs or bootloader triggers.
+# through stdout. Do not send that binary tar stream to the Docker log
+# driver. Attached stderr still goes to the build log and pipefail covers
+# both the exporter and the receiving tar process.
+# The kernel packages never run initramfs or bootloader triggers.
 # The chroot intentionally has no /proc. Bound subprocess descriptor scans
 # even on hosts whose default per-process limit is in the billions.
-docker run --pull=never --rm -i --network none --pids-limit 256 --ulimit nofile=4096:4096 \
+docker run --pull=never --rm -i --network none --log-driver=none --pids-limit 256 --ulimit nofile=4096:4096 \
     -v "$L400_SRC_DIR/scripts:/src/scripts:ro" -v "$L400_SRC_DIR/examples:/src/examples:ro" \
     -v "$L400_SRC_DIR/libl400/Cargo.toml:/src/libl400/Cargo.toml:ro" \
     -v "$L400_APK_CACHE:/cache:ro" \

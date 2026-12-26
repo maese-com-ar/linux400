@@ -35,10 +35,14 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
-On 2026-12-26 at 04:48 UTC the complete audit covered 61 inputs, 31 direct
+On 2026-12-26 at 05:43 UTC the complete audit covered 61 inputs, 31 direct
 dependencies, 13 Cargo lockfiles and 231 registry versions. No compatible
 lock changes or unresolved lookups remained. The audit SHA-256 was
-`5ae97864c2c4d21b9cf8f0676cab62f9c184f16357b2bed22c5a2622e139638a`.
+`672fa099666456a203102fd979fd388444f397a4b9c4a81439f47df6936a19e3`.
+The builder streams its binary archive directly to the installer staging
+directory. A local stream test verified 65,302,150 bytes against their
+source SHA-256 with the Docker log driver disabled on that temporary
+builder. Diagnostic output remained available on standard error.
 
 | Component | Version checked | Source of truth |
 | --- | --- | --- |
