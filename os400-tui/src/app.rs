@@ -78,6 +78,7 @@ pub struct App {
     should_exit: bool,
     account_terminal: bool,
     help_visible: bool,
+    help_page: usize,
     /// Navigation stack for back-navigation (LIFO).
     /// Each entry records the screen we came from and the data it was created with.
     nav_stack: Vec<NavEntry>,
@@ -108,6 +109,7 @@ impl App {
             should_exit: false,
             account_terminal: false,
             help_visible: false,
+            help_page: 0,
             nav_stack: Vec::new(),
             session: SessionContext::new(std::process::id() as u64),
             reader: crate::terminal_input::Reader::default(),
@@ -266,9 +268,32 @@ impl App {
         let content = Rect::new(area.x, area.y, area.width, area.height - 1);
         if self.help_visible {
             classic::title(frame, content, "", "Help");
-            let mut lines = self.current_screen.contextual_help();
-            lines.push("F12=Return".into());
-            for (index, text) in lines.iter().enumerate() {
+            let lines = self.current_screen.contextual_help();
+            let rows = crate::widgets::text::wrapped_rows(
+                lines.iter().map(String::as_str),
+                usize::from(content.width - 4),
+            );
+            let size = usize::from(content.height - 6);
+            let pages = rows.len().div_ceil(size).max(1);
+            self.help_page = self.help_page.min(pages - 1);
+            classic::line(
+                frame,
+                content,
+                content.height - 2,
+                2,
+                format!(
+                    "F12=Return   PgUp/PgDn   Page {}/{}",
+                    self.help_page + 1,
+                    pages
+                ),
+                STYLE_HELP,
+            );
+            for (index, text) in rows
+                .into_iter()
+                .skip(self.help_page * size)
+                .take(size)
+                .enumerate()
+            {
                 classic::line(frame, content, 4 + index as u16, 2, text, STYLE_NORMAL);
             }
         } else {
@@ -311,6 +336,11 @@ impl App {
             return;
         };
         if self.help_visible {
+            match key.code {
+                KeyCode::PageDown => self.help_page = self.help_page.saturating_add(1),
+                KeyCode::PageUp => self.help_page = self.help_page.saturating_sub(1),
+                _ => (),
+            }
             if matches!(
                 key.code,
                 KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc | KeyCode::Enter
@@ -320,6 +350,7 @@ impl App {
             return;
         }
         if key.code == KeyCode::F(1) {
+            self.help_page = 0;
             self.help_visible = true;
             return;
         }

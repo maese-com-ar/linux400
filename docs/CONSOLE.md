@@ -13,14 +13,24 @@ daily checks, network changes and shutdown.
 | --- | --- |
 | Enter | Run a command or submit selected rows |
 | Tab, Shift+Tab | Next or previous field |
-| F1 | Help for the active screen or dialog |
+| F1 | Help for the active screen, parameter or command diagnostic |
 | F3 | Exit the function |
 | F4 | Prompt for command parameters |
 | F5 | Refresh the view and recheck access |
 | F9 | Recall a command from the session |
+| F10 in a command prompt | Show or hide additional parameters |
+| F11 in a command prompt | Switch between field labels and keywords |
 | F12 | Cancel or return |
 | PgUp, PgDn | Page through results |
 | Shift+F1 through Shift+F12 | F13 through F24 |
+
+Try `SBMJOB` with F4. The first four fields, required fields, confirmation
+fields and explicitly supplied values are visible initially. F10 changes
+visibility without clearing edited values. Hidden values still participate
+in submission. F11 changes labels only. Use PgUp/PgDn for long forms and
+help. Enter validates the form. F12 cancels without executing the command.
+A syntax error or unknown keyword leaves the original command available for
+correction. F1 on a failed submission shows the diagnostic and recovery steps.
 
 Follow the active footer for exceptions. In a display form's help or error
 dialog, PgUp and PgDn page through the text. Enter dismisses the dialog

@@ -1,3 +1,4 @@
+mod prompt;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
@@ -18,6 +19,7 @@ struct PromptField {
     name: &'static str,
     value: String,
     required: bool,
+    additional: bool,
 }
 
 fn parameter_choices(values: &str) -> Option<Vec<&str>> {
@@ -53,6 +55,9 @@ pub struct CommandLine {
     prompt_index: usize,
     prompt_cursor: usize,
     prompt_error: Option<String>,
+    show_additional: bool,
+    show_keywords: bool,
+    prompt_page_size: usize,
     collect_parameters: bool,
     collected_parameters: Option<String>,
     protected_parameters: Vec<&'static str>,
@@ -85,6 +90,9 @@ impl CommandLine {
             prompt_index: 0,
             prompt_cursor: 0,
             prompt_error: None,
+            show_additional: false,
+            show_keywords: false,
+            prompt_page_size: 14,
             collect_parameters: false,
             collected_parameters: None,
             protected_parameters: Vec::new(),
@@ -155,7 +163,9 @@ impl CommandLine {
             } else {
                 (self.prompt_index + 1) % count
             };
-            if !self.prompt_field_protected() {
+            if !self.prompt_field_protected()
+                && (self.show_additional || !self.prompt_fields[self.prompt_index].additional)
+            {
                 break;
             }
         }
@@ -356,36 +366,30 @@ impl CommandLine {
     }
 
     fn start_prompt(&mut self) {
-        let action = self
-            .command_tokens()
-            .first()
-            .map(|value| value.to_uppercase())
-            .unwrap_or_else(|| "WRKOBJ".to_string());
-        let Some(metadata) = self.prompt_metadata(&action) else {
-            self.output = vec![format!(
-                "CPF0001 Command {action} has no prompt definition."
-            )];
-            self.show_output = true;
-            return;
-        };
-        let fields = metadata
-            .parameters
-            .iter()
-            .map(|parameter| PromptField {
-                name: parameter.name,
-                value: parameter.default.into(),
-                required: parameter.required,
-            })
-            .collect::<Vec<_>>();
-        let tokens = self.command_tokens();
-        let mut fields = fields;
-        for field in &mut fields {
-            if let Some(value) =
-                extract_command_arg(tokens.get(1..).unwrap_or_default(), field.name)
-            {
-                field.value = value;
+        let parsed = crate::cl_parser::checked_command(&self.command)
+            .map_err(|e| e.to_string())
+            .and_then(|tokens| {
+                let action = tokens
+                    .first()
+                    .map(|v| v.to_ascii_uppercase())
+                    .unwrap_or_else(|| "WRKOBJ".into());
+                let meta = self
+                    .prompt_metadata(&action)
+                    .ok_or_else(|| format!("CPF0001 Command {action} has no prompt definition."))?;
+                let fields = prompt::fields(meta, tokens.get(1..).unwrap_or_default())?;
+                Ok((action, fields))
+            });
+        let (action, fields) = match parsed {
+            Ok(form) => form,
+            Err(error) => {
+                self.output = vec![error];
+                self.output_scroll = 0;
+                self.show_output = true;
+                return;
             }
-        }
+        };
+        self.show_additional = false;
+        self.show_keywords = false;
         self.prompt_command = Some(action);
         self.prompt_fields = fields;
         self.prompt_index = 0;
@@ -404,13 +408,20 @@ impl CommandLine {
             .unwrap_or_else(|| "WRKOBJ".to_string());
         let metadata = self.prompt_metadata(&command);
 
-        for field in &self.prompt_fields {
+        for (index, field) in self.prompt_fields.iter().enumerate() {
             if field.required && field.value.trim().is_empty() {
-                self.prompt_error = Some(format!(
-                    "CPF0001: El parámetro {} es requerido.",
-                    field.name
-                ));
+                self.prompt_error =
+                    Some(format!("CPF0001: A value is required for {}.", field.name));
+                self.focus_field(index);
                 return false;
+            }
+            if !field.value.trim().is_empty() {
+                let encoded = format!("{}({})", field.name, field.value.trim());
+                if let Err(e) = l400::cl::named_argument(&encoded) {
+                    self.prompt_error = Some(e.to_string());
+                    self.focus_field(index);
+                    return false;
+                }
             }
 
             if let Some(meta) = metadata
@@ -424,9 +435,10 @@ impl CommandLine {
                     .any(|candidate| candidate.eq_ignore_ascii_case(value))
                 {
                     self.prompt_error = Some(format!(
-                        "CPF0002: Valor inválido para {}. Valores válidos: {}",
+                        "CPF0002: Invalid value for {}. Choices: {}",
                         field.name, param.values
                     ));
+                    self.focus_field(index);
                     return false;
                 }
             }
@@ -439,13 +451,12 @@ impl CommandLine {
             .map(|field| format!("{}({})", field.name, field.value.trim()))
             .collect::<Vec<_>>()
             .join(" ");
-        self.command = format!("{command} {params}").trim().to_string();
-        if self.collect_parameters
-            && let Err(error) = crate::cl_parser::checked_command(&self.command)
-        {
-            self.prompt_error = Some(format!("CPF0006 {error}"));
+        let rebuilt = format!("{command} {params}").trim().to_string();
+        if let Err(error) = crate::cl_parser::checked_command(&rebuilt) {
+            self.prompt_error = Some(error.to_string());
             return false;
         }
+        self.command = rebuilt;
         self.cursor_position = self.command.len();
         self.prompt_command = None;
         self.prompt_fields.clear();
@@ -472,6 +483,19 @@ impl CommandLine {
                 }
             }
             KeyCode::F(3) => return ScreenResult::back(),
+            KeyCode::F(10) => {
+                self.show_additional = !self.show_additional;
+                if !self.show_additional
+                    && self
+                        .prompt_fields
+                        .get(self.prompt_index)
+                        .is_some_and(|f| f.additional)
+                {
+                    self.step_prompt_field(false);
+                }
+            }
+            KeyCode::F(11) => self.show_keywords = !self.show_keywords,
+            KeyCode::PageUp | KeyCode::PageDown => self.page_fields(key.code == KeyCode::PageUp),
             KeyCode::Tab | KeyCode::Down if !self.prompt_fields.is_empty() => {
                 self.step_prompt_field(false);
             }
@@ -556,10 +580,13 @@ impl CommandLine {
 
         match action.as_str() {
             "GO" => {
-                let target = tokens
-                    .get(1)
-                    .map(|value| value.trim().to_uppercase())
-                    .unwrap_or_default();
+                let target = match tokens.as_slice() {
+                    [_, value] => {
+                        extract_command_arg(&tokens[1..], "MENU").unwrap_or_else(|| value.clone())
+                    }
+                    _ => String::new(),
+                };
+                let target = l400::cl::decode_value(&target).trim().to_ascii_uppercase();
                 match target.as_str() {
                     "MAIN" => Some(ScreenResult::goto(ScreenId::MainMenu)),
                     target if crate::screens::main_menu::MainMenu::valid_menu(target) => {
@@ -822,7 +849,7 @@ impl Screen for CommandLine {
                 self.command.split_whitespace().next().unwrap_or("")
             }
         });
-        let mut help = Vec::new();
+        let mut help = self.message_help();
         if let Some(metadata) = self.prompt_metadata(name) {
             help.push(format!("{} - {}", metadata.name, metadata.text));
             if self.prompt_command.is_some()
@@ -858,6 +885,7 @@ impl Screen for CommandLine {
                 },
                 "F9=Retrieve previous command. F12=Cancel / return.",
                 "In prompting, Tab / Shift+Tab selects the parameter to edit.",
+                "F10 toggles additional fields. F11 toggles keyword labels. PgUp/PgDn pages.",
             ]
             .into_iter()
             .map(str::to_string),
@@ -1072,7 +1100,7 @@ fn normalize_file_spec(spec: &str, session: &SessionContext) -> String {
 }
 
 impl CommandLine {
-    fn render_prompt(&self, frame: &mut Frame) {
+    fn render_prompt(&mut self, frame: &mut Frame) {
         let area = crate::screens::screen_area(frame);
         let command = self.prompt_command.as_deref().unwrap_or_default();
         let metadata = self.prompt_metadata(command);
@@ -1086,17 +1114,24 @@ impl CommandLine {
             "Type choices, press Enter.",
             STYLE_NORMAL,
         );
-        let page_size = usize::from(area.height.saturating_sub(8)).max(1);
-        let first = self.prompt_index / page_size * page_size;
-        for (index, field) in self
-            .prompt_fields
+        let page_size = usize::from(area.height.saturating_sub(9)).max(1);
+        self.prompt_page_size = page_size;
+        let visible = self.visible_fields();
+        let first = visible
             .iter()
-            .enumerate()
-            .skip(first)
-            .take(page_size)
-        {
-            let row = 5 + (index - first) as u16;
-            let label = format!("{:<24} . . . . . :", field.name);
+            .position(|&i| i == self.prompt_index)
+            .unwrap_or(0)
+            / page_size
+            * page_size;
+        for (offset, &index) in visible.iter().skip(first).take(page_size).enumerate() {
+            let field = &self.prompt_fields[index];
+            let row = 5 + offset as u16;
+            let name = if self.show_keywords {
+                field.name
+            } else {
+                prompt::label(field.name)
+            };
+            let label = format!("{:<24} . . . . . :", name);
             classic::line(frame, area, row, 1, label, STYLE_NORMAL);
             let style =
                 if index == self.prompt_index && !self.protected_parameters.contains(&field.name) {
@@ -1139,7 +1174,7 @@ impl CommandLine {
             area,
             area.height.saturating_sub(3),
             area.width.saturating_sub(8),
-            if first + page_size >= self.prompt_fields.len() {
+            if first + page_size >= visible.len() {
                 "Bottom"
             } else {
                 "More..."
@@ -1158,7 +1193,24 @@ impl CommandLine {
         }
         HelpBar::new()
             .actions(vec![
+                HelpAction::new("F1", "Help"),
                 HelpAction::new("F3", "Exit"),
+                HelpAction::new(
+                    "F10",
+                    if self.show_additional {
+                        "Basic"
+                    } else {
+                        "Additional"
+                    },
+                ),
+                HelpAction::new(
+                    "F11",
+                    if self.show_keywords {
+                        "Labels"
+                    } else {
+                        "Keywords"
+                    },
+                ),
                 HelpAction::new("F12", "Cancel"),
             ])
             .render(
@@ -1491,6 +1543,20 @@ mod tests {
         let result = cmd.execute_command();
 
         assert_eq!(result.next, Some(ScreenId::SignOn));
+    }
+
+    #[test]
+    fn go_prompt_round_trips_a_positional_menu_through_the_keyword() {
+        let mut cmd = CommandLine::new();
+        cmd.command = "GO CMDOBJ".into();
+        cmd.start_prompt();
+        assert!(cmd.finish_prompt());
+        assert_eq!(cmd.command, "GO MENU(CMDOBJ)");
+        let result = cmd.execute_command();
+        assert_eq!(result.next, Some(ScreenId::CommandMenu));
+        assert_eq!(result.data.as_deref(), Some("CMDOBJ"));
+        cmd.command = "GO MAIN EXTRA".into();
+        assert!(cmd.execute_command().next.is_none());
     }
 
     #[test]
