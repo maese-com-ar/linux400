@@ -84,6 +84,19 @@ executable digest and reported version for each run. A local development
 build reporting 0.19.0 provided an additional compatibility check.
 Neither client is packaged in the system images.
 
+The [branch packaging](ci/qualification.md) review on 2026-12-26 at
+10:55 UTC matched the published stable releases of
+[checkout 7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1),
+[cache 6.1.0](https://github.com/actions/cache/releases/tag/v6.1.0),
+[upload-artifact 7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2)
+and [login-action 4.8.0](https://github.com/docker/login-action/releases/tag/v4.8.0).
+The Rust action's stable ref resolved to
+`e3de266d830a87de7ef0d2a8fd0427848d6e58f1`.
+The Alpine tags `latest` and `3.25.1` then shared the Linux amd64 digest
+`sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1`.
+Recheck moving references and runner packages at execution. The local
+filename check used no hosted runner.
+
 The optional SDK source SHA-256 is
 `0cecb2ef0c67b166de93732769abdeba0555086d51de1090df325e18ee8da9c8`.
 Follow the [private build procedure](DEVELOPMENT.md#optional-berkeley-db).

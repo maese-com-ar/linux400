@@ -14,6 +14,21 @@ import release_version
 
 
 class VersionTests(unittest.TestCase):
+    def test_branch_packaging_preserves_the_public_label(self):
+        workflow = (ROOT / '.github/workflows/branch-packaging.yml').read_text()
+        self.assertIn('VERSION=$(python3 -IB scripts/build/release_version.py)', workflow)
+        self.assertIn('name=linux400-${{ steps.version.outputs.value }}.iso', workflow)
+        self.assertIn('VERSION: ${{ steps.version.outputs.value }}', workflow)
+        with TemporaryDirectory() as directory:
+            manifest = Path(directory) / 'libl400/Cargo.toml'
+            manifest.parent.mkdir()
+            for label in ['0.3.0-alpha.1', '0.3.0-rc.8', '0.3.0']:
+                manifest.write_text('[package]\nversion="0.3.0"\n'
+                                    f'[package.metadata.linux400]\nrelease="{label}"\n')
+                result = subprocess.check_output([sys.executable, '-IB', release_version.__file__,
+                                                  '--source', directory], text=True)
+                self.assertEqual(result, label + '\n')
+
     def test_workspace_uses_a_single_base_and_stage_does_not_replace_files(self):
         base, release = release_version.versions(ROOT)
         members = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['members']

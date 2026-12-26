@@ -8,6 +8,7 @@ Run from the repository root with Python 3, PyYAML, Bash and Git.
 python3 -IB -m unittest discover -s scripts/test -p 'test_oracle_*.py'
 python3 -IB -m unittest discover -s scripts/test -p test_ci_image_cache.py
 python3 -IB -m unittest discover -s scripts/test -p test_ci_iso_boot_protocol.py
+python3 -IB -m unittest discover -s scripts/test -p test_release_version.py
 ```
 
 These tests simulate runner and compiler responses, check the image cache
@@ -28,7 +29,11 @@ policy and replay terminal output. They run without a remote runner or VM.
 
 The [branch packaging job](../../.github/workflows/branch-packaging.yml)
 builds a fresh ISO and stops after uploading it. Guest tests and release
-publication are separate steps.
+publication are separate steps. For `testing`, expect `linux400_unstable.iso`.
+For `main`, compare the filename with the output of
+`python3 -IB scripts/build/release_version.py`. The artifact must keep
+any preview suffix, for example `linux400-0.3.0-alpha.1.iso`. Only the
+maintenance base uses the numeric version alone.
 
 ## Review a manual ARM64 job
 

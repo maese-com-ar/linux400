@@ -22,11 +22,7 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          VERSION=$(sed -n 's/^version = "\([0-9]\+\.[0-9]\+\.[0-9]\+\)"/\1/p' libl400/Cargo.toml | head -n1)
-          if [[ -z "$VERSION" ]]; then
-            echo "Unable to detect semantic version from libl400/Cargo.toml" >&2
-            exit 1
-          fi
+          VERSION=$(python3 -IB scripts/build/release_version.py)
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Cache cargo registry and build
