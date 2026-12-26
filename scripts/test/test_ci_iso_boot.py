@@ -19,6 +19,14 @@ import time
 
 BRAND = "Waimanu Linux"
 LEGACY_BRAND = "Linux/400"
+RC18 = "0be8d35fa85ec0d3b7a2bfa0f52511b8db216c21"
+# Only these reviewed revisions produced qualification records with the old titles.
+LEGACY_MEDIA = frozenset((
+    RC18,
+    "1697668249c3d2f59d1e8682626c324e5a2b8f88",  # private preview
+    "42d5eb1eb1038e1e7faa6001a343846d652bedb2",  # published alpha
+    "79d83a813c88b03a46d2903e59a1a8c920cb2f07",  # identical source snapshot
+))
 CSI = re.compile(r"\x1b\[([0-?]*)([ -/]*)([@-~])")
 ESC = re.compile(r"\x1b(?:\](?:[^\x07\x1b]|\x1b(?!\\))*(?:\x07|\x1b\\)|[()][A-Z0-9]|[=>78])")
 
@@ -145,6 +153,10 @@ def visible_text(serial, state=None):
     return state.text()
 
 
+def release_brand(commit):
+    return LEGACY_BRAND if commit in LEGACY_MEDIA else BRAND
+
+
 def stage_visible(serial, stage, *, brand=BRAND):
     return form_visible(visible_text(serial), stage, brand=brand)
 
@@ -184,12 +196,12 @@ DEMO = ("demo-menu", *LOGIN, "submitted", "menu-after-submit", "active-job",
         "completed-job", "native-postgres-log", "list-after-log", "menu-before-data", "postgres-result")
 
 
-def observes(label, screen, facts):
+def observes(label, screen, facts, *, brand=BRAND):
     """Match only visible cells. Bind the detail and log to the single submitted job."""
     if label == "demo-menu":
-        return f"{BRAND} Live PostgreSQL demo" in screen
+        return f"{brand} Live PostgreSQL demo" in screen
     if label in LOGIN or label in ("menu-after-submit", "menu-before-data"):
-        return form_visible(screen, "sign-on" if label == "sign-on" else "menu")
+        return form_visible(screen, "sign-on" if label == "sign-on" else "menu", brand=brand)
     if label == "submitted":
         # The status bar can repeat the same submission confirmation.
         numbers = set(re.findall(r"\bCPF0000 Job ([1-9][0-9]*) submitted durably\b", screen))
@@ -242,6 +254,7 @@ def digest(path):
 
 def replay(work, evidence):
     """Recompute every screen and observed identifier from ordered serial byte offsets."""
+    brand = release_brand(evidence.get("source_commit"))
     labels = DEMO if evidence["postgres_demo"] else LOGIN
     serial = work / "live.log"
     offsets = evidence["offsets"]
@@ -258,7 +271,7 @@ def replay(work, evidence):
         screen = visible_text(data[:offset].decode("utf-8", errors="replace"))
         snapshot = work / (label + ".txt")
         if (snapshot.is_symlink() or not snapshot.is_file() or snapshot.stat().st_size > MAX_SERIAL
-                or snapshot.read_bytes() != screen.encode("utf-8") or not observes(label, screen, facts)):
+                or snapshot.read_bytes() != screen.encode("utf-8") or not observes(label, screen, facts, brand=brand)):
             raise ValueError(f"Cannot reproduce live observation {label}")
         start = offset
     for key, value in facts.items():

@@ -17,7 +17,7 @@ import time
 import uuid
 
 from test_ci_iso_boot import (BRAND, LEGACY_BRAND, ScreenBuffer, form_visible, guest_arguments,
-                              stage_visible, visible_text)
+                              release_brand, stage_visible, visible_text)
 
 BOOT_LABEL = f'({re.escape(BRAND)}|{re.escape(LEGACY_BRAND)})'
 INSTALL_ENTRY = re.compile(BOOT_LABEL + ' Install')
@@ -237,15 +237,16 @@ def verify_maintenance(work, report):
         raise ValueError('Maintenance requires separate rescue boots')
 
 
-def verify_upgrade_displays(work):
+def verify_upgrade_displays(work, target_commit=None):
     """Check the source, restored and upgraded boots against the pinned serial evidence."""
     installer = (work / 'install.log').read_bytes().decode(errors='replace')
     source, _ = install_selection(installer, upgrading=True)
+    target = release_brand(target_commit)
     if f'{source} Installation Manager' not in installer or f'=== {source} instalado ===' not in installer:
         raise ValueError('Upgrade source has inconsistent installation screens')
     for name, brand in (('installed-boot.log', source), ('installed-reopen.log', source),
                         ('recovery/recovered-boot.log', source),
-                        ('recovery/upgrade-boot.log', BRAND), ('recovery/upgrade-reopen.log', BRAND)):
+                        ('recovery/upgrade-boot.log', target), ('recovery/upgrade-reopen.log', target)):
         state = ScreenBuffer()
         serial = (work / name).read_bytes().decode(errors='replace')
         start = 0
@@ -299,7 +300,7 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
             raise ValueError('Pin the upgrade ISO and source commit to verify this transfer')
         from test_upgrade_ipl import verify
         verify(work, report, *upgrade)
-        verify_upgrade_displays(work)
+        verify_upgrade_displays(work, upgrade[0])
     if require_maintenance or 'maintenance' in report:
         verify_maintenance(work, report)
 
@@ -684,7 +685,7 @@ def main():
             if upgrade:
                 from test_upgrade_ipl import verify
                 verify(work, evidence, *upgrade)
-                verify_upgrade_displays(work)
+                verify_upgrade_displays(work, upgrade[0])
                 observed('Prior and current releases verified with separate boots and identical ORDAPP state')
             verify_recovery(work, evidence, args.recovery_reference)
         elif args.maintenance:

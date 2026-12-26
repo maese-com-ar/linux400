@@ -3,14 +3,14 @@ import hashlib
 import re
 from pathlib import Path
 
-from test_ci_iso_boot import stage_visible, visible_text
+from test_ci_iso_boot import BRAND, release_brand, stage_visible, visible_text
 
 LOG = 'console-orders.log'
 F12 = b'\x1b[24~'
 F10 = b'\x1b[21~'
 
 
-def steps(oid, operations=False):
+def steps(oid, operations=False, *, brand=BRAND):
     administration = [
         (b'WRKSYSVAL\r', 'Work with System Values', 'QSTGLOWLMT'),
         (b'2\r', 'Current', 'Enter=Review'),
@@ -18,9 +18,9 @@ def steps(oid, operations=False):
         (F12, 'Change cancelled', 'F5=Refresh'),
         (b'\x1bOSSYSOPER\r', 'New  SYSOPER', 'F10=Apply'),
         (F10, 'System value changed', 'SYSOPER'),
-        (F12, 'Waimanu Linux Main Menu', 'Selection or command'),
+        (F12, f'{brand} Main Menu', 'Selection or command'),
         (b'WRKSYSSTS\r', 'SYSTEM_NAME', 'SYSOPER'),
-        (F12, 'Waimanu Linux Main Menu', 'Selection or command'),
+        (F12, f'{brand} Main Menu', 'Selection or command'),
     ]
     return (administration if operations else []) + [
         (b'GO ORDAPP\r', 'Work with Orders', 'Install the sample order application'),
@@ -31,11 +31,11 @@ def steps(oid, operations=False):
         (b'1\r', 'Enter=Review', 'Reference widget'),
         (f'{oid}\tC2\t2\x1b[B7\r'.encode(), 'Review order', '3.20'),
         (b'Y\r', 'Work with Orders', f'Order {oid} saved. Net 3.20'),
-        (F12, 'Waimanu Linux Main Menu', 'Selection or command'),
+        (F12, f'{brand} Main Menu', 'Selection or command'),
         (f"RUNSQL SQL('SELECT net FROM ordapp.ordhdr WHERE oid=''{oid}''')\r".encode(),
          'Query completed', '3.20'),
-        (F12, 'Waimanu Linux Main Menu', 'Selection or command'),
-        (b'PWRDWNSYS\r', 'Confirm power down of Waimanu Linux?', 'PWRDWNSYS'),
+        (F12, f'{brand} Main Menu', 'Selection or command'),
+        (b'PWRDWNSYS\r', f'Confirm power down of {brand}?', 'PWRDWNSYS'),
     ]
 
 
@@ -97,7 +97,9 @@ def verify(work, report):
             or item.get('operations') is not True or item['oid'] != oid):
         raise ValueError('Changed console source or operator receipt')
     prior = 0
-    for (_, label, value), end in zip(steps(oid, item.get('operations', False)), item['positions'], strict=True):
+    brand = release_brand(report.get('source_commit'))
+    expected = steps(oid, item.get('operations', False), brand=brand)
+    for (_, label, value), end in zip(expected, item['positions'], strict=True):
         if type(end) is not int or not prior < end <= len(raw) or not matches(raw[:end], label, value):
             raise ValueError(f'Missing order console step {label}')
         prior = end

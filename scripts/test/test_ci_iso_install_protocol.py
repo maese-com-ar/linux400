@@ -121,6 +121,8 @@ class InstallationProtocolTests(unittest.TestCase):
                 (work / name).write_text(f'{title} Password Enter=Sign on\x1b[?25h\x1b[2J\x1b[H'
                                          f'{label} Main Menu\x1b[?25h\r\nSelection or command\x1b[?25h')
             verify_upgrade_displays(work)
+            with self.assertRaises(ValueError):
+                verify_upgrade_displays(work, '42d5eb1eb1038e1e7faa6001a343846d652bedb2')
             for name in original + upgraded:
                 log = work / name
                 before = log.read_bytes()
@@ -142,6 +144,28 @@ class InstallationProtocolTests(unittest.TestCase):
             self.assertFalse(match(other, expected))
             self.assertFalse(match(valid.replace('CPF0000', 'CPF0001'), expected))
             self.assertFalse(match(valid.replace('ENDSSH COMPLETED', 'ENDSSH FAILED'), expected))
+
+    def test_historical_profiles_and_service_menus_are_bound_to_the_build(self):
+        from installed_services_probe import FILES, RC18, labels, profile_steps, steps, verify
+        from test_ci_iso_boot import LEGACY_BRAND
+        old_menu = (f'{LEGACY_BRAND} Main Menu', 'Selection or command')
+        for commit in (RC18, '42d5eb1eb1038e1e7faa6001a343846d652bedb2'):
+            with self.subTest(commit=commit), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                controls = {}
+                for stage, log in FILES.items():
+                    trace = ''
+                    controls[stage] = []
+                    expected = [lines for _, lines in profile_steps(stage, old_menu)]
+                    for cmd, *parts in steps(stage, False) + steps(stage, True):
+                        expected.extend((labels(cmd, parts, commit), old_menu))
+                    for lines in expected:
+                        trace += '\x1b[2J\x1b[H' + '\r\n'.join(lines)
+                        controls[stage].append(len(trace))
+                    (work / log).write_bytes(trace.encode())
+                verify(work, dict(source_commit=commit, operator_controls=controls))
+                with self.assertRaisesRegex(ValueError, 'Main Menu'):
+                    verify(work, dict(source_commit='a' * 40, operator_controls=controls))
 
     def test_service_history_rejects_a_failed_trial_or_missing_acceptance(self):
         from installed_services_probe import FILES, MENU, labels, profile_steps, steps, verify
@@ -193,6 +217,8 @@ class InstallationProtocolTests(unittest.TestCase):
                            serial_sha256={LOG: hashlib.sha256(trace.encode()).hexdigest()})
             (work / LOG).write_bytes(trace.encode())
             verify(work, receipt)
+            with self.assertRaisesRegex(ValueError, 'Linux/400 Main Menu'):
+                verify(work, dict(receipt, source_commit='42d5eb1eb1038e1e7faa6001a343846d652bedb2'))
             with self.assertRaises(ValueError):
                 verify(work, dict(receipt, console=dict(console, operations=False)))
             with self.assertRaises(ValueError):

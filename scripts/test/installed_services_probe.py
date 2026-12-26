@@ -1,12 +1,11 @@
 """A11. Reconstruct local service control and trial/accept across UEFI boots."""
 import secrets
 
-from test_ci_iso_boot import stage_visible, visible_text
+from test_ci_iso_boot import BRAND, RC18, release_brand, stage_visible, visible_text
 
 F12 = b'\x1b[24~'
-MENU = ('Waimanu Linux Main Menu', 'Selection or command')
+MENU = (f'{BRAND} Main Menu', 'Selection or command')
 FILES = {'create': 'installed-boot.log', 'retrieve': 'installed-reopen.log'}
-RC18 = '0be8d35fa85ec0d3b7a2bfa0f52511b8db216c21'
 
 
 def steps(stage, after):
@@ -49,7 +48,7 @@ def match(screen, expected):
     return all(any(part in row for row in lines) for part in expected)
 
 
-def profile_steps(stage):
+def profile_steps(stage, menu=MENU):
     header = 'Work with Installed Profiles'
     first = ('OPERONE', 'OPERTWO', 'LOCAL+KEY FRONTEND')
     new = ('NEWOPER', 'ENABLED LOCAL BACKROOM')
@@ -61,7 +60,7 @@ def profile_steps(stage):
             (b'\x1b[21~', (header, 'Operator authorities updated for NEWOPER. Revision 2.')),
             (b'\x1b[23~', ('Special Authorities', 'NEWOPER', 'Revision 2', '[ ] *AUDIT')),
             (F12, (header, 'Change cancelled.')),
-            (F12, MENU),
+            (F12, menu),
         ]
     return [
         (b'WRKUSRPRF\r', (header, *first)),
@@ -86,7 +85,7 @@ def profile_steps(stage):
         (b'\x1b[23~', ('Special Authorities', 'Revision 0', '[ ] *AUDIT')),
         (b' \r', ('Confirm Operator Authorities', '[ X ] *AUDIT', 'F10=Apply')),
         (b'\x1b[21~', (header, 'Operator authorities updated for NEWOPER. Revision 1.')),
-        (F12, MENU),
+        (F12, menu),
     ]
 
 
@@ -113,14 +112,16 @@ def exercise(guest, report, stage, after=False):
 
 
 def verify(work, report):
+    brand = release_brand(report.get('source_commit'))
+    menu = (f'{brand} Main Menu', 'Selection or command')
     controls = report['operator_controls']
     if set(controls) != set(FILES):
         raise ValueError('Missing service control on one boot')
     for stage, name in FILES.items():
         raw = (work / name).read_bytes().decode()
-        expected = [screen for _, screen in profile_steps(stage)]
+        expected = [screen for _, screen in profile_steps(stage, menu)]
         for request, *parts in steps(stage, False) + steps(stage, True):
-            expected.extend((labels(request, parts, report.get('source_commit')), MENU))
+            expected.extend((labels(request, parts, report.get('source_commit')), menu))
         previous = 0
         for end, wanted in zip(controls[stage], expected, strict=True):
             if (type(end) is not int or not previous < end <= len(raw)

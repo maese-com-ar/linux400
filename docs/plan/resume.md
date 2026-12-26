@@ -26,8 +26,14 @@ brand from the boot menu and checks it again on rollback. Retain the
 existing catalog migration limits.
 
 A private Degraded build at `95ccdae9` booted and installed in a VM.
-A disk-only restart recovered the original record through SQL. The
-publication logo adds the registered mark without changing the PNG.
+A disk-only restart recovered the original record through SQL. A second
+Degraded ISO from the same source included the RPG toolchain. The upgrade
+from RC18 and a separate rollback boot preserved ORDAPP data. Replaying
+six live boot records and seven installation or upgrade records verified
+historical titles against the original builds for both profiles. Only the
+new Degraded build ran in a VM during this follow-up.
+
+The publication logo adds the registered mark without changing the PNG.
 The documentation check covers the name and notice on every page.
 
 ## Published alpha

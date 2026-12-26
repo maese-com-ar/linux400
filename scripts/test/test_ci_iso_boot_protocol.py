@@ -172,6 +172,8 @@ class ProtocolTests(unittest.TestCase):
             info = dict(postgres_demo=False, offsets=[len(login.encode()), len(menu.encode())],
                         checks=["observed actual guest " + label for label in LOGIN], log_sha256=digest(log))
             self.assertEqual(replay(work, info), {})
+            with self.assertRaisesRegex(ValueError, 'sign-on'):
+                replay(work, dict(info, source_commit='42d5eb1eb1038e1e7faa6001a343846d652bedb2'))
             for override in (dict(postgres_demo=True), dict(checks=info["checks"][::-1]), dict(log_sha256="f"*64),
                              dict(offsets=[0, len(menu.encode())]), dict(offsets=[len(login), len(menu.encode())]),
                              dict(offsets=[len(login.encode()), len(menu.encode())-1])):
