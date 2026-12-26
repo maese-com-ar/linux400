@@ -411,14 +411,20 @@ impl Toolchain {
         records::manifest(record_config.as_ref(), &mut input_manifest)?;
         cobol_records::manifest(cobol_record_config.as_ref(), &mut input_manifest)?;
         if let Some(descriptor) = &rpg_descriptor {
-            input_manifest
+            let manifest = input_manifest
                 .as_mut()
-                .ok_or_else(|| invalid("Missing RPG source provenance"))?
-                .push_str(&format!(
-                    "rpg_entry_schema=L400RPGARGV1\nrpg_entry_sha256={}\nrpg_source_format={}\n",
-                    crate::spool::digest(descriptor.manifest().as_bytes()),
-                    descriptor.profile
+                .ok_or_else(|| invalid("Missing RPG source provenance"))?;
+            manifest.push_str(&format!(
+                "rpg_entry_schema=L400RPGARGV1\nrpg_entry_sha256={}\nrpg_source_format={}\n",
+                crate::spool::digest(descriptor.manifest().as_bytes()),
+                descriptor.profile
+            ));
+            if report_config.is_none() && record_config.is_none() {
+                manifest.push_str(&format!(
+                    "rpg_debug_schema={}\n",
+                    l400_rpg_frontend::native::inspection::PROTOCOL,
                 ));
+            }
         }
         if let Some(entry) = &module_entry {
             let manifest = input_manifest
@@ -795,6 +801,12 @@ impl Toolchain {
                 .as_ref()
                 .ok_or_else(|| invalid("RPG compiler not configured"))?;
             process.args(config.arguments());
+            if report_config.is_none() && record_config.is_none() {
+                process.args([
+                    "--job-debug",
+                    l400_rpg_frontend::native::inspection::PROTOCOL,
+                ]);
+            }
         }
         if !includes.is_empty() {
             process.args(["--include", "includes"]);

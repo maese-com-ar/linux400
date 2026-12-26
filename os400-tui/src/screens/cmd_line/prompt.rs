@@ -94,6 +94,7 @@ pub(super) fn label(name: &str) -> &str {
         "AUTL" => "Authorization list",
         "BEFORE" => "Before",
         "BNDDIR" => "Binding directory",
+        "BRKPT" => "Break at statement",
         "CLASS" => "Event class",
         "CLS" => "Job class",
         "CLSDIGEST" => "Class digest",

@@ -1,4 +1,5 @@
 //! Native program invocation with a private channel into the calling job.
+pub(super) mod inspection;
 use super::{KernelGuard, MAX_FRAME, Request, Session, execute_request_with_resources};
 use crate::{auth::L400Authority, object};
 use std::{
@@ -124,7 +125,7 @@ fn image(
     library: Option<&str>,
     retained: bool,
 ) -> io::Result<Arc<File>> {
-    pinned_image(cache, root, program, library, retained, None)
+    pinned_image(cache, root, program, library, retained, None, None)
 }
 
 fn pinned_image(
@@ -134,8 +135,10 @@ fn pinned_image(
     library: Option<&str>,
     retained: bool,
     expected: Option<&str>,
+    debugger: Option<&mut inspection::Live<'_>>,
 ) -> io::Result<Arc<File>> {
     use xattr::FileExt;
+    let retained = retained || debugger.is_some();
     let path =
         object::resolve_typed_object_path(root, program, library, "*PGM").map_err(invalid)?;
     let parent = path
@@ -199,7 +202,13 @@ fn pinned_image(
     let mut bytes = Vec::new();
     (&input).take(MAX_PROGRAM + 1).read_to_end(&mut bytes)?;
     if retained {
-        super::program_view::verify_broker_image(&input, &bytes)?;
+        let debug_source = super::program_view::broker_source(&input, &bytes)?;
+        if let Some(live) = debugger {
+            let source = debug_source.ok_or_else(|| {
+                invalid("BRKPT requires a recompiled ordinary RPG program with statement support")
+            })?;
+            live.bind(&path, &input, source)?;
+        }
         let after = fs::symlink_metadata(&path)?;
         if key.device != after.dev()
             || key.inode != after.ino()
@@ -241,7 +250,16 @@ fn pinned_image(
 }
 
 pub(super) fn admit_application(root: &Path, program: &str, id: &str) -> io::Result<()> {
-    pinned_image(&mut Images::default(), root, program, None, true, Some(id)).map(|_| ())
+    pinned_image(
+        &mut Images::default(),
+        root,
+        program,
+        None,
+        true,
+        Some(id),
+        None,
+    )
+    .map(|_| ())
 }
 
 pub(super) fn admit(root: &Path, program: &str, library: Option<&str>) -> io::Result<()> {
@@ -453,6 +471,18 @@ pub(super) fn execute_program(
     resources: &mut super::own_services::Job,
     command: Option<&str>,
 ) -> io::Result<String> {
+    execute_entry(session, arguments, lock, guard, resources, command, None)
+}
+
+fn execute_entry(
+    session: &mut Session,
+    arguments: &[String],
+    lock: &RwLock<()>,
+    guard: Option<&KernelGuard>,
+    resources: &mut super::own_services::Job,
+    command: Option<&str>,
+    mut debugger: Option<&mut inspection::Live<'_>>,
+) -> io::Result<String> {
     if session.call_depth >= 16 {
         return Err(invalid("Maximum CALL nesting depth is 16"));
     }
@@ -470,8 +500,11 @@ pub(super) fn execute_program(
         if retained {
             resources.check_parked_job(session)?;
         }
-        if retained || command.is_some() {
+        if retained || command.is_some() || debugger.is_some() {
             super::command_catalog::authorize_compiled(session, "CALL")?;
+        }
+        if debugger.is_some() {
+            inspection::authorize(session)?;
         }
         super::batch::definitions::verify(session)?;
         if let Some(binding) = &session.batch_binding {
@@ -493,6 +526,7 @@ pub(super) fn execute_program(
                 library.as_deref(),
                 retained || bound.is_some(),
                 bound.as_ref().map(|(_, id)| id.as_str()),
+                debugger.as_deref_mut(),
             )
             .map_err(|error| invalid(format!("Program admission failed: {error}")))?;
             Ok::<_, io::Error>((program, values, executable))
@@ -505,8 +539,20 @@ pub(super) fn execute_program(
     }
     let result = crate::cancellation::deadline(Duration::from_secs(elapsed), || {
         run(
-            session, executable, &program, &values, lock, guard, resources,
+            session,
+            executable,
+            (&program, &values),
+            lock,
+            guard,
+            resources,
+            debugger.as_deref_mut(),
         )
+        .and_then(|output| {
+            if let Some(live) = debugger {
+                live.check(session, lock, guard)?;
+            }
+            Ok(output)
+        })
     });
     if let Some(job) = session.database.as_mut() {
         job.leave_call();
@@ -634,12 +680,13 @@ pub(super) fn broker_request(
 fn run(
     session: &mut Session,
     executable: Arc<File>,
-    program: &str,
-    values: &[String],
+    entry: (&str, &[String]),
     lock: &RwLock<()>,
     guard: Option<&KernelGuard>,
     resources: &mut super::own_services::Job,
+    mut debugger: Option<&mut inspection::Live<'_>>,
 ) -> io::Result<String> {
+    let (program, values) = entry;
     let daemon_uid = unsafe { libc::geteuid() };
     let peer = session.peer;
     if daemon_uid != 0 && peer.uid != daemon_uid {
@@ -698,6 +745,9 @@ fn run(
         .stdout(output.try_clone()?)
         .stderr(output)
         .process_group(0);
+    if let Some(live) = debugger.as_ref() {
+        command.env("L400_RPG_DEBUG", live.breakpoints());
+    }
     let cpu_limit = cpu_seconds(session);
     let memory_limit = address_bytes(session);
     let parent_pid = std::process::id();
@@ -854,6 +904,17 @@ fn run(
                 requests += 1;
                 if requests > 10000 {
                     return Err(invalid("CALL exceeded 10000 runtime requests"));
+                }
+                if request.command == "L400DBGSTOP" {
+                    let live = debugger
+                        .as_deref_mut()
+                        .filter(|_| escape.is_none())
+                        .ok_or_else(|| invalid("Unexpected private inspection request"))?;
+                    live.exchange(session, lock, guard, request, &mut broker)?;
+                    continue;
+                }
+                if debugger.is_some() && request.command != "L400RETURNCPF" {
+                    return Err(invalid("Inspection cannot execute a nested command"));
                 }
                 if let Err(error) = broker_request(
                     session,

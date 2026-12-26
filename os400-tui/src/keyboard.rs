@@ -48,6 +48,26 @@ pub fn translate(mut key: KeyEvent) -> Option<KeyEvent> {
 mod tests {
     use super::*;
     #[test]
+    fn field_actions_belong_to_one_press_and_preserve_plain_characters() {
+        for (c, action) in [
+            ('e', FieldAction::EraseEnd),
+            ('k', FieldAction::Exit),
+            ('r', FieldAction::Reset),
+        ] {
+            let mut key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+            assert_eq!(field_action(key), Some(action));
+            for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+                key.kind = kind;
+                assert_eq!(field_action(key), Some(FieldAction::Ignore));
+            }
+            assert_eq!(field_action(KeyCode::Char(c).into()), None);
+        }
+        assert_eq!(
+            field_action(KeyCode::Insert.into()),
+            Some(FieldAction::ToggleInsert)
+        );
+    }
+    #[test]
     fn shifted_function_keys_reach_the_second_bank_without_double_translation() {
         for number in 1..=12 {
             let key = KeyEvent::new(KeyCode::F(number), KeyModifiers::SHIFT);

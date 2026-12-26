@@ -193,7 +193,7 @@ pub(super) struct Job {
     delivery: Option<cl_job::Delivery>,
     delivery_deadline: Option<std::time::Instant>,
     sql: Option<resources::job::Parked>,
-    display_operations: crate::display_transport::channel::Operations,
+    pub(super) display_operations: crate::display_transport::channel::Operations,
     shared_sql: bool,
     sql_scope: Option<u64>,
     sql_aliases: std::collections::BTreeMap<String, l400_sql_session::Cursor>,

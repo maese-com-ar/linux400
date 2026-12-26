@@ -21,7 +21,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 126;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 127;
 
 /// Application commands are always qualified, including when their
 /// short name is also a shared command. QSYS remains the compiled catalog.
@@ -986,8 +986,15 @@ const CALL_PARAMS: &[CommandParameter] = &[
         name: "DSPMODE",
         type_: "CHAR",
         required: false,
-        values: "*NONE,*CHANNEL (resource3 existing-channel display)",
+        values: "*NONE,*CHANNEL (display or RPG inspection)",
         default: "*NONE",
+    },
+    CommandParameter {
+        name: "BRKPT",
+        type_: "CHAR",
+        required: false,
+        values: "*ENTRY or up to 16 statement lines (RPG, DSPMODE(*CHANNEL))",
+        default: "",
     },
 ];
 const CLPGM_PARAMS: &[CommandParameter] = &[

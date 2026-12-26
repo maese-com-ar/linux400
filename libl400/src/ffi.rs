@@ -150,6 +150,24 @@ pub(crate) fn execute_inherited_command(
         .map_err(|e| e.to_string())
 }
 
+/// Called only by instrumented native RPG statements on the inherited job.
+/// The reader never starts a new connection or stores sensitive values in the
+/// public command result buffer.
+#[doc(hidden)]
+pub fn rpg_debug_stop(stop: &str) -> Result<String, String> {
+    use l400_rpg_frontend::native::inspection::MAX_PACKET;
+    if stop.is_empty() || stop.len() > MAX_PACKET {
+        return Err("Invalid native inspection record".into());
+    }
+    let fd = std::env::var_os("L400_RUNTIME_FD").ok_or("No native job channel")?;
+    let response = execute_inherited_command(&fd, "L400DBGSTOP", &[stop.to_owned()])?;
+    if response.succeeded() && response.tables.is_empty() && response.message.len() <= 512 {
+        Ok(response.message)
+    } else {
+        Err("Native inspection rejected".into())
+    }
+}
+
 /// Execute keyword parameters through the process's persistent runtime session.
 /// Values are quoted by the runtime; they cannot introduce another parameter.
 ///

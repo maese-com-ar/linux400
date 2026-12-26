@@ -2,6 +2,7 @@
 //! The Rust module interface is versioned and provides no stable C ABI.
 pub mod c;
 pub mod entry;
+pub mod inspection;
 mod io;
 pub mod service;
 mod sql;

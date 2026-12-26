@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from terminal_client import Screen
 
 F1, F4, F10, F11, F12 = b'\x1bOP', b'\x1bOS', b'\x1b[21~', b'\x1b[23~', b'\x1b[24~'
+F5, F6 = b'\x1b[15~', b'\x1b[17~'
 MAIN = 'Linux/400 Main Menu'
 
 
@@ -56,10 +57,17 @@ def navigation(screen):
         screen.send(keys)
         return screen.see(str(required), lambda text: all(item in text for item in required))
 
-    press(b'NOOPX\x1b[D\x05', '===> NOOP ')
-    press(b'\x1b[H\x1b[2~J', 'OVR> JOOP')
-    press(b'\x12\x0b', '===> J ', MAIN)
-    press(F12, '===>   ', MAIN)
+    def edit(keys, line):
+        screen.send(keys)
+        screen.see(line, lambda text: MAIN in text and line in {row.strip() for row in text.splitlines()})
+
+    # Wait for the original value before editing. Otherwise a text prefix
+    # could match a partial redraw before the final keystroke was processed.
+    edit(b'NOOPX', '===> NOOPX')
+    edit(b'\x1b[D\x05', '===> NOOP')
+    edit(b'\x1b[H\x1b[2~J', 'OVR> JOOP')
+    edit(b'\x12\x0b', '===> J')
+    edit(F12, '===>')
     basic = press(b'SBMJOB' + F4, '(SBMJOB)', 'F10=Additional', 'F11=Keywords')
     if 'TIMEZONE' in basic:
         raise AssertionError('Basic prompt showed an additional keyword')
@@ -105,6 +113,57 @@ def journal_review(screen):
     for title in ['Journal Recovery Times', 'Work with Journal Receivers',
                   'Command Entry', 'Save and Restore', MAIN]:
         press(F12, title)
+
+
+INVOICE = 'QGPL/INVOICE'
+PROGRAM = (f'OBJ({INVOICE})', 'OBJTYPE(*PGM)')
+
+
+def prepare_invoice(admin, guest):
+    """Compile the actual distributed RPG example in the disposable catalog."""
+    file = 'FILE(QGPL/DEVSRC)'
+    spec = file, 'MBR(INVOICE)'
+    admin('CRTSRCPF', file)
+    admin('ADDPFM', *spec, 'SRCTYPE(RPGLE)')
+    revision, = re.findall(r'\b[a-f0-9]{64}\b', admin('L400SRC', 'OP(READ)', *spec))
+    source = guest('cat', '/opt/l400/rpg/probes/free.rpgle')
+    admin('L400SRC', 'OP(WRITE)', *spec, "CONTENT('" + source.replace("'", "''") + "')",
+          f'REVISION({revision})')
+    admin('CRTRPGPGM', f'PGM({INVOICE})', 'SRCFILE(QGPL/DEVSRC)', 'SRCMBR(INVOICE)',
+          'PARMVAR(PRICE QTY)', 'RESULTVAR(TOTAL)')
+    for user in ['ALICE', 'BOB']:
+        admin('GRTOBJAUT', 'OBJ(QGPL/DEVSRC)', 'OBJTYPE(*FILE)', f'USER({user})', 'AUT(*USE)')
+        admin('GRTOBJAUT', *PROGRAM, f'USER({user})', 'AUT(*USE)')
+
+
+def debug_invoice(screen, admin, user):
+    """Distinguish ordinary program authority from inspection on the same SSH job."""
+    def press(keys, *required):
+        screen.send(keys)
+        return screen.see(str(required), lambda text: all(item in text for item in required))
+
+    call = f'CALL PGM({INVOICE}) PARM(12.50 3)'
+    screen.execute(call, 'TOTAL=37.50')
+    inspect = (call + ' DSPMODE(*CHANNEL) BRKPT(16)\r').encode()
+    refused = press(inspect, 'Command Entry', 'CPF0001', '*ALL')
+    if 'Native RPG Debug' in refused or 'WORK.NET' in refused:
+        raise AssertionError('Ordinary program authority exposed a live snapshot')
+    press(F12, MAIN)
+    who = f'USER({user.upper()})'
+    admin('GRTOBJAUT', *PROGRAM, who, 'AUT(*ALL)')
+    press(inspect, 'Native RPG Debug', 'Scope    *MAIN', 'PRICE', '12.50')
+    press(F1, 'DSPF help / validation', 'F6 runs one statement')
+    press(b'\r', 'Native RPG Debug', 'PRICE')
+    press(F6, 'Scope    AMOUNT', 'Work.Net=Unit*Count')
+    press(F5, 'Breakpoint YES', 'WORK.NET', '37.50')
+    press(F5, 'Command Entry', 'TOTAL=37.50')
+    press(F12, MAIN)
+    press(inspect, 'Native RPG Debug', 'PRICE')
+    admin('RVKOBJAUT', *PROGRAM, who, 'AUT(*ALL)')
+    stopped = press(F5, 'Command Entry', 'CPF0001')
+    if 'TOTAL=37.50' in stopped or 'WORK.NET' in stopped:
+        raise AssertionError('Debug continued after program authority was revoked')
+    press(F12, MAIN)
 
 
 @unittest.skipUnless(os.environ.get('L400_CONTAINER_TEST_IMAGE'), 'Set L400_CONTAINER_TEST_IMAGE to a local image')
@@ -177,6 +236,8 @@ class ContainerSSH(unittest.TestCase):
                             view.see('close help without reopening the revoked menu',
                                      lambda s: MAIN in s and 'CPF9802' in s and title not in s)
                         navigation(view)
+                        if not restored:
+                            debug_invoice(view, admin, user)
                         if not restored and user == 'alice':
                             journal_review(view)
                             self.assertEqual(sql("SELECT count(*) FROM l400_catalog.object_audit "
@@ -224,6 +285,7 @@ class ContainerSSH(unittest.TestCase):
             admin('CRTMNU', f'MENU({menu})', f"TEXT('{title}')",
                   """OPTIONS('[{"number":1,"label":"Display my jobs","command":"WRKACTJOB"}]')""")
             admin('GRTOBJAUT', *target, 'AUT(*USE)')
+            prepare_invoice(admin, guest)
             self.assertEqual(sql('SHOW track_commit_timestamp'), 'on')
             admin('CRTPF', 'FILE(QGPL/CASHBOOK)')
             for value in ['FIRST', 'SECOND']:

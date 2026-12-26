@@ -377,9 +377,16 @@ mod tests {
                 ""
             );
         }
+        let invoke = runtime_command_metadata("CALL").unwrap();
+        assert_eq!(command_metadata("CALL").unwrap().authority, "*USE");
         assert_eq!(
-            runtime_command_metadata("CALL"),
-            command_metadata("CALL").copied()
+            invoke.parameter_names(),
+            ["PGM", "PARM", "DSPMODE", "BRKPT"]
+        );
+        assert!(invoke.authority.contains("BRKPT requires program *ALL"));
+        assert_eq!(
+            runtime_command_metadata("DSPPGM"),
+            command_metadata("DSPPGM").copied()
         );
         assert!(runtime_command_metadata("UNKNOWNL400COMMAND").is_none());
     }

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 
@@ -19,6 +20,84 @@ def source(session, member, kind, text, *, replace=False, file="DEVSRC"):
     value = "CONTENT('" + text.replace("'", "''") + "')"
     session.call("L400SRC", "OP(WRITE)", *spec, value, f"REVISION({revision})")
     session.call("L400SRC", "OP(WRITE)", *spec, value, f"REVISION({revision})", succeeds=False)
+
+
+def inspect_call(session, program, args, lines, keys, *, before_reply=None):
+    """Read one bounded display operation in the owning authenticated job."""
+    def receive():
+        length, = struct.unpack("!I", session.receive(4))
+        if not 0 < length <= 1024**2:
+            raise AssertionError("Invalid debugger frame length")
+        return json.loads(session.receive(length))
+
+    handoff = session.call("CALL", program, args, "DSPMODE(*CHANNEL)", f"BRKPT({lines})",
+                           structured=True)
+    job = session.info["job_id"]
+    version, operation = handoff["tables"][0]["rows"][0]
+    if (handoff["message"] != "L400DSPF1_HANDOFF" or version != "1"
+            or handoff["session"]["job_id"] != job):
+        raise AssertionError("Expected an exclusive display handoff")
+    route = dict(protocol="L400DSP1", job=job, operation=int(operation))
+    frames = []
+    for index in range(len(keys) + 1):
+        message = receive()
+        body = message.pop("message")
+        closed = body["type"] == "closed"
+        if message != dict(route, sequence=index if closed else index + 1):
+            raise AssertionError("Mismatched owner, operation or sequence")
+        if closed:
+            result = receive()
+            if index != len(keys) or result["session"]["job_id"] != job:
+                raise AssertionError("Unexpected end of debugger handoff")
+            return frames, body["body"], result
+        image = body["body"]
+        if (body["type"] != "present" or index == len(keys) or image["regions"]
+                or len(image["lines"]) != 24 or any(len(row) != 80 for row in image["lines"])
+                or "Native RPG Debug" not in image["lines"][0] or job not in image["lines"][1]):
+            raise AssertionError("Unexpected native inspection frame")
+        frames.append(image)
+        if before_reply:
+            before_reply()
+        message["message"] = dict(type="input", body=dict(kind="function", value=keys[index]))
+        data = json.dumps(message).encode()
+        session.socket.sendall(struct.pack("!I", len(data)) + data)
+    raise AssertionError("Missing debugger close")
+
+
+def inspect_native(caller, editor, member, args, text, expected, check):
+    program, params = f"PGM(QGPL/{member})", f"PARM({args})"
+    if member == "FREE":
+        frames, status, result = inspect_call(caller, program, params, "16", [1, 6, 5, 5])
+        check("native step enters the procedure with a typed live value and an exact breakpoint",
+              not frames[0]["help"] and "F6 runs one statement" in frames[1]["help"]
+              and "AMOUNT" in frames[2]["lines"][2] and "15 " in frames[2]["lines"][6]
+              and "16 " in frames[3]["lines"][6] and "Breakpoint YES" in frames[3]["lines"][3]
+              and any("WORK.NET" in r and "PACKED(24,2)" in r and "37.50" in r
+                      for r in frames[3]["lines"])
+              and status == "accepted" and result["code"] == "CPF0000" and expected in result["message"])
+    else:
+        frames, status, result = inspect_call(caller, program, params, "*ENTRY", [6, 9, 5, 9, 5])
+        check("fixed-column loop returns to the physical breakpoint and removes it",
+              "00007C" in frames[1]["lines"][6] and "Breakpoint YES" in frames[2]["lines"][3]
+              and "00007C" in frames[3]["lines"][6] and "Breakpoint NO" in frames[4]["lines"][3]
+              and status == "accepted" and result["code"] == "CPF0000" and expected in result["message"])
+    frames, status, result = inspect_call(caller, program, params, "*ENTRY", [12])
+    check(member + " cancellation returns control without a result",
+          status == "accepted" and result["code"] == "CPF0001" and "TOTAL=" not in result["message"])
+    for value in ("1", "6 6", "0", "65537"):
+        caller.call("CALL", program, params, "DSPMODE(*CHANNEL)", f"BRKPT({value})", succeeds=False)
+    caller.call("CALL", program, params, "BRKPT(*ENTRY)", succeeds=False)
+    if member == "FREE":
+        def change():
+            source(editor, member, "RPGLE", text + "// Edited during a stop\n", replace=True)
+
+        try:
+            frames, status, result = inspect_call(caller, program, params, "*ENTRY", [5], before_reply=change)
+            check("concurrent source change cancels a paused invocation",
+                  status == "failed" and result["code"] == "CPF0001" and "TOTAL=" not in result["message"])
+            caller.call("CALL", program, params, "DSPMODE(*CHANNEL)", "BRKPT(*ENTRY)", succeeds=False)
+        finally:
+            source(editor, member, "RPGLE", text, replace=True)
 
 
 def development(endpoint, check):
@@ -69,6 +148,7 @@ procedure division.
             with closing(Session(endpoint)) as caller:
                 caller.call("STRCMTCTL")
                 initial = caller.call("STRSQL", "SELECT pg_backend_pid()", structured=True)["tables"]
+                inspect_native(caller, session, member, args, text, expected, check)
                 retained = caller.call("CALL", f"PGM(QGPL/{member})", f"PARM({args})")
                 check("retained PostgreSQL job calls RPG " + fmt + " without a second connection",
                       expected in retained["message"] and

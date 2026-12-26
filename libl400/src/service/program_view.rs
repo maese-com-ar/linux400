@@ -56,6 +56,18 @@ pub(crate) fn verify_rpg_constructor(text: &str, size: u64, checksum: &str) -> i
 /// Only a catalog compilation with captured inputs may use the retained SQL
 /// broker. Validate the bytes actually sealed for execution, not another path.
 pub(super) fn verify_broker_image(file: &File, bytes: &[u8]) -> io::Result<()> {
+    broker_source(file, bytes).map(drop)
+}
+
+pub(super) struct DebugSource {
+    pub reference: String,
+    pub file_id: String,
+    pub digest: String,
+}
+
+/// Expose a debug source only for a compiler that accepted the statement
+/// instrumentation contract on these exact bytes.
+pub(super) fn broker_source(file: &File, bytes: &[u8]) -> io::Result<Option<DebugSource>> {
     object_id(file)?;
     if !super::compile::program_elf_header(bytes) {
         return Err(invalid(
@@ -84,7 +96,23 @@ pub(super) fn verify_broker_image(file: &File, bytes: &[u8]) -> io::Result<()> {
             "Retained SQL requires a catalog-compiled native program",
         ));
     }
-    Ok(())
+    if !record.instrumented {
+        return Ok(None);
+    }
+    let [row] = record.sources.as_slice() else {
+        return Err(invalid("Expected one RPG source member"));
+    };
+    let [Some(index), Some(reference), Some(file_id), Some(digest)] = row.as_slice() else {
+        return Err(invalid("Missing RPG source identity"));
+    };
+    if index != "0" {
+        return Err(invalid("Missing primary RPG source"));
+    }
+    Ok(Some(DebugSource {
+        reference: reference.clone(),
+        file_id: file_id.clone(),
+        digest: digest.clone(),
+    }))
 }
 
 pub(super) fn command(session: &Session, request: &Request) -> io::Result<Response> {

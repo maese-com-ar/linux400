@@ -54,7 +54,7 @@ older investigations and original evidence.
 ## Preview verification
 
 On 2026-12-26 the development branch advanced to the `0.3.0-alpha.1`
-preview with command schema 126 and SQL catalog 8. The
+preview with command schema 127 and SQL catalog 8. The
 [command contract test](../../scripts/test/test_command_surface.py)
 verified 199 definitions and denied altered definitions. The
 [authority fixture](../../scripts/test/test_runtime_authority_domain.py)
@@ -76,6 +76,16 @@ and 473 terminal checks. The local terminal probe selected an earlier
 commit at both geometries. It verified cancellation, required confirmation
 and compared the private result against the unchanged source.
 The Docker SSH test repeats the workflow as a nonadministrative operator.
+
+For schema 127 the [native RPG exercise](../../scripts/test/installed_toolchain_probe.py)
+adds five application checks. A local build using the development compiler
+and a private PostgreSQL 19 cluster exercised both source formats. It paused
+at a fixed loop, stepped into an invoice calculation, read the exact
+decimal value, cancelled execution, refused to continue after a source edit
+and kept the original database connection. The terminal probe repeated the
+prompt, help, step and cancellation path with both screen dimensions.
+The [installed checks](../../scripts/test/fixtures/installed_checks.json)
+must be repeated using the corresponding media before qualifying this build.
 
 ### Reproduce the service review
 

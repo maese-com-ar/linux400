@@ -19,6 +19,11 @@ the same name and restore supported application libraries. Operators
 can review a journaled physical file in QTEMP at a sealed capture or
 an available UTC commit time.
 
+The [native RPG debugger](architecture/languages.md#step-through-a-compiled-rpg-program)
+can inspect newly compiled free-form and fixed-column calculations in the
+calling job. It supports stepping into a procedure and reading its variables
+while the caller retains its database session.
+
 The installed evidence for the previous candidate does not cover this
 preview. No independent operational fidelity score has been established.
 

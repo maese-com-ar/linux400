@@ -141,6 +141,10 @@ pub(super) fn project(mut m: CommandMetadata) -> CommandMetadata {
             m.authority = "RUNSQL and STRSQL *USE plus data authority";
             m.parameters
         }
+        "CALL" => {
+            m.authority = "Program *USE. BRKPT requires program *ALL, source and DSPPGM *USE";
+            m.parameters
+        }
         "CRTCMD" => {
             m.text = "Bind an application command to a native program in its library";
             m.authority = "Library *CHANGE, CALL and program *USE";

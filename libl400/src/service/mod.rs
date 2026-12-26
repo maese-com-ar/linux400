@@ -451,7 +451,6 @@ impl Client {
         if self.poisoned {
             return Err(invalid("Runtime channel ended"));
         }
-        call::parameters(arguments)?;
         let fields = crate::cl::parse_fields(&arguments.join(" ")).map_err(invalid)?;
         let mut args = arguments.to_vec();
         match fields.get("DSPMODE") {
@@ -462,6 +461,11 @@ impl Client {
                     "Interactive CALL conflicts with explicit DSPMODE(*NONE); nothing sent",
                 ));
             }
+        }
+        if fields.contains_key("BRKPT") {
+            call::inspection::plan(&args)?;
+        } else {
+            call::parameters(&args)?;
         }
         let result = (|| {
             if !self.replies.is_bound() {
@@ -2738,6 +2742,20 @@ fn execute_request_inner(
         };
     }
     if request.command.trim().eq_ignore_ascii_case("CALL") {
+        if call::inspection::requested(&request.arguments) {
+            let result = call::inspection::execute(
+                session,
+                &request.arguments,
+                catalog_lock,
+                kernel_guard,
+                resources,
+                channel,
+            );
+            return Response {
+                session: Some(session.info()),
+                ..call::completion(result)
+            };
+        }
         if let Some(response) = own_services::cl_job::candidate(
             resources,
             session,

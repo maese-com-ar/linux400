@@ -612,10 +612,93 @@ fn journal_review(session: &SessionContext) {
     println!("PASS terminal receiver selection and UTC projection");
 }
 
+/// Exercise the same prompt, command socket and terminal handoff as the UI.
+/// The fixture compiles the distributed free-form invoice member in QGPL.
+fn debug_invoice(session: &SessionContext) {
+    use l400::display_transport::channel::{DisplayEvent, DisplayInput};
+    let job = session
+        .execute_runtime("SESSION", &[])
+        .unwrap()
+        .session
+        .unwrap()
+        .job_id;
+    for (width, height) in [(80, 24), (132, 27)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut draw = |screen: &mut dyn Screen| {
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+        };
+        let mut prompt = CommandLine::with_command(
+            session.clone(),
+            Some("CALL PGM(QGPL/FREE) PARM(12.50 3) DSPMODE(*CHANNEL) BRKPT(16)"),
+            true,
+        );
+        key(&mut prompt, KeyCode::F(10));
+        key(&mut prompt, KeyCode::F(11));
+        let screen = draw(&mut prompt);
+        assert!(
+            screen.contains("BRKPT") && screen.contains("16"),
+            "{screen}"
+        );
+        key(&mut prompt, KeyCode::Enter);
+        let arguments = prompt.take_runtime_call().expect("prompted CALL");
+        let mut steps = [1, 6, 5, 5].into_iter();
+        let response = session.call_runtime_display(&arguments, &mut |frame, help| {
+            let f = steps.next().expect("unexpected statement");
+            assert_eq!(frame.lines.len(), 24);
+            assert!(frame.lines.iter().all(|line| line.len() == 80));
+            assert!(frame.lines[1].contains(&job));
+            assert_eq!(help.is_some(), f == 6);
+            if let Some(h) = help {
+                assert!(h.contains("F6 runs one statement"));
+            }
+            if f == 5 && steps.len() == 0 {
+                assert!(frame.lines[3].contains("Breakpoint YES"));
+                assert!(
+                    frame
+                        .lines
+                        .iter()
+                        .any(|l| l.contains("WORK.NET") && l.contains("37.50"))
+                );
+            }
+            Ok(DisplayInput::Event(DisplayEvent::Function(f)))
+        });
+        assert_eq!(steps.len(), 0, "{response:?}");
+        prompt.finish_runtime_call(response);
+        let output = draw(&mut prompt);
+        assert!(output.contains("TOTAL=37.50"), "{output}");
+        let result = session.call_runtime_display(&arguments, &mut |_, _| {
+            Ok(DisplayInput::Event(DisplayEvent::Function(12)))
+        });
+        assert!(result.unwrap_err().contains("inspection cancelled"));
+        assert_eq!(
+            session
+                .execute_runtime("SESSION", &[])
+                .unwrap()
+                .session
+                .unwrap()
+                .job_id,
+            job
+        );
+    }
+    session.sign_off();
+    println!("PASS TUI native RPG debugger");
+}
+
 fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
     let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--rpg-debug") {
+        debug_invoice(&session);
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--journal-review") {
         journal_review(&session);
         return;

@@ -132,7 +132,7 @@ pub(crate) fn emit(
     parameters: &[&str],
     results: &[&str],
 ) -> Result<String, Diagnostic> {
-    emit_mode(program, prefix, parameters, results, false)
+    emit_mode(program, prefix, parameters, results, false, false)
 }
 pub(crate) fn emit_linked(
     program: &Program,
@@ -140,7 +140,17 @@ pub(crate) fn emit_linked(
     parameters: &[&str],
     results: &[&str],
 ) -> Result<String, Diagnostic> {
-    emit_mode(program, prefix, parameters, results, true)
+    emit_mode(program, prefix, parameters, results, true, false)
+}
+/// Produce a linked native entry with optional read-only statement stops.
+/// Only the service supplies an inherited channel to a reviewed CALL.
+pub fn emit_instrumented(
+    program: &Program,
+    prefix: &str,
+    parameters: &[&str],
+    results: &[&str],
+) -> Result<String, Diagnostic> {
+    emit_mode(program, prefix, parameters, results, true, true)
 }
 fn emit_mode(
     program: &Program,
@@ -148,8 +158,9 @@ fn emit_mode(
     parameters: &[&str],
     results: &[&str],
     linked: bool,
+    inspection: bool,
 ) -> Result<String, Diagnostic> {
-    let mut module = program.emit_c_module(prefix)?;
+    let mut module = crate::c_backend::module_profile(program, prefix, inspection)?;
     let bindings = Bindings::for_program(program, parameters, results)?;
     use std::fmt::Write;
     writeln!(module, "\n// Explicit Linux/400 text entry profile; unlinked, not installed.\nconst ENTRY_PARAMETERS: &[&str] = &{:?};\nconst ENTRY_RESULTS: &[&str] = &{:?};", bindings.parameter_names().collect::<Vec<_>>(), bindings.result_names().collect::<Vec<_>>()).unwrap();

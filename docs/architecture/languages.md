@@ -36,6 +36,37 @@ session. A breakpoint stops before the instruction. Closing the session
 discards local values and breakpoints. These checks do not attach to a live
 job or authorize SQL, file writes or a production call.
 
+### Step through a compiled RPG program
+
+Use a direct interactive [CALL](../../libl400/src/service/call/inspection.rs)
+on the authenticated terminal. Save the [invoice calculation](../../rpg_frontend/examples/compiler_invoice.rpgle)
+as `QGPL/DEVSRC(FREE)` without renumbering its lines. Compile with the
+current runtime and matching RPG compiler.
+
+```text
+CRTRPGPGM PGM(QGPL/FREE) SRCFILE(QGPL/DEVSRC) SRCMBR(FREE) PARMVAR(PRICE QTY) RESULTVAR(TOTAL)
+CALL PGM(QGPL/FREE) PARM(12.50 3) DSPMODE(*CHANNEL) BRKPT(16)
+```
+
+Execution pauses before the first statement. Use F6 to enter `AMOUNT`,
+then F5 to reach line 16. Check that `WORK.NET` is `37.50` and press F5
+to return. F1 opens help. F9 toggles the current breakpoint. PgUp and
+PgDn page through read-only variables. F3 and F12 stop the invocation.
+The elapsed time limit includes pauses. The caller keeps its job and
+transaction and decides when to commit or roll back.
+
+Use `BRKPT(*ENTRY)` or up to 16 distinct executable line numbers separated
+by spaces. Breakpoints last for one invocation. The debugger stops at most
+256 times and shows at most 128 variables with 64 KiB of values per stop.
+It supports newly compiled free-form and fixed-column calculations.
+Record, SQL and report entries, nested calls, batch jobs and previously
+compiled programs are outside this interface.
+
+The caller needs `*ALL` on the program and `*USE` on its library, source
+and the `CALL` and `DSPPGM` commands. Changing the program, editing the
+captured source or withdrawing access during a pause prevents continuation.
+Resolve the change before trying again. Recompile after editing source.
+
 ## Compiler and publication boundary
 
 | Input | Entry point | Contract |

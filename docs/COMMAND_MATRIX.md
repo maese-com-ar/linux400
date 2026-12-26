@@ -37,7 +37,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 126
+## Schema 127
 
 199 commands. L2 (171), L3 (28).
 
@@ -47,7 +47,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `ADDLIBLE` | L3 | Job | LIB | POSITION |
 | `ADDMSGD` | L2 | - | MSGF MSGID MSGTYPE MSG | PARMS SEV |
 | `ADDPFM` | L2 | - | FILE MBR | SRCTYPE TEXT |
-| `CALL` | L2 | - | PGM | PARM DSPMODE |
+| `CALL` | L2 | Job | PGM | PARM DSPMODE BRKPT |
 | `CHGAUTLE` | L2 | - | AUTL USER AUT | DOMAIN REV |
 | `CHGCURLIB` | L3 | - | LIB | - |
 | `CHGDTAARA` | L2 | - | DTAARA VALUE | POS LEN |
