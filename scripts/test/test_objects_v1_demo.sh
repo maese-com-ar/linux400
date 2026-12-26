@@ -1,13 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+l400_prepare_test_artifacts
+
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
 cd "$ROOT_DIR"
 
-OUTPUT="$(cargo run -p l400 --example objects_v1_demo -- "$TMP_ROOT")"
+OUTPUT="$("${L400_TEST_BIN_DIR}/examples/objects_v1_demo" "$TMP_ROOT")"
 printf '%s\n' "$OUTPUT"
 
 grep -q "Library QSYS:" <<<"$OUTPUT"

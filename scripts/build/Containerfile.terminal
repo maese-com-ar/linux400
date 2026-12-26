@@ -1,0 +1,22 @@
+FROM scratch AS media
+ADD rootfs.tar /
+# Remove live credentials before exporting the final layer.
+RUN set -eu; test "$(cat /opt/l400/profile)" = artifact_profile=degraded; \
+    test ! -e /etc/l400; test ! -e /etc/ssh/ssh_host_ed25519_key; \
+    test -x /usr/sbin/sshd; test -x /usr/libexec/postgresql19/initdb; \
+    sed -i 's/^qsecofr:[^:]*:/qsecofr:!:/' /etc/shadow; \
+    grep -q '^qsecofr:!:' /etc/shadow; \
+    mkdir -p /etc/l400 /run/l400 /run/sshd /var/lib/l400; \
+    chmod 0711 /run/l400; chmod 0700 /l400
+
+FROM scratch
+COPY --from=media / /
+COPY *.py /opt/l400/container/
+EXPOSE 22
+ENV PATH=/opt/l400/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+LABEL org.opencontainers.image.title="Linux/400 Degraded" \
+      org.opencontainers.image.description="Multiuser SSH terminal with local PostgreSQL"
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=3 \
+    CMD test -S /run/l400/runtime.sock && /usr/libexec/postgresql19/pg_isready -q -h /run/l400/pg -U postgres -d linux400 && nc -w 2 127.0.0.1 22 </dev/null | grep -q '^SSH-'
+ENTRYPOINT ["/usr/bin/python3", "-IB", "/opt/l400/container/l400_container_terminal.py"]

@@ -34,6 +34,10 @@ prepare_terminal() {
     export TERM="${TERM:-vt100}"
 }
 
+is_block_device() {
+    [ -b "$1" ]
+}
+
 list_disks() {
     if command -v lsblk >/dev/null 2>&1; then
         lsblk -d -P -n -o PATH,SIZE,TYPE,MODEL 2>/dev/null | while IFS= read -r line; do
@@ -75,30 +79,35 @@ prompt_disk() {
     local selection=""
 
     while :; do
-        show_header
-        echo "Discos detectados:"
-        list_disks || true
-        printf '\n'
-        printf 'Ingrese el disco destino (ej: /dev/vda) o escriba shell para salir: '
-        IFS= read -r selection
+        # main captures stdout as the selected disk. Terminal UI must not be
+        # captured into that value or hidden while read waits for the operator.
+        show_header >&2
+        echo "Discos detectados:" >&2
+        list_disks >&2 || true
+        printf '\n' >&2
+        printf 'Ingrese el disco destino (ej: /dev/vda) o escriba shell para salir: ' >&2
+        IFS= read -r selection || return 1
         selection="$(printf '%s' "${selection}" | tr -d '[:space:]')"
 
         case "${selection}" in
             shell)
-                exec "${fallback_shell}"
+                # Return a control token; main execs the shell OUTSIDE the
+                # command substitution, so its terminal output is not captured.
+                printf '%s' shell
+                return 0
                 ;;
             "")
                 ;;
             /dev/*)
-                if [ -b "${selection}" ]; then
+                if is_block_device "${selection}"; then
                     printf '%s' "${selection}"
                     return 0
                 fi
                 ;;
         esac
 
-        printf '\nDisco invalido. Presione Enter para reintentar...'
-        IFS= read -r _
+        printf '\nDisco invalido. Presione Enter para reintentar...' >&2
+        IFS= read -r _ || return 1
     done
 }
 
@@ -141,7 +150,10 @@ main() {
     local disk=""
 
     prepare_terminal
-    disk="$(prompt_disk)"
+    disk="$(prompt_disk)" || return 1
+    if [ "${disk}" = shell ]; then
+        exec "${fallback_shell}"
+    fi
     if ! confirm_install "${disk}"; then
         printf '\nInstalacion cancelada. Presione Enter para volver al selector...'
         IFS= read -r _

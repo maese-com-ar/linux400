@@ -22,11 +22,7 @@ pub struct AuditRecord {
 }
 
 pub fn current_l400_user() -> String {
-    std::env::var("L400_USER")
-        .or_else(|_| std::env::var("USER"))
-        .unwrap_or_else(|_| "QSECOFR".to_string())
-        .trim()
-        .to_uppercase()
+    crate::identity::current_profile()
 }
 
 pub fn qhst_path() -> PathBuf {

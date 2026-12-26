@@ -1,0 +1,16 @@
+{
+  "version": "COBRECSQL1",
+  "file": "ORDERS",
+  "record": "ROW",
+  "status": "FS",
+  "target": "LIB/VIEW",
+  "member": "M1",
+  "cursor": "COMBSCAN",
+  "key": "ORDNO",
+  "access": "DYNAMIC",
+  "definition": "     A          R LINE\n     A            ORDNO          5S 0   1  1\n     A            AMOUNT        18S 2   1  8\n",
+  "format": "LINE",
+  "nulls": {
+    "AMOUNT": "ANULL"
+  }
+}

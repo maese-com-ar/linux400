@@ -1,0 +1,98 @@
+{
+  "config_version": 1,
+  "language": "c",
+  "descriptor": {
+    "abi": "l400-service-borrowed-resources-v1",
+    "descriptor_version": 3,
+    "exports": [
+      {
+        "name": "ROOT",
+        "native_symbol": "resource_root",
+        "semantic_version": 1,
+        "parameters": [
+          {
+            "name": "MODE",
+            "mode": "value",
+            "scalar": {
+              "kind": "int16"
+            }
+          },
+          {
+            "name": "AMOUNT",
+            "mode": "copy_out",
+            "scalar": {
+              "kind": "decimal",
+              "precision": 18,
+              "scale": 2
+            }
+          }
+        ],
+        "result": {
+          "kind": "int16"
+        },
+        "context": "borrowed-resources-v1"
+      }
+    ],
+    "producer": "own-resource-artifact-test",
+    "provider": "CROOT",
+    "target": {
+      "architecture": "x86_64",
+      "endian": "little",
+      "environment": "gnu",
+      "operating_system": "linux",
+      "pointer_bits": 64
+    }
+  },
+  "profile": {
+    "profile_version": 2,
+    "context": "borrowed-resources-v1",
+    "imports": [
+      {
+        "alias": "STEP",
+        "service": "APP/STEP",
+        "object_id": "own-resource-step",
+        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "export": {
+          "name": "STEP",
+          "native_symbol": "resource_step",
+          "semantic_version": 1,
+          "parameters": [
+            {
+              "name": "MODE",
+              "mode": "value",
+              "scalar": {
+                "kind": "int16"
+              }
+            },
+            {
+              "name": "AMOUNT",
+              "mode": "copy_out",
+              "scalar": {
+                "kind": "decimal",
+                "precision": 18,
+                "scale": 2
+              }
+            }
+          ],
+          "result": {
+            "kind": "int16"
+          },
+          "context": "borrowed-resources-v1"
+        }
+      }
+    ]
+  },
+  "requirements": {
+    "sql": true,
+    "display": {
+      "alias": "SCREEN",
+      "reference": "APP/DISPLAY",
+      "object_id": "own-cli-display",
+      "manifest_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "state": {
+    "state_bytes": 4,
+    "state_alignment": 4
+  }
+}

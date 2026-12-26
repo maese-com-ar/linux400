@@ -1,0 +1,53 @@
+# Proposal only: bounded native qualification; product workflows remain in place.
+name: Linux400 Oracle ARM64 native qualification
+on:
+  push:
+    branches: [develop, testing, main, wip/cloud-f05-writers-2026-10-08]
+permissions:
+  contents: read
+concurrency:
+  group: oracle-linux400-coordinator-smoke
+  cancel-in-progress: false
+jobs:
+  oracle-native:
+    name: Oracle ARM64 native checks (no product gates)
+    if: >-
+      github.event_name == 'push' && github.repository == 'andrescastiglia/linux400' &&
+      github.repository_owner == 'andrescastiglia' && github.actor == 'andrescastiglia' &&
+      github.triggering_actor == 'andrescastiglia' && github.event.deleted == false &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/testing' ||
+       github.ref == 'refs/heads/main' || github.ref == 'refs/heads/wip/cloud-f05-writers-2026-10-08')
+    runs-on: [oracle-linux400, infra-prepared]
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    env:
+      BASH_ENV: /dev/null
+      APPROVED_SHA: ${{ github.sha }}
+    steps:
+      - name: Verify root-manifest admission before repository execution
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REPOSITORY" == andrescastiglia/linux400 ]]
+          [[ "$GITHUB_ACTOR" == andrescastiglia && "$GITHUB_TRIGGERING_ACTOR" == andrescastiglia ]]
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$APPROVED_SHA" ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "${ORACLE_CI_SANDBOX_CONTRACT:?}" == linux400-auto-native-v1 ]]
+          [[ "${ORACLE_CI_ROOT_MANIFEST_REVISION:?}" == linux400-auto-native-v1 ]]
+          [[ "$(id -u)" != 0 ]]
+          printf 'repo=%s source=%s run=%s attempt=%s job=%s\n' "$GITHUB_REPOSITORY" "$APPROVED_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB"
+      - name: Checkout exact trusted push commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: andrescastiglia/linux400
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          fetch-tags: false
+          lfs: false
+          submodules: false
+          set-safe-directory: false
+      - name: Run preserved gates in the one globally leased job
+        run: |
+          env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_RUNTIME_TOKEN -u SSH_AUTH_SOCK \
+            bash scripts/ci/oracle_auto_ci.sh "$GITHUB_WORKSPACE" "$APPROVED_SHA" "$RUNNER_TEMP"

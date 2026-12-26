@@ -1,0 +1,4 @@
+[target.bpfel-unknown-none]
+linker = "bpf-linker"
+# v3 enables atomic fetch-add for unique object authority epochs.
+rustflags = ["-C", "target-cpu=v3", "-C", "debuginfo=2"]

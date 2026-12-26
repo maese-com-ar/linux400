@@ -13,37 +13,33 @@ use std::thread;
 #[derive(Parser, Debug)]
 #[command(author, version, about = "Submit Job (SBMJOB) - Linux/400", long_about = None)]
 struct Args {
-    /// Comando a ejecutar
+    /// Command to run
     #[arg(required = true)]
     cmd: String,
 
-    /// Argumentos para el comando
+    /// Command arguments
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     args: Vec<String>,
 
-    /// Ejecutar como daemon/hijo (uso interno)
+    /// Run as a background child process (internal use)
     #[arg(long, hide = true)]
     daemon: bool,
 
-    /// Nombre del trabajo (job name)
+    /// Job name
     #[arg(short, long, default_value = "QBATCH")]
     job: String,
 
-    /// Cola de trabajos/subsistema
+    /// Job queue or subsystem
     #[arg(long, default_value = "QBATCH")]
     jobq: String,
 
-    /// Usuario del trabajo (user)
+    /// Job user
     #[arg(short, long)]
     user: Option<String>,
 }
 
 fn current_user_name() -> String {
-    env::var("SUDO_USER")
-        .ok()
-        .or_else(|| env::var("USER").ok())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "l400".to_string())
+    l400::identity::current_profile()
 }
 
 fn spool_file_path(pid: u64) -> PathBuf {
@@ -114,19 +110,43 @@ where
 
 fn main() {
     let args = Args::parse();
-    let user = args.user.unwrap_or_else(current_user_name);
+    let user = current_user_name();
+    if args
+        .user
+        .as_ref()
+        .is_some_and(|requested| !requested.eq_ignore_ascii_case(&user))
+    {
+        eprintln!("CPF2204: submitting as another profile requires the authenticated job service");
+        std::process::exit(2);
+    }
     let jobq = args.jobq.trim().to_uppercase();
+    if l400::object::validate_object_name(&jobq).is_err()
+        || l400::object::validate_object_name(&args.job).is_err()
+    {
+        eprintln!("CPF0006: invalid JOB or JOBQ name");
+        std::process::exit(2);
+    }
 
     // Validate that the job queue exists
-    let jobq_path = l400::object::resolve_l400_root()
-        .join("QSYS")
-        .join(format!("{}.JOBQ", jobq));
+    let jobq_path = l400::object::resolve_l400_root().join("QSYS").join(&jobq);
     if !jobq_path.exists() {
         eprintln!(
             "SBMJOB Error: Job queue {} not found. Use CRTJOBQ first.",
             jobq
         );
         eprintln!("CPF:0001");
+        std::process::exit(2);
+    }
+
+    if l400::zfs::get_objtype(&jobq_path).ok().as_deref() != Some("*JOBQ")
+        || !l400::auth::check_authority_for_identity(
+            &jobq_path,
+            &l400::auth::L400Identity::from_env(),
+            l400::auth::L400Authority::Use,
+        )
+        .unwrap_or(false)
+    {
+        eprintln!("CPF2204: invalid or unauthorized job queue");
         std::process::exit(2);
     }
 
@@ -199,7 +219,13 @@ fn main() {
                 args.job, pid, user, jobq, cmd_str, spool_created, spool_created
             );
 
-            // Write spool metadata as xattrs
+            // Catalog the spool file as a formal *SPLF object and write spool metadata.
+            let _ = l400::catalog_object(
+                &spool_path,
+                "*SPLF",
+                Some("SPLF"),
+                Some("Batch job spool file"),
+            );
             let _ = l400::storage::write_string_attr(
                 &spool_path,
                 l400::storage::L400_SPOOL_OWNER_ATTR,
@@ -224,6 +250,21 @@ fn main() {
                 &spool_path,
                 l400::storage::L400_SPOOL_CREATED_ATTR,
                 &spool_created,
+            );
+            let _ = l400::storage::write_string_attr(
+                &spool_path,
+                l400::storage::L400_SPOOL_RETAINED_ATTR,
+                "0",
+            );
+            let _ = l400::storage::write_string_attr(
+                &spool_path,
+                l400::storage::L400_SPOOL_FORMTYPE_ATTR,
+                "*STD",
+            );
+            let _ = l400::storage::write_string_attr(
+                &spool_path,
+                l400::storage::L400_SPOOL_PAGES_ATTR,
+                "1",
             );
             if let Ok(metadata) = std::fs::metadata(&spool_path) {
                 let _ = l400::storage::write_u32_attr(
@@ -356,15 +397,8 @@ fn main() {
             .process_group(0)
             .spawn()
             .expect("SBMJOB falló al inicializar el proceso batch");
-        let cmd_str = format!("{} {}", args.cmd, args.args.join(" "));
-        let _ = register_job(
-            child.id() as u64,
-            &args.job,
-            &user,
-            WorkloadType::Batch,
-            JobStatus::JobQ,
-            &cmd_str,
-        );
+        // The child owns registry transitions; a late parent write must not
+        // overwrite ACTIVE or COMPLETED with JOBQ.
 
         println!(
             "Trabajo {} enviado a la cola de trabajos {}. PID={}",

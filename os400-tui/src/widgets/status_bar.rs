@@ -11,8 +11,7 @@ use crate::style::*;
 
 /// A global status bar displayed at the bottom of every screen.
 ///
-/// Shows system name, user, current library, job ID, enforcement mode,
-/// and the last CPF message. Modeled after the 5250 status line.
+/// Shows the authenticated job, enforcement mode and last CPF message.
 pub struct StatusBar {
     session: SessionContext,
 }
@@ -27,63 +26,31 @@ impl StatusBar {
         let state = self.session.snapshot();
 
         let mode = current_mode();
-        let mode_style = match mode {
-            SystemMode::Full => STYLE_MODE_FULL,
-            SystemMode::Degraded => STYLE_MODE_DEGRADED,
-            SystemMode::Dev => STYLE_MODE_DEV,
-        };
-        let mode_label = match mode {
-            SystemMode::Full => "FULL",
-            SystemMode::Degraded => "DEGRADED",
-            SystemMode::Dev => "DEV",
-        };
+        let mode_label = mode.label();
 
-        let message = state.last_message.clone().unwrap_or_default();
-        let clock = local_hms();
-
-        // Truncate message to fit available width.
-        let fixed_width = 72; // approximate fixed portion
-        let max_msg = (area.width as usize).saturating_sub(fixed_width);
-        let message_display = if message.chars().count() > max_msg {
-            message.chars().take(max_msg).collect::<String>() + "..."
-        } else {
-            message.clone()
-        };
-
-        let spans = vec![
-            Span::styled("System:L400", STYLE_STATUS_BAR),
-            Span::styled("  ", STYLE_STATUS_BAR),
-            Span::styled(format!("User:{:<8}", state.user_profile), STYLE_STATUS_BAR),
-            Span::styled("  ", STYLE_STATUS_BAR),
-            Span::styled(
-                format!("Lib:{:<8}", state.current_library),
-                STYLE_STATUS_BAR,
-            ),
-            Span::styled("  ", STYLE_STATUS_BAR),
-            Span::styled(format!("Job:{:<6}", state.job_id), STYLE_STATUS_BAR),
-            Span::styled("  ", STYLE_STATUS_BAR),
-            Span::styled(clock, STYLE_STATUS_BAR),
-            Span::styled("  ", STYLE_STATUS_BAR),
-            Span::styled(format!("[{}]", mode_label), mode_style),
-            Span::styled("  ", STYLE_STATUS_BAR),
-            Span::styled(message_display, STYLE_STATUS_BAR),
-        ];
-
-        let line = Line::from(spans);
-        frame.render_widget(Paragraph::new(line).style(STYLE_STATUS_BAR), area);
+        let mode = format!("{mode_label:>8}");
+        let identity = state
+            .runtime_job_id
+            .as_ref()
+            .map(|job| {
+                format!(
+                    "{:.10}/{:.10} {:.8}  ",
+                    state.user_profile, state.current_library, job
+                )
+            })
+            .unwrap_or_default();
+        let message = state.last_message.as_deref().unwrap_or("");
+        let available = usize::from(area.width).saturating_sub(mode.len() + 3 + identity.len());
+        let text: String = message.chars().take(available).collect();
+        let spans = vec![Span::styled(
+            format!(" {identity}{text:<available$}  {mode}"),
+            STYLE_STATUS_BAR,
+        )];
+        frame.render_widget(
+            Paragraph::new(Line::from(spans)).style(STYLE_STATUS_BAR),
+            area,
+        );
     }
-}
-
-fn local_hms() -> String {
-    let mut now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    now %= 24 * 60 * 60;
-    let hour = now / 3600;
-    let minute = (now % 3600) / 60;
-    let second = now % 60;
-    format!("{hour:02}:{minute:02}:{second:02}")
 }
 
 /// Current enforcement mode of the system.
@@ -94,21 +61,30 @@ pub enum SystemMode {
     Dev,
 }
 
-/// Read the current system mode from loader status or environment.
+impl SystemMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Full => "FULL",
+            Self::Degraded => "DEGRADED",
+            Self::Dev => "DEV",
+        }
+    }
+}
+
+/// An installed system without a trusted loader is operating degraded.
 pub fn current_mode() -> SystemMode {
     match read_loader_status() {
-        Ok(status) => {
-            if status.protection_active {
-                SystemMode::Full
-            } else {
-                match status.mode.to_lowercase().as_str() {
-                    "degraded" => SystemMode::Degraded,
-                    "dev" => SystemMode::Dev,
-                    _ => SystemMode::Degraded,
-                }
-            }
-        }
+        Ok(status) => mode_from_status(&status),
+        Err(_) if std::path::Path::new("/etc/l400/installed").exists() => SystemMode::Degraded,
         Err(_) => SystemMode::Dev,
+    }
+}
+
+fn mode_from_status(status: &l400::LoaderStatus) -> SystemMode {
+    match status.effective_profile() {
+        "full" => SystemMode::Full,
+        "dev" => SystemMode::Dev,
+        _ => SystemMode::Degraded,
     }
 }
 
@@ -132,6 +108,19 @@ impl ModeIndicator {
 mod tests {
     use super::*;
 
+    #[test]
+    fn attachment_does_not_promote_a_degraded_platform() {
+        let mut status = l400::LoaderStatus::new("full", true, "active");
+        status.effective_mode = Some("degraded".into());
+        assert_eq!(mode_from_status(&status), SystemMode::Degraded);
+        status.effective_mode = Some("full".into());
+        status.known_gaps = Some("metadata-unprotected".into());
+        assert_eq!(mode_from_status(&status), SystemMode::Degraded);
+        status.known_gaps = Some("none".into());
+        assert_eq!(mode_from_status(&status), SystemMode::Full);
+        status.protection_active = false;
+        assert_eq!(mode_from_status(&status), SystemMode::Degraded);
+    }
     #[test]
     fn current_mode_returns_dev_when_loader_unavailable() {
         // In test environment, loader status file doesn't exist.

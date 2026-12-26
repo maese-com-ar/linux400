@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Linux/400 __VERSION__ · Local preview</title>
+<style>
+:root{color-scheme:light;--green:#086046;--ink:#0e312b}
+*{box-sizing:border-box}
+body{background:#f3f5ef;color:var(--ink);font:16px/1.5 system-ui,sans-serif;margin:0}
+main,header>div{width:min(1130px,92%);margin:auto}header{color:#edfff2;background:#0a332d;padding:20px 0 36px}
+header>div>div,footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:center}
+.mono,code,pre{font:14px/1.5 ui-monospace,"Liberation Mono",monospace;overflow-wrap:anywhere}
+header b,.flag{color:#9aefb0;font-weight:600}
+h1{margin:36px 0 0;font-size:clamp(40px,7.8vw,76px);font-weight:650;letter-spacing:-.07em;line-height:1.2}
+header p{color:#c4dace;margin:8px 0 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:18px;margin:28px 0}
+article{background:white;border:1px solid #cad7ce;border-radius:12px;padding:22px;display:flex;flex-direction:column}
+article p{flex:1;color:#37574e;margin:5px 0 18px}
+h2{letter-spacing:-.04em;margin:6px 0;font-size:25px}
+a{color:var(--green);text-underline-offset:4px;font-weight:600}
+a:focus-visible{outline:3px solid #c07122;outline-offset:4px}
+.file{display:flex;gap:8px;align-items:center;justify-content:space-between;text-decoration:none;background:var(--green);color:white;padding:10px 14px;border-radius:6px}
+.file:hover{background:#114539}
+.label{font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+article .label{color:var(--green);font-weight:600}
+article code{margin-top:16px;color:#3d5b54;font-size:12px;word-break:break-all}
+section.note{padding:0 0 12px;display:grid;grid-template-columns:1fr 1fr;gap:32px}
+pre{color:#e2ffe7;background:#103b32;padding:18px;overflow:auto;white-space:pre-wrap;border-radius:8px}
+footer{padding:18px 0 35px;border-top:1px solid #b7c9be}
+@media(max-width:780px){section.note{grid-template-columns:1fr;gap:5px}}
+</style>
+<header><div><div class="mono"><b>LINUX/400</b><span class="flag">PRIVATE PREVIEW · __VERSION__</span></div>
+<h1>Linux/400</h1><p>Local images for x86_64 systems. Check the files before booting or loading a container.</p></div></header>
+<main>
+<section aria-label="Local files" class="cards">__CARDS__</section>
+<section class="note">
+<div><h2>Verify the files</h2>
+<p>Match the checksum list to the digest you received separately. Run the check in this directory.</p>
+<pre>sha256sum SHA256SUMS
+sha256sum -c SHA256SUMS</pre>
+<p><a href="SHA256SUMS" download>Checksums</a> · <a href="candidate.json">Media IDs</a> · <a href="verification.json">Test scope</a></p>
+<p>Component inventories · <a href="components-full.json">Full</a> · <a href="components-degraded.json">Degraded</a></p></div>
+<div><h2>Start a private test</h2>
+<p>Use a blank virtual disk with UEFI and Secure Boot disabled. The installer replaces the selected disk. For SSH, load the local image and enroll your public key first.</p>
+<p><a href="README.md">Setup instructions</a> · <a href="compose.yaml" download>Docker Compose</a> · <a href="verify_terminal_archive.py" download>Archive checker</a></p>
+<p><a href="operator-review.html">Open the operator worksheet</a><br>16 exercises per profile. Independent review is pending.</p></div></section>
+<footer><span class="mono">Source __TIP__</span><span>Local evaluation only</span></footer>
+</main>
+</html>

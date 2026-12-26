@@ -4,11 +4,12 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     widgets::{Block, Borders, Paragraph},
 };
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::cl_parser::tokenize_cl_command;
-use crate::screens::{Screen, ScreenId, ScreenResult};
+use crate::cl_parser::checked_command;
+use crate::screens::{Screen, ScreenId, ScreenResult, classic};
 use crate::session::SessionContext;
 use crate::style::*;
 use crate::widgets::help_bar::{CpfMessage, HelpAction, HelpBar};
@@ -34,12 +35,15 @@ pub struct AdminCommandView {
     line_filter: Option<String>,
     pending_action: Option<PendingAction>,
     spool_files: Vec<SpoolInfo>,
+    spool_options: VecDeque<(SpoolInfo, String)>,
     spool_table: SubfileTable,
     spool_status_filter: Option<String>,
     spool_job_filter: Option<String>,
     spool_user_filter: Option<String>,
     spool_date_filter: Option<String>,
     spool_viewer: bool,
+    spool_viewer_path: Option<PathBuf>,
+    visible_rows: usize,
     horizontal_scroll: usize,
 }
 
@@ -133,6 +137,7 @@ impl AdminCommandView {
             line_filter: None,
             pending_action: None,
             spool_files: Vec::new(),
+            spool_options: VecDeque::new(),
             spool_table: SubfileTable::new(
                 vec!["Opt", "File", "Job", "User", "Status", "Size", "Date"],
                 vec![3, 24, 12, 12, 10, 10, 14],
@@ -143,6 +148,8 @@ impl AdminCommandView {
             spool_user_filter: None,
             spool_date_filter: None,
             spool_viewer: false,
+            spool_viewer_path: None,
+            visible_rows: 10,
             horizontal_scroll: 0,
         };
         view.refresh();
@@ -158,8 +165,27 @@ impl AdminCommandView {
         let state = self.session.snapshot();
         for command in &self.commands {
             self.lines.push(format!("==> {}", command));
+            let tokens = match checked_command(command) {
+                Ok(tokens) => tokens,
+                Err(error) => {
+                    self.lines.push(error.to_string());
+                    continue;
+                }
+            };
+            if self.session.uses_runtime() {
+                match self.session.execute_runtime(&tokens[0], &tokens[1..]) {
+                    Ok(response) => self.lines.extend(
+                        format!("{} {}", response.code, response.message)
+                            .lines()
+                            .map(str::to_string),
+                    ),
+                    Err(error) => self.lines.push(error),
+                }
+                self.lines.push(String::new());
+                continue;
+            }
             match Command::new("l400cmd")
-                .args(tokenize_cl_command(command))
+                .args(tokens)
                 .env("L400_USER", &state.user_profile)
                 .env("L400_CURLIB", &state.current_library)
                 .env("L400_LIBLIST", state.library_list.join(":"))
@@ -204,9 +230,7 @@ impl AdminCommandView {
             AdminViewKind::UserProfiles => {
                 "Options: 2=Create QPGMR2 4=Disable QPGMR2 5=Display QPGMR.".to_string()
             }
-            AdminViewKind::PolicyAudit => {
-                "Options: 1=Denied 2=User changes 0=All F5=Refresh.".to_string()
-            }
+            AdminViewKind::PolicyAudit => "F4=Prompt query  F5=Refresh  PgUp/PgDn=Roll".to_string(),
             AdminViewKind::SpoolOutq => {
                 "Options: 5=Display first spool 0=List F5=Refresh.".to_string()
             }
@@ -214,6 +238,7 @@ impl AdminCommandView {
     }
 
     fn refresh_spool(&mut self) {
+        let selected = self.selected_spool().map(|spool| spool.path.clone());
         self.spool_files = list_spool_files()
             .into_iter()
             .filter(|spool| {
@@ -239,6 +264,11 @@ impl AdminCommandView {
             })
             .collect();
         self.sync_spool_table();
+        if let Some(index) =
+            selected.and_then(|path| self.spool_files.iter().position(|spool| spool.path == path))
+        {
+            self.spool_table.select(index);
+        }
         self.lines.clear();
         self.lines.push("==> WRKSPLF".to_string());
         self.lines.push(format!(
@@ -249,12 +279,11 @@ impl AdminCommandView {
             self.spool_user_filter.as_deref().unwrap_or("*ALL"),
             self.spool_date_filter.as_deref().unwrap_or("*ALL")
         ));
-        self.status =
-            "Options: 5=Display 6=Hold 7=Release 8=Save 4=Delete 9=Print F6/F7/F8/F9=Filters."
-                .to_string();
+        self.status = format!("{} spooled file(s).", self.spool_files.len());
         self.scroll = 0;
         self.horizontal_scroll = 0;
         self.spool_viewer = false;
+        self.spool_viewer_path = None;
     }
 
     fn sync_spool_table(&mut self) {
@@ -280,52 +309,27 @@ impl AdminCommandView {
         self.spool_table
             .selected()
             .and_then(|index| self.spool_files.get(index))
-            .or_else(|| self.spool_files.first())
     }
 
-    fn selected_spool_path(&self) -> Option<PathBuf> {
-        self.selected_spool().map(|spool| spool.path.clone())
-    }
-
-    fn display_selected_spool_file(&mut self) {
-        let Some(path) = self.selected_spool_path().or_else(first_spool_file) else {
-            self.lines = vec!["No hay spool files para visualizar.".to_string()];
-            self.status = "Spool vacio.".to_string();
-            return;
-        };
-        match std::fs::read_to_string(&path) {
+    fn display_spool_file(&mut self, path: &Path) -> bool {
+        self.spool_viewer_path = Some(path.to_path_buf());
+        self.scroll = 0;
+        self.horizontal_scroll = 0;
+        match std::fs::read_to_string(path) {
             Ok(content) => {
-                self.lines = std::iter::once(format!("==> DSPSPLF {}", path.display()))
-                    .chain(content.lines().map(str::to_string))
-                    .collect();
+                self.lines = content.lines().map(str::to_string).collect();
                 self.status = format!(
                     "Viewing {}. Arrows/PgUp/PgDn scroll, F10=left F11=right.",
-                    path.display()
+                    path.file_name().unwrap_or_default().to_string_lossy()
                 );
                 self.spool_viewer = true;
+                true
             }
             Err(error) => {
                 self.lines = vec![format!("No se pudo leer {}: {}", path.display(), error)];
                 self.status = "Error leyendo spool.".to_string();
                 self.spool_viewer = true;
-            }
-        }
-        self.scroll = 0;
-        self.horizontal_scroll = 0;
-    }
-
-    fn print_selected_spool_file(&mut self) {
-        let Some(path) = self.selected_spool_path().or_else(first_spool_file) else {
-            self.status = "No spool file selected.".to_string();
-            return;
-        };
-        match std::fs::read_to_string(&path) {
-            Ok(content) => {
-                println!("{content}");
-                self.status = format!("Printed {} to stdout.", path.display());
-            }
-            Err(error) => {
-                self.status = format!("Error printing {}: {}", path.display(), error);
+                false
             }
         }
     }
@@ -373,12 +377,20 @@ impl AdminCommandView {
         self.refresh_spool();
     }
 
-    fn run_l400_command(&mut self, command: &str) {
+    fn run_l400_command(&mut self, command: &str) -> bool {
         let state = self.session.snapshot();
         self.lines.clear();
         self.lines.push(format!("==> {}", command));
-        match Command::new("l400cmd")
-            .args(tokenize_cl_command(command))
+        let tokens = match checked_command(command) {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                self.status = error.to_string();
+                self.lines.push(error.to_string());
+                return false;
+            }
+        };
+        let success = match Command::new("l400cmd")
+            .args(tokens)
             .env("L400_USER", &state.user_profile)
             .env("L400_CURLIB", &state.current_library)
             .env("L400_LIBLIST", state.library_list.join(":"))
@@ -396,45 +408,267 @@ impl AdminCommandView {
                     command,
                     output.status.code().unwrap_or_default()
                 );
+                output.status.success()
             }
             Err(error) => {
                 self.lines
                     .push(format!("No se pudo ejecutar '{}': {}", command, error));
-                self.status = "Runtime no disponible.".to_string();
+                self.status = format!("Error: runtime unavailable: {error}");
+                false
+            }
+        };
+        self.scroll = 0;
+        success
+    }
+
+    fn submit_spool_options(&mut self) {
+        let options = self.spool_table.take_options();
+        if let Some((index, value)) = options
+            .iter()
+            .find(|(_, value)| !matches!(value.as_str(), "4" | "5" | "6" | "7" | "8" | "9"))
+        {
+            self.spool_table.select(*index);
+            self.status = format!("Error: option {value} is not supported.");
+            return;
+        }
+        self.spool_options
+            .extend(options.into_iter().filter_map(|(index, value)| {
+                self.spool_files
+                    .get(index)
+                    .cloned()
+                    .map(|file| (file, value))
+            }));
+        self.process_spool_options();
+    }
+
+    fn process_spool_options(&mut self) {
+        while let Some((spool, option)) = self.spool_options.pop_front() {
+            let path = &spool.path;
+            if let Some(index) = self.spool_files.iter().position(|file| file.path == *path) {
+                self.spool_table.select(index);
+            }
+            match option.as_str() {
+                "4" => {
+                    self.pending_action = Some(PendingAction::DeleteSpool(path.clone()));
+                    self.status = format!("Remove {}? Enter=Confirm F12=Cancel", spool.file_name);
+                    return;
+                }
+                "5" => {
+                    if !self.display_spool_file(path) {
+                        self.spool_options.clear();
+                    }
+                    return;
+                }
+                "6" | "7" | "8" => {
+                    let status = match option.as_str() {
+                        "6" => "HELD",
+                        "7" => "READY",
+                        _ => "SAVED",
+                    };
+                    let success = self.run_l400_command(&format!(
+                        "CHGSPLFA FILE({}) STATUS(*{status})",
+                        l400::cl::quote_value(&path.to_string_lossy())
+                    ));
+                    let message = self.status.clone();
+                    self.refresh_spool();
+                    self.status = message;
+                    if !success {
+                        self.spool_options.clear();
+                        return;
+                    }
+                }
+                "9" => {
+                    self.status =
+                        "Error: no spool writer is configured; printing is unavailable.".into();
+                    self.spool_options.clear();
+                    return;
+                }
+                _ => unreachable!("validated spool option"),
             }
         }
-        self.scroll = 0;
-    }
-
-    fn change_selected_spool_status(&mut self, status: &str) {
-        let Some(path) = self.selected_spool_path() else {
-            self.status = "No spool file selected.".to_string();
-            return;
-        };
-        self.run_l400_command(&format!(
-            "CHGSPLFA FILE({}) STATUS(*{})",
-            path.display(),
-            status
-        ));
-        self.refresh_spool();
-        self.status = format!("{} status={}", path.display(), status);
-    }
-
-    fn request_delete_selected_spool(&mut self) {
-        let Some(path) = self.selected_spool_path() else {
-            self.status = "No hay spool seleccionado.".to_string();
-            return;
-        };
-        self.pending_action = Some(PendingAction::DeleteSpool(path.clone()));
-        self.status = format!(
-            "DLTSPLF {} pending. Enter=confirm visual delete, F12=cancel.",
-            path.display()
-        );
     }
 }
 
 impl Screen for AdminCommandView {
+    fn contextual_help(&self) -> Vec<String> {
+        if self.kind == AdminViewKind::PolicyAudit
+            && self
+                .commands
+                .first()
+                .is_some_and(|c| c.starts_with("DSPPOLICY"))
+        {
+            return vec![
+                "DSPPOLICY - Configured runtime policy".into(),
+                "SCOPE(*RUNTIME) shows configured service and CALL child limits.".into(),
+                "Application reservations do not certify aggregate kernel resource enforcement."
+                    .into(),
+                "Loader status is used only when bound and trusted by this runtime.".into(),
+                "F4 prompts the current query; F5 refreshes the same authenticated session.".into(),
+            ];
+        }
+
+        if self.kind == AdminViewKind::PolicyAudit
+            && self
+                .commands
+                .first()
+                .is_some_and(|c| c.starts_with("DSPAUD"))
+        {
+            return vec![
+                "DSPAUD - Completed catalog changes".into(),
+                "SCOPE(*CATALOG) displays completed namespace changes for your authenticated UID."
+                    .into(),
+                "USER(*ALL) requires QSYS *ALL. CMD filters an exact command label.".into(),
+                "F4 prompts LIMIT and exclusive BEFORE cursor; F5 repeats the current query."
+                    .into(),
+            ];
+        }
+        if self.kind != AdminViewKind::SpoolOutq {
+            return vec![
+                self.title.clone(),
+                "Use the options and function keys shown on this display.".into(),
+            ];
+        }
+        if self.pending_action.is_some() {
+            return vec![
+                "Confirm spooled file deletion".into(),
+                "Enter deletes the displayed file and continues the submitted options.".into(),
+                "F12 or Esc cancels this deletion and all remaining options.".into(),
+            ];
+        }
+        if self.spool_viewer {
+            return vec![
+                "DSPSPLF - Display Spooled File".into(),
+                "Arrows scroll; Page Up/Down moves by one displayed page.".into(),
+                "F10/F11 scrolls horizontally; F5 reloads the displayed file.".into(),
+                "F3 or F12 returns and continues the submitted options.".into(),
+            ];
+        }
+        [
+            "WRKSPLF - Work with Spooled Files",
+            "Enter options on several rows, then press Enter to submit them.",
+            "4=Delete  5=Display  6=Hold  7=Release  8=Save",
+            "Each deletion requires confirmation; F12 cancels the remaining batch.",
+            "In the viewer, Page Up/Down scrolls; F10/F11 scrolls horizontally.",
+            "F12 returns from the viewer and continues the submitted options.",
+            "F6/F7/F8/F9 filters by status/job/user/date; F5 refreshes.",
+            "Printing requires a writer; this installation does not provide one.",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+    }
+
     fn render(&mut self, frame: &mut Frame) {
+        if self.kind == AdminViewKind::SpoolOutq {
+            let area = crate::screens::screen_area(frame);
+            classic::title(
+                frame,
+                area,
+                if self.spool_viewer {
+                    "DSPSPLF"
+                } else {
+                    "WRKSPLF"
+                },
+                if self.spool_viewer {
+                    "Display Spooled File"
+                } else {
+                    "Work with Spooled Files"
+                },
+            );
+            classic::line(
+                frame,
+                area,
+                3,
+                2,
+                if let Some(path) = &self.spool_viewer_path {
+                    format!(
+                        "File: {}",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    )
+                } else {
+                    format!(
+                        "Status: {}   Job: {}   User: {}",
+                        self.spool_status_filter.as_deref().unwrap_or("*ALL"),
+                        self.spool_job_filter.as_deref().unwrap_or("*ALL"),
+                        self.spool_user_filter.as_deref().unwrap_or("*ALL")
+                    )
+                },
+                STYLE_NORMAL,
+            );
+            classic::line(
+                frame,
+                area,
+                4,
+                2,
+                if self.spool_viewer {
+                    "Use Page Up/Down to view the report."
+                } else {
+                    "Type options, press Enter."
+                },
+                STYLE_NORMAL,
+            );
+            classic::line(
+                frame,
+                area,
+                5,
+                2,
+                if self.spool_viewer {
+                    "F12=Return to the list"
+                } else {
+                    "4=Delete  5=Display  6=Hold  7=Release  8=Save"
+                },
+                STYLE_NORMAL,
+            );
+            let body = Rect::new(
+                area.x + 1,
+                area.y + 7,
+                area.width.saturating_sub(2),
+                area.height.saturating_sub(12),
+            );
+            self.visible_rows = usize::from(body.height).max(1);
+            if self.spool_viewer {
+                let text = self
+                    .lines
+                    .iter()
+                    .skip(self.scroll)
+                    .take(body.height as usize)
+                    .map(|line| {
+                        line.chars()
+                            .skip(self.horizontal_scroll)
+                            .take(body.width as usize)
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                frame.render_widget(Paragraph::new(text).style(STYLE_NORMAL), body);
+            } else {
+                self.spool_table.set_widths(if area.width < 132 {
+                    vec![3, 16, 9, 10, 6, 6, 14]
+                } else {
+                    vec![3, 24, 12, 12, 10, 10, 14]
+                });
+                self.spool_table.render(frame, body);
+            }
+            self.render_status(
+                frame,
+                Rect::new(
+                    area.x + 2,
+                    area.bottom().saturating_sub(4),
+                    area.width.saturating_sub(4),
+                    2,
+                ),
+            );
+            self.render_help(
+                frame,
+                Rect::new(
+                    area.x + 2,
+                    area.bottom().saturating_sub(2),
+                    area.width.saturating_sub(4),
+                    2,
+                ),
+            );
+            return;
+        }
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -461,18 +695,26 @@ impl Screen for AdminCommandView {
                             self.pending_action = None;
                         }
                         PendingAction::DeleteSpool(path) => {
-                            self.run_l400_command(&format!(
+                            let success = self.run_l400_command(&format!(
                                 "DLTSPLF FILE({}) CONFIRM(*YES)",
-                                path.display()
+                                l400::cl::quote_value(&path.to_string_lossy())
                             ));
                             self.pending_action = None;
+                            let message = self.status.clone();
                             self.refresh_spool();
+                            self.status = message;
+                            if success {
+                                self.process_spool_options();
+                            } else {
+                                self.spool_options.clear();
+                            }
                         }
                     }
                     return ScreenResult::none();
                 }
                 KeyCode::F(12) | KeyCode::Esc => {
                     self.pending_action = None;
+                    self.spool_options.clear();
                     self.status = "Action cancelled.".to_string();
                     return ScreenResult::none();
                 }
@@ -480,9 +722,92 @@ impl Screen for AdminCommandView {
             }
         }
 
+        if self.kind == AdminViewKind::SpoolOutq {
+            if self.spool_viewer
+                && matches!(key.code, KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc)
+            {
+                self.refresh_spool();
+                self.process_spool_options();
+                return ScreenResult::none();
+            }
+            if self.spool_viewer {
+                match key.code {
+                    KeyCode::F(5) => {
+                        if let Some(path) = self.spool_viewer_path.clone() {
+                            self.display_spool_file(&path);
+                        }
+                    }
+                    KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
+                    KeyCode::Down => {
+                        self.scroll = self
+                            .scroll
+                            .saturating_add(1)
+                            .min(self.lines.len().saturating_sub(self.visible_rows))
+                    }
+                    KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(self.visible_rows),
+                    KeyCode::PageDown => {
+                        self.scroll = self
+                            .scroll
+                            .saturating_add(self.visible_rows)
+                            .min(self.lines.len().saturating_sub(self.visible_rows))
+                    }
+                    KeyCode::Left | KeyCode::F(10) => {
+                        self.horizontal_scroll = self.horizontal_scroll.saturating_sub(8)
+                    }
+                    KeyCode::Right | KeyCode::F(11) => {
+                        let width = self
+                            .lines
+                            .iter()
+                            .map(|line| line.chars().count())
+                            .max()
+                            .unwrap_or(0);
+                        self.horizontal_scroll = self
+                            .horizontal_scroll
+                            .saturating_add(8)
+                            .min(width.saturating_sub(1));
+                    }
+                    _ => {}
+                }
+                return ScreenResult::none();
+            }
+            if !self.spool_viewer {
+                if self.spool_table.edit_option(key) {
+                    return ScreenResult::none();
+                }
+                match key.code {
+                    KeyCode::Enter => {
+                        self.submit_spool_options();
+                        return ScreenResult::none();
+                    }
+                    KeyCode::PageUp => {
+                        self.spool_table.page_up();
+                        return ScreenResult::none();
+                    }
+                    KeyCode::PageDown => {
+                        self.spool_table.page_down();
+                        return ScreenResult::none();
+                    }
+                    KeyCode::Tab => {
+                        self.spool_table.select_next();
+                        return ScreenResult::none();
+                    }
+                    KeyCode::BackTab => {
+                        self.spool_table.select_prev();
+                        return ScreenResult::none();
+                    }
+                    _ => {}
+                }
+            } else if matches!(key.code, KeyCode::Char(_) | KeyCode::Enter) {
+                return ScreenResult::none();
+            }
+        }
+
         match key.code {
             KeyCode::F(3) | KeyCode::F(12) => ScreenResult::goto(ScreenId::MainMenu),
-            KeyCode::F(4) => ScreenResult::goto(ScreenId::CommandLine),
+            KeyCode::F(4) => ScreenResult::with_data(
+                ScreenId::CommandPrompt,
+                self.commands.first().cloned().unwrap_or_default(),
+            ),
             KeyCode::F(5) => {
                 self.refresh();
                 ScreenResult::none()
@@ -553,12 +878,24 @@ impl Screen for AdminCommandView {
                 self.refresh();
                 ScreenResult::none()
             }
-            KeyCode::Char('1') if self.kind == AdminViewKind::PolicyAudit => {
+            KeyCode::Char('1')
+                if self.kind == AdminViewKind::PolicyAudit
+                    && !self
+                        .commands
+                        .first()
+                        .is_some_and(|c| c.starts_with("DSPAUD")) =>
+            {
                 self.line_filter = Some("AUTH_DENIED".to_string());
                 self.refresh();
                 ScreenResult::none()
             }
-            KeyCode::Char('2') if self.kind == AdminViewKind::PolicyAudit => {
+            KeyCode::Char('2')
+                if self.kind == AdminViewKind::PolicyAudit
+                    && !self
+                        .commands
+                        .first()
+                        .is_some_and(|c| c.starts_with("DSPAUD")) =>
+            {
                 self.line_filter = Some("USRPRF_CHANGE".to_string());
                 self.refresh();
                 ScreenResult::none()
@@ -599,30 +936,6 @@ impl Screen for AdminCommandView {
             }
             KeyCode::Char('5') if self.kind == AdminViewKind::UserProfiles => {
                 self.run_l400_command("WRKUSRPRF USRPRF(QPGMR)");
-                ScreenResult::none()
-            }
-            KeyCode::Char('5') if self.kind == AdminViewKind::SpoolOutq => {
-                self.display_selected_spool_file();
-                ScreenResult::none()
-            }
-            KeyCode::Char('6') if self.kind == AdminViewKind::SpoolOutq => {
-                self.change_selected_spool_status("HELD");
-                ScreenResult::none()
-            }
-            KeyCode::Char('7') if self.kind == AdminViewKind::SpoolOutq => {
-                self.change_selected_spool_status("READY");
-                ScreenResult::none()
-            }
-            KeyCode::Char('8') if self.kind == AdminViewKind::SpoolOutq => {
-                self.change_selected_spool_status("SAVED");
-                ScreenResult::none()
-            }
-            KeyCode::Char('4') if self.kind == AdminViewKind::SpoolOutq => {
-                self.request_delete_selected_spool();
-                ScreenResult::none()
-            }
-            KeyCode::Char('9') if self.kind == AdminViewKind::SpoolOutq => {
-                self.print_selected_spool_file();
                 ScreenResult::none()
             }
             _ => ScreenResult::none(),
@@ -682,10 +995,34 @@ impl AdminCommandView {
     }
 
     fn render_help(&self, frame: &mut Frame, area: Rect) {
+        if self.kind == AdminViewKind::SpoolOutq
+            && (self.pending_action.is_some() || self.spool_viewer)
+        {
+            let actions = if self.pending_action.is_some() {
+                vec![
+                    HelpAction::new("Enter", "Confirm"),
+                    HelpAction::new("F12", "Cancel"),
+                ]
+            } else {
+                vec![
+                    HelpAction::new("F3", "Return"),
+                    HelpAction::new("F5", "Reload"),
+                    HelpAction::new("F10/F11", "Left/Right"),
+                    HelpAction::new("PgUp/PgDn", "Roll"),
+                    HelpAction::new("F12", "Return"),
+                ]
+            };
+            HelpBar::new().actions(actions).render(frame, area);
+            return;
+        }
         let command = match self.kind {
             AdminViewKind::ObjectDetail => "DSPOBJD",
             AdminViewKind::UserProfiles => "WRKUSRPRF",
-            AdminViewKind::PolicyAudit => "DSPPOLICY",
+            AdminViewKind::PolicyAudit => self
+                .commands
+                .first()
+                .and_then(|c| c.split_whitespace().next())
+                .unwrap_or("DSPAUD"),
             AdminViewKind::SpoolOutq => "WRKSPLF",
         };
         let mut actions = vec![
@@ -695,9 +1032,8 @@ impl AdminCommandView {
         ];
         if self.kind == AdminViewKind::SpoolOutq {
             actions.push(HelpAction::new("F6-F9", "Filters"));
-            actions.push(HelpAction::new("4/5/6/7/8/9", "Spool opts"));
-            actions.push(HelpAction::new("F10/F11", "Left/Right"));
-        } else {
+            actions.push(HelpAction::new("Enter", "Submit options"));
+        } else if self.kind != AdminViewKind::PolicyAudit {
             actions.push(HelpAction::new("2/3/4/5/8", "Options"));
         }
         actions.push(HelpAction::new("PgUp/PgDn", "Roll"));
@@ -725,13 +1061,6 @@ fn extract_object_spec(data: &str) -> Option<String> {
     (!spec.is_empty()).then(|| spec.to_uppercase())
 }
 
-fn first_spool_file() -> Option<PathBuf> {
-    list_spool_files()
-        .into_iter()
-        .next()
-        .map(|spool| spool.path)
-}
-
 fn list_spool_files() -> Vec<SpoolInfo> {
     let root = l400::resolve_l400_root();
     let candidates = [
@@ -742,14 +1071,17 @@ fn list_spool_files() -> Vec<SpoolInfo> {
     let mut files = candidates
         .into_iter()
         .flatten()
-        .filter(|dir| dir.exists())
+        .find(|dir| dir.is_dir())
+        .into_iter()
         .flat_map(|dir| {
             std::fs::read_dir(dir)
                 .into_iter()
                 .flatten()
                 .flatten()
                 .map(|entry| entry.path())
-                .filter(|path| path.is_file())
+                .filter(|path| {
+                    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+                })
                 .collect::<Vec<_>>()
         })
         .map(|path| spool_info(path.as_path()))
@@ -761,6 +1093,7 @@ fn list_spool_files() -> Vec<SpoolInfo> {
 fn spool_info(path: &Path) -> SpoolInfo {
     let content = std::fs::read_to_string(path).unwrap_or_default();
     let metadata = path.metadata().ok();
+    let attribute = |key| l400::storage::read_string_attr(path, key).ok().flatten();
     SpoolInfo {
         file_name: path
             .file_name()
@@ -771,10 +1104,20 @@ fn spool_info(path: &Path) -> SpoolInfo {
             .as_ref()
             .map(|metadata| metadata.len())
             .unwrap_or_default(),
-        status: latest_spool_field(&content, "status").unwrap_or_else(|| "READY".to_string()),
-        job: latest_spool_field(&content, "job").unwrap_or_else(|| "-".to_string()),
-        user: latest_spool_field(&content, "user").unwrap_or_else(|| "-".to_string()),
-        date: latest_spool_field(&content, "submitted_at")
+        status: attribute(l400::L400_SPOOL_STATUS_ATTR)
+            .or_else(|| latest_spool_field(&content, "status"))
+            .unwrap_or_else(|| "READY".to_string())
+            .trim_start_matches('*')
+            .to_uppercase(),
+        job: attribute(l400::L400_SPOOL_JOB_ATTR)
+            .or_else(|| latest_spool_field(&content, "job"))
+            .unwrap_or_else(|| "-".to_string()),
+        user: attribute(l400::L400_SPOOL_OWNER_ATTR)
+            .or_else(|| latest_spool_field(&content, "user"))
+            .unwrap_or_else(|| "-".to_string()),
+        date: attribute(l400::L400_SPOOL_CREATED_ATTR)
+            .or_else(|| latest_spool_field(&content, "created"))
+            .or_else(|| latest_spool_field(&content, "submitted_at"))
             .or_else(|| latest_spool_field(&content, "created_at"))
             .unwrap_or_else(|| {
                 metadata
@@ -832,6 +1175,25 @@ mod tests {
     }
 
     #[test]
+    fn audit_prompt_keeps_filters_and_scope_help() {
+        use crate::screens::{Screen, ScreenId};
+        let mut view = super::AdminCommandView::policy_audit(
+            Some("DSPAUD CMD(CHGOBJD) LIMIT(1) BEFORE(42:ABCDEF00000000000000000000000000)"),
+            crate::session::SessionContext::new(1),
+        );
+        let prompt = view.handle_key(crossterm::event::KeyEvent::from(
+            crossterm::event::KeyCode::F(4),
+        ));
+        assert_eq!(prompt.next, Some(ScreenId::CommandPrompt));
+        assert!(prompt.data.unwrap().contains("BEFORE(42:ABCDEF"));
+        assert!(
+            view.contextual_help()
+                .join(" ")
+                .contains("authenticated UID")
+        );
+    }
+
+    #[test]
     fn latest_spool_field_reads_last_status() {
         let content = "job=JOB1 user=QPGMR status=RUN\nstatus=*HELD changed_at=1\n";
         assert_eq!(
@@ -843,17 +1205,27 @@ mod tests {
 
     #[test]
     fn list_spool_files_uses_configured_spool_dir() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().expect("utf8"));
-        let mut file = std::fs::File::create(root.path().join("demo.splf")).expect("create splf");
-        writeln!(file, "spool_version=1 job=JOB1 user=QPGMR status=READY").expect("write splf");
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::list_spool_files_uses_configured_spool_dir"
+            ),
+            || {
+                let root = tempfile::tempdir().expect("tempdir");
+                let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().expect("utf8"));
+                let mut file =
+                    std::fs::File::create(root.path().join("demo.splf")).expect("create splf");
+                writeln!(file, "spool_version=1 job=JOB1 user=QPGMR status=READY")
+                    .expect("write splf");
 
-        let files = list_spool_files();
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].file_name, "demo.splf");
-        assert_eq!(files[0].job, "JOB1");
-        assert_eq!(files[0].user, "QPGMR");
-        assert_eq!(files[0].status, "READY");
+                let files = list_spool_files();
+                assert_eq!(files.len(), 1);
+                assert_eq!(files[0].file_name, "demo.splf");
+                assert_eq!(files[0].job, "JOB1");
+                assert_eq!(files[0].user, "QPGMR");
+                assert_eq!(files[0].status, "READY");
+            },
+        );
     }
 
     #[test]
@@ -912,5 +1284,128 @@ mod tests {
         view.sync_spool_table();
         view.cycle_spool_date_filter();
         assert_eq!(view.spool_date_filter.as_deref(), Some("2026-05-01"));
+    }
+
+    #[test]
+    fn spool_attributes_override_content_and_configured_directory_is_not_duplicated() {
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::spool_attributes_override_content_and_configured_directory_is_not_duplicated"
+            ),
+            || {
+                let root = tempfile::tempdir().unwrap();
+                let spool = root.path().join("QUSRSYS/QSPL");
+                std::fs::create_dir_all(&spool).unwrap();
+                let _root = EnvGuard::set("L400_ROOT", root.path().to_str().unwrap());
+                let _spool = EnvGuard::set("L400_SPOOL_DIR", spool.to_str().unwrap());
+                let path = spool.join("QPRINT_1");
+                std::fs::write(&path, "status=READY job=OLD user=OLD\n").unwrap();
+                for (key, value) in [
+                    (l400::L400_SPOOL_STATUS_ATTR, "*HELD"),
+                    (l400::L400_SPOOL_JOB_ATTR, "BATCH"),
+                    (l400::L400_SPOOL_OWNER_ATTR, "QPGMR"),
+                    (l400::L400_SPOOL_CREATED_ATTR, "12345"),
+                ] {
+                    l400::storage::write_string_attr(&path, key, value).unwrap();
+                }
+                let files = list_spool_files();
+                assert_eq!(files.len(), 1);
+                assert_eq!(
+                    (
+                        &*files[0].status,
+                        &*files[0].job,
+                        &*files[0].user,
+                        &*files[0].date
+                    ),
+                    ("HELD", "BATCH", "QPGMR", "12345")
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn spool_multiple_displays_continue_in_order_and_cancel_stops_deletion() {
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::spool_multiple_displays_continue_in_order_and_cancel_stops_deletion"
+            ),
+            || {
+                use crate::screens::Screen;
+                use crossterm::event::{KeyCode, KeyEvent};
+                let root = tempfile::tempdir().unwrap();
+                let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().unwrap());
+                std::fs::write(root.path().join("FIRST"), "First report\n").unwrap();
+                std::fs::write(root.path().join("SECOND"), "Second report\n").unwrap();
+                let mut view = super::AdminCommandView::spool_outq(
+                    None,
+                    crate::session::SessionContext::new(3),
+                );
+                for code in [
+                    KeyCode::Char('5'),
+                    KeyCode::Down,
+                    KeyCode::Char('5'),
+                    KeyCode::Enter,
+                ] {
+                    view.handle_key(KeyEvent::from(code));
+                }
+                assert!(view.lines.iter().any(|line| line == "First report"));
+                view.handle_key(KeyEvent::from(KeyCode::F(6)));
+                assert!(view.spool_viewer);
+                assert!(view.spool_status_filter.is_none());
+                view.handle_key(KeyEvent::from(KeyCode::F(12)));
+                assert!(view.lines.iter().any(|line| line == "Second report"));
+                view.handle_key(KeyEvent::from(KeyCode::F(12)));
+                assert!(!view.spool_viewer);
+                for code in [
+                    KeyCode::Up,
+                    KeyCode::Char('4'),
+                    KeyCode::Down,
+                    KeyCode::Char('5'),
+                    KeyCode::Enter,
+                ] {
+                    view.handle_key(KeyEvent::from(code));
+                }
+                assert!(view.pending_action.is_some());
+                view.handle_key(KeyEvent::from(KeyCode::F(12)));
+                assert!(view.pending_action.is_none());
+                assert!(view.spool_options.is_empty());
+                assert!(root.path().join("FIRST").is_file());
+                assert!(!view.spool_viewer);
+            },
+        );
+    }
+
+    #[test]
+    fn spool_refresh_preserves_selection_by_path_and_viewer_reload_stays_in_viewer() {
+        crate::test_support::isolated_environment_test(
+            concat!(
+                module_path!(),
+                "::spool_refresh_preserves_selection_by_path_and_viewer_reload_stays_in_viewer"
+            ),
+            || {
+                use crate::screens::Screen;
+                use crossterm::event::{KeyCode, KeyEvent};
+                let root = tempfile::tempdir().unwrap();
+                let _spool = EnvGuard::set("L400_SPOOL_DIR", root.path().to_str().unwrap());
+                std::fs::write(root.path().join("B"), "Before\n").unwrap();
+                std::fs::write(root.path().join("C"), "Selected\n").unwrap();
+                let mut view = super::AdminCommandView::spool_outq(
+                    None,
+                    crate::session::SessionContext::new(4),
+                );
+                view.handle_key(KeyEvent::from(KeyCode::Down));
+                std::fs::write(root.path().join("A"), "Added\n").unwrap();
+                view.handle_key(KeyEvent::from(KeyCode::F(5)));
+                assert_eq!(view.selected_spool().unwrap().file_name, "C");
+                view.handle_key(KeyEvent::from(KeyCode::Char('5')));
+                view.handle_key(KeyEvent::from(KeyCode::Enter));
+                std::fs::write(root.path().join("C"), "Changed\n").unwrap();
+                view.handle_key(KeyEvent::from(KeyCode::F(5)));
+                assert!(view.spool_viewer);
+                assert!(view.lines.iter().any(|line| line == "Changed"));
+            },
+        );
     }
 }

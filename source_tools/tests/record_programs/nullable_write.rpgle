@@ -1,0 +1,27 @@
+**free
+dcl-f Balances keyed usage(*input:*update:*output);
+dcl-ds Account qualified;
+ DEPT char(1);
+ ID packed(5:0);
+ AMOUNT packed(18:2);
+ AMOUNT_NULL int(5);
+end-ds;
+dcl-s Ident packed(5:0);
+dcl-s Value packed(18:2);
+dcl-s Flag int(5);
+dcl-s Mode int(5);
+dcl-s Check packed(18:2);
+dcl-s Zero packed(18:2);
+dcl-s Actual packed(18:2);
+dcl-s ActualNull int(5);
+exec sql select cast(:Value as decimal(18,2)) + cast(:Zero as decimal(18,2)) into :Check;
+if Mode=0;
+ Account.DEPT='A';Account.ID=Ident;Account.AMOUNT=Check;Account.AMOUNT_NULL=Flag;
+ write Balances Account;
+else;
+ chain ('A':Ident) Balances Account;
+ Account.AMOUNT=Check;Account.AMOUNT_NULL=Flag;
+ update Balances Account;
+endif;
+chain ('A':Ident) Balances Account;
+Actual=Account.AMOUNT;ActualNull=Account.AMOUNT_NULL;

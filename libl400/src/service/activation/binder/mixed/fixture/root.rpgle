@@ -1,0 +1,24 @@
+**free
+dcl-s Runs int(5) inz(0);
+dcl-pr Apply packed(31:2);
+ Delta packed(31:2) value;
+ Note char(8);
+ Count int(5);
+ Local int(5);
+end-pr;
+dcl-proc Run;
+ dcl-pi *n packed(31:2);
+  Delta packed(31:2) value;
+  Note char(8);
+  Count int(5);
+  Local int(5);
+ end-pi;
+ dcl-s Result packed(31:2);
+ Runs += 1;
+ Result = Apply(Delta:Note:Count:Local);
+ return Result;
+end-proc;
+dcl-proc Counter;
+ dcl-pi *n int(5);end-pi;
+ return Runs;
+end-proc;

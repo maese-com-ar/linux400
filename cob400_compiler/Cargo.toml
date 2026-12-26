@@ -1,0 +1,14 @@
+[package]
+license = "Apache-2.0"
+name = "cob400c"
+version = "0.3.0"
+edition = "2024"
+
+[features]
+native-sql-tests = []
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+l400 = { path = "../libl400" }
+l400-rpg-frontend = { path = "../rpg_frontend" }
+tempfile = "3.27.0"

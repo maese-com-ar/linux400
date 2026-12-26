@@ -29,7 +29,7 @@ impl Drop for ObjectMapping {
 }
 
 impl ObjectMapping {
-    /// Deshace el mapeo y sincroniza los cambios a disco
+    /// Flush changes to disk before unmapping the object.
     pub fn unmap(&mut self) -> Result<(), SpaceError> {
         if self.ptr.is_null() {
             return Ok(());
@@ -61,7 +61,7 @@ impl ObjectMapping {
         Ok(())
     }
 
-    /// Retorna un slice mutable al contenido mapeado
+    /// Return a mutable slice of the mapped bytes.
     pub fn as_mut_slice(&mut self) -> &mut [u8] {
         if self.ptr.is_null() {
             return &mut [];
@@ -71,7 +71,7 @@ impl ObjectMapping {
     }
 }
 
-/// Mapea un objeto en memoria y devuelve un puntero etiquetado con su tipo
+/// Map an object into memory and tag the mapped pointer with the object type.
 pub fn map_object(path: &Path) -> Result<ObjectMapping, SpaceError> {
     let obj = describe_object(path)?;
     let file = OpenOptions::new().read(true).write(true).open(path)?;

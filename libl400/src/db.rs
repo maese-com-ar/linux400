@@ -1,3 +1,5 @@
+mod logical_lifetime;
+mod metadata;
 use crate::bdb_native::{BdbError, BdbHandle};
 use crate::object::{ObjectError, catalog_object};
 use crate::storage::{
@@ -6,8 +8,12 @@ use crate::storage::{
     StorageBackend, StorageError, default_storage_backend, open_sled_db, read_storage_backend,
     read_string_attr, read_u32_attr, write_storage_backend, write_string_attr, write_u32_attr,
 };
+use crate::storage::{SledDb as Db, SledTree as Tree};
 use crate::zfs::{ZfsError, get_objtype, validate_objtype};
-use sled::{Db, Tree};
+#[cfg(test)]
+pub(crate) use logical_lifetime::with_index_delete_observer;
+#[cfg(test)]
+pub(crate) use metadata::with_metadata_observer;
 use std::path::Path;
 use thiserror::Error;
 
@@ -45,6 +51,31 @@ pub enum DbError {
     CpfInvalidRecordFormat(String),
     #[error("Not Found")]
     NotFound,
+    #[error("Authority insufficient: {0}")]
+    Authority(String),
+}
+
+fn require_data_authority(
+    path: &Path,
+    required: crate::auth::L400Authority,
+) -> Result<(), DbError> {
+    match crate::auth::check_authority_for_identity(
+        path,
+        &crate::auth::L400Identity::from_env(),
+        required,
+    ) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(DbError::Authority(path.display().to_string())),
+        Err(error) => Err(DbError::Authority(error.to_string())),
+    }
+}
+
+fn require_physical_file(path: &Path) -> Result<(), DbError> {
+    let object = crate::object::describe_object(path)?;
+    if object.objtype != "*FILE" || object.attribute.as_deref() != Some("PF") {
+        return Err(DbError::InvalidType("expected *FILE PF".into()));
+    }
+    require_data_authority(path, crate::auth::L400Authority::Use)
 }
 
 enum PhysicalFileStorage {
@@ -65,6 +96,8 @@ pub struct PhysicalFile {
     pub backend: StorageBackend,
     pub record_len: u32,
     storage: PhysicalFileStorage,
+    // Backend state is destroyed before its original lifetime authority.
+    lifetime: Option<crate::storage::ResourceLease>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +125,18 @@ impl PfSchema {
     }
 }
 
+fn valid_decimal_text(value: &[u8]) -> bool {
+    let value = match value.first() {
+        Some(b'+' | b'-') => &value[1..],
+        _ => value,
+    };
+    value.iter().any(u8::is_ascii_digit)
+        && value.iter().filter(|&&byte| byte == b'.').count() <= 1
+        && value
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || *byte == b'.')
+}
+
 fn open_sled_pf(path: &Path) -> Result<PhysicalFileStorage, DbError> {
     let db = open_sled_db(path)?;
     let tree = db.open_tree(DEFAULT_PF_MEMBER)?;
@@ -113,17 +158,31 @@ fn open_sled_pf_member(path: &Path, member: &str) -> Result<PhysicalFileStorage,
     Ok(PhysicalFileStorage::Sled { db, tree })
 }
 
+fn unsupported_native_member() -> DbError {
+    DbError::Storage(StorageError::UnsupportedBackend(
+        "Berkeley DB files contain only PF_MEMBER. Additional members require sled".into(),
+    ))
+}
+
 fn open_bdb_pf(path: &Path, create: bool) -> Result<PhysicalFileStorage, DbError> {
     let db = BdbHandle::open(path, create)?;
     Ok(PhysicalFileStorage::BerkeleyDb { db })
 }
 
 pub fn create_pf(lib_path: &Path, name: &str, record_len: usize) -> Result<PhysicalFile, DbError> {
+    crate::object::validate_object_name(name)?;
+    require_data_authority(lib_path, crate::auth::L400Authority::Change)?;
+    if record_len == 0 || record_len > 1_048_576 {
+        return Err(DbError::CpfInvalidRecordFormat(
+            "record length out of range".into(),
+        ));
+    }
     if get_objtype(lib_path)? != "*LIB" {
         return Err(DbError::InvalidType("*LIB".to_string()));
     }
 
     let target = lib_path.join(name);
+    let reserved = crate::storage::reserve_resource(&target)?;
     if target.exists() {
         return Err(DbError::CpfFileAlreadyExists(name.to_string()));
     }
@@ -138,6 +197,10 @@ pub fn create_pf(lib_path: &Path, name: &str, record_len: usize) -> Result<Physi
         StorageBackend::BerkeleyDb => open_bdb_pf(&target, true)?,
     };
 
+    let lifetime = reserved
+        .map(|reserved| reserved.bind(backend))
+        .transpose()?;
+    check_pf_lifetime(&lifetime, &target)?;
     catalog_object(&target, "*FILE", Some("PF"), Some("Physical file"))?;
     write_storage_backend(&target, backend)?;
     write_u32_attr(&target, L400_RECORD_LEN_ATTR, record_len as u32)?;
@@ -149,39 +212,19 @@ pub fn create_pf(lib_path: &Path, name: &str, record_len: usize) -> Result<Physi
     write_string_attr(&target, L400_KEY_FIELDS_ATTR, "KEY")?;
     write_string_attr(&target, L400_PF_MEMBERS_ATTR, DEFAULT_PF_MEMBER)?;
 
+    check_pf_lifetime(&lifetime, &target)?;
     Ok(PhysicalFile {
         name: name.to_string(),
         path: target.to_path_buf(),
         backend,
         record_len: record_len as u32,
         storage,
+        lifetime,
     })
 }
 
 pub fn write_pf_schema(path: &Path, schema: &PfSchema) -> Result<(), DbError> {
-    write_u32_attr(path, L400_RECORD_LEN_ATTR, schema.record_len)?;
-    write_u32_attr(
-        path,
-        L400_DATA_FORMAT_VERSION_ATTR,
-        L400_DATA_FORMAT_VERSION,
-    )?;
-    let fields = schema
-        .fields
-        .iter()
-        .map(|field| {
-            format!(
-                "{}:{}:{}:{}",
-                field.name,
-                field.type_,
-                field.length,
-                field.text.as_deref().unwrap_or("")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",");
-    write_string_attr(path, L400_FIELD_SCHEMA_ATTR, &fields)?;
-    write_string_attr(path, L400_KEY_FIELDS_ATTR, &schema.key_fields.join(","))?;
-    Ok(())
+    metadata::write_schema(path, schema)
 }
 
 pub fn read_pf_schema(path: &Path) -> Result<PfSchema, DbError> {
@@ -234,27 +277,40 @@ pub fn list_pf_members(path: &Path) -> Result<Vec<String>, DbError> {
 }
 
 pub fn add_pf_member(path: &Path, member: &str) -> Result<(), DbError> {
-    let member = member.trim().to_uppercase();
-    if member.is_empty() {
-        return Err(DbError::InvalidQuery("member name is empty".to_string()));
+    metadata::add_member(path, member).map(|_| ())
+}
+
+/// Atomic presence decision for the command consumer; legacy helper stays idempotent.
+pub(crate) fn add_pf_member_if_absent(path: &Path, member: &str) -> Result<bool, DbError> {
+    metadata::add_member(path, member)
+}
+
+fn check_pf_lifetime(
+    lifetime: &Option<crate::storage::ResourceLease>,
+    path: &Path,
+) -> Result<(), DbError> {
+    if let Some(lifetime) = lifetime {
+        lifetime.check(path)?;
     }
-    let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
-    if backend == StorageBackend::Sled {
-        let _ = open_sled_pf_member(path, &member)?;
-    }
-    let mut members = list_pf_members(path)?;
-    if !members
-        .iter()
-        .any(|entry| entry.eq_ignore_ascii_case(&member))
-    {
-        members.push(member);
-    }
-    write_string_attr(path, L400_PF_MEMBERS_ATTR, &members.join(","))?;
     Ok(())
 }
 
 impl PhysicalFile {
+    fn with_lifetime<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T, DbError>,
+    ) -> Result<T, DbError> {
+        match &self.lifetime {
+            Some(lifetime) => lifetime.with_scope(&self.path, operation)?,
+            None => {
+                crate::storage::ResourceLease::require_standalone_scope()?;
+                operation()
+            }
+        }
+    }
+
     pub fn open(path: &Path) -> Result<Self, DbError> {
+        let reserved = crate::storage::reserve_resource(path)?;
         if !path.exists() {
             return Err(DbError::CpfFileNotFound(
                 path.file_name()
@@ -264,43 +320,18 @@ impl PhysicalFile {
             ));
         }
 
+        require_physical_file(path)?;
         let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
+        let lifetime = reserved
+            .map(|reserved| reserved.bind(backend))
+            .transpose()?;
         let storage = match backend {
             StorageBackend::Sled => open_sled_pf(path)?,
             StorageBackend::BerkeleyDb => open_bdb_pf(path, false)?,
         };
 
-        Ok(PhysicalFile {
-            name: path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string(),
-            path: path.to_path_buf(),
-            backend,
-            record_len: read_u32_attr(path, L400_RECORD_LEN_ATTR)?.unwrap_or_default(),
-            storage,
-        })
-    }
-
-    pub fn open_member(path: &Path, member: &str) -> Result<Self, DbError> {
-        if !path.exists() {
-            return Err(DbError::CpfFileNotFound(
-                path.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_string(),
-            ));
-        }
-
-        let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
-        let storage = match backend {
-            StorageBackend::Sled => open_sled_pf_member(path, member)?,
-            StorageBackend::BerkeleyDb => open_bdb_pf(path, false)?,
-        };
-
         let record_len = read_u32_attr(path, L400_RECORD_LEN_ATTR)?.unwrap_or_default();
-
+        check_pf_lifetime(&lifetime, path)?;
         Ok(PhysicalFile {
             name: path
                 .file_name()
@@ -311,16 +342,74 @@ impl PhysicalFile {
             backend,
             record_len,
             storage,
+            lifetime,
+        })
+    }
+
+    pub fn open_member(path: &Path, member: &str) -> Result<Self, DbError> {
+        let reserved = crate::storage::reserve_resource(path)?;
+        crate::object::validate_object_name(member)?;
+        if !list_pf_members(path)?
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(member))
+        {
+            return Err(DbError::NotFound);
+        }
+        if !path.exists() {
+            return Err(DbError::CpfFileNotFound(
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string(),
+            ));
+        }
+
+        require_physical_file(path)?;
+        let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
+        let lifetime = reserved
+            .map(|reserved| reserved.bind(backend))
+            .transpose()?;
+        let storage = match backend {
+            StorageBackend::Sled => open_sled_pf_member(path, member)?,
+            // Historic member attributes can contain extra names without a
+            // separate tree. Never redirect their reads or writes to PF_MEMBER.
+            StorageBackend::BerkeleyDb if !member.eq_ignore_ascii_case(DEFAULT_PF_MEMBER) => {
+                return Err(unsupported_native_member());
+            }
+            StorageBackend::BerkeleyDb => open_bdb_pf(path, false)?,
+        };
+
+        let record_len = read_u32_attr(path, L400_RECORD_LEN_ATTR)?.unwrap_or_default();
+
+        check_pf_lifetime(&lifetime, path)?;
+        Ok(PhysicalFile {
+            name: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string(),
+            path: path.to_path_buf(),
+            backend,
+            record_len,
+            storage,
+            lifetime,
         })
     }
 
     pub fn write_rcd(&self, key: &[u8], buffer: &[u8]) -> Result<(), DbError> {
+        self.with_lifetime(|| self.write_rcd_scoped(key, buffer))
+    }
+
+    fn write_rcd_scoped(&self, key: &[u8], buffer: &[u8]) -> Result<(), DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
+        require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         self.validate_write(key, buffer)?;
         let old = match self.chain_rcd(key) {
             Ok(old) => Some(old),
             Err(DbError::CpfNoRecords(_)) => None,
             Err(error) => return Err(error),
         };
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         match &self.storage {
             PhysicalFileStorage::Sled { db, tree } => {
                 tree.insert(key, buffer)?;
@@ -330,10 +419,13 @@ impl PhysicalFile {
                 db.put(key, buffer)?;
             }
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         if let Some(old) = old {
             self.delete_dependent_lfs(key, &old)?;
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         self.update_dependent_lfs(key, buffer)?;
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         Ok(())
     }
 
@@ -348,34 +440,35 @@ impl PhysicalFile {
                 "buffer length exceeds record length".to_string(),
             ));
         }
-        let schema =
-            read_pf_schema(&self.path).unwrap_or_else(|_| PfSchema::minimal(self.record_len));
+        let schema = read_pf_schema(&self.path)?;
         for field in schema.fields {
-            if field.name == "DATA"
-                && field.type_ == "NUM"
-                && !buffer
-                    .iter()
-                    .all(|byte| byte.is_ascii_digit() || *byte == b'.')
-            {
-                return Err(DbError::CpfInvalidRecordFormat(
-                    "DATA field must be numeric".to_string(),
-                ));
+            let value = match field.name.as_str() {
+                "KEY" => key,
+                "DATA" => buffer,
+                _ => continue,
+            };
+            if field.length > 0 && value.len() > field.length as usize {
+                return Err(DbError::CpfInvalidRecordFormat(format!(
+                    "{} exceeds field length",
+                    field.name
+                )));
             }
-            if field.name == "KEY"
-                && field.type_ == "NUM"
-                && !key
-                    .iter()
-                    .all(|byte| byte.is_ascii_digit() || *byte == b'.')
-            {
-                return Err(DbError::CpfInvalidRecordFormat(
-                    "KEY field must be numeric".to_string(),
-                ));
+            if field.type_ == "NUM" && !valid_decimal_text(value) {
+                return Err(DbError::CpfInvalidRecordFormat(format!(
+                    "{} must be numeric",
+                    field.name
+                )));
             }
         }
         Ok(())
     }
 
     pub fn append_rcd(&self, buffer: &[u8]) -> Result<u64, DbError> {
+        self.with_lifetime(|| self.append_rcd_scoped(buffer))
+    }
+
+    fn append_rcd_scoped(&self, buffer: &[u8]) -> Result<u64, DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         let rrn = match &self.storage {
             PhysicalFileStorage::Sled { db, .. } => db.generate_id()? + 1,
             PhysicalFileStorage::BerkeleyDb { db } => match db.last_key()? {
@@ -388,13 +481,19 @@ impl PhysicalFile {
     }
 
     pub fn chain_rcd(&self, key: &[u8]) -> Result<Vec<u8>, DbError> {
+        self.with_lifetime(|| self.chain_rcd_scoped(key))
+    }
+
+    fn chain_rcd_scoped(&self, key: &[u8]) -> Result<Vec<u8>, DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
+        require_data_authority(&self.path, crate::auth::L400Authority::Use)?;
         let file_name = self
             .path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        match &self.storage {
+        let result = match &self.storage {
             PhysicalFileStorage::Sled { tree, .. } => match tree.get(key)? {
                 Some(ivec) => Ok(ivec.to_vec()),
                 None => Err(DbError::CpfNoRecords(file_name.clone())),
@@ -403,11 +502,19 @@ impl PhysicalFile {
                 BdbError::NotFound => DbError::CpfNoRecords(file_name.clone()),
                 other => DbError::Bdb(other),
             }),
-        }
+        };
+        check_pf_lifetime(&self.lifetime, &self.path)?;
+        result
     }
 
     pub fn read_all(&self) -> Result<RecordSet, DbError> {
-        match &self.storage {
+        self.with_lifetime(|| self.read_all_scoped())
+    }
+
+    fn read_all_scoped(&self) -> Result<RecordSet, DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
+        require_data_authority(&self.path, crate::auth::L400Authority::Use)?;
+        let result = match &self.storage {
             PhysicalFileStorage::Sled { tree, .. } => {
                 let mut result = Vec::new();
                 for item in tree.iter() {
@@ -417,10 +524,18 @@ impl PhysicalFile {
                 Ok(result)
             }
             PhysicalFileStorage::BerkeleyDb { db } => Ok(db.read_all()?),
-        }
+        };
+        check_pf_lifetime(&self.lifetime, &self.path)?;
+        result
     }
 
     pub fn delete_rcd(&self, key: &[u8]) -> Result<(), DbError> {
+        self.with_lifetime(|| self.delete_rcd_scoped(key))
+    }
+
+    fn delete_rcd_scoped(&self, key: &[u8]) -> Result<(), DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
+        require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         let old = match self.chain_rcd(key) {
             Ok(data) => Some(data),
             Err(DbError::CpfNoRecords(_)) => None,
@@ -444,13 +559,21 @@ impl PhysicalFile {
                 })?;
             }
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         if let Some(old) = old {
             self.delete_dependent_lfs(key, &old)?;
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         Ok(())
     }
 
     pub fn clear(&self) -> Result<(), DbError> {
+        self.with_lifetime(|| self.clear_scoped())
+    }
+
+    fn clear_scoped(&self) -> Result<(), DbError> {
+        check_pf_lifetime(&self.lifetime, &self.path)?;
+        require_data_authority(&self.path, crate::auth::L400Authority::Change)?;
         let keys = self
             .read_all()?
             .into_iter()
@@ -459,21 +582,27 @@ impl PhysicalFile {
         for key in keys {
             self.delete_rcd(&key)?;
         }
+        check_pf_lifetime(&self.lifetime, &self.path)?;
         Ok(())
     }
 
     fn update_dependent_lfs(&self, key: &[u8], buffer: &[u8]) -> Result<(), DbError> {
         for lf_path in dependent_lfs_for_pf(&self.path)? {
-            let lf = LogicalFile::open(&lf_path)?;
-            lf.insert_idx(buffer, key)?;
+            check_pf_lifetime(&self.lifetime, &self.path)?;
+            let index = logical_lifetime::Maintenance::open(&lf_path, self)?;
+            index.insert(buffer, key)?;
         }
         Ok(())
     }
 
     fn delete_dependent_lfs(&self, _key: &[u8], old_buffer: &[u8]) -> Result<(), DbError> {
         for lf_path in dependent_lfs_for_pf(&self.path)? {
-            let lf = LogicalFile::open(&lf_path)?;
-            let _ = lf.delete_idx(old_buffer);
+            check_pf_lifetime(&self.lifetime, &self.path)?;
+            let index = logical_lifetime::Maintenance::open(&lf_path, self)?;
+            match index.delete(old_buffer) {
+                Ok(()) | Err(DbError::NotFound) => {}
+                Err(error) => return Err(error),
+            }
         }
         Ok(())
     }
@@ -511,7 +640,12 @@ pub struct LogicalFile {
     pub name: String,
     pub backend: StorageBackend,
     pub base_pf: String,
+    path: std::path::PathBuf,
+    base_path: std::path::PathBuf,
+    initializing: bool,
     storage: LogicalFileStorage,
+    // All backend state dies before either original resource descriptor/lease.
+    lifetime: Option<logical_lifetime::LogicalLifetime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -581,6 +715,23 @@ pub fn create_lf_filtered(
     select_value: Option<&str>,
     omit_value: Option<&str>,
 ) -> Result<LogicalFile, DbError> {
+    over_pf.with_lifetime(|| {
+        let result = create_lf_filtered_scoped(lib_path, name, over_pf, select_value, omit_value);
+        check_pf_lifetime(&over_pf.lifetime, &over_pf.path)?;
+        result
+    })
+}
+
+fn create_lf_filtered_scoped(
+    lib_path: &Path,
+    name: &str,
+    over_pf: &PhysicalFile,
+    select_value: Option<&str>,
+    omit_value: Option<&str>,
+) -> Result<LogicalFile, DbError> {
+    crate::object::validate_object_name(name)?;
+    require_data_authority(lib_path, crate::auth::L400Authority::Change)?;
+    require_physical_file(&over_pf.path)?;
     if get_objtype(lib_path)? != "*LIB" {
         return Err(DbError::InvalidType(
             "target library must be a *LIB".to_string(),
@@ -592,6 +743,18 @@ pub fn create_lf_filtered(
     }
 
     let lf_path = lib_path.join(name);
+    let target_admission = crate::storage::reserve_resource(&lf_path)?;
+    let physical_backend_attribute = read_storage_backend(&over_pf.path)?;
+    if target_admission.is_some()
+        && physical_backend_attribute.unwrap_or(default_storage_backend()) != over_pf.backend
+    {
+        return Err(DbError::InvalidType(
+            "PF persisted/backend mismatch before LF creation".into(),
+        ));
+    }
+    let physical = crate::storage::reserve_resource(&over_pf.path)?
+        .map(|reserved| reserved.bind(over_pf.backend))
+        .transpose()?;
     if lf_path.exists() {
         return Err(DbError::CpfFileNotFound(name.to_string()));
     }
@@ -625,11 +788,30 @@ pub fn create_lf_filtered(
     }
     write_storage_backend(&lf_path, over_pf.backend)?;
 
-    let lf = LogicalFile {
+    let logical = target_admission
+        .map(|reserved| reserved.bind(over_pf.backend))
+        .transpose()?;
+    let lifetime = logical_lifetime::LogicalLifetime::bind(
+        logical,
+        physical,
+        over_pf.path.to_string_lossy().to_string(),
+        Some(over_pf.backend),
+        physical_backend_attribute,
+        over_pf.backend,
+    )?;
+    let captured_path = lifetime
+        .as_ref()
+        .map(|bound| bound.path().to_path_buf())
+        .unwrap_or_else(|| lf_path.clone());
+    let mut lf = LogicalFile {
         name: name.to_string(),
         backend: over_pf.backend,
         base_pf: over_pf.path.to_string_lossy().to_string(),
+        path: captured_path,
+        base_path: over_pf.path.clone(),
+        initializing: true,
         storage,
+        lifetime,
     };
 
     for (key, value) in over_pf.read_all()? {
@@ -637,11 +819,58 @@ pub fn create_lf_filtered(
     }
 
     catalog_object(&lf_path, "*FILE", Some("LF"), Some("Logical file"))?;
+    lf.initializing = false;
+    lf.with_lifetime(crate::auth::L400Authority::Use, || Ok(()))?;
     Ok(lf)
 }
 
 impl LogicalFile {
+    fn with_original_resources<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T, DbError>,
+    ) -> Result<T, DbError> {
+        match &self.lifetime {
+            Some(bound) => bound.with_scope(self, operation),
+            None => {
+                crate::storage::ResourceLease::require_standalone_scope()?;
+                operation()
+            }
+        }
+    }
+
+    fn require_lf_kind(&self) -> Result<(), DbError> {
+        let object = crate::object::describe_object(&self.path)?;
+        if object.objtype != "*FILE" || object.attribute.as_deref() != Some("LF") {
+            return Err(DbError::InvalidType("expected *FILE LF".into()));
+        }
+        Ok(())
+    }
+
+    fn with_lifetime<T>(
+        &self,
+        required: crate::auth::L400Authority,
+        operation: impl FnOnce() -> Result<T, DbError>,
+    ) -> Result<T, DbError> {
+        self.with_original_resources(|| {
+            if self.lifetime.is_some() && !self.initializing {
+                self.require_lf_kind()?;
+                require_data_authority(&self.path, required)?;
+            }
+            operation()
+        })
+    }
+
     pub fn open(path: &Path) -> Result<Self, DbError> {
+        Self::open_checked(path, None)
+    }
+
+    fn open_checked(path: &Path, maintenance: Option<&PhysicalFile>) -> Result<Self, DbError> {
+        let target_admission = crate::storage::reserve_resource(path)?;
+        let lookup = target_admission
+            .as_ref()
+            .map(|reserved| reserved.path().to_path_buf())
+            .unwrap_or_else(|| path.to_path_buf());
+        let path = lookup.as_path();
         if !path.exists() {
             return Err(DbError::CpfFileNotFound(
                 path.file_name()
@@ -651,7 +880,8 @@ impl LogicalFile {
             ));
         }
 
-        let backend = read_storage_backend(path)?.unwrap_or(default_storage_backend());
+        let backend_attribute = read_storage_backend(path)?;
+        let backend = backend_attribute.unwrap_or(default_storage_backend());
         let pf_path_str = read_string_attr(path, L400_BASE_PF_ATTR)?
             .ok_or_else(|| DbError::InvalidType("LF object missing base_pf attribute".into()))?;
         let pf_path = Path::new(&pf_path_str);
@@ -659,25 +889,81 @@ impl LogicalFile {
             return Err(DbError::CpfFileNotFound(pf_path_str));
         }
 
-        let name = path
+        let physical_backend_attribute = read_storage_backend(pf_path)?;
+        if target_admission.is_some() {
+            let object = crate::object::describe_object(path)?;
+            if object.objtype != "*FILE" || object.attribute.as_deref() != Some("LF") {
+                return Err(DbError::InvalidType("expected *FILE LF".into()));
+            }
+            if maintenance.is_none() {
+                require_data_authority(path, crate::auth::L400Authority::Use)?;
+            }
+            require_physical_file(pf_path)?;
+            if physical_backend_attribute.unwrap_or(default_storage_backend()) != backend {
+                return Err(DbError::InvalidType("LF/PF backend mismatch".into()));
+            }
+        }
+        if let Some(pf) = maintenance {
+            require_data_authority(&pf.path, crate::auth::L400Authority::Change)?;
+            if std::fs::canonicalize(pf_path)? != std::fs::canonicalize(&pf.path)? {
+                return Err(DbError::InvalidType(
+                    "Maintenance LF belongs to another PF".into(),
+                ));
+            }
+        }
+        let physical = crate::storage::reserve_resource(pf_path)?
+            .map(|reserved| reserved.bind(backend))
+            .transpose()?;
+        let logical = target_admission
+            .map(|reserved| reserved.bind(backend))
+            .transpose()?;
+        let lifetime = logical_lifetime::LogicalLifetime::bind(
+            logical,
+            physical,
+            pf_path_str.clone(),
+            backend_attribute,
+            physical_backend_attribute,
+            backend,
+        )?;
+        let actual_path = lifetime
+            .as_ref()
+            .map(|bound| bound.path().to_path_buf())
+            .unwrap_or_else(|| path.to_path_buf());
+        let name = actual_path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
         let storage = match backend {
-            StorageBackend::Sled => open_sled_lf(path, &name, pf_path)?,
-            StorageBackend::BerkeleyDb => open_bdb_lf(path, false)?,
+            StorageBackend::Sled => open_sled_lf(&actual_path, &name, pf_path)?,
+            StorageBackend::BerkeleyDb => open_bdb_lf(&actual_path, false)?,
         };
 
-        Ok(LogicalFile {
+        let lf = LogicalFile {
             name,
             backend,
+            base_path: pf_path.to_path_buf(),
             base_pf: pf_path_str,
+            path: actual_path,
+            initializing: false,
             storage,
-        })
+            lifetime,
+        };
+        if maintenance.is_some() {
+            lf.with_original_resources(|| Ok(()))?;
+        } else {
+            lf.with_lifetime(crate::auth::L400Authority::Use, || Ok(()))?;
+        }
+        Ok(lf)
     }
 
     pub fn insert_idx(&self, secondary_key: &[u8], primary_key: &[u8]) -> Result<(), DbError> {
+        self.with_lifetime(crate::auth::L400Authority::Change, || {
+            self.insert_idx_scoped(secondary_key, primary_key)
+        })
+    }
+
+    fn insert_idx_scoped(&self, secondary_key: &[u8], primary_key: &[u8]) -> Result<(), DbError> {
         if !self.accepts_secondary_key(secondary_key)? {
             return Ok(());
         }
@@ -695,22 +981,23 @@ impl LogicalFile {
 
     fn accepts_secondary_key(&self, secondary_key: &[u8]) -> Result<bool, DbError> {
         let value = String::from_utf8_lossy(secondary_key);
-        let lf_path = Path::new(&self.base_pf)
-            .parent()
-            .map(|library| library.join(&self.name));
-        let Some(lf_path) = lf_path else {
-            return Ok(true);
-        };
-        if let Some(select) = read_string_attr(&lf_path, "user.l400.lf.select")? {
+        let lf_path = &self.path;
+        if let Some(select) = read_string_attr(lf_path, "user.l400.lf.select")? {
             return Ok(value == select);
         }
-        if let Some(omit) = read_string_attr(&lf_path, "user.l400.lf.omit")? {
+        if let Some(omit) = read_string_attr(lf_path, "user.l400.lf.omit")? {
             return Ok(value != omit);
         }
         Ok(true)
     }
 
     pub fn setll(&self, secondary_key: &[u8]) -> Result<Vec<u8>, DbError> {
+        self.with_lifetime(crate::auth::L400Authority::Use, || {
+            self.setll_scoped(secondary_key)
+        })
+    }
+
+    fn setll_scoped(&self, secondary_key: &[u8]) -> Result<Vec<u8>, DbError> {
         match &self.storage {
             LogicalFileStorage::Sled { index, .. } => match index.get(secondary_key)? {
                 Some(ivec) => Ok(ivec.to_vec()),
@@ -726,6 +1013,12 @@ impl LogicalFile {
     }
 
     pub fn read_all_idx(&self) -> Result<RecordSet, DbError> {
+        self.with_lifetime(crate::auth::L400Authority::Use, || {
+            self.read_all_idx_scoped()
+        })
+    }
+
+    fn read_all_idx_scoped(&self) -> Result<RecordSet, DbError> {
         match &self.storage {
             LogicalFileStorage::Sled { index, .. } => {
                 let mut result = Vec::new();
@@ -740,6 +1033,12 @@ impl LogicalFile {
     }
 
     pub fn delete_idx(&self, secondary_key: &[u8]) -> Result<(), DbError> {
+        self.with_lifetime(crate::auth::L400Authority::Change, || {
+            self.delete_idx_scoped(secondary_key)
+        })
+    }
+
+    fn delete_idx_scoped(&self, secondary_key: &[u8]) -> Result<(), DbError> {
         match &self.storage {
             LogicalFileStorage::Sled { db, index } => {
                 index.remove(secondary_key)?;
@@ -767,13 +1066,13 @@ fn normalize_sql_statement(statement: &str) -> &str {
 }
 
 fn find_keyword(statement: &str, keyword: &str) -> Option<usize> {
-    let upper = statement.to_uppercase();
-    let keyword = keyword.to_uppercase();
+    let upper = statement.as_bytes().to_ascii_uppercase();
+    let keyword = keyword.as_bytes().to_ascii_uppercase();
     let bytes = statement.as_bytes();
     let mut in_single = false;
     let mut in_double = false;
     let mut depth = 0usize;
-    let max = upper.len().saturating_sub(keyword.len());
+    let max = upper.len().checked_sub(keyword.len())?;
     for index in 0..=max {
         let byte = bytes[index];
         match byte {
@@ -842,16 +1141,16 @@ fn parse_table_ref(token: &str) -> Result<TableRef, DbError> {
     }
     let (library, file) = if let Some((library, file)) = token.split_once('/') {
         (
-            Some(library.trim().to_uppercase()),
-            file.trim().to_uppercase(),
+            Some(library.trim().to_ascii_uppercase()),
+            file.trim().to_ascii_uppercase(),
         )
     } else if let Some((library, file)) = token.split_once('.') {
         (
-            Some(library.trim().to_uppercase()),
-            file.trim().to_uppercase(),
+            Some(library.trim().to_ascii_uppercase()),
+            file.trim().to_ascii_uppercase(),
         )
     } else {
-        (None, token.to_uppercase())
+        (None, token.to_ascii_uppercase())
     };
     if file.is_empty() {
         return Err(DbError::InvalidQuery("table name is required".to_string()));
@@ -863,12 +1162,13 @@ fn resolve_library(library: Option<String>, default_library: Option<&str>) -> St
     library.unwrap_or_else(|| {
         default_library
             .filter(|value| !value.trim().is_empty())
-            .map(|value| value.trim().to_uppercase())
+            .map(|value| value.trim().to_ascii_uppercase())
+            .or_else(|| crate::context::current().map(|context| context.current_library))
             .or_else(|| {
                 std::env::var("L400_CURLIB")
                     .ok()
                     .filter(|value| !value.trim().is_empty())
-                    .map(|value| value.trim().to_uppercase())
+                    .map(|value| value.trim().to_ascii_uppercase())
             })
             .unwrap_or_else(|| "QGPL".to_string())
     })
@@ -877,12 +1177,13 @@ fn resolve_library(library: Option<String>, default_library: Option<&str>) -> St
 fn resolve_table_path(
     table: &TableRef,
     default_library: Option<&str>,
-) -> (String, std::path::PathBuf) {
+) -> Result<(String, std::path::PathBuf), DbError> {
     let library = resolve_library(table.library.clone(), default_library);
-    let path = crate::object::resolve_l400_root()
-        .join(&library)
+    crate::object::validate_object_name(&library)?;
+    crate::object::validate_object_name(&table.file)?;
+    let path = crate::object::resolve_library_path(&crate::object::resolve_l400_root(), &library)?
         .join(&table.file);
-    (library, path)
+    Ok((library, path))
 }
 
 fn parse_where_filter(where_part: &str) -> Result<QueryFilter, DbError> {
@@ -890,7 +1191,7 @@ fn parse_where_filter(where_part: &str) -> Result<QueryFilter, DbError> {
         DbError::InvalidQuery("WHERE only supports <column> = <value>".to_string())
     })?;
     Ok(QueryFilter {
-        column: column.trim().to_uppercase(),
+        column: column.trim().to_ascii_uppercase(),
         value: strip_sql_value(value),
     })
 }
@@ -901,7 +1202,7 @@ fn parse_select_query(statement: &str) -> Result<SelectQuery, DbError> {
         return Err(DbError::InvalidQuery("statement is empty".to_string()));
     }
 
-    let upper = statement.to_uppercase();
+    let upper = statement.to_ascii_uppercase();
     if !upper.starts_with("SELECT ") {
         return Err(DbError::InvalidQuery(
             "only SELECT statements are supported".to_string(),
@@ -955,7 +1256,7 @@ fn parse_select_query(statement: &str) -> Result<SelectQuery, DbError> {
                 .filter_map(|(other_pos, _)| (*other_pos > *pos).then_some(*other_pos))
                 .min()
                 .unwrap_or(remainder.len());
-            remainder[start..end].trim().to_uppercase()
+            remainder[start..end].trim().to_ascii_uppercase()
         })
         .filter(|value| !value.is_empty());
     let limit = clause_positions
@@ -986,7 +1287,7 @@ fn parse_select_query(statement: &str) -> Result<SelectQuery, DbError> {
 
     let columns = select_part
         .split(',')
-        .map(|column| column.trim().to_uppercase())
+        .map(|column| column.trim().to_ascii_uppercase())
         .filter(|column| !column.is_empty())
         .collect::<Vec<_>>();
     if columns.is_empty() {
@@ -1028,12 +1329,14 @@ pub fn run_select_query(
     statement: &str,
     default_library: Option<&str>,
 ) -> Result<QueryResult, DbError> {
+    crate::cl::tokenize(statement).map_err(|error| DbError::InvalidQuery(error.to_string()))?;
     let query = parse_select_query(statement)?;
     let table = TableRef {
         library: query.library.clone(),
         file: query.file.clone(),
     };
-    let (_library, path) = resolve_table_path(&table, default_library);
+    let (_library, path) = resolve_table_path(&table, default_library)?;
+    require_data_authority(&path, crate::auth::L400Authority::Use)?;
     let object = crate::object::describe_object(&path)?;
     let (all_columns, all_rows) = if object.attribute.as_deref() == Some("LF") {
         let file = LogicalFile::open(&path)?;
@@ -1145,7 +1448,7 @@ fn parse_insert_statement(statement: &str) -> Result<InsertStatement, DbError> {
             Some(
                 split_csv(&target[open_pos + 1..close_pos])
                     .into_iter()
-                    .map(|column| column.to_uppercase())
+                    .map(|column| column.to_ascii_uppercase())
                     .collect::<Vec<_>>(),
             ),
         )
@@ -1175,7 +1478,7 @@ fn parse_assignments(part: &str) -> Result<Vec<(String, String)>, DbError> {
             let (column, value) = assignment.split_once('=').ok_or_else(|| {
                 DbError::InvalidQuery("assignment must use <column> = <value>".to_string())
             })?;
-            Ok((column.trim().to_uppercase(), strip_sql_value(value)))
+            Ok((column.trim().to_ascii_uppercase(), strip_sql_value(value)))
         })
         .collect()
 }
@@ -1184,7 +1487,7 @@ fn load_pf_for_sql(
     table: &TableRef,
     default_library: Option<&str>,
 ) -> Result<PhysicalFile, DbError> {
-    let (_library, path) = resolve_table_path(table, default_library);
+    let (_library, path) = resolve_table_path(table, default_library)?;
     let object = crate::object::describe_object(&path)?;
     if object.attribute.as_deref() == Some("LF") {
         return Err(DbError::InvalidQuery(
@@ -1363,13 +1666,16 @@ fn run_create_table_statement(
         .into_iter()
         .filter_map(|column| {
             let mut parts = column.split_whitespace();
-            let name = parts.next()?.trim().to_uppercase();
-            let type_part = parts.next().unwrap_or("CHAR").trim().to_uppercase();
+            let name = parts.next()?.trim().to_ascii_uppercase();
+            let type_part = parts.next().unwrap_or("CHAR").trim().to_ascii_uppercase();
             let (type_, length) = if let Some(open) = type_part.find('(') {
                 let close = type_part.find(')').unwrap_or(type_part.len());
                 (
                     type_part[..open].to_string(),
-                    type_part[open + 1..close].parse::<u32>().unwrap_or(0),
+                    type_part
+                        .get(open + 1..close)
+                        .and_then(|length| length.parse::<u32>().ok())
+                        .unwrap_or(0),
                 )
             } else {
                 let length = match type_part.as_str() {
@@ -1391,9 +1697,15 @@ fn run_create_table_statement(
             "CREATE TABLE requires at least one column".to_string(),
         ));
     }
-    let record_len = fields.iter().map(|field| field.length).sum::<u32>().max(1);
+    let record_len = fields
+        .iter()
+        .try_fold(0u32, |sum, field| sum.checked_add(field.length))
+        .ok_or_else(|| DbError::InvalidQuery("Record length overflow".into()))?
+        .max(1);
     let library = resolve_library(table.library.clone(), default_library);
-    let lib_path = crate::object::resolve_l400_root().join(&library);
+    crate::object::validate_object_name(&library)?;
+    let lib_path =
+        crate::object::resolve_library_path(&crate::object::resolve_l400_root(), &library)?;
     let pf = create_pf(&lib_path, &table.file, record_len as usize)?;
     let key_fields = fields
         .iter()
@@ -1435,8 +1747,10 @@ fn run_create_index_statement(
         index_ref.library.clone().or(source_ref.library.clone()),
         default_library,
     );
-    let lib_path = crate::object::resolve_l400_root().join(&library);
-    let (_src_library, source_path) = resolve_table_path(&source_ref, Some(&library));
+    crate::object::validate_object_name(&library)?;
+    let lib_path =
+        crate::object::resolve_library_path(&crate::object::resolve_l400_root(), &library)?;
+    let (_src_library, source_path) = resolve_table_path(&source_ref, Some(&library))?;
     let pf = PhysicalFile::open(&source_path)?;
     create_lf(&lib_path, &index_ref.file, &pf)?;
     Ok(SqlStatementResult::Message(format!(
@@ -1449,8 +1763,9 @@ pub fn run_sql_statement(
     statement: &str,
     default_library: Option<&str>,
 ) -> Result<SqlStatementResult, DbError> {
+    crate::cl::tokenize(statement).map_err(|error| DbError::InvalidQuery(error.to_string()))?;
     let statement = normalize_sql_statement(statement);
-    let upper = statement.to_uppercase();
+    let upper = statement.to_ascii_uppercase();
     if upper.starts_with("SELECT ") {
         return run_select_query(statement, default_library).map(SqlStatementResult::Query);
     }
@@ -1597,12 +1912,30 @@ mod tests {
             schema
         );
 
-        add_pf_member(&pf.path, "JAN2026").expect("add_pf_member falló");
-        assert!(
-            list_pf_members(&pf.path)
-                .expect("list_pf_members falló")
-                .contains(&"JAN2026".to_string())
-        );
+        match pf.backend {
+            StorageBackend::Sled => {
+                add_pf_member(&pf.path, "JAN2026").expect("add_pf_member falló");
+                assert!(
+                    list_pf_members(&pf.path)
+                        .unwrap()
+                        .contains(&"JAN2026".to_string())
+                );
+            }
+            StorageBackend::BerkeleyDb => {
+                assert!(matches!(
+                    add_pf_member(&pf.path, "JAN2026"),
+                    Err(DbError::Storage(StorageError::UnsupportedBackend(_)))
+                ));
+                assert_eq!(list_pf_members(&pf.path).unwrap(), vec![DEFAULT_PF_MEMBER]);
+                // Simulate metadata written by the older single-tree adapter.
+                write_string_attr(&pf.path, L400_PF_MEMBERS_ATTR, "PF_MEMBER,JAN2026").unwrap();
+                assert!(matches!(
+                    PhysicalFile::open_member(&pf.path, "jan2026"),
+                    Err(DbError::Storage(StorageError::UnsupportedBackend(_)))
+                ));
+                assert!(pf.read_all().unwrap().is_empty());
+            }
+        }
 
         let lf = create_lf(&lib_path, "CUSTBYNAME", &pf).expect("create_lf falló");
         pf.write_rcd(b"C001", b"ALICE").expect("write_rcd falló");
@@ -1871,5 +2204,61 @@ mod tests {
             result.rows,
             vec![vec!["C001".to_string(), "Carla".to_string()]]
         );
+    }
+    #[test]
+    fn record_validation_and_authority_remain_effective_after_open() {
+        let root = tmp_lib();
+        let library = l400_library(&root, "QGPL");
+        let pf = create_pf(&library, "AMOUNTS", 32).unwrap();
+        write_pf_schema(
+            &pf.path,
+            &PfSchema {
+                record_len: 32,
+                fields: vec![PfField {
+                    name: "DATA".into(),
+                    type_: "NUM".into(),
+                    length: 8,
+                    text: None,
+                }],
+                key_fields: vec!["KEY".into()],
+            },
+        )
+        .unwrap();
+        for invalid in [".", "..", "1.2.3", "+", "123456789", "one"] {
+            assert!(
+                pf.write_rcd(b"INVALID", invalid.as_bytes()).is_err(),
+                "{invalid}"
+            );
+            assert!(pf.chain_rcd(b"INVALID").is_err());
+        }
+        pf.write_rcd(b"VALID", b"-10.25").unwrap();
+        crate::auth::grant_object_authority(
+            &pf.path,
+            &crate::identity::current_profile(),
+            crate::auth::L400Authority::Exclude,
+        )
+        .unwrap();
+        // Ownership is implicit *ALL; exercise revocation as a non-owner.
+        xattr::set(&pf.path, crate::object::L400_OWNER_ATTR, b"OTHEROWNER").unwrap();
+        assert!(pf.write_rcd(b"VALID", b"99").is_err());
+        assert!(pf.read_all().is_err());
+        assert!(pf.clear().is_err());
+    }
+    #[test]
+    fn sql_keyword_offsets_are_safe_for_unicode_and_short_inputs() {
+        assert_eq!(find_keyword("", " WHERE "), None);
+        assert_eq!(find_keyword("ı", " WHERE "), None);
+        let statement = "DATA='ı🙂' WHERE KEY='A'";
+        let offset = find_keyword(statement, " WHERE ").unwrap();
+        assert_eq!(&statement[offset..], " WHERE KEY='A'");
+        for malformed in [
+            "CREATE TABLE T ) (",
+            "INSERT INTO T ) ( VALUES ('x')",
+            "SELECT KEY FROM ı",
+            "UPDATE ı",
+            "UPDATE T SET DATA='ı",
+        ] {
+            assert!(run_sql_statement(malformed, None).is_err(), "{malformed}");
+        }
     }
 }

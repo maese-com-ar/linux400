@@ -1,0 +1,23 @@
+**free
+dcl-pr Post packed(31:2);
+  Delta packed(31:2) value;
+  Note char(8);
+  Receipt int(5);
+  Flag ind;
+  Policy int(5) const;
+end-pr;
+dcl-pr Read packed(31:2);
+end-pr;
+dcl-pr Counter int(5);
+end-pr;
+dcl-s Base packed(31:2) inz(0);
+dcl-s Updated packed(31:2) inz(0);
+dcl-s Calls int(5) inz(0);
+dcl-s Amount packed(31:2) inz(0.01);
+dcl-s Note char(8) inz('before  ');
+dcl-s Receipt int(5) inz(0);
+dcl-s Flag ind inz(*off);
+dcl-s Policy int(5) inz(0);
+Base = Read();
+Updated = Post(Amount:Note:Receipt:Flag:Policy);
+Calls = Counter();

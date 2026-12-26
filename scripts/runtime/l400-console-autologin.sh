@@ -15,6 +15,15 @@ case "${boot_mode}" in
         export TERM="${TERM:-vt100}"
         exec /usr/local/bin/l400-installer
         ;;
+    installed)
+        # Enter only the product sign-on. Never start a preauthenticated
+        # administrator login (and never fall through to the live shell).
+        [ -f /etc/l400/installed ] || exit 1
+        export HOME=/home/qsecofr TERM="${TERM:-vt100}"
+        cd "$HOME" || exit 1
+        exec /usr/local/bin/l400-session
+        exit 1
+        ;;
     rescue)
         login_user="qsecofr"
         ;;

@@ -1,0 +1,10 @@
+     A          R FORM
+     A                                      CF17(91 'Use records')
+     A                                      CF18
+     A                                      CA12(12 'Back')
+     A            TITLE          8A  O  1  1
+     A            AMOUNT        18S 2B  2  4
+     A          R ROW
+     A            CODE          10A  O  1  1
+     A            QTY           10S 0B  1 12
+     A            NET           18S 2B  1 30

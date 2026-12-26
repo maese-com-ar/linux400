@@ -1,21 +1,14 @@
 ---
-description: Construir nativamente el Toolchain del SO (Compilador CL, la Runtime L400 y utilerías eBPF)
+description: Build the Linux/400 runtime and native CL compiler
 ---
-Paso 1: Dirigirse al directorio raíz del compilador local.
-// turbo
-```bash
-cd /home/user/Source/os400/cl_compiler
-```
+# Build the user-space toolchain
 
-Paso 2: Generar y enlazar los programas C/Rust de espacio de usuario, además de instanciar los wrappers para los ganchos BPF LSM (Aya) si los hubiera.
-*(Requiere toolchain `bpf-linker` para Rust si hay módulos definidos en libl400/ebpf)*.
-// turbo
-```bash
-cargo build --release
-```
+Run from the repository root with the [development prerequisites](../../docs/DEVELOPMENT.md).
 
-Paso 3: Validar que el toolchain primario subió localmente sin fallas antes de empaquetar ganchos eBPF en el kernel genérico.
-// turbo
-```bash
+```sh
+cargo build --locked --release -p l400 -p clc
 ./target/release/clc --help
 ```
+
+If `CARGO_TARGET_DIR` is set, use its `release` directory instead.
+The kernel policy has a separate build.

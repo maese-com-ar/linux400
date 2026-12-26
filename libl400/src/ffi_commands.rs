@@ -1,7 +1,6 @@
-/// Funciones C públicas del runtime Linux/400.
-/// Estas son invocadas por los programas CL compilados por `clc`.
-/// Cada función implementa la semántica del comando OS/400 correspondiente
-/// delegando a los módulos internos de `libl400`.
+//! Public C entry points for Linux/400 commands.
+//! CL programs compiled by `clc` call these functions to dispatch commands
+//! to the corresponding runtime modules.
 use std::ffi::CStr;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -24,102 +23,97 @@ fn now_epoch_string() -> String {
         .unwrap_or_else(|_| "0".to_string())
 }
 
-fn parse_command_fields(input: &str) -> std::collections::HashMap<String, String> {
-    let mut fields = std::collections::HashMap::new();
-    let chars = input.chars().collect::<Vec<_>>();
-    let mut index = 0usize;
-
-    while index < chars.len() {
-        while index < chars.len() && chars[index].is_whitespace() {
-            index += 1;
+fn parse_command_fields(input: &str) -> Option<std::collections::HashMap<String, String>> {
+    match crate::cl::parse_fields(input) {
+        Ok(fields) => Some(fields.into_iter().collect()),
+        Err(error) => {
+            emit_status("CPF0006", None, &error.to_string());
+            None
         }
-        let key_start = index;
-        while index < chars.len()
-            && (chars[index].is_ascii_alphanumeric() || chars[index] == '_' || chars[index] == '*')
-        {
-            index += 1;
-        }
-        if key_start == index || index >= chars.len() || chars[index] != '=' {
-            index += 1;
-            continue;
-        }
-        let key = chars[key_start..index]
-            .iter()
-            .collect::<String>()
-            .trim()
-            .to_uppercase();
-        index += 1;
-
-        let value_start = index;
-        let mut in_single = false;
-        let mut in_double = false;
-        while index < chars.len() {
-            match chars[index] {
-                '\'' if !in_double => in_single = !in_single,
-                '"' if !in_single => in_double = !in_double,
-                ch if ch.is_whitespace() && !in_single && !in_double => {
-                    let mut lookahead = index;
-                    while lookahead < chars.len() && chars[lookahead].is_whitespace() {
-                        lookahead += 1;
-                    }
-                    let candidate_start = lookahead;
-                    while lookahead < chars.len()
-                        && (chars[lookahead].is_ascii_alphanumeric()
-                            || chars[lookahead] == '_'
-                            || chars[lookahead] == '*')
-                    {
-                        lookahead += 1;
-                    }
-                    if candidate_start < lookahead
-                        && lookahead < chars.len()
-                        && chars[lookahead] == '='
-                    {
-                        break;
-                    }
-                }
-                _ => {}
-            }
-            index += 1;
-        }
-
-        let value = chars[value_start..index]
-            .iter()
-            .collect::<String>()
-            .trim()
-            .trim_matches('\'')
-            .trim_matches('"')
-            .to_string();
-        fields.insert(key, value);
     }
-    fields
 }
 
 fn resolve_object_spec(
     root: &Path,
     object_spec: &str,
     library_override: Option<&str>,
-) -> (String, String, PathBuf) {
-    let trimmed = object_spec.trim();
-    if let Some((library, object)) = trimmed.split_once('/') {
-        let library = library.trim().to_uppercase();
-        let object = object.trim().to_uppercase();
-        let path = root.join(&library).join(&object);
-        return (library, object, path);
+) -> Option<(String, String, PathBuf)> {
+    match crate::object::resolve_object_path(root, object_spec, library_override) {
+        Ok(path) => {
+            let object = path.file_name()?.to_string_lossy().into_owned();
+            let library = path.parent()?.file_name()?.to_string_lossy().into_owned();
+            Some((library, object, path))
+        }
+        Err(error) => {
+            emit_status("CPF0006", None, &error.to_string());
+            None
+        }
     }
+}
 
-    let library = library_override
+fn field_or_raw<'a>(
+    fields: &'a std::collections::HashMap<String, String>,
+    keys: &[&str],
+    raw: &'a str,
+) -> String {
+    keys.iter()
+        .find_map(|key| fields.get(*key))
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| raw.trim().to_string())
+}
+
+fn object_path_from_fields(
+    root: &Path,
+    fields: &std::collections::HashMap<String, String>,
+    raw: &str,
+) -> Result<PathBuf, crate::object::ObjectError> {
+    let object = field_or_raw(fields, &["OBJ", "FILE", "DTAQ"], raw);
+    let library = fields.get("LIB").map(String::as_str);
+    match fields.get("OBJTYPE").map(|v| v.trim().to_ascii_uppercase()) {
+        Some(kind) if kind != "*ALL" => {
+            crate::object::resolve_typed_object_path(root, &object, library, &kind)
+        }
+        _ => crate::object::resolve_object_path(root, &object, library),
+    }
+}
+
+fn objtype_matches(path: &Path, requested: Option<&String>) -> bool {
+    let requested = requested
         .map(|value| value.trim().to_uppercase())
         .filter(|value| !value.is_empty())
-        .or_else(|| {
-            std::env::var("L400_CURLIB")
-                .ok()
-                .map(|value| value.trim().to_uppercase())
-                .filter(|value| !value.is_empty())
-        })
-        .unwrap_or_else(|| "QGPL".to_string());
-    let object = trimmed.to_uppercase();
-    let path = root.join(&library).join(&object);
-    (library, object, path)
+        .unwrap_or_else(|| "*ALL".to_string());
+    requested == "*ALL"
+        || crate::zfs::get_objtype(path)
+            .map(|objtype| objtype == requested)
+            .unwrap_or(false)
+}
+
+fn update_liblist_env(library: &str, make_current: bool) -> String {
+    let library = library.trim().to_uppercase();
+    let mut libraries = crate::object::library_list_from_env();
+    libraries.retain(|entry| !entry.eq_ignore_ascii_case(&library));
+    libraries.insert(0, library.clone());
+    unsafe {
+        std::env::set_var("L400_LIBLIST", libraries.join(":"));
+        if make_current {
+            std::env::set_var("L400_CURLIB", &library);
+        }
+    }
+    let session_id = crate::runtime::current_session_id();
+    let mut state = crate::runtime::read_session_state(&session_id)
+        .unwrap_or_else(|_| crate::runtime::default_session_state(session_id));
+    if make_current {
+        state.current_library = library.clone();
+    }
+    state.library_list = libraries.clone();
+    state.last_message = Some(if make_current {
+        format!("Current library changed to {library}")
+    } else {
+        format!("{library} added to library list")
+    });
+    let _ = crate::runtime::write_session_state(&state);
+    libraries.join(":")
 }
 
 fn matches_pattern(value: &str, pattern: &str) -> bool {
@@ -262,9 +256,17 @@ fn run_power_down_action(action: PowerDownAction) -> std::io::Result<()> {
 // Gestión de sistema
 // ---------------------------------------------------------------------------
 
-/// WRKSYSSTS — Muestra estado del sistema (CPU, jobs, memoria)
+/// WRKSYSSTS displays CPU, job and memory status.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrksyssts() {
+    if crate::ffi::l400_runtime_configured() {
+        let source = b"WRKSYSSTS";
+        unsafe {
+            crate::ffi::l400_command_buffer(source.as_ptr(), source.len() as u32);
+        }
+        crate::ffi_result::print_message();
+        return;
+    }
     println!("=== WRKSYSSTS - Estado del Sistema Linux/400 ===");
 
     // CPU load via /proc/loadavg
@@ -325,7 +327,67 @@ pub extern "C" fn l400_wrksyssts() {
     println!("================================================");
 }
 
-/// WRKACTJOB — Lista jobs activos del job registry
+// Bound runtime owns spool operations too, including errors; never read or
+// mutate local paths/metadata after a configured transport failure.
+fn forward_spool_command(command: &str, spec: &str) -> bool {
+    if !crate::ffi::l400_runtime_configured() {
+        return false;
+    }
+    let source = format!("{command} {spec}");
+    unsafe {
+        crate::ffi::l400_command_buffer(source.as_ptr(), source.len() as u32);
+    }
+    true
+}
+
+// A configured runtime is authoritative: never reinterpret a durable JOB as a
+// local PID, including after protocol/transport failures.
+fn forward_job_command(command: &str, spec: &str) -> bool {
+    if !crate::ffi::l400_runtime_configured() {
+        return false;
+    }
+    let request = job_service_request(command, spec);
+    match request {
+        Ok(source) => unsafe {
+            crate::ffi::l400_command_buffer(source.as_ptr(), source.len() as u32);
+        },
+        Err(error) => {
+            crate::ffi::set_last_cpf("CPF0006");
+            crate::ffi_result::store(crate::service::Response {
+                version: crate::service::PROTOCOL_VERSION,
+                code: "CPF0006".into(),
+                message: error,
+                session: None,
+                tables: vec![],
+            });
+        }
+    }
+    true
+}
+fn job_service_request(command: &str, spec: &str) -> Result<String, String> {
+    let mut fields = crate::cl::parse_fields(spec).map_err(|error| error.to_string())?;
+    if command == "ENDJOB"
+        && fields.remove("CONFIRM").is_none_or(|value| {
+            !["*YES", "YES"]
+                .iter()
+                .any(|accepted| value.eq_ignore_ascii_case(accepted))
+        })
+    {
+        return Err("ENDJOB requires CONFIRM(*YES)".into());
+    }
+    let mut fields: Vec<_> = fields.into_iter().collect();
+    fields.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(format!(
+        "{command} {}",
+        fields
+            .into_iter()
+            .map(|(key, value)| { format!("{key}({})", crate::cl::quote_value(&value)) })
+            .collect::<Vec<_>>()
+            .join(" ")
+    ))
+}
+
+/// WRKACTJOB lists active jobs in the job registry.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkactjob() {
     l400_wrkactjob_spec(std::ptr::null());
@@ -334,7 +396,12 @@ pub extern "C" fn l400_wrkactjob() {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkactjob_spec(spec: *const c_char) {
     let spec = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec);
+    if forward_job_command("WRKACTJOB", &spec) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&spec) else {
+        return;
+    };
     let subsystem_filter = fields
         .get("SBS")
         .or_else(|| fields.get("SUBSYSTEM"))
@@ -487,7 +554,12 @@ fn job_pid_from_fields(fields: &std::collections::HashMap<String, String>) -> Op
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkjob(spec: *const c_char) {
-    let fields = parse_command_fields(&c_str_to_string(spec));
+    if forward_job_command("WRKJOB", &c_str_to_string(spec)) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
+        return;
+    };
     let Some(pid) = job_pid_from_fields(&fields) else {
         emit_status("CPF0006", None, "WRKJOB requiere JOB o PID");
         println!("[WRKJOB] Uso: WRKJOB JOB(MYJOB) o WRKJOB PID(123)");
@@ -552,7 +624,12 @@ pub extern "C" fn l400_wrkjob(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_hldjob(spec: *const c_char) {
-    let fields = parse_command_fields(&c_str_to_string(spec));
+    if forward_job_command("HLDJOB", &c_str_to_string(spec)) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
+        return;
+    };
     match job_pid_from_fields(&fields) {
         Some(pid) => match crate::cgroup::hold_job(pid) {
             Ok(_) => println!("[HLDJOB] PID({pid}) retenido."),
@@ -567,7 +644,12 @@ pub extern "C" fn l400_hldjob(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_rlsjob(spec: *const c_char) {
-    let fields = parse_command_fields(&c_str_to_string(spec));
+    if forward_job_command("RLSJOB", &c_str_to_string(spec)) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
+        return;
+    };
     match job_pid_from_fields(&fields) {
         Some(pid) => match crate::cgroup::release_job(pid) {
             Ok(_) => println!("[RLSJOB] PID({pid}) liberado."),
@@ -582,7 +664,12 @@ pub extern "C" fn l400_rlsjob(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_endjob(spec: *const c_char) {
-    let fields = parse_command_fields(&c_str_to_string(spec));
+    if forward_job_command("ENDJOB", &c_str_to_string(spec)) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
+        return;
+    };
     let immediate = fields
         .get("OPTION")
         .map(|value| matches!(value.to_uppercase().as_str(), "*IMMED" | "IMMED"))
@@ -619,7 +706,7 @@ pub extern "C" fn l400_endjob(spec: *const c_char) {
     }
 }
 
-/// WRKSYSVAL — Muestra valores de configuración del sistema
+/// WRKSYSVAL displays system configuration values.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrksysval() {
     println!("=== WRKSYSVAL - Valores del Sistema ===");
@@ -633,7 +720,7 @@ pub extern "C" fn l400_wrksysval() {
     println!("=======================================");
 }
 
-/// DSPLOG — Muestra entradas del log del sistema
+/// DSPLOG displays recent system log entries.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dsplog() {
     println!("=== DSPLOG - Historial del Sistema (QHST) ===");
@@ -653,9 +740,12 @@ pub extern "C" fn l400_dsplog() {
     println!("==============================================");
 }
 
-/// WRKSPLF — Lista spool files si existe un directorio de spool configurado.
+/// WRKSPLF lists spooled files from the service or a local spool directory.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrksplf() {
+    if forward_spool_command("WRKSPLF", "") {
+        return;
+    }
     println!("=== WRKSPLF - Spool Files ===");
     let root = crate::object::resolve_l400_root();
     let candidates = [
@@ -668,21 +758,45 @@ pub extern "C" fn l400_wrksplf() {
             continue;
         }
         println!("  Directory: {}", dir.display());
-        println!("  {:20} {:>10} {:8} MODIFIED", "FILE", "SIZE", "STATUS");
-        println!("  {}", "-".repeat(56));
+        println!(
+            "  {:20} {:>10} {:8} {:10} {:10} OUTQ",
+            "FILE", "SIZE", "STATUS", "JOB", "USER"
+        );
+        println!("  {}", "-".repeat(78));
         let mut count = 0usize;
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 if let Ok(metadata) = entry.metadata() {
+                    let path = entry.path();
+                    ensure_spool_metadata(&path);
                     count += 1;
                     let status =
-                        spool_file_status(&entry.path()).unwrap_or_else(|| "READY".to_string());
+                        crate::storage::read_string_attr(&path, crate::L400_SPOOL_STATUS_ATTR)
+                            .ok()
+                            .flatten()
+                            .or_else(|| spool_file_status(&path))
+                            .unwrap_or_else(|| "READY".to_string());
+                    let job = crate::storage::read_string_attr(&path, crate::L400_SPOOL_JOB_ATTR)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    let owner =
+                        crate::storage::read_string_attr(&path, crate::L400_SPOOL_OWNER_ATTR)
+                            .ok()
+                            .flatten()
+                            .unwrap_or_default();
+                    let outq = crate::storage::read_string_attr(&path, crate::L400_SPOOL_OUTQ_ATTR)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
                     println!(
-                        "  {:20} {:>10} {:8} {:?}",
+                        "  {:20} {:>10} {:8} {:10} {:10} {}",
                         entry.file_name().to_string_lossy(),
                         metadata.len(),
                         status,
-                        metadata.modified().ok()
+                        job,
+                        owner,
+                        outq
                     );
                 }
             }
@@ -697,9 +811,12 @@ pub extern "C" fn l400_wrksplf() {
     println!("=============================");
 }
 
-/// WRKOUTQ — Lista output queues catalogadas como *OUTQ y el spool base.
+/// WRKOUTQ lists cataloged `*OUTQ` objects and local spool information.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkoutq() {
+    if forward_spool_command("WRKOUTQ", "") {
+        return;
+    }
     println!("=== WRKOUTQ - Output Queues ===");
     let root = crate::object::resolve_l400_root();
     println!(
@@ -783,17 +900,93 @@ fn spool_dir() -> PathBuf {
         })
 }
 
+fn spool_content_field(content: &str, key: &str) -> Option<String> {
+    content
+        .lines()
+        .rev()
+        .flat_map(|line| line.split_whitespace())
+        .find_map(|field| field.strip_prefix(&format!("{key}=")))
+        .map(|value| value.trim().trim_matches('"').to_string())
+}
+
+fn ensure_spool_metadata(path: &Path) {
+    if !path.is_file() {
+        return;
+    }
+    let content = std::fs::read_to_string(path).unwrap_or_default();
+    let status = crate::storage::read_string_attr(path, crate::L400_SPOOL_STATUS_ATTR)
+        .ok()
+        .flatten()
+        .or_else(|| spool_content_field(&content, "status"))
+        .unwrap_or_else(|| "READY".to_string())
+        .trim_start_matches('*')
+        .to_uppercase();
+    let job = crate::storage::read_string_attr(path, crate::L400_SPOOL_JOB_ATTR)
+        .ok()
+        .flatten()
+        .or_else(|| spool_content_field(&content, "job"))
+        .unwrap_or_else(|| "QPRINT".to_string());
+    let owner = crate::storage::read_string_attr(path, crate::L400_SPOOL_OWNER_ATTR)
+        .ok()
+        .flatten()
+        .or_else(|| spool_content_field(&content, "user"))
+        .unwrap_or_else(runtime_user);
+    let outq = crate::storage::read_string_attr(path, crate::L400_SPOOL_OUTQ_ATTR)
+        .ok()
+        .flatten()
+        .or_else(|| spool_content_field(&content, "outq"))
+        .unwrap_or_else(|| "QUSRSYS/QPRINT".to_string());
+    let created = crate::storage::read_string_attr(path, crate::L400_SPOOL_CREATED_ATTR)
+        .ok()
+        .flatten()
+        .or_else(|| spool_content_field(&content, "created"))
+        .unwrap_or_else(now_epoch_string);
+    let pages = content
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .count()
+        .div_ceil(60)
+        .max(1)
+        .to_string();
+
+    let _ =
+        crate::object::catalog_object(path, "*SPLF", Some("SPLF"), Some("Linux/400 spool file"));
+    let _ = crate::storage::write_string_attr(path, crate::L400_SPOOL_STATUS_ATTR, &status);
+    let _ = crate::storage::write_string_attr(path, crate::L400_SPOOL_JOB_ATTR, &job);
+    let _ = crate::storage::write_string_attr(path, crate::L400_SPOOL_OWNER_ATTR, &owner);
+    let _ = crate::storage::write_string_attr(path, crate::L400_SPOOL_OUTQ_ATTR, &outq);
+    let _ = crate::storage::write_string_attr(path, crate::L400_SPOOL_CREATED_ATTR, &created);
+    let _ = crate::storage::write_string_attr(path, crate::L400_SPOOL_PAGES_ATTR, &pages);
+    let _ = crate::storage::write_string_attr(path, crate::L400_SPOOL_RETAINED_ATTR, "0");
+    let _ = crate::storage::write_string_attr(path, crate::L400_SPOOL_FORMTYPE_ATTR, "*STD");
+    if let Ok(metadata) = std::fs::metadata(path) {
+        let _ = crate::storage::write_string_attr(
+            path,
+            crate::L400_SPOOL_SIZE_ATTR,
+            &metadata.len().to_string(),
+        );
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtoutq(spec: *const c_char) {
+    if forward_spool_command("CRTOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec);
+    let Some(fields) = parse_command_fields(&spec) else {
+        return;
+    };
     let outq = fields
         .get("OUTQ")
         .cloned()
         .unwrap_or_else(|| "QUSRSYS/QPRINT".to_string());
     let root = crate::object::resolve_l400_root();
-    let (library, name, _path) =
-        resolve_object_spec(&root, &outq, fields.get("LIB").map(String::as_str));
+    let Some((library, name, _path)) =
+        resolve_object_spec(&root, &outq, fields.get("LIB").map(String::as_str))
+    else {
+        return;
+    };
     let lib_path = root.join(&library);
     let user = runtime_user();
     match crate::auth::check_authority(&lib_path, &user, crate::auth::L400Authority::Change) {
@@ -876,8 +1069,13 @@ pub extern "C" fn l400_crtoutq(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dltoutq(spec: *const c_char) {
+    if forward_spool_command("DLTOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec);
+    let Some(fields) = parse_command_fields(&spec) else {
+        return;
+    };
     let outq = fields
         .get("OUTQ")
         .cloned()
@@ -892,8 +1090,11 @@ pub extern "C" fn l400_dltoutq(spec: *const c_char) {
         return;
     }
     let root = crate::object::resolve_l400_root();
-    let (_library, _name, path) =
-        resolve_object_spec(&root, &outq, fields.get("LIB").map(String::as_str));
+    let Some((_library, _name, path)) =
+        resolve_object_spec(&root, &outq, fields.get("LIB").map(String::as_str))
+    else {
+        return;
+    };
 
     // Check if object exists; if not, emit CPF9801 (idempotent delete scenario)
     if !path.exists() {
@@ -959,6 +1160,10 @@ fn first_spool_file() -> Option<PathBuf> {
 }
 
 fn spool_file_status(path: &Path) -> Option<String> {
+    if let Ok(Some(status)) = crate::storage::read_string_attr(path, crate::L400_SPOOL_STATUS_ATTR)
+    {
+        return Some(status.trim_start_matches('*').to_uppercase());
+    }
     let content = std::fs::read_to_string(path).ok()?;
     content
         .lines()
@@ -972,9 +1177,36 @@ fn spool_file_status(path: &Path) -> Option<String> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspsplf(spec: *const c_char) {
-    let fields = parse_command_fields(&c_str_to_string(spec));
+    if forward_spool_command("DSPSPLF", &c_str_to_string(spec)) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
+        return;
+    };
     let path = resolve_spool_file(&fields);
+    ensure_spool_metadata(&path);
     println!("=== DSPSPLF - {} ===", path.display());
+    if path.exists() {
+        println!(
+            "Object type . . . . . . : {}",
+            crate::zfs::get_objtype(&path).unwrap_or_else(|_| "*UNKNOWN".to_string())
+        );
+        for (label, attr) in [
+            ("Job", crate::L400_SPOOL_JOB_ATTR),
+            ("User", crate::L400_SPOOL_OWNER_ATTR),
+            ("Outq", crate::L400_SPOOL_OUTQ_ATTR),
+            ("Status", crate::L400_SPOOL_STATUS_ATTR),
+            ("Pages", crate::L400_SPOOL_PAGES_ATTR),
+            ("Created", crate::L400_SPOOL_CREATED_ATTR),
+            ("Retained", crate::L400_SPOOL_RETAINED_ATTR),
+            ("Form type", crate::L400_SPOOL_FORMTYPE_ATTR),
+        ] {
+            if let Ok(Some(value)) = crate::storage::read_string_attr(&path, attr) {
+                println!("{label:12} . . . . . . : {value}");
+            }
+        }
+        println!("--- Data ---");
+    }
     match std::fs::read_to_string(&path) {
         Ok(content) => {
             for line in content.lines() {
@@ -991,7 +1223,12 @@ pub extern "C" fn l400_dspsplf(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dltsplf(spec: *const c_char) {
-    let fields = parse_command_fields(&c_str_to_string(spec));
+    if forward_spool_command("DLTSPLF", &c_str_to_string(spec)) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
+        return;
+    };
     let confirmed = fields
         .get("CONFIRM")
         .map(|value| matches!(value.to_uppercase().as_str(), "*YES" | "YES"))
@@ -1002,7 +1239,7 @@ pub extern "C" fn l400_dltsplf(spec: *const c_char) {
         return;
     }
     let path = resolve_spool_file(&fields);
-    // Note: Spool files are not cataloged with auth metadata, so we skip authority check
+    ensure_spool_metadata(&path);
     match std::fs::remove_file(&path) {
         Ok(_) => println!("[DLTSPLF] {} eliminado.", path.display()),
         Err(error) => {
@@ -1014,7 +1251,20 @@ pub extern "C" fn l400_dltsplf(spec: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_chgsplfa(spec: *const c_char) {
-    let fields = parse_command_fields(&c_str_to_string(spec));
+    if forward_spool_command("CHGSPLFA", &c_str_to_string(spec)) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
+        return;
+    };
+    if fields.contains_key("OUTQ") {
+        emit_status(
+            "CPF0006",
+            None,
+            "CHGSPLFA OUTQ requires the authenticated spool service; local routing unavailable",
+        );
+        return;
+    }
     let status = fields
         .get("STATUS")
         .or_else(|| fields.get("STATE"))
@@ -1030,10 +1280,15 @@ pub extern "C" fn l400_chgsplfa(spec: *const c_char) {
         return;
     }
     let path = resolve_spool_file(&fields);
-    // Note: Spool files are not cataloged with auth metadata, so we skip authority check
+    ensure_spool_metadata(&path);
     match OpenOptions::new().append(true).open(&path) {
         Ok(mut file) => {
             let _ = writeln!(file, "status={} changed_at={}", status, now_epoch_string());
+            let _ = crate::storage::write_string_attr(
+                &path,
+                crate::L400_SPOOL_STATUS_ATTR,
+                &format!("*{status}"),
+            );
             clear_status();
             println!("[CHGSPLFA] {} status={}.", path.display(), status);
         }
@@ -1044,7 +1299,7 @@ pub extern "C" fn l400_chgsplfa(spec: *const c_char) {
     }
 }
 
-/// WRKCMD — Lista comandos catalogados como *CMD.
+/// WRKCMD lists commands cataloged as `*CMD` objects.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkcmd() {
     l400_wrkcmd_spec(std::ptr::null());
@@ -1052,7 +1307,9 @@ pub extern "C" fn l400_wrkcmd() {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkcmd_spec(spec: *const c_char) {
-    let fields = parse_command_fields(&c_str_to_string(spec));
+    let Some(fields) = parse_command_fields(&c_str_to_string(spec)) else {
+        return;
+    };
     let cmd_filter = fields
         .get("CMD")
         .map(String::as_str)
@@ -1078,8 +1335,8 @@ pub extern "C" fn l400_wrkcmd_spec(spec: *const c_char) {
     );
     let root = crate::object::resolve_l400_root();
     println!(
-        "  {:10} {:20} {:10} {:14} TEXT",
-        "LIB", "CMD", "AUT", "STATUS"
+        "  {:10} {:20} {:10} {:5} {:14} TEXT",
+        "LIB", "CMD", "AUT", "LEVEL", "STATUS"
     );
     println!("  {}", "-".repeat(82));
     let mut count = 0usize;
@@ -1098,24 +1355,30 @@ pub extern "C" fn l400_wrkcmd_spec(spec: *const c_char) {
                     .ok()
                     .flatten()
                     .unwrap_or_else(|| "*USE".to_string());
-                let status = crate::command_metadata(&object.name)
-                    .map(|metadata| metadata.status())
+                let metadata = crate::command_metadata(&object.name);
+                let level = metadata
+                    .map(|metadata| metadata.linux400_level())
                     .unwrap_or("user");
+                let status = metadata.map(|metadata| metadata.status()).unwrap_or("user");
                 if !matches_pattern(&object.name, &cmd_filter) {
                     continue;
                 }
                 if auth_filter != "*ALL" && authority.to_uppercase() != auth_filter {
                     continue;
                 }
-                if status_filter != "*all" && status != status_filter {
+                if status_filter != "*all"
+                    && status_filter != status
+                    && status_filter != level.to_lowercase()
+                {
                     continue;
                 }
                 count += 1;
                 println!(
-                    "  {:10} {:20} {:10} {:14} {}",
+                    "  {:10} {:20} {:10} {:5} {:14} {}",
                     library,
                     object.name,
                     authority,
+                    level,
                     status,
                     object.text.unwrap_or_default()
                 );
@@ -1128,11 +1391,13 @@ pub extern "C" fn l400_wrkcmd_spec(spec: *const c_char) {
     println!("===============================");
 }
 
-/// DSPCMD — Muestra metadata promptable de un objeto *CMD.
+/// DSPCMD displays the prompt metadata of a `*CMD` object.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspcmd(spec: *const c_char) {
     let spec = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec);
+    let Some(fields) = parse_command_fields(&spec) else {
+        return;
+    };
     let command = fields
         .get("CMD")
         .cloned()
@@ -1168,6 +1433,12 @@ pub extern "C" fn l400_dspcmd(spec: *const c_char) {
             println!(
                 "  Status  . . . . . . . . : {}",
                 metadata.map(|metadata| metadata.status()).unwrap_or("user")
+            );
+            println!(
+                "  Linux/400 level . . . . : {}",
+                metadata
+                    .map(|metadata| metadata.linux400_level())
+                    .unwrap_or("user")
             );
             let params = crate::storage::read_string_attr(&path, "user.l400.cmd.params")
                 .ok()
@@ -1209,18 +1480,23 @@ pub extern "C" fn l400_dspcmd(spec: *const c_char) {
     println!("===============================");
 }
 
-/// CRTCMD — Registra un comando interno minimo como objeto *CMD.
+/// CRTCMD registers a basic internal command as a `*CMD` object.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtcmd(spec: *const c_char) {
     let spec = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec);
+    let Some(fields) = parse_command_fields(&spec) else {
+        return;
+    };
     let Some(command) = fields.get("CMD") else {
         println!("[CRTCMD] Uso: CRTCMD CMD(QSYS/MYCMD) TEXT(Description)");
         return;
     };
     let root = crate::object::resolve_l400_root();
-    let (library, name, _path) =
-        resolve_object_spec(&root, command, fields.get("LIB").map(String::as_str));
+    let Some((library, name, _path)) =
+        resolve_object_spec(&root, command, fields.get("LIB").map(String::as_str))
+    else {
+        return;
+    };
     let text = fields
         .get("TEXT")
         .map(String::as_str)
@@ -1267,14 +1543,18 @@ pub extern "C" fn l400_crtcmd(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dltlib(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
-    let library = fields.get("LIB").map(|s| s.as_str()).unwrap_or("");
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
+    let library = field_or_raw(&fields, &["LIB", "NAME"], &spec_str)
+        .trim()
+        .to_uppercase();
     if library.is_empty() {
         emit_status("CPF0006", None, "DLTLIB requires LIB parameter");
         return;
     }
     let root = crate::object::resolve_l400_root();
-    let lib_path = root.join(library.to_uppercase());
+    let lib_path = root.join(&library);
     if !lib_path.exists() {
         emit_status("CPF9801", None, &format!("Library {} not found", library));
         return;
@@ -1282,8 +1562,9 @@ pub extern "C" fn l400_dltlib(spec: *const c_char) {
     // Check authorization
     let user = runtime_user();
     match crate::auth::check_authority(&lib_path, &user, crate::auth::L400Authority::All) {
-        Ok(true) => match std::fs::remove_dir_all(&lib_path) {
+        Ok(true) => match crate::object::delete_object(&lib_path) {
             Ok(_) => {
+                audit_runtime("LIBRARY_DELETE", &lib_path, "DLTLIB completed");
                 emit_status("CPF0000", None, &format!("Library {} deleted", library));
             }
             Err(e) => {
@@ -1307,35 +1588,189 @@ pub extern "C" fn l400_dltlib(spec: *const c_char) {
     }
 }
 
-/// ADDLIBLE - Add Library List Entry (stub)
+/// ADDLIBLE - Add Library List Entry
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_addlible(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Library list entry added (stub)");
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    let library = field_or_raw(&fields, &["LIB"], &raw).trim().to_uppercase();
+    if library.is_empty() {
+        emit_status("CPF0006", None, "ADDLIBLE requires LIB parameter");
+        return;
+    }
+    let root = crate::object::resolve_l400_root();
+    let path = root.join(&library);
+    if !path.exists() {
+        emit_status("CPF9801", Some(&path), "Library not found");
+        return;
+    }
+    let liblist = update_liblist_env(&library, false);
+    println!("Library list . . . . . . : {}", liblist);
+    emit_status(
+        "CPF0000",
+        Some(&path),
+        &format!("{library} added to library list"),
+    );
+}
+
+/// RMVLIBLE - Remove Library List Entry
+#[unsafe(no_mangle)]
+pub extern "C" fn l400_rmvlible(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    let library = field_or_raw(&fields, &["LIB"], &raw).trim().to_uppercase();
+    if library.is_empty() {
+        emit_status("CPF0006", None, "RMVLIBLE requires LIB parameter");
+        return;
+    }
+    let mut libraries = crate::object::library_list_from_env();
+    let before = libraries.len();
+    libraries.retain(|entry| !entry.eq_ignore_ascii_case(&library));
+    unsafe {
+        std::env::set_var("L400_LIBLIST", libraries.join(":"));
+    }
+    let session_id = crate::runtime::current_session_id();
+    let mut state = crate::runtime::read_session_state(&session_id)
+        .unwrap_or_else(|_| crate::runtime::default_session_state(session_id));
+    state.library_list = libraries.clone();
+    if state.current_library.eq_ignore_ascii_case(&library) {
+        state.current_library = libraries
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "QGPL".to_string());
+    }
+    state.last_message = Some(format!("{library} removed from library list"));
+    let _ = crate::runtime::write_session_state(&state);
+    println!("Library list . . . . . . : {}", libraries.join(":"));
+    if libraries.len() == before {
+        emit_status("CPF9801", None, &format!("{library} not in library list"));
+    } else {
+        emit_status(
+            "CPF0000",
+            None,
+            &format!("{library} removed from library list"),
+        );
+    }
+}
+
+/// CHGLIBL - Change Library List
+#[unsafe(no_mangle)]
+pub extern "C" fn l400_chglibl(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    let raw_list = fields
+        .get("LIB")
+        .map(String::as_str)
+        .unwrap_or(raw.as_str())
+        .trim();
+    if raw_list.is_empty() {
+        emit_status("CPF0006", None, "CHGLIBL requires LIB parameter");
+        return;
+    }
+    let root = crate::object::resolve_l400_root();
+    let mut libraries = Vec::new();
+    for library in raw_list.split([':', ',', ' ']) {
+        let library = library
+            .trim()
+            .trim_matches('(')
+            .trim_matches(')')
+            .to_uppercase();
+        if library.is_empty() || libraries.iter().any(|entry| entry == &library) {
+            continue;
+        }
+        let path = root.join(&library);
+        if !path.exists() {
+            emit_status("CPF9801", Some(&path), "Library not found");
+            return;
+        }
+        libraries.push(library);
+    }
+    if !libraries.iter().any(|entry| entry == "QSYS") {
+        libraries.push("QSYS".to_string());
+    }
+    unsafe {
+        std::env::set_var("L400_LIBLIST", libraries.join(":"));
+    }
+    let session_id = crate::runtime::current_session_id();
+    let mut state = crate::runtime::read_session_state(&session_id)
+        .unwrap_or_else(|_| crate::runtime::default_session_state(session_id));
+    state.library_list = libraries.clone();
+    if !state
+        .library_list
+        .iter()
+        .any(|entry| entry.eq_ignore_ascii_case(&state.current_library))
+    {
+        state.current_library = state
+            .library_list
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "QGPL".to_string());
+    }
+    state.last_message = Some("Library list changed".to_string());
+    let _ = crate::runtime::write_session_state(&state);
+    println!("Library list . . . . . . : {}", libraries.join(":"));
+    emit_status("CPF0000", None, "Library list changed");
+}
+
+/// DSPLIBL - Display Library List
+#[unsafe(no_mangle)]
+pub extern "C" fn l400_dsplibl() {
+    let session = (!std::env::var_os("L400_CURLIB").is_some()
+        && !std::env::var_os("L400_LIBLIST").is_some())
+    .then(|| crate::runtime::read_session_state(&crate::runtime::current_session_id()).ok())
+    .flatten();
+    println!("=== DSPLIBL - Display Library List ===");
+    println!(
+        "  Current library . . . . : {}",
+        session
+            .as_ref()
+            .map(|state| state.current_library.clone())
+            .or_else(|| std::env::var("L400_CURLIB").ok())
+            .unwrap_or_else(|| "QGPL".to_string())
+    );
+    println!("  Library list:");
+    let libraries = session
+        .map(|state| state.library_list)
+        .unwrap_or_else(crate::object::library_list_from_env);
+    for (index, library) in libraries.iter().enumerate() {
+        println!("    {:>2}. {}", index + 1, library);
+    }
+    clear_status();
 }
 
 /// CHGCURLIB - Change Current Library
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_chgcurlib(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
-    let library = fields.get("LIB").map(|s| s.as_str()).unwrap_or("");
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
+    let library = field_or_raw(&fields, &["LIB", "CURLIB"], &spec_str)
+        .trim()
+        .to_uppercase();
     if library.is_empty() {
         emit_status("CPF0006", None, "CHGCURLIB requires LIB parameter");
         return;
     }
     let root = crate::object::resolve_l400_root();
-    let lib_path = root.join(library.to_uppercase());
+    let lib_path = root.join(&library);
     if !lib_path.exists() {
         emit_status("CPF9801", None, &format!("Library {} not found", library));
         return;
     }
-    // In a real implementation, this would update the user's current library
-    // For now, just verify it exists
+    let liblist = update_liblist_env(&library, true);
+    println!("Current library . . . . : {}", library);
+    println!("Library list . . . . . : {}", liblist);
     emit_status(
         "CPF0000",
-        None,
-        &format!("Current library changed to {} (stub)", library),
+        Some(&lib_path),
+        &format!("Current library changed to {}", library),
     );
 }
 
@@ -1343,7 +1778,9 @@ pub extern "C" fn l400_chgcurlib(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtpgm(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
     let pgm = fields.get("PGM").map(|s| s.as_str()).unwrap_or("");
     if pgm.is_empty() {
         emit_status("CPF0006", None, "CRTPGM requires PGM parameter");
@@ -1364,11 +1801,13 @@ pub extern "C" fn l400_crtpgm(spec: *const c_char) {
     let user = runtime_user();
     match crate::auth::check_authority(&lib_path, &user, crate::auth::L400Authority::Change) {
         Ok(true) => {
-            // Stub: actual compilation would happen here
             emit_status(
-                "CPF0000",
+                "CPF9898",
                 None,
-                &format!("Program {}/{} created (stub)", library, name),
+                &format!(
+                    "CRTPGM cannot create {}/{} without a compiler-backed path",
+                    library, name
+                ),
             );
         }
         Ok(false) => {
@@ -1392,20 +1831,43 @@ pub extern "C" fn l400_crtpgm(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_call(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    if crate::ffi::l400_runtime_configured() {
+        let source = format!("CALL {spec_str}");
+        unsafe {
+            crate::ffi::l400_command_buffer(source.as_ptr(), source.len() as u32);
+        }
+        return;
+    }
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
     let pgm = fields.get("PGM").map(|s| s.as_str()).unwrap_or("");
     if pgm.is_empty() {
         emit_status("CPF0006", None, "CALL requires PGM parameter");
         return;
     }
-    // Parse PGM(lib/pgm)
-    let (library, name) = if let Some(pos) = pgm.find('/') {
-        (&pgm[..pos], &pgm[pos + 1..])
-    } else {
-        ("QGPL", pgm)
-    };
     let root = crate::object::resolve_l400_root();
-    let pgm_path = root.join(library.to_uppercase()).join(name.to_uppercase());
+    let pgm_path = match crate::object::resolve_typed_object_path(
+        &root,
+        pgm,
+        fields.get("LIB").map(String::as_str),
+        "*PGM",
+    ) {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0001", None, &error.to_string());
+            return;
+        }
+    };
+    let library = pgm_path
+        .parent()
+        .and_then(|path| path.file_name())
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| "QGPL".to_string());
+    let name = pgm_path
+        .file_name()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| pgm.to_string());
     if !pgm_path.exists() {
         emit_status(
             "CPF9801",
@@ -1414,144 +1876,248 @@ pub extern "C" fn l400_call(spec: *const c_char) {
         );
         return;
     }
-    // In a real implementation, this would load and execute the program
-    // For now, just verify it exists
-    emit_status(
-        "CPF0000",
-        None,
-        &format!("Program {}/{} called (stub)", library, name),
-    );
+    match crate::auth::check_authority(&pgm_path, &runtime_user(), crate::auth::L400Authority::Use)
+    {
+        Ok(false) => {
+            emit_status(
+                "CPF2204",
+                Some(&pgm_path),
+                &format!("Not authorized to call {}/{}", library, name),
+            );
+        }
+        Err(error) => {
+            emit_status(
+                "CPF0001",
+                Some(&pgm_path),
+                &format!("Authorization check failed: {}", error),
+            );
+        }
+        Ok(true) => match Command::new(&pgm_path).status() {
+            Ok(status) if status.success() => {
+                clear_status();
+                println!("[CALL] Program {}/{} completed.", library, name);
+            }
+            Ok(status) => emit_status(
+                "CPF0001",
+                Some(&pgm_path),
+                &format!("Program ended with status {}", status),
+            ),
+            Err(error) => emit_status(
+                "CPF9898",
+                Some(&pgm_path),
+                &format!("Program exists but is not executable: {}", error),
+            ),
+        },
+    }
 }
 
 /// STRPDM - Start PDM (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_strpdm() {
-    println!("=== STRPDM - Start PDM ===");
-    println!("PDM started (stub)");
+    emit_status(
+        "CPF9898",
+        None,
+        "STRPDM backend unavailable / not implemented",
+    );
 }
 
 /// WRKMBRPDM - Work with Members (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkmbrpdm(spec: *const c_char) {
     let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Work with members (stub)");
+    emit_status(
+        "CPF9898",
+        None,
+        "WRKMBRPDM backend unavailable / not implemented",
+    );
 }
 
 /// DLTMBR - Delete Member (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dltmbr(spec: *const c_char) {
     let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Member deleted (stub)");
+    emit_status(
+        "CPF9898",
+        None,
+        "DLTMBR backend unavailable / not implemented",
+    );
 }
 
 /// CPYMBR - Copy Member (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_cpymbr(spec: *const c_char) {
     let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Member copied (stub)");
+    emit_status(
+        "CPF9898",
+        None,
+        "CPYMBR backend unavailable / not implemented",
+    );
 }
 
 /// CHGMBRD - Change Member Description (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_chgmbrd(spec: *const c_char) {
     let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Member description changed (stub)");
+    emit_status(
+        "CPF9898",
+        None,
+        "CHGMBRD backend unavailable / not implemented",
+    );
 }
 
-/// CRTPF - Create Physical File (stub)
+/// CRTPF - Create Physical File
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtpf(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Physical file created (stub)");
+    match crate::data_commands::execute("CRTPF", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
-/// CRTLF - Create Logical File (stub)
+/// CRTLF - Create Logical File
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtlf(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Logical file created (stub)");
+    match crate::data_commands::execute("CRTLF", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
-/// DSPPFM - Display Physical File Member (stub)
+/// DSPPFM - Display Physical File Member
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dsppfm(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Display physical file member (stub)");
+    match crate::data_commands::execute("DSPPFM", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
-/// CLRPFM - Clear Physical File Member (stub)
+/// CLRPFM - Clear Physical File Member
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_clrpfm(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Physical file member cleared (stub)");
+    match crate::data_commands::execute("CLRPFM", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
 // ============================================================================
-// Missing stub functions referenced by l400cmd.rs
+// Additional member and queue command adapters
 // ============================================================================
 
-/// ADDFFM - Add Physical File Member (stub)
+/// ADDPFM - Add Physical File Member
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_addpfm(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Member added (stub)");
+    match crate::data_commands::execute("ADDPFM", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
-/// WRTPFM - Write to Physical File Member (stub)
+/// WRTPFM - Write to Physical File Member
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrtpfm(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Member written (stub)");
+    match crate::data_commands::execute("WRTPFM", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
-/// CRTPF - Create Physical File (stub)
+/// CRTDTAQ - Create Data Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtdtaq(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Data queue created (stub)");
+    match crate::data_commands::execute("CRTDTAQ", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
-/// SNDDTAQ - Send Data Queue (stub)
+/// SNDDTAQ - Send Data Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_snddtaq_cmd(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Data sent to queue (stub)");
+    match crate::data_commands::execute("SNDDTAQ", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
-/// RCVDTAQ - Receive Data Queue (stub)
+/// RCVDTAQ - Receive Data Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_rcvdtaq(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Data received from queue (stub)");
+    match crate::data_commands::execute("RCVDTAQ", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
-/// DSPDTAQ - Display Data Queue (stub)
+/// DSPDTAQ - Display Data Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspdtaq(spec: *const c_char) {
-    let _ = c_str_to_string(spec);
-    emit_status("CPF0000", None, "Display data queue (stub)");
+    match crate::data_commands::execute("DSPDTAQ", &c_str_to_string(spec)) {
+        Ok(message) => emit_status("CPF0000", None, &message),
+        Err(error) => emit_status(error.code, None, &error.detail),
+    }
 }
 
-/// RNMOBJ - Rename Object (stub)
+/// RNMOBJ - Rename Object
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_rnmobj(arg1: *const c_char, arg2: *const c_char) {
-    let _ = c_str_to_string(arg1);
-    let _ = c_str_to_string(arg2);
-    emit_status("CPF0000", None, "Object renamed (stub)");
+    let current = c_str_to_string(arg1);
+    let new_name = c_str_to_string(arg2).trim().to_uppercase();
+    if current.trim().is_empty() || new_name.is_empty() {
+        emit_status("CPF0006", None, "RNMOBJ requires OBJ and NEWNAME");
+        return;
+    }
+    let root = crate::object::resolve_l400_root();
+    let src = match crate::object::resolve_object_path(&root, &current, None) {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0001", None, &error.to_string());
+            return;
+        }
+    };
+    if !src.exists() {
+        emit_status("CPF9801", Some(&src), "Object not found");
+        return;
+    }
+    if let Err(error) = crate::object::validate_object_name(&new_name) {
+        emit_status("CPF0006", None, &error.to_string());
+        return;
+    }
+    let dst = src.with_file_name(new_name);
+    let user = runtime_user();
+    match crate::auth::check_authority(&src, &user, crate::auth::L400Authority::All) {
+        Ok(true) => match std::fs::rename(&src, &dst) {
+            Ok(()) => {
+                let _ = crate::storage::write_string_attr(
+                    &dst,
+                    crate::object::L400_CHANGED_ATTR,
+                    &now_epoch_string(),
+                );
+                audit_runtime("OBJECT_RENAME", &dst, &format!("source={}", src.display()));
+                emit_status("CPF0000", Some(&dst), "Object renamed");
+            }
+            Err(error) => emit_status("CPF0001", Some(&src), &error.to_string()),
+        },
+        Ok(false) => emit_status("CPF2204", Some(&src), "authority insufficient for rename"),
+        Err(error) => emit_status("CPF0001", Some(&src), &error.to_string()),
+    }
 }
 
 /// SIGNOFF - Sign Off (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_signoff() {
-    println!("=== SIGNOFF - Sign Off ===");
-    println!("User signed off (stub)");
+    emit_status(
+        "CPF9898",
+        None,
+        "SIGNOFF backend unavailable / not implemented",
+    );
 }
 /// GO - Go to Menu (corrected - one string argument)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_go(target: *const c_char) {
     let _ = c_str_to_string(target);
-    println!("=== GO - Go to Menu ===");
-    println!("Menu displayed (stub)");
+    emit_status("CPF9898", None, "GO backend unavailable / not implemented");
 }
 
 // ============================================================================
@@ -1564,7 +2130,9 @@ pub extern "C" fn l400_go(target: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtusrprf(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let usrprf_name = fields.get("USRPRF").map(|s| s.as_str()).unwrap_or("");
     let text = fields.get("TEXT").map(|s| s.as_str()).unwrap_or("");
@@ -1611,7 +2179,9 @@ pub extern "C" fn l400_crtusrprf(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_chgusrprf(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let usrprf_name = fields.get("USRPRF").map(|s| s.as_str()).unwrap_or("");
     let text = fields.get("TEXT").map(|s| s.as_str());
@@ -1673,7 +2243,9 @@ pub extern "C" fn l400_chgusrprf(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dltusrprf(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let usrprf_name = fields.get("USRPRF").map(|s| s.as_str()).unwrap_or("");
 
@@ -1724,7 +2296,9 @@ pub extern "C" fn l400_dltusrprf(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspusrprf(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let usrprf_name = fields.get("USRPRF").map(|s| s.as_str()).unwrap_or("");
 
@@ -1816,8 +2390,11 @@ pub extern "C" fn l400_crtclpgm(pgm: *const c_char, srcfile: *const c_char, srcm
 pub extern "C" fn l400_strseu(arg1: *const c_char, arg2: *const c_char) {
     let _ = c_str_to_string(arg1);
     let _ = c_str_to_string(arg2);
-    println!("=== STRSEU - Start SEU ===");
-    println!("SEU started (stub)");
+    emit_status(
+        "CPF9898",
+        None,
+        "STRSEU backend unavailable / not implemented",
+    );
 }
 
 /// STRSQL - Start SQL (no arguments)
@@ -1835,7 +2412,12 @@ pub extern "C" fn l400_strsql() {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_crtjobq(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    if forward_spool_command("CRTJOBQ", &spec_str) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let jobq_name = fields.get("JOBQ").map(|s| s.as_str()).unwrap_or("");
     let text = fields
@@ -1846,7 +2428,7 @@ pub extern "C" fn l400_crtjobq(spec: *const c_char) {
     let max_active = fields.get("MAXACT").map(|s| s.as_str()).unwrap_or("1");
     let priority = fields.get("PRIORITY").map(|s| s.as_str()).unwrap_or("5");
 
-    if jobq_name.is_empty() {
+    if crate::object::validate_object_name(jobq_name).is_err() {
         emit_status("CPF0001", None, "JOBQ parameter required");
         return;
     }
@@ -1867,7 +2449,7 @@ pub extern "C" fn l400_crtjobq(spec: *const c_char) {
                     // Set job queue attributes
                     let jobq_path = crate::object::resolve_l400_root()
                         .join("QSYS")
-                        .join(format!("{}.JOBQ", jobq_name.to_uppercase()));
+                        .join(jobq_name.to_uppercase());
 
                     crate::storage::write_string_attr(
                         &jobq_path,
@@ -1931,18 +2513,23 @@ pub extern "C" fn l400_crtjobq(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dltjobq(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    if forward_spool_command("DLTJOBQ", &spec_str) {
+        return;
+    }
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let jobq_name = fields.get("JOBQ").map(|s| s.as_str()).unwrap_or("");
 
-    if jobq_name.is_empty() {
+    if crate::object::validate_object_name(jobq_name).is_err() {
         emit_status("CPF0001", None, "JOBQ parameter required");
         return;
     }
 
     let jobq_path = crate::object::resolve_l400_root()
         .join("QSYS")
-        .join(format!("{}.JOBQ", jobq_name.to_uppercase()));
+        .join(jobq_name.to_uppercase());
 
     if !jobq_path.exists() {
         emit_status(
@@ -2024,18 +2611,20 @@ pub extern "C" fn l400_dltjobq(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_hldjobq(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let jobq_name = fields.get("JOBQ").map(|s| s.as_str()).unwrap_or("");
 
-    if jobq_name.is_empty() {
+    if crate::object::validate_object_name(jobq_name).is_err() {
         emit_status("CPF0001", None, "JOBQ parameter required");
         return;
     }
 
     let jobq_path = crate::object::resolve_l400_root()
         .join("QSYS")
-        .join(format!("{}.JOBQ", jobq_name.to_uppercase()));
+        .join(jobq_name.to_uppercase());
 
     if !jobq_path.exists() {
         emit_status(
@@ -2106,18 +2695,20 @@ pub extern "C" fn l400_hldjobq(spec: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_rlsjobq(spec: *const c_char) {
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let jobq_name = fields.get("JOBQ").map(|s| s.as_str()).unwrap_or("");
 
-    if jobq_name.is_empty() {
+    if crate::object::validate_object_name(jobq_name).is_err() {
         emit_status("CPF0001", None, "JOBQ parameter required");
         return;
     }
 
     let jobq_path = crate::object::resolve_l400_root()
         .join("QSYS")
-        .join(format!("{}.JOBQ", jobq_name.to_uppercase()));
+        .join(jobq_name.to_uppercase());
 
     if !jobq_path.exists() {
         emit_status(
@@ -2188,8 +2779,13 @@ pub extern "C" fn l400_rlsjobq(spec: *const c_char) {
 /// DSPOUTQ - Display Output Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspoutq(spec: *const c_char) {
+    if forward_spool_command("DSPOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let outq_name = fields.get("OUTQ").map(|s| s.as_str()).unwrap_or("QPRINT");
 
@@ -2268,8 +2864,13 @@ pub extern "C" fn l400_dspoutq(spec: *const c_char) {
 /// HLDQUTQ - Hold Output Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_hldoutq(spec: *const c_char) {
+    if forward_spool_command("HLDOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let outq_name = fields.get("OUTQ").map(|s| s.as_str()).unwrap_or("");
 
@@ -2360,8 +2961,13 @@ pub extern "C" fn l400_hldoutq(spec: *const c_char) {
 /// RLSOUTQ - Release Output Queue
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_rlsoutq(spec: *const c_char) {
+    if forward_spool_command("RLSOUTQ", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let outq_name = fields.get("OUTQ").map(|s| s.as_str()).unwrap_or("");
 
@@ -2460,8 +3066,13 @@ pub extern "C" fn l400_rlsoutq(spec: *const c_char) {
 /// HLDSPOOL - Hold Spool File
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_hldspool(spec: *const c_char) {
+    if forward_spool_command("HLDSPOOL", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let spool_file = fields.get("SPLF").map(|s| s.as_str()).unwrap_or("");
     let job = fields.get("JOB").map(|s| s.as_str()).unwrap_or("");
@@ -2520,8 +3131,13 @@ pub extern "C" fn l400_hldspool(spec: *const c_char) {
 /// RLSSPOOL - Release Spool File
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_rlsspool(spec: *const c_char) {
+    if forward_spool_command("RLSSPOOL", &c_str_to_string(spec)) {
+        return;
+    }
     let spec_str = c_str_to_string(spec);
-    let fields = parse_command_fields(&spec_str);
+    let Some(fields) = parse_command_fields(&spec_str) else {
+        return;
+    };
 
     let spool_file = fields.get("SPLF").map(|s| s.as_str()).unwrap_or("");
     let job = fields.get("JOB").map(|s| s.as_str()).unwrap_or("");
@@ -2584,104 +3200,784 @@ pub extern "C" fn l400_rlsspool(spec: *const c_char) {
 /// WRKUSRPRF - Work with User Profiles (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrkusrprf(_spec: *const c_char) {
-    println!("[WRKUSRPRF] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "WRKUSRPRF stub");
+    emit_status(
+        "CPF9898",
+        None,
+        "WRKUSRPRF backend unavailable / not implemented",
+    );
 }
 
 /// PWRDWNSYS - Power Down System (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_pwrdwnsys(_spec: *const c_char) {
-    println!("[PWRDWNSYS] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "PWRDWNSYS stub");
+    emit_status(
+        "CPF9898",
+        None,
+        "PWRDWNSYS backend unavailable / not implemented",
+    );
 }
 
-/// WRKOBJ - Work with Objects (stub)
+/// WRKOBJ - Work with Objects
 #[unsafe(no_mangle)]
-pub extern "C" fn l400_wrkobj(_spec: *const c_char) {
-    println!("[WRKOBJ] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "WRKOBJ stub");
+pub extern "C" fn l400_wrkobj(spec: *const c_char) {
+    let spec = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&spec) else {
+        return;
+    };
+    let root = crate::object::resolve_l400_root();
+    let obj_filter = fields
+        .get("OBJ")
+        .or_else(|| fields.get("FILTER"))
+        .map(String::as_str)
+        .unwrap_or("*ALL")
+        .trim()
+        .to_uppercase();
+    let lib_filter = fields.get("LIB").map(String::as_str).unwrap_or_else(|| {
+        if obj_filter.contains('/') {
+            "*ALL"
+        } else {
+            "*LIBL"
+        }
+    });
+    let objtype = fields
+        .get("OBJTYPE")
+        .map(|value| value.trim().to_uppercase())
+        .unwrap_or_else(|| "*ALL".to_string());
+
+    println!("=== WRKOBJ - Work with Objects ===");
+    println!(
+        "  Filters: LIB={} OBJ={} OBJTYPE={}",
+        lib_filter, obj_filter, objtype
+    );
+    println!(
+        "  {:10} {:20} {:8} {:10} TEXT",
+        "LIB", "OBJ", "TYPE", "ATTR"
+    );
+    println!("  {}", "-".repeat(76));
+
+    let mut count = 0usize;
+    let libraries = if let Some((library, object)) = obj_filter.split_once('/') {
+        vec![(library.to_uppercase(), object.to_uppercase())]
+    } else {
+        match crate::object::resolve_library_names(&root, lib_filter) {
+            Ok(libraries) => libraries
+                .into_iter()
+                .map(|library| (library, obj_filter.clone()))
+                .collect(),
+            Err(error) => {
+                emit_status("CPF0001", Some(&root), &error.to_string());
+                return;
+            }
+        }
+    };
+
+    for (library, pattern) in libraries {
+        let lib_path = root.join(&library);
+        let Ok(objects) = crate::object::list_objects(&lib_path) else {
+            continue;
+        };
+        for object in objects {
+            if !matches_pattern(&object.name, &pattern) {
+                continue;
+            }
+            if objtype != "*ALL" && object.objtype != objtype {
+                continue;
+            }
+            count += 1;
+            println!(
+                "  {:10} {:20} {:8} {:10} {}",
+                object.library.unwrap_or(library.clone()),
+                object.name,
+                object.objtype,
+                object.attribute.unwrap_or_default(),
+                object.text.unwrap_or_default()
+            );
+        }
+    }
+
+    if count == 0 {
+        println!("  No objects found.");
+    }
+    clear_status();
 }
 
-/// DLTOBJ - Delete Object (stub)
+/// DLTOBJ - Delete Object
 #[unsafe(no_mangle)]
-pub extern "C" fn l400_dltobj(_spec: *const c_char) {
-    println!("[DLTOBJ] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "DLTOBJ stub");
+pub extern "C" fn l400_dltobj(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    if !confirmed_yes(fields.get("CONFIRM")) {
+        emit_status("CPF0006", None, "DLTOBJ requiere CONFIRM(*YES)");
+        return;
+    }
+    let root = crate::object::resolve_l400_root();
+    let path = match object_path_from_fields(&root, &fields, &raw) {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0001", None, &error.to_string());
+            return;
+        }
+    };
+    if !path.exists() {
+        emit_status("CPF9801", Some(&path), "Object not found");
+        return;
+    }
+    if !objtype_matches(&path, fields.get("OBJTYPE")) {
+        emit_status("CPF9801", Some(&path), "Object type does not match OBJTYPE");
+        return;
+    }
+    let user = runtime_user();
+    match crate::auth::check_authority(&path, &user, crate::auth::L400Authority::All) {
+        Ok(true) => match crate::object::delete_object(&path) {
+            Ok(()) => {
+                audit_runtime("OBJECT_DELETE", &path, "DLTOBJ completed");
+                emit_status("CPF0000", Some(&path), "Object deleted");
+            }
+            Err(error) => emit_status("CPF0001", Some(&path), &error.to_string()),
+        },
+        Ok(false) => emit_status("CPF2204", Some(&path), "authority insufficient for delete"),
+        Err(error) => emit_status("CPF0001", Some(&path), &error.to_string()),
+    }
 }
 
-/// CPYOBJ - Copy Object (stub)
+/// CPYOBJ - Copy Object
 #[unsafe(no_mangle)]
-pub extern "C" fn l400_cpyobj(_spec: *const c_char) {
-    println!("[CPYOBJ] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "CPYOBJ stub");
+pub extern "C" fn l400_cpyobj(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    if fields.get("DATA").is_some_and(|value| {
+        !["*YES", "YES"]
+            .iter()
+            .any(|accepted| value.eq_ignore_ascii_case(accepted))
+    }) {
+        emit_status(
+            "CPF0006",
+            None,
+            "DATA(*NO) requires the runtime data service",
+        );
+        return;
+    }
+    let root = crate::object::resolve_l400_root();
+    let src = match object_path_from_fields(&root, &fields, &raw) {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0001", None, &error.to_string());
+            return;
+        }
+    };
+    let Some(toobj) = fields.get("TOOBJ") else {
+        emit_status("CPF0006", None, "CPYOBJ requires TOOBJ parameter");
+        return;
+    };
+    let dst = if toobj.contains('/') {
+        crate::object::resolve_object_path(&root, toobj, None)
+    } else {
+        let tolib = fields
+            .get("TOLIB")
+            .or_else(|| fields.get("LIB"))
+            .map(String::as_str);
+        crate::object::resolve_object_path(&root, toobj, tolib)
+    };
+    let dst = match dst {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0001", None, &error.to_string());
+            return;
+        }
+    };
+    if !objtype_matches(&src, fields.get("OBJTYPE")) {
+        emit_status("CPF9801", Some(&src), "Object type does not match OBJTYPE");
+        return;
+    }
+    let user = runtime_user();
+    match crate::auth::check_authority(&src, &user, crate::auth::L400Authority::Change) {
+        Ok(true) => match crate::object::copy_object(&src, &dst) {
+            Ok(()) => {
+                audit_runtime("OBJECT_COPY", &dst, &format!("source={}", src.display()));
+                emit_status("CPF0000", Some(&dst), "Object copied");
+            }
+            Err(error) => emit_status("CPF0001", Some(&dst), &error.to_string()),
+        },
+        Ok(false) => emit_status("CPF2204", Some(&src), "authority insufficient for copy"),
+        Err(error) => emit_status("CPF0001", Some(&src), &error.to_string()),
+    }
 }
 
-/// DSPOBJD - Display Object Description (stub)
+/// DSPOBJD - Display Object Description
 #[unsafe(no_mangle)]
-pub extern "C" fn l400_dspobjd(_spec: *const c_char) {
-    println!("[DSPOBJD] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "DSPOBJD stub");
+pub extern "C" fn l400_dspobjd(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    let root = crate::object::resolve_l400_root();
+    let path = match object_path_from_fields(&root, &fields, &raw) {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0001", None, &error.to_string());
+            return;
+        }
+    };
+    if !path.exists() {
+        emit_status("CPF9801", Some(&path), "Object not found");
+        return;
+    }
+    if !objtype_matches(&path, fields.get("OBJTYPE")) {
+        emit_status("CPF9801", Some(&path), "Object type does not match OBJTYPE");
+        return;
+    }
+    if !require_authority(&path, crate::auth::L400Authority::Use) {
+        return;
+    }
+    match crate::object::describe_object(&path) {
+        Ok(object) => {
+            println!("=== DSPOBJD - Display Object Description ===");
+            println!("  Object . . . . . . . . : {}", object.name);
+            println!(
+                "  Library  . . . . . . . : {}",
+                object.library.unwrap_or_default()
+            );
+            println!("  Type . . . . . . . . . : {}", object.objtype);
+            println!(
+                "  Attribute  . . . . . . : {}",
+                object.attribute.unwrap_or_default()
+            );
+            println!(
+                "  Text . . . . . . . . . : {}",
+                object.text.unwrap_or_default()
+            );
+            println!(
+                "  Owner  . . . . . . . . : {}",
+                object.owner.unwrap_or_default()
+            );
+            println!(
+                "  Public authority . . . : {}",
+                object.public_auth.unwrap_or_default()
+            );
+            println!(
+                "  Size . . . . . . . . . : {}",
+                object.size.unwrap_or_default()
+            );
+            println!(
+                "  Created  . . . . . . . : {}",
+                object.created.unwrap_or_default()
+            );
+            println!(
+                "  Changed  . . . . . . . : {}",
+                object.changed.unwrap_or_default()
+            );
+            println!(
+                "  Data version . . . . . : {}",
+                object.data_format_version.unwrap_or_default()
+            );
+            clear_status();
+        }
+        Err(error) => emit_status("CPF0001", Some(&path), &error.to_string()),
+    }
 }
 
-/// CHGOBJD - Change Object Description (stub)
+/// CHGOBJD - Change Object Description
 #[unsafe(no_mangle)]
-pub extern "C" fn l400_chgobjd(_spec: *const c_char) {
-    println!("[CHGOBJD] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "CHGOBJD stub");
+pub extern "C" fn l400_chgobjd(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    let root = crate::object::resolve_l400_root();
+    let path = match object_path_from_fields(&root, &fields, &raw) {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0001", None, &error.to_string());
+            return;
+        }
+    };
+    if !path.exists() {
+        emit_status("CPF9801", Some(&path), "Object not found");
+        return;
+    }
+    let user = runtime_user();
+    match crate::auth::check_authority(&path, &user, crate::auth::L400Authority::All) {
+        Ok(true) => {
+            if let Some(text) = fields.get("TEXT") {
+                let _ =
+                    crate::storage::write_string_attr(&path, crate::object::L400_TEXT_ATTR, text);
+            }
+            if let Some(attr) = fields.get("OBJATTR") {
+                let _ = crate::storage::write_string_attr(
+                    &path,
+                    crate::object::L400_OBJATTR_ATTR,
+                    attr,
+                );
+            }
+            let _ = crate::storage::write_string_attr(
+                &path,
+                crate::object::L400_CHANGED_ATTR,
+                &now_epoch_string(),
+            );
+            audit_runtime("OBJECT_CHANGE", &path, "CHGOBJD completed");
+            emit_status("CPF0000", Some(&path), "Object description changed");
+        }
+        Ok(false) => emit_status("CPF2204", Some(&path), "authority insufficient for change"),
+        Err(error) => emit_status("CPF0001", Some(&path), &error.to_string()),
+    }
 }
 
-/// DSPOBJAUT - Display Object Authority (stub)
-#[unsafe(no_mangle)]
-pub extern "C" fn l400_dspobjaut(_spec: *const c_char) {
-    println!("[DSPOBJAUT] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "DSPOBJAUT stub");
+fn require_authority(path: &Path, required: crate::auth::L400Authority) -> bool {
+    let identity = crate::auth::L400Identity::from_env();
+    match crate::auth::check_authority_for_identity(path, &identity, required) {
+        Ok(true) => true,
+        Ok(false) => {
+            emit_status("CPF2204", Some(path), "Authority insufficient");
+            audit_runtime("AUTH_DENIED", path, &format!("required={required}"));
+            false
+        }
+        Err(error) => {
+            emit_status("CPF0001", Some(path), &error.to_string());
+            false
+        }
+    }
 }
 
-/// GRTOBJAUT - Grant Object Authority (stub)
-#[unsafe(no_mangle)]
-pub extern "C" fn l400_grtobjaut(_spec: *const c_char) {
-    println!("[GRTOBJAUT] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "GRTOBJAUT stub");
+fn object_authority_command(raw: &str, operation: &str) {
+    use crate::auth::{self, L400Authority};
+    let Some(fields) = parse_command_fields(raw) else {
+        return;
+    };
+    if fields.contains_key("GROUP") {
+        emit_status(
+            "CPF0006",
+            None,
+            "GROUP authority operations require the runtime service",
+        );
+        return;
+    }
+    let root = crate::object::resolve_l400_root();
+    let path = match object_path_from_fields(&root, &fields, raw) {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0006", None, &error.to_string());
+            return;
+        }
+    };
+    if !path.exists() {
+        emit_status("CPF9801", Some(&path), "Object not found");
+        return;
+    }
+    if !objtype_matches(&path, fields.get("OBJTYPE")) {
+        emit_status("CPF9802", Some(&path), "Object type does not match");
+        return;
+    }
+    let change = matches!(operation, "GRTOBJAUT" | "RVKOBJAUT");
+    if !require_authority(
+        &path,
+        if change {
+            L400Authority::All
+        } else {
+            L400Authority::Use
+        },
+    ) {
+        return;
+    }
+    if operation == "DSPOBJAUT" {
+        match auth::get_object_authorities(&path) {
+            Ok(authorities) => {
+                let mut rows = authorities.into_iter().collect::<Vec<_>>();
+                rows.sort_by(|a, b| a.0.cmp(&b.0));
+                println!("PROFILE    AUTHORITY");
+                for (profile, authority) in rows {
+                    println!("{profile:10} {authority}");
+                }
+                clear_status();
+            }
+            Err(error) => emit_status("CPF0001", Some(&path), &error.to_string()),
+        }
+        return;
+    }
+    let profile = fields
+        .get("USER")
+        .map(|name| name.trim().to_uppercase())
+        .unwrap_or_else(|| {
+            if change {
+                String::new()
+            } else {
+                runtime_user()
+            }
+        });
+    if profile != "*PUBLIC" && crate::object::validate_object_name(&profile).is_err() {
+        emit_status("CPF0006", Some(&path), "USER requires a profile or *PUBLIC");
+        return;
+    }
+    let authority = match fields
+        .get("AUT")
+        .map(String::as_str)
+        .unwrap_or("*USE")
+        .parse::<L400Authority>()
+    {
+        Ok(authority) => authority,
+        Err(error) => {
+            emit_status("CPF0006", Some(&path), &error.to_string());
+            return;
+        }
+    };
+    let result = match operation {
+        "GRTOBJAUT" => auth::grant_object_authority(&path, &profile, authority),
+        "RVKOBJAUT" => auth::revoke_object_authority(&path, &profile),
+        "CHKOBJAUT" => {
+            match auth::check_authority(&path, &profile, authority) {
+                Ok(true) => emit_status("CPF0000", Some(&path), "Authority check passed"),
+                Ok(false) => emit_status("CPF2204", Some(&path), "Requested authority not granted"),
+                Err(error) => emit_status("CPF0001", Some(&path), &error.to_string()),
+            }
+            return;
+        }
+        _ => unreachable!(),
+    };
+    match result {
+        Ok(()) => {
+            audit_runtime(
+                operation,
+                &path,
+                &format!("profile={profile} authority={authority}"),
+            );
+            emit_status("CPF0000", Some(&path), "Object authority updated");
+        }
+        Err(error) => emit_status("CPF0001", Some(&path), &error.to_string()),
+    }
 }
 
-/// RVKOBJAUT - Revoke Object Authority (stub)
+/// Display object authorities.
 #[unsafe(no_mangle)]
-pub extern "C" fn l400_rvkobjaut(_spec: *const c_char) {
-    println!("[RVKOBJAUT] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "RVKOBJAUT stub");
+pub extern "C" fn l400_dspobjaut(spec: *const c_char) {
+    object_authority_command(&c_str_to_string(spec), "DSPOBJAUT");
 }
 
-/// CHKOBJAUT - Check Object Authority (stub)
+/// Grant explicit object authority.
 #[unsafe(no_mangle)]
-pub extern "C" fn l400_chkobjaut(_spec: *const c_char) {
-    println!("[CHKOBJAUT] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "CHKOBJAUT stub");
+pub extern "C" fn l400_grtobjaut(spec: *const c_char) {
+    object_authority_command(&c_str_to_string(spec), "GRTOBJAUT");
 }
 
-/// CHKOBJINT - Check Object Integrity (stub)
+/// Revoke explicit object authority.
 #[unsafe(no_mangle)]
-pub extern "C" fn l400_chkobjint(_spec: *const c_char) {
-    println!("[CHKOBJINT] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "CHKOBJINT stub");
+pub extern "C" fn l400_rvkobjaut(spec: *const c_char) {
+    object_authority_command(&c_str_to_string(spec), "RVKOBJAUT");
+}
+
+/// Check a profile's object authority.
+#[unsafe(no_mangle)]
+pub extern "C" fn l400_chkobjaut(spec: *const c_char) {
+    object_authority_command(&c_str_to_string(spec), "CHKOBJAUT");
+}
+
+/// CHKOBJINT - Check Object Integrity
+#[unsafe(no_mangle)]
+pub extern "C" fn l400_chkobjint(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    let root = crate::object::resolve_l400_root();
+    let path = match object_path_from_fields(&root, &fields, &raw) {
+        Ok(path) => path,
+        Err(error) => {
+            emit_status("CPF0001", None, &error.to_string());
+            return;
+        }
+    };
+    let repair = confirmed_yes(fields.get("REPAIR"));
+    if !path.exists() {
+        emit_status("CPF9801", Some(&path), "Object not found");
+        return;
+    }
+
+    if !require_authority(
+        &path,
+        if repair {
+            crate::auth::L400Authority::All
+        } else {
+            crate::auth::L400Authority::Use
+        },
+    ) {
+        return;
+    }
+    let mut issues = Vec::new();
+    let object = match crate::object::describe_object(&path) {
+        Ok(object) => object,
+        Err(error) => {
+            emit_status("CPF0001", Some(&path), &error.to_string());
+            return;
+        }
+    };
+    if !crate::zfs::validate_objtype(&object.objtype) {
+        issues.push(format!("invalid objtype {}", object.objtype));
+    }
+    for (label, present) in [
+        ("objattr", object.attribute.is_some()),
+        ("owner", object.owner.is_some()),
+        ("created", object.created.is_some()),
+        ("changed", object.changed.is_some()),
+        ("size", object.size.is_some()),
+        ("data.version", object.data_format_version.is_some()),
+    ] {
+        if !present {
+            issues.push(format!("missing {label}"));
+        }
+    }
+    if crate::storage::read_string_attr(&path, crate::auth::L400_AUTH_MANIFEST_ATTR)
+        .ok()
+        .flatten()
+        .is_none()
+    {
+        issues.push("missing auth manifest".to_string());
+    }
+
+    if !issues.is_empty() && repair {
+        match crate::object::catalog_object(
+            &path,
+            &object.objtype,
+            object.attribute.as_deref(),
+            object.text.as_deref(),
+        ) {
+            Ok(()) => issues.clear(),
+            Err(error) => issues.push(format!("repair failed: {error}")),
+        }
+    }
+
+    let _ = crate::storage::write_string_attr(
+        &path,
+        crate::object::L400_LAST_INTEGRITY_CHECK_ATTR,
+        &now_epoch_string(),
+    );
+    println!("=== CHKOBJINT - Check Object Integrity ===");
+    println!("  Object . . . . . . . . : {}", path.display());
+    println!("  Type . . . . . . . . . : {}", object.objtype);
+    if issues.is_empty() {
+        println!("  Result . . . . . . . : OK");
+        clear_status();
+    } else {
+        println!("  Result . . . . . . . : FAILED");
+        for issue in &issues {
+            println!("  - {}", issue);
+        }
+        emit_status("CPF0001", Some(&path), "Object integrity check failed");
+    }
 }
 
 /// DSPPOLICY - Display Policy (stub)
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dsppolicy() {
-    println!("[DSPPOLICY] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "DSPPOLICY stub");
+    if crate::ffi::l400_runtime_configured() {
+        unsafe {
+            crate::ffi::l400_command_keywords(
+                c"DSPPOLICY".as_ptr(),
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+        return;
+    }
+    emit_status(
+        "CPF9898",
+        None,
+        "DSPPOLICY requires an authenticated runtime service",
+    );
 }
 
-/// DSPAUD - Display Audit (stub)
+/// Default authenticated catalog-history query. No ambient QHST fallback.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dspaudit() {
-    println!("[DSPAUD] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "DSPAUD stub");
+    if crate::ffi::l400_runtime_configured() {
+        unsafe {
+            crate::ffi::l400_command_keywords(
+                c"DSPAUD".as_ptr(),
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+        return;
+    }
+    emit_status(
+        "CPF9898",
+        None,
+        "DSPAUD requires an authenticated runtime service",
+    );
 }
 
-/// CRTLIB - Create Library (stub)
+/// CRTLIB - Create Library
 #[unsafe(no_mangle)]
-pub extern "C" fn l400_crtlib(_spec: *const c_char) {
-    println!("[CRTLIB] Stub: function not yet implemented");
-    emit_status("CPF0000", None, "CRTLIB stub");
+pub extern "C" fn l400_crtlib(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    let library = field_or_raw(&fields, &["LIB", "NAME"], &raw)
+        .trim()
+        .to_uppercase();
+    if library.is_empty() {
+        emit_status("CPF0006", None, "CRTLIB requires LIB parameter");
+        return;
+    }
+    let root = crate::object::resolve_l400_root();
+    match crate::object::create_library(&root, &library) {
+        Ok(path) => {
+            if let Some(text) = fields.get("TEXT") {
+                let _ =
+                    crate::storage::write_string_attr(&path, crate::object::L400_TEXT_ATTR, text);
+            }
+            let _ = crate::storage::write_string_attr(
+                &path,
+                "user.l400.lib.crtaut",
+                fields.get("CRTAUT").map(String::as_str).unwrap_or("*USE"),
+            );
+            audit_runtime("LIBRARY_CREATE", &path, "CRTLIB completed");
+            emit_status(
+                "CPF0000",
+                Some(&path),
+                &format!("Library {} created", library),
+            );
+        }
+        Err(crate::object::ObjectError::AlreadyExists) => emit_status(
+            "CPF0001",
+            Some(&root.join(&library)),
+            "Library already exists",
+        ),
+        Err(error) => emit_status("CPF0001", Some(&root.join(&library)), &error.to_string()),
+    }
+}
+
+/// WRKLIB - Work with Libraries
+#[unsafe(no_mangle)]
+pub extern "C" fn l400_wrklib(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    let filter = fields
+        .get("LIB")
+        .map(String::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or("*ALL");
+    let root = crate::object::resolve_l400_root();
+    println!("=== WRKLIB - Work with Libraries ===");
+    println!("  {:10} {:10} TEXT", "LIB", "AUT");
+    println!("  {}", "-".repeat(60));
+    let mut count = 0usize;
+    match crate::object::resolve_library_names(&root, filter) {
+        Ok(libraries) => {
+            for library in libraries {
+                let path = root.join(&library);
+                let Ok(object) = crate::object::describe_object(&path) else {
+                    continue;
+                };
+                count += 1;
+                println!(
+                    "  {:10} {:10} {}",
+                    object.name,
+                    object.public_auth.unwrap_or_default(),
+                    object.text.unwrap_or_default()
+                );
+            }
+            if count == 0 {
+                println!("  No libraries found.");
+            }
+            clear_status();
+        }
+        Err(error) => emit_status("CPF0001", Some(&root), &error.to_string()),
+    }
+}
+
+/// DSPLIB - Display Library
+#[unsafe(no_mangle)]
+pub extern "C" fn l400_dsplib(spec: *const c_char) {
+    let raw = c_str_to_string(spec);
+    let Some(fields) = parse_command_fields(&raw) else {
+        return;
+    };
+    let library = field_or_raw(&fields, &["LIB"], &raw);
+    if library.trim().is_empty() {
+        emit_status("CPF0006", None, "DSPLIB requires LIB parameter");
+        return;
+    }
+    let root = crate::object::resolve_l400_root();
+    let path = root.join(library.trim().to_uppercase());
+    if !path.exists() {
+        emit_status("CPF9801", Some(&path), "Library not found");
+        return;
+    }
+    match crate::object::describe_object(&path) {
+        Ok(object) => {
+            println!("=== DSPLIB - Display Library ===");
+            println!("  Library . . . . . . . : {}", object.name);
+            println!("  Type  . . . . . . . . : {}", object.objtype);
+            println!(
+                "  Text  . . . . . . . . : {}",
+                object.text.unwrap_or_default()
+            );
+            println!(
+                "  Owner . . . . . . . . : {}",
+                object.owner.unwrap_or_default()
+            );
+            println!(
+                "  Public authority  . . : {}",
+                object.public_auth.unwrap_or_default()
+            );
+            println!("  Objects:");
+            if let Ok(objects) = crate::object::list_objects(&path) {
+                for child in objects {
+                    println!(
+                        "    {:20} {:8} {}",
+                        child.name,
+                        child.objtype,
+                        child.text.unwrap_or_default()
+                    );
+                }
+            }
+            clear_status();
+        }
+        Err(error) => emit_status("CPF0001", Some(&path), &error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod durable_job_request_tests {
+    use super::job_service_request;
+    #[test]
+    fn service_request_keeps_durable_number_and_never_resolves_a_pid_or_name() {
+        for command in ["WRKJOB", "HLDJOB", "RLSJOB"] {
+            let request = job_service_request(command, "JOB(123)").unwrap();
+            let tokens = crate::cl::tokenize(&request).unwrap();
+            assert_eq!(tokens[0], command);
+            assert_eq!(
+                crate::cl::parse_fields(&tokens[1..].join(" ")).unwrap()["JOB"],
+                "123"
+            );
+        }
+        // Unsupported legacy PID fields are retained for explicit server rejection,
+        // never used for local lookup or signalling by the authenticated wrapper.
+        assert!(
+            job_service_request("HLDJOB", "PID(123)")
+                .unwrap()
+                .contains("PID(")
+        );
+    }
+    #[test]
+    fn end_requires_confirmation_and_removes_only_the_client_confirmation_field() {
+        assert!(job_service_request("ENDJOB", "JOB(123)").is_err());
+        assert!(job_service_request("ENDJOB", "JOB(123) CONFIRM(*NO)").is_err());
+        let request =
+            job_service_request("ENDJOB", "JOB(123) OPTION(*IMMED) CONFIRM(*YES)").unwrap();
+        let fields =
+            crate::cl::parse_fields(&crate::cl::tokenize(&request).unwrap()[1..].join(" "))
+                .unwrap();
+        assert_eq!(fields["JOB"], "123");
+        assert_eq!(fields["OPTION"], "*IMMED");
+        assert!(!fields.contains_key("CONFIRM"));
+        assert!(job_service_request("WRKJOB", "JOB(123) JOB(456)").is_err());
+    }
 }

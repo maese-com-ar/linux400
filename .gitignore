@@ -2,3 +2,12 @@ target/
 .docker/
 output*/
 OVMF_VARS_4M.fd
+
+# Generated validation artifacts
+/default_*.profraw
+__pycache__/
+*.pyc
+
+# Local SSH enrollment and Compose overrides
+/keys/
+/.env

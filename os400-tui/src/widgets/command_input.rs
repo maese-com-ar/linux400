@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -6,13 +6,83 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+use crate::keyboard::{FieldAction, field_action};
 use crate::style::*;
+
+/// Command lines insert by default. Keep byte offsets for the grammar and
+/// use display columns for horizontal scrolling.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct EditMode {
+    pub overwrite: bool,
+}
+
+impl EditMode {
+    pub fn apply(&mut self, action: FieldAction, value: &mut String, cursor: &mut usize) {
+        match action {
+            FieldAction::ToggleInsert => self.overwrite = !self.overwrite,
+            FieldAction::Reset => self.overwrite = false,
+            FieldAction::EraseEnd | FieldAction::Exit => {
+                value.truncate(*cursor);
+                if action == FieldAction::Exit {
+                    *cursor = 0;
+                    self.overwrite = false;
+                }
+            }
+            FieldAction::Ignore => {}
+        }
+    }
+
+    pub fn write(&self, value: &mut String, cursor: &mut usize, c: char, limit: usize) -> bool {
+        let end = if self.overwrite {
+            next_boundary(value, *cursor)
+        } else {
+            *cursor
+        };
+        if c.is_control() || value.len() - (end - *cursor) + c.len_utf8() > limit {
+            return false;
+        }
+        value.replace_range(*cursor..end, c.encode_utf8(&mut [0; 4]));
+        *cursor += c.len_utf8();
+        true
+    }
+}
+
+pub(crate) fn viewport(value: &str, cursor: usize, width: usize) -> (String, usize) {
+    use unicode_segmentation::UnicodeSegmentation;
+    use unicode_width::UnicodeWidthStr;
+    if width == 0 {
+        return (String::new(), 0);
+    }
+    let mut start = cursor;
+    let mut column = 0;
+    for (index, g) in value[..cursor].grapheme_indices(true).rev() {
+        let cells = g.width();
+        if column + cells >= width {
+            break;
+        }
+        start = index;
+        column += cells;
+    }
+    let mut display = String::new();
+    let mut available = width;
+    for glyph in value[start..].graphemes(true) {
+        let cells = glyph.width();
+        if cells > available {
+            break;
+        }
+        display.push_str(glyph);
+        available -= cells;
+    }
+    display.extend(std::iter::repeat_n(' ', available));
+    (display, column)
+}
 
 /// An embeddable single-line command input with Tab-autocompletion from `*CMD` metadata.
 ///
 /// Can be placed at the bottom of any screen to allow the operator to type
 /// commands without leaving the current context.
 pub struct CommandInput {
+    pub(crate) mode: EditMode,
     /// Current input text.
     pub value: String,
     /// Cursor position (byte offset, always kept on a UTF-8 boundary).
@@ -28,6 +98,7 @@ pub struct CommandInput {
 impl CommandInput {
     pub fn new() -> Self {
         Self {
+            mode: EditMode::default(),
             value: String::new(),
             cursor: 0,
             active: false,
@@ -39,22 +110,24 @@ impl CommandInput {
     /// Handle a key event. Returns `Some(command)` when Enter is pressed
     /// with a non-empty command. Returns `None` otherwise.
     pub fn handle_key(&mut self, key: KeyEvent) -> Option<String> {
+        if let Some(action) = field_action(key) {
+            self.mode.apply(action, &mut self.value, &mut self.cursor);
+            self.candidates.clear();
+            return None;
+        }
         match key.code {
             KeyCode::Enter => {
                 let cmd = self.value.trim().to_string();
                 if cmd.is_empty() {
                     return None;
                 }
-                self.value.clear();
-                self.cursor = 0;
-                self.candidates.clear();
+                self.clear();
                 Some(cmd)
             }
-            KeyCode::Char(c) => {
+            KeyCode::Char(c) if (key.modifiers - KeyModifiers::SHIFT).is_empty() => {
                 self.candidates.clear();
-                let c = c.to_ascii_uppercase();
-                self.value.insert(self.cursor, c);
-                self.cursor += c.len_utf8();
+                self.mode
+                    .write(&mut self.value, &mut self.cursor, c, usize::MAX);
                 None
             }
             KeyCode::Backspace => {
@@ -121,6 +194,7 @@ impl CommandInput {
 
     /// Clear the input.
     pub fn clear(&mut self) {
+        self.mode = EditMode::default();
         self.value.clear();
         self.cursor = 0;
         self.candidates.clear();
@@ -135,33 +209,23 @@ impl CommandInput {
         };
 
         let width = area.width as usize;
-        let prefix = "===> ";
+        let prefix = if self.mode.overwrite {
+            "OVR> "
+        } else {
+            "===> "
+        };
         let prefix_len = prefix.len();
         let available = width.saturating_sub(prefix_len);
-        let value_chars = self.value.chars().count();
-        let display = if value_chars > available {
-            self.value
-                .chars()
-                .skip(value_chars.saturating_sub(available))
-                .collect::<String>()
-        } else {
-            self.value.clone()
-        };
-        let display_chars = display.chars().count();
-        let padding = available.saturating_sub(display_chars);
+        let (display, visible_cursor) = viewport(&self.value, self.cursor, available);
 
         let spans = vec![
             Span::styled(prefix, STYLE_NORMAL),
-            Span::styled(format!("{}{}", display, " ".repeat(padding)), prompt_style),
+            Span::styled(display, prompt_style),
         ];
 
         frame.render_widget(Paragraph::new(Line::from(spans)), area);
 
         if self.active {
-            let cursor_chars = self.value[..self.cursor].chars().count();
-            let visible_cursor = cursor_chars
-                .saturating_sub(value_chars.saturating_sub(available))
-                .min(available);
             let cursor_x = area.x + prefix_len as u16 + visible_cursor as u16;
             if cursor_x < area.x + area.width {
                 frame.set_cursor_position((cursor_x, area.y));
@@ -219,12 +283,49 @@ mod tests {
     }
 
     #[test]
-    fn typing_uppercases_automatically() {
+    fn overwrite_and_exit_keep_utf8_and_do_not_submit() {
+        let mut input = CommandInput::new();
+        for c in "AéZ".chars() {
+            input.handle_key(key(KeyCode::Char(c)));
+        }
+        input.handle_key(key(KeyCode::Home));
+        input.handle_key(key(KeyCode::Right));
+        input.handle_key(key(KeyCode::Insert));
+        input.handle_key(key(KeyCode::Char('界')));
+        assert_eq!(input.value, "A界Z");
+        assert!(input.mode.overwrite);
+        for (letter, expected, cursor) in [('e', "A界", 4), ('r', "A界", 4), ('k', "A界", 0)] {
+            assert_eq!(
+                input.handle_key(KeyEvent::new(KeyCode::Char(letter), KeyModifiers::CONTROL)),
+                None
+            );
+            assert_eq!((input.value.as_str(), input.cursor), (expected, cursor));
+        }
+        assert!(!input.mode.overwrite);
+        input.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
+        assert_eq!(input.value, "A界");
+    }
+
+    #[test]
+    fn viewport_uses_terminal_cells_and_leaves_a_cursor_column() {
+        assert_eq!(viewport("A界Z", 4, 5), ("A界Z ".into(), 3));
+        assert_eq!(viewport("A界Z", 4, 3), ("界Z".into(), 2));
+        assert_eq!(viewport("A界Z", 5, 3), ("Z  ".into(), 1));
+        let accented = "e\u{301}";
+        assert_eq!(
+            viewport(accented, accented.len(), 2),
+            (format!("{accented} "), 1)
+        );
+        assert_eq!(viewport("A", 1, 0), (String::new(), 0));
+    }
+
+    #[test]
+    fn typing_preserves_literal_case() {
         let mut input = CommandInput::new();
         input.handle_key(key(KeyCode::Char('w')));
         input.handle_key(key(KeyCode::Char('r')));
         input.handle_key(key(KeyCode::Char('k')));
-        assert_eq!(input.value, "WRK");
+        assert_eq!(input.value, "wrk");
     }
 
     #[test]

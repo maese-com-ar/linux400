@@ -1,3 +1,4 @@
+pub mod preliminary;
 use crate::dtaq::{DataQueue, DtaqError, crtdtaq};
 use crate::object::{
     ObjectError, catalog_object, create_object_with_metadata, create_source_member,
@@ -192,6 +193,38 @@ fn ensure_object(
     Ok(())
 }
 
+fn ensure_command(
+    qsys: &Path,
+    metadata: &crate::cmd::CommandMetadata,
+    report: &mut BootstrapReport,
+) -> Result<(), BootstrapError> {
+    ensure_object(qsys, metadata.name, "*CMD", "CMD", metadata.text, report)?;
+    let path = qsys.join(metadata.name);
+    for (key, value) in [
+        ("user.l400.cmd.text", metadata.text),
+        ("user.l400.cmd.authority", metadata.authority),
+        (
+            "user.l400.cmd.schema",
+            &COMMAND_METADATA_SCHEMA_VERSION.to_string(),
+        ),
+        ("user.l400.cmd.status", metadata.status()),
+        ("user.l400.cmd.params", &format_command_params(metadata)),
+    ] {
+        write_string_attr(&path, key, value).map_err(std::io::Error::other)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_commands(root: &Path, names: &[&str]) {
+    let mut report = BootstrapReport::new(root);
+    for name in names {
+        let metadata = crate::cmd::command_metadata(name).expect("compiled command");
+        ensure_command(&root.join("QSYS"), metadata, &mut report).unwrap();
+    }
+    assert!(report.issues.is_empty());
+}
+
 fn ensure_data_queue(
     lib: &Path,
     name: &str,
@@ -339,10 +372,50 @@ pub fn bootstrap_l400_root(root: &Path) -> Result<BootstrapReport, BootstrapErro
     ensure_outq(&qusrsys, "QPRINT", "Default output queue", &mut report)?;
     ensure_object(
         &qsys,
+        "QSYSOPR",
+        "*MSGQ",
+        "MSGQ",
+        "System operator message queue",
+        &mut report,
+    )?;
+    ensure_object(
+        &qsys,
+        "QINTER",
+        "*SBSD",
+        "SBSD",
+        "Interactive subsystem description",
+        &mut report,
+    )?;
+    ensure_object(
+        &qsys,
+        "QBATCHSBS",
+        "*SBSD",
+        "SBSD",
+        "Batch subsystem description",
+        &mut report,
+    )?;
+    ensure_object(
+        &qsys,
         "QBATCH",
         "*JOBQ",
         "JOBQ",
         "Batch job queue",
+        &mut report,
+    )?;
+    ensure_object(
+        &qsys,
+        "QPGMRAUT",
+        "*AUTL",
+        "AUTL",
+        "Programmer authorization list",
+        &mut report,
+    )?;
+    ensure_object(
+        &qusrsys,
+        "QSAVF",
+        "*SAVF",
+        "SAVF",
+        "Default save file placeholder",
         &mut report,
     )?;
 
@@ -351,28 +424,7 @@ pub fn bootstrap_l400_root(root: &Path) -> Result<BootstrapReport, BootstrapErro
     }
 
     for metadata in COMMAND_METADATA {
-        ensure_object(
-            &qsys,
-            metadata.name,
-            "*CMD",
-            "CMD",
-            metadata.text,
-            &mut report,
-        )?;
-        let path = qsys.join(metadata.name);
-        let _ = write_string_attr(&path, "user.l400.cmd.text", metadata.text);
-        let _ = write_string_attr(&path, "user.l400.cmd.authority", metadata.authority);
-        let _ = write_string_attr(
-            &path,
-            "user.l400.cmd.schema",
-            &COMMAND_METADATA_SCHEMA_VERSION.to_string(),
-        );
-        let _ = write_string_attr(&path, "user.l400.cmd.status", metadata.status());
-        let _ = write_string_attr(
-            &path,
-            "user.l400.cmd.params",
-            &format_command_params(metadata),
-        );
+        ensure_command(&qsys, metadata, &mut report)?;
     }
 
     Ok(report)

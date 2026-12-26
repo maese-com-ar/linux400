@@ -1,0 +1,20 @@
+**free
+dcl-f Orders keyed usage(*UPDATE:*OUTPUT:*DELETE);
+dcl-ds Row qualified;
+ DEPT char(1);
+ ID packed(5:0);
+ AMOUNT packed(8:2);
+end-ds;
+dcl-s N int(5);
+chain ('A':1) Orders Row;
+Row.AMOUNT+=1;
+update Orders Row;
+Row.ID=2;
+write Orders Row;
+setll ('A':1) Orders;
+reade ('A':1) Orders Row;
+delete Orders;
+read Orders Row;
+N=Row.ID;
+read Orders Row;
+return;

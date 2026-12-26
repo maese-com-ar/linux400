@@ -1,12 +1,8 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::{
-    Frame,
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
-    widgets::{Block, Borders, Clear, Paragraph},
-};
+use ratatui::Frame;
 
 use crate::{
-    auth::{DEFAULT_SIGNON_PASSWORD, DEFAULT_SIGNON_USER, authenticate_linux_user},
+    auth::authenticate_linux_user,
     screens::{Screen, ScreenId, ScreenResult},
     style::*,
     widgets::input_field::InputField,
@@ -16,8 +12,9 @@ use crate::{
 enum ActiveField {
     User,
     Password,
-    CurrentLibrary,
+    Program,
     InitialMenu,
+    CurrentLibrary,
 }
 
 type AuthValidator = fn(&str, &str) -> Result<(), String>;
@@ -33,22 +30,21 @@ impl SignOnScreen {
     pub fn new() -> Self {
         Self {
             fields: vec![
-                InputField::new("User  . . . . . . . . . .", 16)
-                    .with_value(DEFAULT_SIGNON_USER)
+                InputField::new("User  . . . . . . . . . . . .", 10)
                     .uppercase()
                     .required(),
-                InputField::new("Password  . . . . . . . .", 16)
-                    .with_value(DEFAULT_SIGNON_PASSWORD)
+                InputField::new("Password  . . . . . . . . . .", 128)
                     .masked()
                     .required(),
-                InputField::new("Current library . . . . .", 16)
+                InputField::new("Program/procedure . . . . . .", 21)
+                    .with_value("*NONE")
+                    .uppercase(),
+                InputField::new("Menu  . . . . . . . . . . . .", 21)
+                    .with_value("*INL")
+                    .uppercase(),
+                InputField::new("Current library . . . . . . .", 10)
                     .with_value("QGPL")
-                    .uppercase()
-                    .required(),
-                InputField::new("Initial menu . . . . . .", 16)
-                    .with_value("MAIN")
-                    .uppercase()
-                    .required(),
+                    .uppercase(),
             ],
             active_field: ActiveField::User,
             message: None,
@@ -58,10 +54,21 @@ impl SignOnScreen {
 
     #[cfg(test)]
     fn with_validator(validator: AuthValidator) -> Self {
-        Self {
-            validator,
-            ..Self::new()
-        }
+        let mut screen = Self::new();
+        screen.validator = validator;
+        screen.fields[0] = screen.fields[0]
+            .clone()
+            .with_value(crate::auth::DEFAULT_SIGNON_USER);
+        screen.fields[1] = screen.fields[1]
+            .clone()
+            .with_value(crate::auth::DEFAULT_SIGNON_PASSWORD);
+        screen
+    }
+
+    pub fn with_message(message: String) -> Self {
+        let mut screen = Self::new();
+        screen.message = Some(message);
+        screen
     }
 
     fn attempt_sign_on(&mut self) -> ScreenResult {
@@ -87,10 +94,36 @@ impl SignOnScreen {
             return ScreenResult::none();
         }
 
+        let menu = self.fields[3].value.trim().to_uppercase();
+        if menu != "*INL"
+            && !crate::screens::main_menu::MainMenu::valid_menu(&menu)
+            && l400::menu::qualified(&menu).is_err()
+        {
+            self.message = Some("CPF6A00 Initial menu not available.".into());
+            self.active_field = ActiveField::InitialMenu;
+            return ScreenResult::none();
+        }
+        let library = self.fields[4].value.trim().to_uppercase();
+        if library.is_empty()
+            || !library
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_#$@".contains(c))
+        {
+            self.message = Some("CPF0006 Current library not valid.".into());
+            self.active_field = ActiveField::CurrentLibrary;
+            return ScreenResult::none();
+        }
         match (self.validator)(&user, password) {
             Ok(()) => {
                 self.message = None;
-                ScreenResult::with_data(ScreenId::MainMenu, user)
+                ScreenResult::with_data(
+                    ScreenId::MainMenu,
+                    serde_json::json!({
+                        "user": user, "library": library, "menu": menu,
+                        "program": self.fields[2].value.trim().to_uppercase()
+                    })
+                    .to_string(),
+                )
             }
             Err(error) => {
                 self.message = Some(error);
@@ -101,125 +134,87 @@ impl SignOnScreen {
         }
     }
 
-    fn move_focus(&mut self) {
-        self.active_field = match self.active_field {
-            ActiveField::User => ActiveField::Password,
-            ActiveField::Password => ActiveField::CurrentLibrary,
-            ActiveField::CurrentLibrary => ActiveField::InitialMenu,
-            ActiveField::InitialMenu => ActiveField::User,
-        };
-    }
-
-    fn active_field_mut(&mut self) -> &mut InputField {
+    fn field_index(&self) -> usize {
         match self.active_field {
-            ActiveField::User => &mut self.fields[0],
-            ActiveField::Password => &mut self.fields[1],
-            ActiveField::CurrentLibrary => &mut self.fields[2],
-            ActiveField::InitialMenu => &mut self.fields[3],
+            ActiveField::User => 0,
+            ActiveField::Password => 1,
+            ActiveField::Program => 2,
+            ActiveField::InitialMenu => 3,
+            ActiveField::CurrentLibrary => 4,
         }
+    }
+    fn move_focus(&mut self, backwards: bool) {
+        let index = (self.field_index() + if backwards { 4 } else { 1 }) % 5;
+        self.active_field = [
+            ActiveField::User,
+            ActiveField::Password,
+            ActiveField::Program,
+            ActiveField::InitialMenu,
+            ActiveField::CurrentLibrary,
+        ][index];
+    }
+    fn active_field_mut(&mut self) -> &mut InputField {
+        let index = self.field_index();
+        &mut self.fields[index]
     }
 }
 
 impl Screen for SignOnScreen {
-    fn render(&mut self, frame: &mut Frame) {
-        let area = crate::screens::screen_area(frame);
-        frame.render_widget(Block::default().style(STYLE_HEADER), area);
-
-        let overlay = centered_rect(68, 16, area);
-        frame.render_widget(Clear, overlay);
-
-        let outer = Block::default()
-            .title(" Sign On ")
-            .style(STYLE_HEADER)
-            .borders(Borders::ALL)
-            .border_style(STYLE_BORDER);
-        frame.render_widget(outer, overlay);
-
-        let inner = Rect::new(
-            overlay.x.saturating_add(2),
-            overlay.y.saturating_add(2),
-            overlay.width.saturating_sub(4),
-            overlay.height.saturating_sub(4),
-        );
-
-        let sections = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(2), // System info
-                Constraint::Length(1), // Ruler line (top)
-                Constraint::Length(1), // User field
-                Constraint::Length(1), // Password field
-                Constraint::Length(1), // Current library field
-                Constraint::Length(1), // Initial menu field
-                Constraint::Length(1), // Ruler line (bottom)
-                Constraint::Length(1), // Status line
-                Constraint::Min(2),    // Message area
-                Constraint::Length(1), // Help line
-            ])
-            .split(inner);
-
-        frame.render_widget(
-            Paragraph::new("System . . . . . . . . . . :   Linux/400")
-                .style(STYLE_NORMAL)
-                .alignment(Alignment::Left),
-            sections[0],
-        );
-
-        // Top ruler line
-        render_ruler(frame, sections[1]);
-
-        for (offset, field_id) in [
-            ActiveField::User,
-            ActiveField::Password,
-            ActiveField::CurrentLibrary,
-            ActiveField::InitialMenu,
+    fn contextual_help(&self) -> Vec<String> {
+        [
+            "Use your assigned user profile and password to sign on.",
+            "Tab or Down moves to the next field. Shift+Tab or Up goes back.",
+            "Use *INL for the profile menu, MAIN or a library/menu name.",
+            "Leave *NONE to start at the selected menu without calling a program.",
+            "Enter signs on. F3 exits from the sign-on display.",
+            "Use the function keys listed on the current display.",
+            "Shift+F1 through Shift+F12 sends F13 through F24.",
         ]
-        .iter()
-        .enumerate()
-        {
-            let field = &mut self.fields[offset];
-            field.active = *field_id == self.active_field;
-            field.render(frame, sections[2 + offset]);
+        .map(str::to_owned)
+        .into()
+    }
+
+    fn render(&mut self, frame: &mut Frame) {
+        use crate::screens::classic;
+        let area = crate::screens::screen_area(frame);
+        classic::title(frame, area, "", "Sign On");
+        let right = area.width.saturating_sub(25);
+        classic::line(frame, area, 3, right, "Subsystem: QINTER", STYLE_NORMAL);
+        classic::line(frame, area, 4, right, "Display:   DSP01", STYLE_NORMAL);
+        let active = self.field_index();
+        for (index, field) in self.fields.iter_mut().enumerate() {
+            field.active = index == active;
+            field.render(frame, classic::field_area(area, 6 + index as u16, 1));
         }
-
-        // Bottom ruler line
-        render_ruler(frame, sections[6]);
-
-        frame.render_widget(
-            Paragraph::new("System mode shown in global status line.").style(STYLE_DIM),
-            sections[7],
-        );
-
-        let message = self
-            .message
-            .clone()
-            .unwrap_or_else(|| "Press Enter to sign on.".to_string());
-        let message_style = if self.message.is_some() {
-            STYLE_ERROR
-        } else {
-            STYLE_NORMAL
-        };
-        frame.render_widget(Paragraph::new(message).style(message_style), sections[8]);
-
-        frame.render_widget(
-            Paragraph::new("F3=Exit   Tab=Next field   Enter=Sign on")
-                .style(STYLE_HELP)
-                .alignment(Alignment::Left)
-                .block(
-                    Block::default()
-                        .borders(Borders::TOP)
-                        .border_style(STYLE_BORDER)
-                        .style(STYLE_HELP),
-                ),
-            sections[9],
+        if let Some(message) = &self.message {
+            classic::line(
+                frame,
+                area,
+                area.height.saturating_sub(4),
+                1,
+                message,
+                STYLE_ERROR,
+            );
+        }
+        classic::line(
+            frame,
+            area,
+            area.height.saturating_sub(2),
+            1,
+            "F3=Exit   Enter=Sign on",
+            STYLE_HELP,
         );
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> ScreenResult {
         match key.code {
             KeyCode::F(3) | KeyCode::Esc => ScreenResult::exit(),
-            KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down => {
-                self.move_focus();
+            KeyCode::Tab | KeyCode::Down => {
+                self.move_focus(false);
+                ScreenResult::none()
+            }
+            KeyCode::BackTab | KeyCode::Up => {
+                self.move_focus(true);
                 ScreenResult::none()
             }
             KeyCode::Enter => self.attempt_sign_on(),
@@ -268,28 +263,6 @@ impl Default for SignOnScreen {
     }
 }
 
-fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
-    let horizontal = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Fill(1),
-            Constraint::Length(width.min(area.width)),
-            Constraint::Fill(1),
-        ])
-        .split(area);
-
-    let vertical = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Fill(1),
-            Constraint::Length(height.min(area.height)),
-            Constraint::Fill(1),
-        ])
-        .split(horizontal[1]);
-
-    vertical[1]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,7 +285,20 @@ mod tests {
         let result = screen.handle_key(key(KeyCode::Enter));
 
         assert_eq!(result.next, Some(ScreenId::MainMenu));
-        assert_eq!(result.data.as_deref(), Some("QSECOFR"));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&result.data.unwrap()).unwrap()["user"],
+            "QSECOFR"
+        );
+    }
+
+    #[test]
+    fn credentials_start_blank_and_backtab_moves_backwards() {
+        let mut screen = SignOnScreen::new();
+        assert!(screen.fields[0].value.is_empty() && screen.fields[1].value.is_empty());
+        screen.handle_key(key(KeyCode::BackTab));
+        assert_eq!(screen.active_field, ActiveField::CurrentLibrary);
+        screen.handle_key(key(KeyCode::Tab));
+        assert_eq!(screen.active_field, ActiveField::User);
     }
 
     #[test]

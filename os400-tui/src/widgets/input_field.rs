@@ -9,8 +9,8 @@ use crate::style::*;
 
 /// A text input field with visible length, cursor position, and optional masking.
 ///
-/// Models a 5250-style input field: fixed visible width, active/inactive styles,
-/// uppercase auto-conversion, and password masking.
+/// The field has a fixed visible width and distinct active and inactive styles.
+/// It supports automatic uppercase conversion and password masking.
 #[derive(Clone, Debug)]
 pub struct InputField {
     /// Current text value.
@@ -73,7 +73,7 @@ impl InputField {
         } else {
             c
         };
-        if self.cursor <= self.value.len() {
+        if self.cursor <= self.value.len() && self.value.chars().count() < usize::from(self.width) {
             self.value.insert(self.cursor, c);
             self.cursor += c.len_utf8();
         }
@@ -123,7 +123,7 @@ impl InputField {
     /// The display text, masked or raw.
     fn display_text(&self) -> String {
         if self.masked {
-            "*".repeat(self.value.chars().count())
+            String::new()
         } else {
             self.value.clone()
         }
@@ -133,7 +133,7 @@ impl InputField {
     fn padded_display(&self) -> String {
         let text = self.display_text();
         let char_count = text.chars().count();
-        let width = self.width as usize;
+        let width = if self.masked { 10 } else { self.width as usize };
         if char_count >= width {
             text.chars().take(width).collect()
         } else {
@@ -156,19 +156,19 @@ impl InputField {
         let spans = vec![
             Span::styled(format!("{} : ", self.label), STYLE_NORMAL),
             Span::styled(self.padded_display(), field_style),
-            if self.required {
-                Span::styled("  *REQ", STYLE_WARNING)
-            } else {
-                Span::raw("")
-            },
         ];
 
         frame.render_widget(Paragraph::new(Line::from(spans)), area);
 
         // Set cursor position when active.
         if self.active {
-            let cursor_x =
-                area.x + label_width as u16 + self.value[..self.cursor].chars().count() as u16;
+            let cursor_x = area.x
+                + label_width as u16
+                + if self.masked {
+                    0
+                } else {
+                    self.value[..self.cursor].chars().count() as u16
+                };
             if cursor_x < area.x + area.width {
                 frame.set_cursor_position((cursor_x, area.y));
             }
@@ -195,6 +195,16 @@ fn next_boundary(value: &str, cursor: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_length_counts_characters() {
+        let mut field = InputField::new("Name", 2);
+        for c in "ñAB".chars() {
+            field.insert_char(c);
+        }
+        assert_eq!(field.value, "ñA");
+        assert!(field.value.is_char_boundary(field.cursor));
+    }
 
     #[test]
     fn insert_and_cursor_movement() {
@@ -224,7 +234,7 @@ mod tests {
     fn masked_display() {
         let mut field = InputField::new("Password", 10).masked();
         field.value = "secret".to_string();
-        assert_eq!(field.display_text(), "******");
+        assert_eq!(field.display_text(), "");
     }
 
     #[test]

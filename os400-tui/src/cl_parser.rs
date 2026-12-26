@@ -1,66 +1,27 @@
-//! Shared CL command tokenizer and argument extraction.
-//!
-//! This module provides a single source of truth for parsing CL command strings
-//! into tokens and extracting keyword arguments. Previously this logic was
-//! duplicated between `cmd_line.rs` and `admin_views.rs`.
+//! Console adapters for the runtime CL syntax contract.
 
-/// - keyword values in parentheses: `OBJ(QGPL/DEMO)` stays as one token
-/// - quoted strings with spaces: `TEXT('My text')` stays as one token
-/// - nested parentheses and mixed quoting
+pub use l400::cl::keyword_value as extract_command_arg;
+
+/// For inspection/prompt rendering only; execution must use `checked_command`.
 pub fn tokenize_cl_command(command: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    let mut depth = 0usize;
-    let mut in_single = false;
-    let mut in_double = false;
-
-    for ch in command.chars() {
-        match ch {
-            '\'' if !in_double => {
-                in_single = !in_single;
-                current.push(ch);
-            }
-            '"' if !in_single => {
-                in_double = !in_double;
-                current.push(ch);
-            }
-            '(' if !in_single && !in_double => {
-                depth += 1;
-                current.push(ch);
-            }
-            ')' if !in_single && !in_double => {
-                depth = depth.saturating_sub(1);
-                current.push(ch);
-            }
-            ch if ch.is_whitespace() && depth == 0 && !in_single && !in_double => {
-                if !current.trim().is_empty() {
-                    tokens.push(current.trim().to_string());
-                    current.clear();
-                }
-            }
-            _ => current.push(ch),
-        }
-    }
-
-    if !current.trim().is_empty() {
-        tokens.push(current.trim().to_string());
-    }
-
-    tokens
+    l400::cl::tokenize(command).unwrap_or_default()
 }
 
-/// Extract the value of a keyword argument from a list of CL tokens.
-///
-/// Given tokens like `["OBJ(QGPL/DEMO)", "TEXT('hello')"]` and key `"OBJ"`,
-/// returns `Some("QGPL/DEMO")`.
-pub fn extract_command_arg(tokens: &[String], key: &str) -> Option<String> {
-    tokens.iter().find_map(|token| {
-        let token = token.trim();
-        if !token.to_uppercase().starts_with(&format!("{key}(")) || !token.ends_with(')') {
-            return None;
-        }
-        Some(token[key.len() + 1..token.len() - 1].trim().to_string())
-    })
+pub fn checked_command(command: &str) -> Result<Vec<String>, l400::cl::SyntaxError> {
+    let tokens = l400::cl::tokenize(command)?;
+    if let Some(name) = tokens.first()
+        && name.eq_ignore_ascii_case("STRSQL")
+        && tokens.len() > 1
+    {
+        // Preserve whitespace and SQL operators, including spaces inside
+        // dollar-quoted text. STMT is validated at the service boundary.
+        return Ok(vec![
+            name.clone(),
+            command.trim()[name.len()..].trim_start().to_owned(),
+        ]);
+    }
+    l400::cl::validate_arguments(tokens.get(1..).unwrap_or_default())?;
+    Ok(tokens)
 }
 
 #[cfg(test)]

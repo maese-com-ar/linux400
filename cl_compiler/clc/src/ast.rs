@@ -46,8 +46,38 @@ pub enum Statement {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Condition {
-    pub left: Value,
-    pub operator: String,
-    pub right: Value,
+pub enum Condition {
+    Logical(String),
+    Relational {
+        left: Value,
+        operator: String,
+        right: Value,
+    },
+    And(Box<Condition>, Box<Condition>),
+    Or(Box<Condition>, Box<Condition>),
+    Not(Box<Condition>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelationalOperator {
+    Eq,
+    Ne,
+    Gt,
+    Lt,
+    Ge,
+    Le,
+}
+
+impl RelationalOperator {
+    pub fn parse(operator: &str) -> Option<Self> {
+        match operator {
+            "*EQ" | "=" | "EQ" => Some(Self::Eq),
+            "*NE" | "<>" | "NE" => Some(Self::Ne),
+            "*GT" | ">" | "GT" => Some(Self::Gt),
+            "*LT" | "<" | "LT" => Some(Self::Lt),
+            "*GE" | ">=" | "GE" => Some(Self::Ge),
+            "*LE" | "<=" | "LE" => Some(Self::Le),
+            _ => None,
+        }
+    }
 }

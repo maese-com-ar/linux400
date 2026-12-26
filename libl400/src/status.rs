@@ -89,3 +89,12 @@ pub fn normalize_cpf(code: &str) -> String {
         format!("CPF{trimmed:0>4}")
     }
 }
+
+/// Current CL subset: exact CPF plus four ASCII alphanumeric characters.
+/// CPF0000 is the legacy generic monitor; other zero suffix patterns remain exact.
+pub fn is_cpf_identifier(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with("CPF")
+        && value.as_bytes()[3..].iter().all(u8::is_ascii_alphanumeric)
+        && !value.bytes().any(|b| b.is_ascii_lowercase())
+}
