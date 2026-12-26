@@ -100,7 +100,7 @@ def decisions(runtime, sql, base, check):
               rows(job, QUERY) == [["456"]] and not (library / "OTHER").exists())
 
 
-def suite(root, bins, pg, check):
+def suite(root, bins, pg, check, previous=None):
     data, sockets, base = root / "data", root / "pg", root / "root"
     sockets.mkdir(mode=0o700)
     env = {"PATH": os.defpath, "HOME": str(root), "TMPDIR": str(root), "LC_ALL": "C"}
@@ -134,15 +134,17 @@ def suite(root, bins, pg, check):
         tool = root / "tool.json"
         tool.write_text(json.dumps(dict(library_directory=str(bins), cl=str(bins / "clc"),
                                         c=str(bins / "c400c"))))
-        run(bins / "l400-bootstrap", "--root", base, "--quiet")
+        run((previous or bins) / "l400-bootstrap", "--root", base, "--quiet")
         boots = iter(range(10))
 
         @contextmanager
-        def runtime(crash=False, refused=False):
+        def runtime(crash=False, refused=False, previous=None):
             name = str(next(boots))
             endpoint, log = root / (name + ".sock"), root / (name + ".log")
-            cmd = [bins / "l400-runtime", "--root", base, "--socket", endpoint,
-                   "--database-config", cfg, "--toolchain-config", tool]
+            cmd = [(previous or bins) / "l400-runtime", "--root", base, "--socket", endpoint,
+                   "--database-config", cfg]
+            if not previous:
+                cmd += ["--toolchain-config", tool]
             with log.open("xb") as output, subprocess.Popen(
                 cmd, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=output
             ) as process:
@@ -173,6 +175,9 @@ def suite(root, bins, pg, check):
                 if status != (-signal.SIGKILL if crash else 0):
                     raise RuntimeError(log.read_text(errors="replace")[-1024:])
 
+        if previous:
+            from upgrade_service_probe import exercise as migrate
+            migrate(base, previous, bins, run, runtime, sql, check)
         with runtime() as connect:
             exercise(connect, base, bins / "c400c", check)
         decisions(runtime, sql, base, check)
@@ -182,6 +187,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--postgres-bin-dir", type=Path, required=True)
+    parser.add_argument("--upgrade-from", type=Path, help="Trusted prior release bin directory with schema 116")
     parser.add_argument("--evidence", type=Path, required=True)
     args = parser.parse_args()
     if os.geteuid() == 0 or args.evidence.exists():
@@ -190,6 +196,9 @@ def main():
     bins, pg = args.bin_dir.resolve(), args.postgres_bin_dir.resolve()
     tools = [bins / "l400-runtime", bins / "l400-bootstrap", bins / "clc", bins / "c400c",
              pg / "postgres", pg / "initdb", pg / "psql"]
+    previous = args.upgrade_from.resolve() if args.upgrade_from else None
+    if previous:
+        tools += [previous / "l400-bootstrap", previous / "l400-runtime"]
     hashes = {str(p): sha256(p.read_bytes()).hexdigest() for p in tools}
     report = dict(result="FAIL", scope=__doc__, sha256=hashes, checks=[])
 
@@ -201,7 +210,7 @@ def main():
 
     try:
         with tempfile.TemporaryDirectory(prefix="l400-app-") as directory:
-            suite(Path(directory), bins, pg, check)
+            suite(Path(directory), bins, pg, check, previous)
         report["result"] = "PASS"
     finally:
         with args.evidence.open("x") as stream:

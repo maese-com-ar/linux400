@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from command_schema import command_schema
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -247,7 +248,7 @@ class TestCandidate(unittest.TestCase):
             revision = "f" * 40
             previous = [work, old, pin, revision]
             before = dict(commands=103, database=7, upgrade=None)
-            after = dict(commands=116, database=8, upgrade="CONFIRMED")
+            after = dict(commands=int(command_schema()), database=8, upgrade="CONFIRMED")
             data = dict(prepare=dict(levels=before, digest="c" * 64), compare=dict(levels=before),
                         recheck=dict(levels=after))
             summary = work / "summary.json"

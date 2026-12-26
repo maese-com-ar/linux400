@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+from command_schema import command_schema
 import re
 import shutil
 import uuid
@@ -49,9 +50,10 @@ def verify(work, report, revision, pin):
     ids.extend((upgrade['machine'], receipt['machine']))
     if len({uuid.UUID(item) for item in ids}) != len(ids):
         raise ValueError('Use separate guests for each transfer and observation')
-    before = dict(commands=103, database=7, upgrade=None)
-    after = dict(commands=116, database=8, upgrade='CONFIRMED')
-    if (receipt['prepare']['levels'] != before or receipt['compare']['levels'] != before
+    before = receipt['prepare']['levels']
+    sources = (dict(commands=103, database=7, upgrade=None), dict(commands=116, database=8, upgrade=None))
+    after = dict(commands=int(command_schema()), database=8, upgrade='CONFIRMED')
+    if (before not in sources or receipt['compare']['levels'] != before
             or receipt['compare']['digest'] != receipt['prepare']['digest']
             or receipt['recheck']['levels'] != after
             or application_evidence(root, receipt, 'recheck') != receipt['prepare']['digest']):

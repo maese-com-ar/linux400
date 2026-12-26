@@ -255,7 +255,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "c400c"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "l400",
@@ -373,7 +373,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "clc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "inkwell",
@@ -390,7 +390,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "cob400c"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "l400",
@@ -961,7 +961,7 @@ dependencies = [
 
 [[package]]
 name = "l400"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cc",
  "clap",
@@ -1009,7 +1009,7 @@ dependencies = [
 
 [[package]]
 name = "l400-ebpf"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aya-ebpf",
  "l400-ebpf-common",
@@ -1017,7 +1017,7 @@ dependencies = [
 
 [[package]]
 name = "l400-ebpf-common"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "l400-format-bindings"
@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "l400-loader"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "aya",
@@ -1062,7 +1062,7 @@ version = "0.1.0"
 
 [[package]]
 name = "l400-ptf-create"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "libc",
@@ -1300,7 +1300,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "os400-tui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clc",

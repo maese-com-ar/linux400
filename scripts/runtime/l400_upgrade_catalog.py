@@ -16,7 +16,8 @@ from l400_system_image import require, sync_directory
 # Frozen, public command definitions from the previous 0.2.0 installation.
 # No account names, clock values, grants or object IDs enter this digest.
 PREVIOUS = (103, 173, '7254f89f1e5b37c4ed9f70632654e3ef86fbb2d8f3f3704398acabeadb332add')
-CURRENT = (116, 190, '5749388b59445ff2957ee76c1e536827bf5e803e92c5eadef15c3334149867af')
+RC18 = (116, 190, '5749388b59445ff2957ee76c1e536827bf5e803e92c5eadef15c3334149867af')
+CURRENT = (123, 195, '9215d9fb0372d6254564f51e63437ef6de448c8a1c5f29326dac7547e6af51da')
 COMMAND = 'user.l400.cmd.'
 DEFINITIONS = {COMMAND + field for field in ('authority', 'params', 'schema', 'status', 'text')}
 
@@ -67,6 +68,7 @@ class Transition:
     qsys: Path
     before: dict
     after: dict
+    source_schema: int
 
     def apply(self):
         check_parent(self.qsys)
@@ -105,7 +107,11 @@ def prepare(qsys, template):
             after[path.name] = read_entry(path)
     validate(after, CURRENT)
     before = {n: read_entry(qsys / n) for n in after if os.path.lexists(qsys / n)}
-    validate(before, PREVIOUS)
+    schemas = {attrs[COMMAND + 'schema'] for attrs in before.values()}
+    source = next((level for level in (PREVIOUS, RC18)
+                   if schemas == {str(level[0]).encode()}), None)
+    require(source is not None, 'Invalid or mixed source command levels.')
+    validate(before, source)
     ids = {before.get(n, a)['user.l400.id'] for n, a in after.items()}
     require(len(ids) == len(after), 'Identidad de comando repetida.')
-    return Transition(qsys, before, after)
+    return Transition(qsys, before, after, source[0])

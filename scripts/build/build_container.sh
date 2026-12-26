@@ -21,8 +21,14 @@ if [[ -e "${CONTAINER_CONTEXT}" ]]; then
 fi
 # A marker alone is not installed/full acceptance. Require the distribution's
 # real C/COBOL check as well as the binaries used by this image.
+release=""
+image_labels=()
+if [[ "$CONTAINER_MODE" == terminal ]]; then
+    release="$(python3 -IB "${L400_SRC_DIR}/scripts/build/release_version.py")"
+    image_labels=(--label "org.opencontainers.image.version=$release")
+fi
 validate_rootfs() {
-python3 - "$1" "$2" <<'PY'
+python3 - "$1" "$2" "$release" <<'PY'
 import json
 import hashlib
 import re
@@ -89,6 +95,10 @@ else:
 profile = read('opt/l400/profile', 128).strip()
 if profile not in ('artifact_profile=dev', 'artifact_profile=degraded'):
     raise SystemExit('ERROR: ordinary containers support dev/degraded only, not full.')
+release = sys.argv[3]
+if release and (read('opt/l400/release-version', 128) != release + '\n'
+                or read('opt/l400/base-version', 128) != release.split('-')[0] + '\n'):
+    raise SystemExit('ERROR: terminal image version does not match the distribution.')
 report = json.loads(read('opt/l400/toolchain-validation.json', 65536))
 if report.get('result') != 'passed':
     raise SystemExit('ERROR: distribution toolchain validation has not passed.')
@@ -148,7 +158,7 @@ if [[ "$CONTAINER_MODE" = terminal ]]; then
     cp "${L400_SRC_DIR}"/scripts/runtime/{l400_container_terminal,l400_installed_database,l400_installed_access}.py "${CONTAINER_CONTEXT}/"
     cp "${L400_SRC_DIR}/scripts/build/Containerfile.terminal" "${CONTAINER_CONTEXT}/Dockerfile"
 fi
-docker build --network=none --pull=false --tag "${CONTAINER_IMAGE}" "${CONTAINER_CONTEXT}"
+docker build --network=none --pull=false "${image_labels[@]}" --tag "${CONTAINER_IMAGE}" "${CONTAINER_CONTEXT}"
 docker image inspect "${CONTAINER_IMAGE}" > "${CONTAINER_CONTEXT}/image-inspect.json"
 sha256sum "${CONTAINER_CONTEXT}/rootfs.tar" "${CONTAINER_CONTEXT}/entrypoint.sh" \
     "${CONTAINER_CONTEXT}/preflight.py" \

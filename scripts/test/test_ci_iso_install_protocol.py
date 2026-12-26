@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+from command_schema import command_schema
 import subprocess
 import tempfile
 import unittest
@@ -248,7 +249,7 @@ class InstallationProtocolTests(unittest.TestCase):
         report = dict(source_commit='1' * 40, iso_sha256='8' * 64, recovery=receipt,
                       dtaara_marker=MARKER, sql_marker=SQL_MARKER)
         before = dict(commands=103, database=7, upgrade=None)
-        after = dict(commands=116, database=8, upgrade='CONFIRMED')
+        after = dict(commands=int(command_schema()), database=8, upgrade='CONFIRMED')
         for phase in ('prepare', 'compare', 'recheck'):
             receipt[phase].update(levels=after if phase == 'recheck' else before.copy(), digest='7' * 64,
                                   checks=['order', 'stock'])

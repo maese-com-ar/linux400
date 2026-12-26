@@ -5,6 +5,20 @@ x86_64 UEFI virtual machines in both Full and Degraded configurations.
 The [RC18 report](plan/calificacion-rc18.md) identifies the tested images.
 Independent acceptance and release authorization remain open.
 
+## Preview under development
+
+The distribution label is `0.3.0-alpha.1`. Its numeric maintenance level
+is `0.3.0`. Read both values from the [manifest](../libl400/Cargo.toml)
+using the [version helper](../scripts/build/release_version.py).
+The current [matrix](COMMAND_MATRIX.md) has 195 definitions. The console
+supports additional prompt parameters, keyword labels, per-profile menus,
+qualified job names, queue selection, operator inquiries and local save
+file review. The runtime can distinguish a program from a database file of
+the same name and restore supported application libraries.
+
+The installed evidence for the previous candidate does not cover this
+preview. No independent operational fidelity score has been established.
+
 ## What the system does
 
 | Capability | Implementation and boundary |

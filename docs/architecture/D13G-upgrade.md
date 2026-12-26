@@ -73,14 +73,14 @@ change a disk as separate decisions.
 ## Catalog transition on an independent disk
 
 The [upgrade implementation](../../scripts/runtime/l400_upgrade.py) targets
-Linux/400 0.2.0 on both sides. The [catalog validator](../../scripts/runtime/l400_upgrade_catalog.py)
+Linux/400 0.2.0 installations and a 0.3.0 maintenance base. The [catalog validator](../../scripts/runtime/l400_upgrade_catalog.py)
 compares full command definitions. A matching version string is insufficient.
 
 | Check | Source | Destination |
 | --- | --- | --- |
-| Command schema | 103 | 116 |
-| System commands | 173 | 190 |
-| PostgreSQL catalog | 7 | 8 |
+| Command schema | 103 or 116 | 123 |
+| System commands | 173 or 190 | 195 |
+| PostgreSQL catalog | 7 with 103 or 8 with 116 | 8 |
 | Profile | Full or Degraded | Same as source |
 
 Use verified rescue media, an authenticated complete backup, a separately
@@ -93,9 +93,17 @@ scheduled or active PTF. Preserve EFI, kernel, base distribution, PostgreSQL
 | Phase | Required behavior |
 | --- | --- |
 | `STAGING` | An incomplete-installation marker blocks startup. Prepare the system payload and catalog. Existing command identities and grants must survive definition changes. Stop on collisions or unexpected edits. |
-| `PENDING` | Verify and synchronize the new files and definitions. First boot still requires database catalog 7. |
+| `PENDING` | Verify and synchronize the new files and definitions. The source command schema fixes the required database level at first boot. |
 | `TRYING` | Persist the trial before starting the data service. If interrupted here, stop and recover again from the verified backup. |
 | `CONFIRMED` | Verify catalog 8, expected initial authorization-list state, service readiness and profile health. Future opens require level 8. |
+
+A source at command level 116 must still have its original service header.
+On the first start, the service records one digest of all database
+authorization lists, users and object attachments. Startup must preserve the
+same digest through confirmation. The older level 103 path creates the
+database list tables and checks for zero attachments. The confirmed service
+allows subsequent authorized changes. The transition preserves the signer
+policy and records the new numeric maintenance base.
 
 For rollback, power down and disconnect the destination. Boot the unchanged
 original or restore the saved system to a separate empty disk. Never open

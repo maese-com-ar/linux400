@@ -396,9 +396,9 @@ install_userspace() {
     chmod 600 "${ROOTFS_DIR}/opt/l400/live-demo-toolchain.json"
     stage_optional_rpg_toolchain
     cp "${USERSPACE_DIR}/profile" "${ROOTFS_DIR}/opt/l400/profile"
-    python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["package"]["version"])' \
-        "${L400_SRC_DIR}/libl400/Cargo.toml" > "${ROOTFS_DIR}/opt/l400/base-version"
-    chmod 644 "${ROOTFS_DIR}/opt/l400/"{profile,base-version}
+    python3 -IB "${L400_SRC_DIR}/scripts/build/release_version.py" \
+        --source "${L400_SRC_DIR}" --stage "${ROOTFS_DIR}/opt/l400"
+    chmod 644 "${ROOTFS_DIR}/opt/l400/"{profile,base-version,release-version}
     cp "${RUNTIME_DIR}/l400_live_demo.py" "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
     chmod +x "${ROOTFS_DIR}/usr/local/bin/l400-live-demo"
 

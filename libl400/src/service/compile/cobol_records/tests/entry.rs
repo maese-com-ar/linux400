@@ -186,7 +186,10 @@ fn stale_descriptor_module_ownership_and_replaced_bytes_fail_before_facade_or_na
                 crate::storage::write_string_attr(
                     &path,
                     key,
-                    &value.replace("toolchain_version=0.2.0", "toolchain_version=changed"),
+                    &value.replace(
+                        concat!("toolchain_version=", env!("CARGO_PKG_VERSION")),
+                        "toolchain_version=changed",
+                    ),
                 )
                 .unwrap();
             }

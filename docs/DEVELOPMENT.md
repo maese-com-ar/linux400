@@ -56,6 +56,18 @@ tests use temporary identities and a simulated remote. See the
 - [Terminal coverage](../scripts/test/test_native_terminal.py) exercises the
   built console with fragmented input. Pair it with installed console and
   SSH probes. A captured screen alone does not establish authorization.
+- [Command surface](../scripts/test/test_command_surface.py) checks the
+  documented inventory, object identities, parameter order, levels and
+  individual stale-definition refusals in an isolated runtime. Invoke it
+  with `--bin-dir "$BIN" --evidence "$OUT/commands.json"`. Each evidence
+  path must be new.
+- [Application restore](../scripts/test/test_application_restore_local.py)
+  requires `--bin-dir "$BIN" --postgres-bin-dir "$PG_BIN"` and
+  `--evidence "$OUT/restore.json"`. Run as a regular user. With
+  `--upgrade-from "$OLD_BIN"` it also creates a disposable catalog with the
+  trusted previous bootstrap and service, migrates it and checks existing
+  permissions and data. Keep the source disk offline. A local test cannot
+  verify a boot, a disk upgrade or rollback.
 - [Component backup](BACKUP_RESTORE.md) requires a consistent, quiescent
   source unless a specific online operation is documented. Use the
   [verification matrix](plan/verification_matrix.md) to select failure cases.
@@ -133,7 +145,7 @@ for profile in full degraded
 do
   mkdir "$OUT/$profile"
   cp "$MINIROOTFS" "$OUT/$profile/"
-  VERSION=0.2.0 ARTIFACT_PROFILE="$profile" ISO_NAME="linux400-$profile" \
+  VERSION="$(python3 -IB scripts/build/release_version.py)" ARTIFACT_PROFILE="$profile" ISO_NAME="linux400-$profile" \
     OUTPUT_DIR="$OUT/$profile" scripts/build/build_release_rc.sh
 done
 ```

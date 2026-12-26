@@ -413,7 +413,7 @@ exit "${FAKE_GATE_STATUS:-0}"
 ''')
         gate.chmod(0o755)
         env = dict(os.environ, L400_SRC_DIR=str(source), OUTPUT_DIR=str(root / "output"), CALLS=str(root / "calls"),
-                   PATH=str(root) + os.pathsep + os.environ["PATH"], ISO_NAME="candidate.iso", ARTIFACT_PROFILE="degraded",
+                   PATH=str(root) + os.pathsep + os.environ["PATH"], VERSION="0.2.0", ISO_NAME="candidate.iso", ARTIFACT_PROFILE="degraded",
                    L400_RC_EVIDENCE_DIR=str(root / "evidence"), RUN_RC_GATE="1", RUN_E2E_INSTALL="1", L400_RELEASE_GATE="all",
                    RPG_TOOLCHAIN_PACKAGE="/fixture/package", RPG_RUSTC_PATH="/fixture/rustc", L400_RPG_BUILD_RECEIPT="/fixture/receipt")
         env.pop("L400_APK_CACHE", None)  # Synthetic ISOs have no Alpine layers.

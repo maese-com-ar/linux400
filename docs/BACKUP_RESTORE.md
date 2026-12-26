@@ -288,8 +288,11 @@ python3 -B scripts/test/test_savsys_transfer.py --age-bin /usr/bin
 
 1. Retain a verified image and disconnect the original disk. Boot trusted
    new media of the same profile. The supported source is 0.2.0 with
-   PostgreSQL 19, command level 103, SQL catalog 7 and no loaded or active
-   PTFs. The target levels are 116 and 8.
+   PostgreSQL 19 and either command level 103 with SQL catalog 7 or command
+   level 116 with catalog 8. Use a system without a prior upgrade record or
+   loaded, scheduled or active PTFs. The 0.3.0 preview targets command
+   level 123 and SQL catalog 8. Repeat the installed recovery drill before
+   relying on this transition.
 2. Select option 4, `UPDSYS`. Choose the backup and a blank disk of identical
    size and sector geometry. Enter the recorded digest and private key.
    Review the inventory and confirm the exact target name. The upgrade

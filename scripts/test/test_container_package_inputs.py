@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -44,6 +45,19 @@ class ContainerInputsTests(unittest.TestCase):
                               env={**os.environ, 'PATH': str(tools) + ':' + os.environ['PATH'],
                                    'ROOTFS_DIR': str(root), 'OUTPUT_DIR': str(directory / 'output'),
                                    'CALLS': str(directory / 'calls'), **overrides}, timeout=10)
+
+    def test_terminal_rejects_mixed_maintenance_and_public_versions(self):
+        release = subprocess.check_output([sys.executable, '-IB', SCRIPT.with_name('release_version.py')], text=True).strip()
+        for case in ('base', 'release'):
+            with tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                root = self.fixture(directory)
+                (root / 'opt/l400/base-version').write_text(('9.9.9' if case == 'base' else release.split('-')[0]) + '\n')
+                (root / 'opt/l400/release-version').write_text(('9.9.9' if case == 'release' else release) + '\n')
+                result = self.run_builder(directory, root, CONTAINER_MODE='terminal')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('image version', result.stderr)
+                self.assertFalse((directory / 'calls').exists())
 
     def test_existing_context_is_preserved_before_docker(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -81,7 +81,7 @@ replacement binary and `$PTF_CREATE` is the trusted creator executable.
 umask 077
 mkdir -m 700 ptf-staging
 "$PTF_CREATE" --id PTF001 --name "Update command client" \
-  --origin-version 0.2.0 --target-version 0.2.1 \
+  --origin-version 0.3.0 --target-version 0.3.1 \
   --release-date 2026-10-19 \
   --files "$BUILD/l400cmd:/opt/l400/bin/l400cmd:755" \
   --output ptf-staging/package.tar.gz
@@ -169,7 +169,7 @@ current local policy per station. Set these Bash arrays on each station.
 
 ```bash
 service=(target/release/l400-ptf-server)
-expected=(--id PTF001 --origin 0.2.0 --profile full --arch x86_64
+expected=(--id PTF001 --origin 0.3.0 --profile full --arch x86_64
           --sha256 "$PTF_SHA256" --trust-policy "$LOCAL_POLICY")
 ```
 
@@ -178,7 +178,7 @@ expected=(--id PTF001 --origin 0.2.0 --profile full --arch x86_64
 Use a connected station for the private `maese-com-ar/linux400` repository.
 Confirm the target version independently. The exact tag follows
 `ptf-ID-origin-target-profile-arch`, for example
-`ptf-PTF001-0.2.0-0.2.1-full-x86_64`. The tool never selects `latest`.
+`ptf-PTF001-0.3.0-0.3.1-full-x86_64`. The tool never selects `latest`.
 
 Store each token in an operator-owned mode `0600` file on a single line.
 Restrict it to this repository and the **Contents** permission required to
@@ -190,7 +190,7 @@ media.
 To fetch a published release into a new directory, run the following.
 
 ```bash
-"${service[@]}" github-fetch "${expected[@]}" --target 0.2.1 \
+"${service[@]}" github-fetch "${expected[@]}" --target 0.3.1 \
   --token-file "$READ_TOKEN_FILE" --output "$DESTINATION"
 ```
 
@@ -198,7 +198,7 @@ Publish only with explicit authorization for the tag and release. Use
 the approved commit's full 40-character lowercase hexadecimal SHA.
 
 ```bash
-"${service[@]}" github-publish "${expected[@]}" --target 0.2.1 \
+"${service[@]}" github-publish "${expected[@]}" --target 0.3.1 \
   --token-file "$PUBLISH_TOKEN_FILE" --commit "$COMMIT" --source "$SOURCE"
 ```
 

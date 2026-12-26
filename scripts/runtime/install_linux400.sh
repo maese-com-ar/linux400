@@ -391,11 +391,9 @@ register_install_metadata() {
     mkdir -p "${root}"
 
     # Register installed version
-    if [ -f "/VERSION" ]; then
-        cp "/VERSION" "${root}/VERSION" 2>/dev/null || true
-    else
-        echo "0.2.0" > "${root}/VERSION"
-    fi
+    local version="${TARGET_MNT}/opt/l400/release-version"
+    [ -s "$version" ] || version="${TARGET_MNT}/opt/l400/base-version"
+    cp "$version" "${root}/VERSION"
 
     # Register build ID if available
     if [ -f "/BUILD_ID" ]; then
