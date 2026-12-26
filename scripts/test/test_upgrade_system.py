@@ -28,6 +28,10 @@ def provision(root, level, image):
     put(upgrade.PROFILE, b'artifact_profile=degraded\n')
     version = upgrade.TARGET if level == commands.CURRENT[0] else upgrade.BASE
     put('opt/l400/base-version', (version + '\n').encode())
+    if level == commands.CURRENT[0]:
+        put('opt/l400/release-version', (version + '-alpha.1\n').encode())
+    else:
+        put('l400/VERSION', (version + '\n').encode())
     put('opt/l400/live-demo-toolchain.json', b'{"c":1,"cl":2,"cobol":3,"library_directory":4}', 0o600)
     put('opt/l400/rpg-toolchain.candidate.json', json.dumps({'rpg': {'level': level}}).encode())
     put('etc/l400/toolchain.json', upgrade.toolchain(root), 0o600)
@@ -85,6 +89,7 @@ class SpareTests(unittest.TestCase):
         self.assertIsNone(self.start())
         self.migrate()
         self.assertEqual(upgrade.current(self.spare)['phase'], 'PENDING')
+        self.assertEqual((self.spare / 'l400/VERSION').read_text(), upgrade.TARGET + '-alpha.1\n')
         self.assertEqual(upgrade.manifest(self.spare), upgrade.manifest(self.medium))
         with maintenance.opened(self.spare) as session:
             session.verify()
@@ -207,6 +212,19 @@ class SpareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.migrate()
         self.assertIsNone(upgrade.current(self.spare))
+
+    def test_rejects_wrong_public_label_before_replacing_software(self):
+        label = self.spare / 'l400/VERSION'
+        target = self.medium / 'opt/l400/release-version'
+        for path in (label, target):
+            original = path.read_bytes()
+            path.write_text('0.0.1\n')
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.migrate()
+            self.assertIsNone(upgrade.current(self.spare))
+            self.assertEqual(path.read_text(), '0.0.1\n')
+            self.assertEqual((self.spare / 'etc/l400/installed').read_text(), 'installed-pg19\n')
+            path.write_bytes(original)
 
     def test_corrupt_receipt_never_reopens(self):
         self.migrate()

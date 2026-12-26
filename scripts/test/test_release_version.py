@@ -8,6 +8,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/build'))
+sys.path.insert(0, str(ROOT / 'scripts/runtime'))
+import l400_release
 import release_version
 
 
@@ -23,6 +25,7 @@ class VersionTests(unittest.TestCase):
             subprocess.run(command, check=True)
             for filename, expected in [('base-version', base), ('release-version', release)]:
                 self.assertEqual((Path(directory) / filename).read_text(), expected + '\n')
+            self.assertEqual(l400_release.label(Path(directory), expected=base), release)
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
     def test_reject_malformed_versions_or_a_different_release_series(self):
@@ -30,6 +33,7 @@ class VersionTests(unittest.TestCase):
             path = Path(directory) / 'libl400/Cargo.toml'
             path.parent.mkdir()
             for base, release in [('0.2.0', '0.3.0-alpha.1'), ('02.3.0', '02.3.0'),
+                                  ('0.1000000.0', '0.1000000.0'), ('0.3.0', '0.3.0-rc.' + 64 * '9'),
                                   ('0.3.1', '0.3.1-rc.0'), ('0.3.1', '0.3.1-alpha.1/extra')]:
                 path.write_text(f'[package]\nversion="{base}"\n[package.metadata.linux400]\nrelease="{release}"\n')
                 with self.assertRaises(ValueError):

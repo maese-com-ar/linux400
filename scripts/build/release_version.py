@@ -10,9 +10,10 @@ def versions(source):
         package = tomllib.load(stream)['package']
     base = package['version']
     public = package['metadata']['linux400']['release']
-    if not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', base):
+    number = r'(?:0|[1-9][0-9]{0,5})'
+    if not re.fullmatch(rf'{number}\.{number}\.{number}', base):
         raise ValueError('Maintenance requires a numeric major.minor.patch level')
-    if not re.fullmatch(re.escape(base) + r'(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?', public):
+    if len(public) > 63 or not re.fullmatch(re.escape(base) + r'(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?', public):
         raise ValueError('The distribution label must use the same maintenance level')
     return base, public
 

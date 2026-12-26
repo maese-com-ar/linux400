@@ -391,9 +391,10 @@ register_install_metadata() {
     mkdir -p "${root}"
 
     # Register installed version
-    local version="${TARGET_MNT}/opt/l400/release-version"
-    [ -s "$version" ] || version="${TARGET_MNT}/opt/l400/base-version"
-    cp "$version" "${root}/VERSION"
+    local version
+    version="$(python3 -I "${TARGET_MNT}/opt/l400/scripts/runtime/l400_release.py" \
+        "${TARGET_MNT}/opt/l400")" || return 1
+    printf '%s\n' "$version" > "${root}/VERSION"
 
     # Register build ID if available
     if [ -f "/BUILD_ID" ]; then

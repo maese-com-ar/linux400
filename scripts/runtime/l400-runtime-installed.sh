@@ -29,7 +29,7 @@ case "$(cat /etc/l400/installed)" in
 esac
 
 # Runtime validates directory ownership, exclusive root lease and stale sockets.
-set -- --root /l400 --socket /run/l400/runtime.sock
+set -- --root /l400 --socket /run/l400/runtime.sock --require-command-catalog
 case "$(cat /opt/l400/profile)" in
     artifact_profile=full) set -- "$@" --kernel-status /run/l400/loader-status ;;
     artifact_profile=dev|artifact_profile=degraded) ;;

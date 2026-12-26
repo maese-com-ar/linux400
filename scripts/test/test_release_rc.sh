@@ -110,6 +110,7 @@ run_dev_fast() (
             test_live_demo test_ptf_maintenance test_ptf_service test_github_http test_ptf_github test_savsys_transfer \
             test_ci_iso_boot_protocol test_ci_iso_install_protocol test_capacity_protocol test_candidate_review test_candidate_live test_candidate_dependencies test_recovery_reference \
             test_rpg_release_gate test_rpg_toolchain_package test_service_tools_driver test_workday_sheet \
+            test_release_version test_container_terminal test_operational_score \
             test_artifact_checkpoint test_buildscript_variant_gate test_ci_image_cache test_container_preflight \
             test_initramfs_runtime test_llvm_native_oracle test_llvm_native_retention test_rpg_variant_gate \
             test_runtime_cargo_selection test_runtime_evidence test_runtime_g06_phases test_runtime_g06_readiness \

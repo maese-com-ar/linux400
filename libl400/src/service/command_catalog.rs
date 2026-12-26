@@ -389,9 +389,14 @@ mod tests {
                 .rows
                 .is_empty()
         );
+        // An explicit application library must never fall back to QSYS.
+        let local = query(&session, "WRKCMD", "CMD(QGPL/WRKUSRJOB)").unwrap();
+        assert!(local.tables[0].rows.is_empty());
+        assert!(query(&session, "DSPCMD", "CMD(QGPL/WRKUSRJOB)").is_err());
         for args in [
             "CMD(../WRKUSRJOB)",
-            "CMD(QGPL/WRKUSRJOB)",
+            "CMD(QGPL/../WRKUSRJOB)",
+            "CMD(QTEMP/WRKUSRJOB)",
             "CMD(*WRK)",
             "CMD(WRK*) AUTH(ROOT)",
             "CMD(WRK*) STATUS(UNKNOWN)",

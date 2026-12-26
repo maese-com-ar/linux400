@@ -15,6 +15,7 @@ import tempfile
 
 import l400_maintenance as maintenance
 import l400_recovery as rescue
+import l400_release
 import l400_upgrade_catalog as commands
 from l400_ptf_payload import HOOKS, check_hash, read_elf, regular, sha
 from l400_system_image import canonical, require, sync_directory
@@ -167,6 +168,11 @@ def install(session, media, spare_catalog, metadata, pin, template):
     root = session.root
     plan = commands.prepare(spare_catalog / 'QSYS', template / 'QSYS')
     source_check(session, media, plan.source_schema)
+    label = spare_catalog / 'VERSION'
+    if os.path.lexists(label):
+        trusted(label)
+        require(regular(label, 64) == (BASE + '\n').encode(),
+                'The source distribution label was modified.')
     old = sha(canonical(session.state))
     size = sum(p.lstat().st_size for tree in TREES for p in (media / tree).rglob('*'))
     require(shutil.disk_usage(root).free > size + 256 * 1024**2,
@@ -177,6 +183,7 @@ def install(session, media, spare_catalog, metadata, pin, template):
     with tempfile.TemporaryDirectory(dir=session.home, prefix='upgrade-') as temp:
         stage = Path(temp)
         state['software'] = stage_software(media, stage)
+        release = l400_release.label(stage / 'opt/l400', expected=TARGET)
         state['commands'] = sorted(plan.after)
         config = toolchain(stage)
         # The boot supervisor requires the exact marker. The only way back
@@ -203,6 +210,7 @@ def install(session, media, spare_catalog, metadata, pin, template):
             sync_directory(path.parent)
         maintenance.atomic(root / 'etc/l400/toolchain.json', config)
         plan.apply()
+        maintenance.atomic(label, (release + '\n').encode('ascii'), 0o644)
         session.state['base'] = TARGET
         session.state['files'] = {name: sha(session.binary(name)) for name in session.allowed}
         session.record('UPDSYS', f'CMD{commands.CURRENT[0]}')
