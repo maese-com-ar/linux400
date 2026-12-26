@@ -12,6 +12,9 @@ ROOTFS_ARCHIVE="${ROOTFS_ARCHIVE:-}"
 CONTAINER_IMAGE="${CONTAINER_IMAGE:-linux400:local-degraded}"
 CONTAINER_CONTEXT="${CONTAINER_CONTEXT:-${OUTPUT_DIR}/container-build}"
 
+CONTAINER_MODE="${CONTAINER_MODE:-runtime}"
+case "$CONTAINER_MODE" in runtime|terminal) ;; *) echo 'Expected runtime or terminal' >&2; exit 2 ;; esac
+
 if [[ -e "${CONTAINER_CONTEXT}" ]]; then
     echo 'ERROR: container context already exists; previous evidence preserved.' >&2
     exit 2
@@ -137,14 +140,19 @@ RUN chmod 0700 /l400 && mkdir -p /run/l400 && chmod 0700 /run/l400
 ENV PATH=/opt/l400/bin:/usr/local/bin:/usr/bin:/bin \
     L400_ROOT=/l400 L400_RUN_DIR=/run/l400 TERM=vt100
 LABEL org.opencontainers.image.title="Linux/400 dev/degraded runtime" \
-      org.opencontainers.image.description="Distribution userspace; not a VM, ISO boot, IBM i compatibility, or full-profile acceptance"
+      org.opencontainers.image.description="Linux/400 distribution userspace for development"
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/opt/l400/container-entrypoint.sh"]
 EOF
+if [[ "$CONTAINER_MODE" = terminal ]]; then
+    cp "${L400_SRC_DIR}"/scripts/runtime/{l400_container_terminal,l400_installed_database,l400_installed_access}.py "${CONTAINER_CONTEXT}/"
+    cp "${L400_SRC_DIR}/scripts/build/Containerfile.terminal" "${CONTAINER_CONTEXT}/Dockerfile"
+fi
 docker build --network=none --pull=false --tag "${CONTAINER_IMAGE}" "${CONTAINER_CONTEXT}"
 docker image inspect "${CONTAINER_IMAGE}" > "${CONTAINER_CONTEXT}/image-inspect.json"
 sha256sum "${CONTAINER_CONTEXT}/rootfs.tar" "${CONTAINER_CONTEXT}/entrypoint.sh" \
     "${CONTAINER_CONTEXT}/preflight.py" \
     > "${CONTAINER_CONTEXT}/inputs.sha256"
+sha256sum "${CONTAINER_CONTEXT}/Dockerfile" "${CONTAINER_CONTEXT}"/*.py >> "${CONTAINER_CONTEXT}/inputs.sha256"
 echo "Local dev/degraded image built: ${CONTAINER_IMAGE}"
 echo 'Container execution and ISO boot must be validated separately; no release qualification claimed.'

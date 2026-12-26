@@ -24,5 +24,6 @@ not install a system or require a kernel policy.
 
 - [Build and test](docs/DEVELOPMENT.md)
 - [Install and operate](docs/OPERACION.md)
+- [Run the SSH container](docs/CONTAINER.md)
 - [Use the console](docs/CONSOLE.md)
 - [Documentation index](docs/README.md)
