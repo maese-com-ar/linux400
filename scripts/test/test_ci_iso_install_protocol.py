@@ -61,6 +61,12 @@ class SerialFixture:
 
 
 class InstallationProtocolTests(unittest.TestCase):
+    def test_order_preparation_uses_the_installed_maintenance_base(self):
+        from installed_order_display import order_menu
+        self.assertEqual(order_menu('0.2.0'), 'Linux/400 Main Menu')
+        self.assertEqual(order_menu('0.3.0'), 'Waimanu Linux Main Menu')
+        self.assertEqual(order_menu('0.3.1'), 'Waimanu Linux Main Menu')
+
     def test_installer_selection_tracks_the_visible_menu_on_old_and_current_media(self):
         live = "Waimanu Linux Live\n"
         demo = "Waimanu Linux Live PostgreSQL demo (ephemeral)\n"

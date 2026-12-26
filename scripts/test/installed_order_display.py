@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import fcntl
 import os
+from pathlib import Path
 import pty
 import re
 import struct
@@ -9,6 +10,7 @@ import subprocess
 import termios
 import time
 
+from test_ci_iso_boot import BRAND, LEGACY_BRAND
 from terminal_client import Screen
 from order_report_probe import rows
 
@@ -33,8 +35,15 @@ def console(user, width, height, credentials):
         os.close(slave)
 
 
+def order_menu(base_version):
+    # The upgrade exercise creates orders on the previous installation before SAVSYS.
+    brand = LEGACY_BRAND if base_version == '0.2.0' else BRAND
+    return f'{brand} Main Menu'
+
+
 def select_orders(screen, user, width):
-    data = screen.see('operator sign on', lambda s: 'Waimanu Linux Main Menu' in s and user.upper() + '/QGPL ' in s)
+    menu = order_menu(Path('/opt/l400/base-version').read_text(encoding='ascii').strip())
+    data = screen.see('operator sign on', lambda s: menu in s and user.upper() + '/QGPL ' in s)
     status, = [line for line in data.splitlines() if user.upper() + '/QGPL ' in line]
     job = re.search(r'/QGPL ([a-f0-9]{8})\b', status)
     if not job or len(status) != width:
