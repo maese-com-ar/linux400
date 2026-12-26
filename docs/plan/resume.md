@@ -239,5 +239,15 @@ tests passed. Of the Rust tests, 2,723 passed, 62 were ignored and the
 RPG transport test expected command schema 123 instead of 130. Preserve
 this attempt as diagnostic evidence. The [transport check](../../libl400/tests/rpg_transport.rs)
 now verifies the three required parameters and compares the advertised
-source formats and default with the compiler's entry descriptor. Repeat
-the complete build and installation checks for both profiles.
+source formats and default with the compiler's entry descriptor. The
+seven transport checks and 26 schema and upgrade tests passed.
+
+A separate diagnostic installation of that Full ISO exposed a missing
+pair of `*MENU` checks in the diskless review inventory. The policy probe
+requires authorized open and denies native execution even for the owner.
+The [review tests](../../scripts/test/test_candidate_review.py) now compare
+the shared types, C probe and inventory before boot and reject a transcript
+without those checks. A fresh run with the corrected inventory verified
+203 checks in a snapshot and 182 in a diskless guest. The original release
+attempt remains failed. Repeat the complete build and installation checks
+for both profiles.

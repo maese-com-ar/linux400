@@ -359,6 +359,8 @@
     "*MSGF rejects native execution even for owner",
     "*MODULE permits authorized open",
     "*MODULE rejects native execution even for owner",
+    "*MENU permits authorized open",
+    "*MENU rejects native execution even for owner",
     "file cannot execute",
     "owner cannot bypass format",
     "owner valid program",

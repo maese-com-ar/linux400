@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 from command_schema import command_schema
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -453,6 +454,27 @@ class TestCandidate(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_orders(root, "b"*64)
 
+    def test_diskless_probe_and_review_cover_all_non_program_types(self):
+        # Compare the three source contracts before boot, independently of guest logs.
+        shared = (TESTS.parents[1] / "l400-ebpf-common/src/lib.rs").read_text()
+        table = re.search(r"pub const VALID_OBJ_TYPES:.*?=\s*&\[(.*?)\];", shared, re.S)
+        self.assertIsNotNone(table)
+        names = re.findall(r'\bname:\s*"([^"]+)"', table[1])
+        self.assertEqual(len(names), len(set(names)))
+        self.assertIn("*PGM", names)
+        self.assertIn("*MENU", names)
+        probe = (TESTS / "fixtures/kernel_policy_probe.c").read_text()
+        array = re.search(r"\bobjects\[\]\s*=\s*\{([^}]+)\};", probe)
+        self.assertIsNotNone(array)
+        objects = re.findall(r'"([^"]+)"', array[1])
+        self.assertCountEqual(objects, [name for name in names if name != "*PGM"])
+        checks = expected("diskless")
+        start = checks.index("type suffix rejected") + 1
+        stop = checks.index("file cannot execute")
+        required = [name + action for name in objects for action in (
+            " permits authorized open", " rejects native execution even for owner")]
+        self.assertEqual(checks[start:stop], required)
+
     def test_kernel_replay_binds_both_guests_and_original_disk(self):
         with TemporaryDirectory() as name:
             root = Path(name)
@@ -489,6 +511,7 @@ class TestCandidate(unittest.TestCase):
             record()
             verify_kernel(root, report, disk)
             for changed in (dict(snapshot=checks[1:]), dict(machine=str(uuid.uuid4())),
+                            dict(observed=[label for label in other if not label.startswith("*MENU ")]),
                             dict(observed=other[:1]), dict(observed=other[::-1])):
                 record(**changed)
                 with self.assertRaises(ValueError):
