@@ -10,6 +10,11 @@ fi
 L400_SRC_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 OUTPUT_DIR=$(realpath -e "${OUTPUT_DIR:-$L400_SRC_DIR/output}")
 source "$L400_SRC_DIR/scripts/build/build_alpine_base.sh"
+require_distribution_notices
+notices=()
+for name in "${DIST_NOTICES[@]}"; do
+    notices+=(-v "$L400_SRC_DIR/$name:/src/$name:ro")
+done
 for item in rootfs-build kernel vmlinuz kernel-version; do
     if [[ -e $OUTPUT_DIR/$item || -L $OUTPUT_DIR/$item ]]; then
         echo "Use a fresh stage without $item." >&2
@@ -38,6 +43,7 @@ docker run --rm --pull=never -i --log-driver=none --pids-limit 256 --ulimit nofi
     -v "$L400_SRC_DIR/scripts:/src/scripts:ro" \
     -v "$L400_SRC_DIR/examples:/src/examples:ro" \
     -v "$L400_SRC_DIR/libl400/Cargo.toml:/src/libl400/Cargo.toml:ro" \
+    "${notices[@]}" \
     -v "$USERSPACE_DIR:/build/userspace:ro" \
     -e L400_SRC_DIR=/src -e OUTPUT_DIR=/build "${inputs[@]}" "$1" sh -eu <<'INSIDE' | tar --no-same-owner -xpf - -C "$OUTPUT_DIR"
 set --

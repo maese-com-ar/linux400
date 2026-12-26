@@ -35,6 +35,16 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
+The 2026-12-26 13:28 UTC audit includes the dual licenses and the
+read-only notice inputs to the Alpine builders. All 61 inputs, 31
+direct dependencies, 13 lockfiles and 231 registry versions were
+checked again. No lookups remained unresolved. The 29 constrained
+versions below remain open. The audit SHA-256 was
+`6a6ac946beec705910561f9c82b9823fe7a89d28f07b0e516c5346e759e56114`.
+The isolated Oracle worker uses Rust 1.101.0 for aarch64 from the
+stable release manifest, GnuCOBOL 3.2 and attr 2.6.0. Ubuntu package
+hashes were checked against the signed index before extraction.
+
 On 2026-12-26 at 09:35 UTC the complete audit covered 61 inputs, 31 direct
 dependencies, 13 Cargo lockfiles and 231 registry versions. No compatible
 lock changes or unresolved lookups remained. The audit SHA-256 was

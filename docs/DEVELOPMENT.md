@@ -20,14 +20,17 @@ umask 077
 cargo build --locked --workspace --exclude l400-ebpf --lib --bins --examples
 cargo fmt --all --check
 cargo clippy --locked -p l400 --all-targets -- -D warnings
-cargo test --locked -p l400
+python3 -IB scripts/test/test_workspace.py
 cargo test --locked -p clc
 cargo test --locked -p '*-tui'
 cargo test --locked -p l400-ptf-create
 python3 -B scripts/dev/check_documentation.py
 ```
 
-The quoted package selector matches the terminal in the root workspace.
+The workspace driver prepares the C, COBOL and RPG compilers for native
+report tests and runs tests serially. It requires GnuCOBOL development
+files or a private `L400_COBOL_ROOT`. The quoted package selector matches
+the terminal in the root workspace.
 The other [standalone packages](../Cargo.toml) have separate manifests and
 locks. Run `bash scripts/test/test_standalone.sh` to exercise those graphs.
 Check skipped and environment-dependent cases in each log.

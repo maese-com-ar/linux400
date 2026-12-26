@@ -1,11 +1,13 @@
 # Linux/400 project status
 
-**Private preview.** Linux/400 0.3.0-alpha.1 passed local installation,
-functional recovery, upgrade from 0.2.0 and rollback on x86_64 UEFI
-virtual machines in both Full and Degraded configurations. See the
-[preview report](plan/preview-0.3.0-alpha.1.md) for media hashes, the SSH
-container and pending checks. Independent acceptance and release
-authorization remain open.
+**Experimental alpha.** The [public distribution](https://github.com/maese-com-ar/linux400-releases)
+identifies each release by source commit, ISO checksums and container digest.
+The earlier [private preview](plan/preview-0.3.0-alpha.1.md) at `16976682`
+passed installation, functional recovery, upgrade and rollback on x86_64
+UEFI guests. Its hashes identify only those private files.
+The alpha requires technical tests on the final build. It excludes the
+24-hour endurance runs. Reference capacity, 10 GiB recovery and independent
+operator acceptance remain separate objectives.
 
 ## Preview scope
 

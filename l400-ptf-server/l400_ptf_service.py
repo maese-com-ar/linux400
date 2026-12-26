@@ -134,7 +134,10 @@ def main():
         if action in ("copy", "fetch", "github-fetch"):
             fields["output"] = Path
         if action in ("github-publish", "github-fetch"):
-            fields.update({"target": str, "token-file": Path})
+            fields["target"] = str
+            cmd.add_argument("--token-file", type=Path, action=signature.UniquePath,
+                             required=action == "github-publish",
+                             help="Private mode 0600 GitHub token file. Public downloads default to anonymous access.")
             if action == "github-publish":
                 fields["commit"] = str
         if action in ("serve", "fetch"):

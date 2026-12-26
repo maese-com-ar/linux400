@@ -18,7 +18,7 @@ from l400_system_image import require
 MAX_ASSET_BYTES = signature.MAX_PTF_FILE
 API = "api.github.com"
 UPLOADS = "uploads.github.com"
-REPOSITORY = "/repos/maese-com-ar/linux400"
+REPOSITORY = "/repos/maese-com-ar/linux400-releases"
 ASSET_HOSTS = ("release-assets.githubusercontent.com", "objects.githubusercontent.com")
 MAX_JSON = 2 * 1024 * 1024
 TAG = r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}"
@@ -83,7 +83,11 @@ def _unique(pairs):
 
 
 class GitHub:
-    def __init__(self, token_file: Path):
+    def __init__(self, token_file: Path | None = None):
+        # Public downloads never inherit credentials from the environment.
+        self._token = None
+        if token_file is None:
+            return
         try:
             with signature.regular_input(token_file, 4096, private=True) as stream:
                 require(stat.S_IMODE(os.fstat(stream.fileno()).st_mode) == 0o600, "Se requiere modo 0600.")
@@ -99,8 +103,11 @@ class GitHub:
             "User-Agent": "Linux400-PTF",
             "Accept": "application/octet-stream" if size else "application/vnd.github+json",
             "X-GitHub-Api-Version": "2026-03-10",
-            "Authorization": "Bearer " + self._token,
         }
+        if self._token is not None:
+            headers["Authorization"] = "Bearer " + self._token
+        else:
+            require(method == "GET", "Anonymous GitHub access is read-only.")
         if body is not None:
             headers["Content-Type"] = "application/octet-stream" if host == UPLOADS else "application/json"
         try:

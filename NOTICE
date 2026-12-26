@@ -1,0 +1,11 @@
+Linux/400
+Copyright (c) Linux/400 contributors
+
+The Linux/400 packages declaring MIT OR Apache-2.0 in their Cargo
+manifests are available under either license, at your option.
+See LICENSE-MIT and LICENSE-APACHE for the full terms.
+
+Third-party components retain their own licenses and notices. The
+distribution includes a notices archive with an input inventory and
+a separate archive of third-party sources, recipes and patches.
+The Linux/400 package licenses do not replace those terms.

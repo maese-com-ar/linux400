@@ -80,6 +80,11 @@ class ContainerInputsTests(unittest.TestCase):
         base = root / 'opt/l400'
         (base / 'bin').mkdir(parents=True)
         (base / 'profile').write_text('artifact_profile=degraded\n')
+        notices = root / 'usr/share/doc/linux400'
+        notices.mkdir(parents=True)
+        for filename in ('LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE'):
+            (notices / filename).write_bytes((SCRIPT.parents[2] / filename).read_bytes())
+            (notices / filename).chmod(0o644)
         for name in ('l400-bootstrap', 'l400-runtime', 'l400-session', 'os400-tui', 'l400cmd'):
             binary = base / 'bin' / name
             binary.write_text('#!/bin/sh\nexit 0\n')
@@ -120,6 +125,32 @@ class ContainerInputsTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('image version', result.stderr)
                 self.assertFalse((directory / 'calls').exists())
+
+    def test_stale_or_missing_notices_stop_both_input_paths_before_docker(self):
+        for archive in (False, True):
+            for case, name in [('missing', 'LICENSE-APACHE'), ('changed', 'NOTICE'),
+                               ('unreadable', 'LICENSE-MIT'), ('linked', 'NOTICE')]:
+                with self.subTest(case=case, archive=archive), tempfile.TemporaryDirectory() as temporary:
+                    directory = Path(temporary)
+                    root = self.fixture(directory)
+                    file = root / 'usr/share/doc/linux400' / name
+                    if case == 'missing':
+                        file.unlink()
+                    elif case == 'changed':
+                        file.write_bytes(b'?' + file.read_bytes()[1:])
+                    elif case == 'unreadable':
+                        file.chmod(0o600)
+                    elif case == 'linked':
+                        file.unlink()
+                        file.symlink_to(SCRIPT.parents[2] / name)
+                    path = directory / 'rootfs.tar'
+                    if archive:
+                        with tarfile.open(path, 'w') as stream:
+                            stream.add(root, arcname='.')
+                    result = self.run_builder(directory, root, ROOTFS_ARCHIVE=str(path) if archive else '')
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('distribution notice: ' + name, result.stderr)
+                    self.assertFalse((directory / 'calls').exists())
 
     def test_terminal_refuses_an_execute_only_login_shell_before_docker(self):
         release = subprocess.check_output([sys.executable, '-IB', SCRIPT.with_name('release_version.py')], text=True).strip()

@@ -10,6 +10,11 @@ OUTPUT_DIR="$(realpath -e "$OUTPUT_DIR")"
 L400_APK_CACHE="$(realpath -e "$L400_APK_CACHE")"
 export OUTPUT_DIR L400_SRC_DIR
 source "$L400_SRC_DIR/scripts/build/build_alpine_base.sh"
+require_distribution_notices
+notices=()
+for name in "${DIST_NOTICES[@]}"; do
+    notices+=(-v "$L400_SRC_DIR/$name:/src/$name:ro")
+done
 if [[ "$ARCH" != x86_64 || "$ALPINE_RELEASE" != 3.25.1 || "$(uname -m)" != x86_64 ]]; then
     echo 'The offline media builder requires x86_64 and Alpine 3.25.1.' >&2
     exit 2
@@ -50,6 +55,7 @@ fi
 docker run --pull=never --rm -i --network none --log-driver=none --pids-limit 256 --ulimit nofile=4096:4096 \
     -v "$L400_SRC_DIR/scripts:/src/scripts:ro" -v "$L400_SRC_DIR/examples:/src/examples:ro" \
     -v "$L400_SRC_DIR/libl400/Cargo.toml:/src/libl400/Cargo.toml:ro" \
+    "${notices[@]}" \
     -v "$L400_APK_CACHE:/cache:ro" \
     -v "$OUTPUT_DIR/$MINIROOT:/build/$MINIROOT:ro" -v "$USERSPACE_DIR:/build/userspace:ro" \
     -e OUTPUT_DIR=/build -e L400_SRC_DIR=/src -e L400_APK_CACHE=/cache \

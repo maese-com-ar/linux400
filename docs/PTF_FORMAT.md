@@ -175,27 +175,34 @@ expected=(--id PTF001 --origin 0.3.0 --profile full --arch x86_64
 
 ### GitHub Releases
 
-Use a connected station for the private `maese-com-ar/linux400` repository.
-Confirm the target version independently. The exact tag follows
-`ptf-ID-origin-target-profile-arch`, for example
-`ptf-PTF001-0.3.0-0.3.1-full-x86_64`. The tool never selects `latest`.
+Use a connected maintenance station. The tool is pinned to the public
+[Linux/400 releases](https://github.com/maese-com-ar/linux400-releases/releases)
+repository. Each PTF has a separate release and the exact tag
+`ptf-ID-origin-target-profile-arch`. The example
+`ptf-PTF001-0.3.0-0.3.1-full-x86_64` illustrates a future update from the
+numeric `0.3.0` base of `0.3.0-alpha.1`. Confirm availability, version,
+digest and signer independently. The tool never selects `latest` or
+downloads PTFs from an installation prerelease.
 
-Store each token in an operator-owned mode `0600` file on a single line.
-Restrict it to this repository and the **Contents** permission required to
-[read assets](https://docs.github.com/en/rest/releases/assets) or
-[publish releases](https://docs.github.com/en/rest/releases/releases).
-Use file paths in commands. Keep credentials out of source, ISO and rescue
-media.
-
-To fetch a published release into a new directory, run the following.
+Fetch a published PTF anonymously into a new directory.
 
 ```bash
 "${service[@]}" github-fetch "${expected[@]}" --target 0.3.1 \
-  --token-file "$READ_TOKEN_FILE" --output "$DESTINATION"
+  --output "$DESTINATION"
 ```
 
-Publish only with explicit authorization for the tag and release. Use
-the approved commit's full 40-character lowercase hexadecimal SHA.
+For authenticated downloads, add `--token-file "$READ_TOKEN_FILE"`.
+Publication always requires a token. Store each token on a single line
+in an operator-owned mode `0600` file outside the source tree and all
+distribution media. Restrict it to `maese-com-ar/linux400-releases` with
+**Contents** permission to [read assets](https://docs.github.com/en/rest/releases/assets)
+or [publish releases](https://docs.github.com/en/rest/releases/releases)
+as appropriate. A rejected token stops the transfer.
+
+Publish only with explicit authorization for the tag and release.
+Use the full 40-character lowercase hexadecimal SHA of the approved
+commit in the public distribution repository. Keep the source revision
+and artifact digests in the publication record.
 
 ```bash
 "${service[@]}" github-publish "${expected[@]}" --target 0.3.1 \

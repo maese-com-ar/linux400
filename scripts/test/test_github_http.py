@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "l400-ptf-server"), str(ROOT / "scripts/runtime")]
 import l400_github_http as gh
 
+PUBLIC_REPO = "/repos/maese-com-ar/linux400-releases"
+
 
 class Reply(io.BytesIO):
     def __init__(self, status=200, data=b"{}", **headers):
@@ -85,7 +87,7 @@ class GitHubTransport(unittest.TestCase):
         self.https.assert_not_called()
 
     def test_api_pinned_release_and_tag_paths(self):
-        tag = "ptf-PTF001-0.2.0-0.2.1-full-x86_64"
+        tag = "ptf-PTF001-0.3.0-0.3.1-full-x86_64"
         for method, path, data in (
             ("GET", "/releases/tags/" + tag, None), ("GET", "/git/ref/tags/" + tag, None),
             ("GET", "/releases/84/assets?per_page=100", None), ("GET", "/releases/84", None),
@@ -96,11 +98,35 @@ class GitHubTransport(unittest.TestCase):
             result = self.client.api(method, path, data)
             self.assertTrue(reply.closed)
             self.assertEqual(result, [] if data is None else {"id": 84})
-            sent = self.request(-1, "api.github.com", method, "/repos/maese-com-ar/linux400" + path)
+            sent = self.request(-1, "api.github.com", method, PUBLIC_REPO + path)
             self.assertEqual(sent["headers"]["Authorization"], "Bearer fixture_private_token")
             self.assertTrue(sent["headers"]["X-GitHub-Api-Version"])
             self.assertEqual(sent["headers"]["Accept"], "application/vnd.github+json")
             self.assertEqual(json.loads(sent["body"]) if data else sent["body"], data)
+
+    def test_public_read_ignores_environment_and_sends_no_authorization(self):
+        tag = "/releases/tags/ptf-PTF001-0.3.0-0.3.1-degraded-aarch64"
+        cdn = "release-assets.githubusercontent.com"
+        self.replies.extend([Reply(data=b'{"id":7}'), Reply(302, Location=f"https://{cdn}/test"), Reply(data=b"abc")])
+        with patch.dict(os.environ, GH_TOKEN="unused", GITHUB_TOKEN="unused"):
+            client = gh.GitHub()
+            self.assertEqual(client.api("GET", tag), {"id": 7})
+            self.assertEqual(client.download(42, 3, 3), b"abc")
+        for index, (host, path) in enumerate((("api.github.com", PUBLIC_REPO + tag),
+                                              ("api.github.com", PUBLIC_REPO + "/releases/assets/42"),
+                                              (cdn, "/test"))):
+            request = self.request(index, host, "GET", path)
+            self.assertNotIn("Authorization", request["headers"])
+
+    def test_anonymous_client_cannot_publish_or_upload(self):
+        client = gh.GitHub()
+        with self.assertRaises(ValueError):
+            client.api("POST", "/releases", {"draft": True})
+        with self.assertRaises(ValueError):
+            client.api("PATCH", "/releases/84", {"draft": False})
+        with self.assertRaises(ValueError):
+            client.upload(14, "signature", b"x" * 64)
+        self.https.assert_not_called()
 
     def test_reject_unexpected_requests_before_connecting(self):
         for method, path, body in (
@@ -142,7 +168,7 @@ class GitHubTransport(unittest.TestCase):
         self.replies.extend([Reply(201, b'{"id":7}'), Reply(302, Location="https://objects.githubusercontent.com/x")])
         blob = b"x" * 64
         self.assertEqual(self.client.upload(14, "signature", blob), {"id": 7})
-        sent = self.request(0, "uploads.github.com", "POST", "/repos/maese-com-ar/linux400/releases/14/assets?name=signature")
+        sent = self.request(0, "uploads.github.com", "POST", PUBLIC_REPO + "/releases/14/assets?name=signature")
         self.assertEqual(sent["headers"]["Content-Type"], "application/octet-stream")
         self.assertEqual(sent["headers"]["Authorization"], "Bearer fixture_private_token")
         self.assertEqual(sent["body"], blob)
@@ -150,12 +176,12 @@ class GitHubTransport(unittest.TestCase):
             self.client.upload(14, "signature", blob)
         self.assertEqual(len(self.connections), 2)
 
-    def test_private_download_redirect_never_forwards_authorization(self):
+    def test_authenticated_download_redirect_never_forwards_authorization(self):
         for host in gh.ASSET_HOSTS:
             path = "/github-production-release-asset/42?sig=temporary%2Fvalue&x=1"
             self.replies.extend([Reply(302, Location="https://" + host + path), Reply(data=b"abc", Content_Length="3")])
             self.assertEqual(self.client.download(42, 3, 3), b"abc")
-            api = self.request(-2, "api.github.com", "GET", "/repos/maese-com-ar/linux400/releases/assets/42")
+            api = self.request(-2, "api.github.com", "GET", PUBLIC_REPO + "/releases/assets/42")
             self.assertEqual(api["headers"]["Authorization"], "Bearer fixture_private_token")
             self.assertEqual(api["headers"]["Accept"], "application/octet-stream")
             cdn = self.request(-1, host, "GET", path)

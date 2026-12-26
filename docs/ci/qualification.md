@@ -2,7 +2,7 @@
 
 ## Check the contracts locally
 
-Run from the repository root with Python 3, PyYAML, Bash and Git.
+Run from the repository root with Python 3.11 or later, PyYAML, Bash and Git.
 
 ```sh
 python3 -IB -m unittest discover -s scripts/test -p 'test_oracle_*.py'
@@ -14,46 +14,70 @@ python3 -IB -m unittest discover -s scripts/test -p test_release_version.py
 These tests simulate runner and compiler responses, check the image cache
 policy and replay terminal output. They run without a remote runner or VM.
 
-## Inspect the CI image
+## Verify the Oracle build
 
-Both workflows build one **Degraded** x86_64 image. The
-[staging script](../../scripts/build/stage_ci_rootfs.sh) takes the full
-local Alpine image ID after acquisition. It requires a fresh output
-directory with the staged user-space tools. The container updates the
-builder packages and installs Python before reading the version. It
-mounts the inputs read-only and streams the guest files to the runner.
-For an offline rehearsal, supply the verified minirootfs in the output
-directory and set `L400_APK_CACHE` to the signed Alpine cache.
+The [automatic workflow](../../.github/workflows/oracle-ci.yml) accepts
+`andrescastiglia` as both actor and triggering actor in the private repository
+`maese-com-ar/linux400` (ID `1197487873`). It accepts pushes to
+`wip/cloud-f05-writers-2026-10-08`, `develop`, `testing` and `main`.
+Only non-draft pull requests from the same repository along that sequence
+are eligible. Forks, comments and other branch pairs cannot request this job.
 
-Check `output/kernel-version` against the sole module tree and the
-initramfs name. The guest uses Alpine `linux-virt` and static BusyBox
-from the same repositories. The ISO must contain a UEFI boot entry,
-the staged kernel, and a single live filesystem at
-`/live/rootfs.squashfs`. Extract that filesystem with `xorriso` and use
-`unsquashfs -lln` to verify `bin/bbsuid` has mode `4111` and owner
-`0/0`. Check both version files under `opt/l400` before starting a VM.
-Keep these artifacts separate from the [two release builds](../DEVELOPMENT.md).
+1. Check that `Tests (l400)` ran successfully on `oracle-maese`. A skipped
+   job provides no evidence. Record the run ID, attempt and workflow SHA.
+   For a push, verify the branch tip. For a pull request, match both parents
+   of the tested merge commit to the reviewed base and head. Recheck them
+   before merging. Review the new push separately after every merge.
+2. The worker uses `ci-maese` without supplementary groups, effective
+   capabilities or privilege escalation. Check for one worker, at most two
+   CPUs and 4–6 GiB of memory at the service and slice levels. Checkout is
+   shallow, pinned to the exact commit and restricted to a fresh directory.
+   The checkout token is read-only and never passed to the compiler.
+3. The installed [launcher](../../scripts/ci/oracle_runner.py) must match
+   the root-owned platform manifest. Supply the per-run checkout, commit
+   and runner temporary directory. Keep the workflow, launcher, driver,
+   selector, workspace test driver, Rust pin and both Cargo lock hashes
+   under independent review.
+   A mismatch requires a new review before admission. Use a private
+   writable build area, a global lease and read-only source and vendor
+   trees. When the isolated namespace shows an unmapped owner for
+   `/platform.json`, the driver checks the read-only bind, the manifest
+   digest supplied by the host, the single worker UID mapping and the
+   absence of effective capabilities and new privileges.
+   Keep credentials, the Docker socket and networking outside the
+   isolated build. Retain the checkout until the runner finishes its
+   checkout cleanup. Reclaim only completed Linux/400 run directories.
+4. The [offline driver](../../scripts/ci/oracle_auto_ci.sh) uses the
+   [pinned ARM64 toolchain](../../scripts/ci/rust.version), one Cargo worker
+   and one test thread. Mount GnuCOBOL 3.2 with its development headers
+   at `/cobol`. The workspace tests build the C, COBOL and RPG compilers
+   and stage the corresponding runtime libraries. Check the Python contracts, formatting, lint,
+   unit tests, native build, five smoke scripts and the terminal exercise.
+   Save the logs including `native-terminal.json` and `native-profile.json`.
+   The native profile reports `promotion_allowed=false`. It supplies only
+   the ARM64 result. Each product check needs its own evidence.
 
-## Review a pull request
+## Verify the local x86_64 release
 
-1. Match the tested commit and run attempt to the candidate. Check both
-   `Tests + smoke` and `Build ISO`. An optional eBPF step can skip the build
-   when its toolchain is unavailable.
-2. Check image provenance and the ISO digest in the guest evidence. The
-   [PR workflow](../../.github/workflows/pr-ci.yml) uploads the ISO for 14 days
-   **before** the guest tests. An artifact can survive a failed boot.
-3. Inspect the default live sign-on log and summary, then the database
-   batch evidence from the second [offline guest](../../scripts/test/test_ci_iso_boot.py).
-   Check each step's outcome even when logs exist. Installation, persistence,
-   recovery and full kernel enforcement require separate evidence.
+Use the [release procedure](../DEVELOPMENT.md#build-a-candidate) in an
+isolated clean checkout of the final source. Record the verified commit
+and the SHA-256 of each image. Build both profiles with the signed Alpine
+cache, RPG toolchain, native kernel inputs and all release checks enabled.
+The [release suite](../../scripts/test/test_release_rc.sh) checks default
+live sign-on for both images, a temporary PostgreSQL batch on Degraded,
+installation, persistence and the profile-specific behavior. Compare
+the guest evidence and boot files with the original media before using
+the [SSH container procedure](../CONTAINER.md).
 
-The [branch packaging job](../../.github/workflows/branch-packaging.yml)
-builds a fresh ISO and stops after uploading it. Guest tests and release
-publication are separate steps. For `testing`, expect `linux400_unstable.iso`.
-For `main`, compare the filename with the output of
-`python3 -IB scripts/build/release_version.py`. The artifact must keep
-any preview suffix, for example `linux400-0.3.0-alpha.1.iso`. Only the
-maintenance base uses the numeric version alone.
+For a separate Degraded rehearsal, the
+[staging script](../../scripts/build/stage_ci_rootfs.sh) takes a full
+local Alpine image ID and a fresh output directory with the user-space
+tools. Supply the verified minirootfs and `L400_APK_CACHE` for offline use.
+Check `kernel-version`, the guest modules and static BusyBox, the UEFI
+entry, a single `/live/rootfs.squashfs` and both version files under
+`opt/l400`. Verify `bin/bbsuid` has mode `4111` and owner `0/0`
+using `unsquashfs -lln`. Keep rehearsal results separate from release
+evidence.
 
 ## Review a manual ARM64 job
 
@@ -76,9 +100,12 @@ one worker, `NoNewPrivs` and limits of two CPUs and 4 GiB at service and slice
 level. Neither job builds the product. The two native jobs are restricted
 to the personal repository.
 
-## Native runner safeguards
+## Historical runner proposals
 
-Before assignment, the coordinator must verify the event and reviewed source,
+The [personal repository proposal](proposals/oracle-auto-ci.yml) and the
+[archived comment bot](proposals/opencode.yml) are outside the active
+workflow directory. The personal proposal uses its own selector.
+Before assignment, its coordinator must verify the event and reviewed source,
 isolate the non-root runner, deduplicate requests and obtain a global lease.
 Workflow concurrency only serializes this repository. For the grouped profile,
 the [selector](../../scripts/ci/oracle_ci_selector.py) checks the workflow,

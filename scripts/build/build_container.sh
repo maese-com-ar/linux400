@@ -41,7 +41,7 @@ if [[ "$CONTAINER_MODE" == terminal ]]; then
     fi
 fi
 validate_rootfs() {
-python3 -IB - "$1" "$2" "$release" "$revision" <<'PY'
+python3 -IB - "$1" "$2" "$release" "$revision" "$L400_SRC_DIR" <<'PY'
 import json
 import hashlib
 import re
@@ -128,6 +128,23 @@ if release:
         safe = shell.is_file() and not shell.is_symlink() and shell.stat().st_mode & 0o7777 == 0o755
     if not safe:
         raise SystemExit('ERROR: SSH login requires the regular 0755 session script.')
+# Check both distribution input paths and the frozen tar consumed by Docker.
+for filename in ('LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE'):
+    original = Path(sys.argv[5]) / filename
+    name = 'usr/share/doc/linux400/' + filename
+    if original.is_symlink() or not original.is_file() or not original.stat().st_size:
+        raise SystemExit(f'ERROR: missing distribution notice source: {filename}')
+    expected = original.read_bytes()
+    if archive:
+        file = members.get(name)
+        valid = (file and file.isfile() and file.mode == 0o644 and file.size == len(expected)
+                 and all(str(p) not in members or members[str(p)].isdir() for p in PurePosixPath(name).parents))
+    else:
+        file = root / name
+        valid = (file.is_file() and file.resolve() == root.resolve() / name
+                 and file.stat().st_mode & 0o7777 == 0o644 and file.stat().st_size == len(expected))
+    if not valid or digest(name) != hashlib.sha256(expected).hexdigest():
+        raise SystemExit(f'ERROR: missing or inconsistent distribution notice: {filename}')
 if sys.argv[4] and json.loads(read('opt/l400/rpg/manifest.json', 1048576)).get('source_commit') != sys.argv[4]:
     raise SystemExit('ERROR: packaged toolchain and image revision differ.')
 report = json.loads(read('opt/l400/toolchain-validation.json', 65536))

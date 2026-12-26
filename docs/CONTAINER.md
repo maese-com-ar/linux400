@@ -4,12 +4,15 @@ Use the [Compose file](../compose.yaml) on a Linux x86_64 host with Docker
 Engine, Compose v2, OpenSSH and storage supporting user extended attributes.
 This image runs the Degraded profile. It shares the host kernel. The Full
 kernel policy, ZFS installation, disk recovery and system upgrades require
-the installation media.
+the installation media. Both media profiles and the SSH container ship
+the project licenses and notice in `/usr/share/doc/linux400`.
 
 ## Build or select an image
 
-The preview tag is a distribution target. Until it has been published,
-build locally from a validated, fresh Degraded root filesystem. Use the same
+Use the versioned tag from [Docker Hub](https://hub.docker.com/r/acastiglia/linux400).
+Compare the digest with the [distribution manifest](https://github.com/maese-com-ar/linux400-releases).
+The `preview` alias can change. For a local build start from a
+validated, fresh Degraded root filesystem. Use the same
 checkout for the media and container. Use a fresh output directory outside
 the clean checkout. Set `STAGE` to its Degraded `rootfs-build` tree.
 The builder preserves numeric root ownership and the packaged helper mode,

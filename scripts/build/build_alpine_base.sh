@@ -155,6 +155,19 @@ COMMAND_BINARIES=(
     DSPDTAQ
 )
 
+DIST_NOTICES=(LICENSE-MIT LICENSE-APACHE NOTICE)
+
+require_distribution_notices() {
+    local name path
+    for name in "${DIST_NOTICES[@]}"; do
+        path="$L400_SRC_DIR/$name"
+        if [[ ! -f $path || -L $path || ! -s $path ]]; then
+            echo "ERROR: expected a regular, nonempty distribution notice: $name" >&2
+            return 1
+        fi
+    done
+}
+
 require_rootfs_builder() {
     local tool
     for tool in apk chroot; do
@@ -383,7 +396,12 @@ install_userspace() (
     # distribution modes inside this stage, without changing source files.
     umask 022
     echo ">> Instalando userspace Linux/400..."
-    local binary
+    local binary name
+    require_distribution_notices || return $?
+    install -d -m 0755 "$ROOTFS_DIR/usr/share/doc/linux400" || return $?
+    for name in "${DIST_NOTICES[@]}"; do
+        install -m 0644 "$L400_SRC_DIR/$name" "$ROOTFS_DIR/usr/share/doc/linux400/$name" || return $?
+    done
 
     mkdir -p \
         "${ROOTFS_DIR}/opt/l400/bin" \
@@ -570,6 +588,7 @@ main() {
 
     # Fail before downloads, userspace builds or replacing an earlier rootfs.
     require_rootfs_builder || return $?
+    require_distribution_notices || return $?
     ensure_userspace || return $?
     download_minrootfs || return $?
 

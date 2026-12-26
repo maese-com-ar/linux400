@@ -13,29 +13,30 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'build/build_alpine_base.sh'
 STAGE = SCRIPT.with_name('stage_ci_rootfs.sh')
+NOTICES = ('LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE')
 
 
 class AlpineInputsTests(unittest.TestCase):
-    def test_ci_steps_use_efi_tools_and_the_same_alpine_kernel(self):
-        required = {'cpio', 'kmod', 'zstd', 'binutils', 'xz-utils',
-                    'grub2-common', 'grub-efi-amd64-bin', 'grub-pc-bin',
-                    'squashfs-tools', 'xorriso', 'mtools'}
-        for workflow, image in [('pr-ci.yml', '${{ steps.alpine_image.outputs.image_id }}'),
-                                ('branch-packaging.yml', '$ALPINE_IMAGE_ID')]:
-            with self.subTest(workflow=workflow):
-                source = (SCRIPT.parents[2] / '.github/workflows' / workflow).read_text()
-                prepare, build = source.replace('\\\n', ' ').split(f'bash scripts/build/stage_ci_rootfs.sh "{image}"')
-                packages = prepare.rsplit('apt-get install ', 1)[1].splitlines()[0]
-                self.assertFalse(required.difference(shlex.split(packages)))
-                self.assertIn('id: alpine_rootfs', prepare)
-                self.assertNotIn('chown -R', build)
-                init, iso = build.split('- name: Build ISO\n')
-                for step in (init, iso):
-                    self.assertIn('KERNEL_VERSION: ${{ steps.alpine_rootfs.outputs.kernel_version }}', step)
-                self.assertIn('EMBED_LIVE_ROOTFS: "0"', init)
-                self.assertIn('KERNEL_MODULE_ROOT: ${{ github.workspace }}/output/kernel', init)
-                self.assertIn('L400_BUSYBOX: ${{ github.workspace }}/output/kernel/bin/busybox.static', init)
-                self.assertIn('SQUASHFS_COMPRESSION: zstd', iso)
+    def test_local_media_preserves_the_guest_kernel_and_live_boot_checks(self):
+        media = SCRIPT.with_name('build_alpine_media.sh').read_text()
+        self.assertIn('require_distribution_notices', media)
+        self.assertIn('for name in "${DIST_NOTICES[@]}"', media)
+        self.assertIn('notices+=(-v "$L400_SRC_DIR/$name:/src/$name:ro")', media)
+        self.assertIn('"${notices[@]}"', media.split('docker run ', 1)[1])
+        self.assertIn('export KERNEL_MODULE_ROOT="$OUTPUT_DIR/kernel"', media)
+        self.assertIn('export L400_BUSYBOX="$KERNEL_MODULE_ROOT/bin/busybox.static"', media)
+        self.assertIn('export KERNEL_VERSION', media)
+        self.assertIn('export EMBED_LIVE_ROOTFS=0 SQUASHFS_COMPRESSION=zstd', media)
+        self.assertLess(media.index('build_initramfs.sh'), media.index('build_iso.sh'))
+        self.assertNotIn('chown -R', media)
+        iso = SCRIPT.with_name('build_iso.sh').read_text()
+        for tool in ('mksquashfs', 'grub-mkrescue', 'grub-mkstandalone', 'mformat', 'mcopy'):
+            self.assertIn(tool, iso)
+        gates = Path(__file__).with_name('test_release_rc.sh').read_text()
+        self.assertEqual(gates.count('scripts/test/test_ci_iso_boot.py'), 2)
+        self.assertIn('--work-dir "$L400_RC_EVIDENCE_DIR/live"', gates)
+        self.assertIn('--postgres-demo --work-dir "$L400_RC_EVIDENCE_DIR/live-postgres"', gates)
+        self.assertIn('scripts/test/test_ci_iso_install.py', gates)
 
     def ci_stage(self, root, image='sha256:' + 'a' * 64, mode=0o4111, status=0, versions=('7.3.11-0-virt',)):
         output = root / 'output'
@@ -87,6 +88,8 @@ test -s "$2/lib/modules/$3/modules.order"
             self.assertEqual(args[-3:], ['sha256:' + 'a' * 64, 'sh', '-eu'])
             mounts = [args[i+1] for i, arg in enumerate(args) if arg == '-v']
             self.assertTrue(mounts and all(mount.endswith(':ro') for mount in mounts))
+            for name in NOTICES:
+                self.assertIn(f'{SCRIPT.parents[2]}/{name}:/src/{name}:ro', mounts)
             before, after = (root / 'script').read_text().split('bash /src/scripts/build/build_alpine_base.sh')
             self.assertLess(before.index(' upgrade --no-self-upgrade'), before.index('apk add '))
             install, = [shlex.split(line) for line in before.splitlines() if line.startswith('apk add ')]
@@ -231,7 +234,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             src = SCRIPT.parents[2]
-            for pattern in ('scripts/runtime/*.sh', 'scripts/runtime/*.py', 'scripts/runtime/*.json',
+            for pattern in (*NOTICES, 'scripts/runtime/*.sh', 'scripts/runtime/*.py', 'scripts/runtime/*.json',
                             'scripts/build/release_version.py', 'libl400/Cargo.toml',
                             'examples/order_entry/*', 'examples/order_close/*'):
                 for original in src.glob(pattern):
@@ -259,6 +262,40 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
                                ('opt/l400/live-demo-toolchain.json', 0o600)]:
                 self.assertEqual((root / 'rootfs' / path).stat().st_mode & 0o7777, mode, path)
             self.assertEqual((root / 'source/scripts/runtime/l400-session.sh').stat().st_mode & 0o7777, 0o700)
+            doc = Path('usr/share/doc/linux400')
+            self.assertEqual((root / 'rootfs' / doc).stat().st_mode & 0o7777, 0o755)
+            archive = root / 'terminal.tar'
+            subprocess.run([sys.executable, '-IB', SCRIPT.with_name('terminal_rootfs.py'),
+                            root / 'rootfs', archive], check=True, timeout=15)
+            with tarfile.open(archive) as image:
+                for name in NOTICES:
+                    expected = (src / name).read_bytes()
+                    file = root / 'rootfs' / doc / name
+                    self.assertFalse(file.is_symlink())
+                    self.assertEqual(file.stat().st_mode & 0o7777, 0o644)
+                    self.assertEqual(file.read_bytes(), expected)
+                    entry = image.getmember(f'./{doc}/{name}')
+                    self.assertTrue(entry.isfile())
+                    self.assertEqual((entry.mode, entry.uid, entry.gid), (0o644, 0, 0))
+                    self.assertEqual(image.extractfile(entry).read(), expected)
+
+    def test_missing_empty_or_linked_notice_prevents_staging(self):
+        for name, kind in zip(NOTICES, ('missing', 'empty', 'symlink')):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / 'source'
+                source.mkdir()
+                for other in NOTICES:
+                    if other != name:
+                        (source / other).write_text('fixture')
+                if kind == 'empty':
+                    (source / name).touch()
+                elif kind == 'symlink':
+                    (source / name).symlink_to(SCRIPT.parents[2] / name)
+                result = self.packaging(root, 'install_userspace')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('distribution notice: ' + name, result.stderr)
+                self.assertFalse((root / 'rootfs').exists())
 
     def test_missing_apk_fails_before_touching_previous_rootfs_or_building(self):
         with tempfile.TemporaryDirectory() as temporary:

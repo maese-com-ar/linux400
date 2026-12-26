@@ -4,8 +4,9 @@ Linux/400 is a multiuser Linux system with a text console, an object catalog,
 job queues, program compilers and transactional data services. It includes
 an order-entry application and tools for backup, recovery and signed updates.
 
-**Status** — [0.3.0-alpha.1](docs/plan/preview-0.3.0-alpha.1.md) is a private
-preview. Check the [verified scope](docs/PROJECT.md) before installing.
+**0.3.0-alpha.1** is experimental. Check [public releases](https://github.com/maese-com-ar/linux400-releases/releases)
+for the Full and Degraded ISO images and [Docker Hub](https://hub.docker.com/r/acastiglia/linux400)
+for the SSH container. Review the [verified scope](docs/PROJECT.md) before installing.
 
 ## Quick start
 
@@ -27,3 +28,6 @@ not install a system or require a kernel policy.
 - [Run the SSH container](docs/CONTAINER.md)
 - [Use the console](docs/CONSOLE.md)
 - [Documentation index](docs/README.md)
+
+Linux/400 code is available under the [MIT](LICENSE-MIT) or
+[Apache 2.0](LICENSE-APACHE) license. See [third-party notices](NOTICE).

@@ -1,3 +1,4 @@
+# Archived. Do not activate comment-triggered code on the Oracle worker.
 name: opencode
 
 on:

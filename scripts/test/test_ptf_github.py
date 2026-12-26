@@ -11,18 +11,19 @@ from unittest.mock import patch
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_ptf_service import build_ptf_server, fixture, payload, service
+from test_ptf_service import ARCH, OTHER_ARCH, build_ptf_server, fixture, payload, service
 from l400_github_http import NotFound
 
 
 COMMIT = "c" * 40
-TAG = "ptf-PTF001-0.2.0-0.2.1-degraded-x86_64"
+TAG = f"ptf-PTF001-0.2.0-0.2.1-degraded-{ARCH}"
 TOKEN = "synthetic-ptf-token"
 
 
 class Releases:
     """In-memory remote. No real HTTP, implicit latest, edits or deletions."""
-    def __init__(self):
+    def __init__(self, tag=TAG):
+        self.tag = tag
         self.release = None
         self.commit = None
         self.assets = []
@@ -33,11 +34,11 @@ class Releases:
 
     def api(self, method, path, data=None):
         if method == "GET":
-            if path in ("/releases/tags/" + TAG, "/releases/123"):
+            if path in ("/releases/tags/" + self.tag, "/releases/123"):
                 if self.release is None:
                     raise NotFound()
                 return dict(self.release)
-            if path == "/git/ref/tags/" + TAG:
+            if path == "/git/ref/tags/" + self.tag:
                 if self.commit is None:
                     raise NotFound()
                 return {"object": {"type": "commit", "sha": self.commit}}
@@ -73,7 +74,7 @@ class Releases:
         return self.contents[name]
 
     def seed(self, inputs):
-        self.release = dict(id=123, tag_name=TAG, draft=True, prerelease=False, target_commitish=COMMIT)
+        self.release = dict(id=123, tag_name=self.tag, draft=True, prerelease=False, target_commitish=COMMIT)
         for name, data in inputs.items():
             self.upload(123, name, data)
         self.release["draft"] = False
@@ -97,29 +98,32 @@ class GitHubPTF(fixture.InstalledFixture):
         self.sha = payload.sha(self.inputs["package.tar.gz"])
         self.remote = Releases()
 
-    def command(self, action, success=False, **overrides):
-        args = dict(id="PTF001", origin="0.2.0", target="0.2.1", arch="x86_64", profile="degraded",
-                    trust_policy=self.policy, validator=self.validator, token_file=self.token, sha256=self.sha)
+    def command(self, action, success=False, failure_code=1, **overrides):
+        args = dict(id="PTF001", origin="0.2.0", target="0.2.1", arch=ARCH, profile="degraded",
+                    trust_policy=self.policy, validator=self.validator, sha256=self.sha)
         if action == "github-publish":
-            args.update(source=self.source, commit=COMMIT)
+            args.update(source=self.source, commit=COMMIT, token_file=self.token)
         else:
             args.update(output=self.output)
         args.update(overrides)
         argv = ["l400-ptf-server", action]
         for key, value in args.items():
-            argv.extend(["--" + key.replace("_", "-"), str(value)])
+            if value is not None:
+                argv.extend(["--" + key.replace("_", "-"), str(value)])
         out, err = io.StringIO(), io.StringIO()
         mode = os.umask(0o077)
         try:
             with patch.object(sys, "argv", argv), redirect_stdout(out), redirect_stderr(err), \
-                    patch("l400_ptf_github.GitHub", return_value=self.remote), \
+                    patch.object(service.github.GitHub, "api", self.remote.api), \
+                    patch.object(service.github.GitHub, "download", self.remote.download), \
+                    patch.object(service.github.GitHub, "upload", self.remote.upload), \
                     patch("socket.create_connection", side_effect=AssertionError("Unexpected network access")):
                 if success:
                     service.main()
                 else:
                     with self.assertRaises(SystemExit) as failure:
                         service.main()
-                    self.assertEqual(failure.exception.code, 1, err.getvalue())
+                    self.assertEqual(failure.exception.code, failure_code, err.getvalue())
         finally:
             os.umask(mode)
         for secret in (TOKEN, "PRIVATE KEY", "Traceback"):
@@ -127,9 +131,10 @@ class GitHubPTF(fixture.InstalledFixture):
         if success:
             receipt = json.loads(out.getvalue())
             self.assertEqual(receipt["application"], "NOT_AUTHORIZED")
-            self.assertEqual(receipt["tag"], TAG)
+            self.assertEqual(receipt["tag"], self.remote.tag)
+            self.assertEqual(receipt["repository"], "maese-com-ar/linux400-releases")
             self.assertEqual(receipt["release_id"], 123)
-            self.assertEqual(receipt["sha256"], self.sha)
+            self.assertEqual(receipt["sha256"], args["sha256"])
             self.assertEqual(receipt["asset_ids"], {a["name"]: a["id"] for a in self.remote.assets})
             if action == "github-publish":
                 self.assertEqual(receipt["commit"], COMMIT)
@@ -151,11 +156,30 @@ class GitHubPTF(fixture.InstalledFixture):
         self.assertEqual(final["make_latest"], "false")
         remote.writes.clear()
         self.command("github-publish")
-        self.command("github-fetch", success=True)
+        self.command("github-fetch", token_file=self.token, success=True)
         self.assertEqual(payload.from_volume(self.output), self.inputs)
         self.command("github-fetch")
         self.assertEqual(payload.from_volume(self.output), self.inputs)
         self.assertFalse(remote.writes)
+
+    def test_signed_preview_patch_uses_numeric_base_without_token(self):
+        self.token.unlink()
+        inputs = self.package(origin="0.3.0", target="0.3.1")
+        self.remote = Releases(f"ptf-PTF001-0.3.0-0.3.1-degraded-{ARCH}")
+        self.remote.seed(inputs)
+        self.command("github-fetch", success=True, origin="0.3.0", target="0.3.1",
+                     sha256=payload.sha(inputs["package.tar.gz"]))
+        self.assertEqual(payload.from_volume(self.output), inputs)
+        self.assertFalse(self.remote.writes)
+
+    def test_missing_publish_token_and_invalid_explicit_tokens_fail_before_network(self):
+        self.token.chmod(0o644)
+        with patch.object(self.remote, "api", side_effect=AssertionError("Unexpected GitHub request")):
+            self.command("github-publish", token_file=None, failure_code=2)
+            self.command("github-publish")
+            self.command("github-fetch", token_file=self.token)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.remote.writes)
 
     def test_fetch_load_apply_and_rollback_on_installed_tree(self):
         self.remote.seed(self.inputs)
@@ -189,7 +213,7 @@ class GitHubPTF(fixture.InstalledFixture):
         self.command("github-publish")
         self.remote.commit = None
         for fields in [dict(sha256="0" * 64), dict(id="OTHER"), dict(target="0.2.2"),
-                       dict(origin="0.1.0"), dict(arch="aarch64"), dict(commit="main")]:
+                       dict(origin="0.1.0"), dict(arch=OTHER_ARCH), dict(commit="main")]:
             with self.subTest(fields=fields):
                 self.command("github-publish", **fields)
         (self.source / "signature").write_bytes(bytes(64))

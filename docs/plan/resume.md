@@ -4,34 +4,24 @@ Recorded on 2026-12-26 UTC. The [project status](../PROJECT.md) distinguishes
 the installed candidate from subsequent changes. Verify live jobs before
 allocating a VM. A log entry showing a start is insufficient to claim a pass.
 
-## Continue the installed review
+## Prepare the public alpha
 
 The [0.3.0-alpha.1 report](preview-0.3.0-alpha.1.md) identifies the locally
 verified media and Docker archive. Use the exact source and digests in
 that report for further qualification. Keep its results separate from the
 two older jobs below.
 
-1. Check the RC18 queue. At this checkpoint Full was running the
-   86,400-second series and Degraded was scheduled next. This host can
-   run one reference VM at a time. Preserve the first attempt and keep
-   physical installation disks untouched during technical qualification.
-   The Full measurement overlapped local builds and smaller functional
-   VM tests. Retain its results as diagnostic evidence and repeat the
-   measurement in isolation before accepting it.
-2. Inspect `RESULT.json`, the guest log, independent replay and the per-round
-   report for each profile. Compare against [RC18](calificacion-rc18.md).
-   Review `final/revision.json` and `final/incidents.json` before accepting
-   either run. Restart an interrupted series for its full duration.
-3. The queued maintenance rebuild uses `468b896590fd`. It waits for a
-   completed RC18 review without load incidents and requires more than
-   65 GiB free at build time. The last check found insufficient space.
-   Check storage again before allocating the host. This
-   older build cannot qualify the preview.
-4. Reserve the reference machine exclusively for the preview's
-   [workload and recovery drills](gates/qualification.md). Complete
-   independent [operator exercises](gates/exercises.md), resolve
-   dependency constraints and review license declarations. Record explicit
-   decisions before preparing a signed handover. No publication is implied.
+1. The owner cancelled the old PTF rebuild and RC18 endurance series on
+   2026-12-26 at 13:16 UTC. The interrupted Full run is diagnostic only.
+   The Degraded series did not start. Preserve the logs and both RC18
+   images for upgrade and rollback tests.
+2. Run [Oracle CI](../ci/qualification.md) through the promotion sequence.
+   Build both x86_64 images and the SSH container from the final clean
+   main commit. Verify the public manifest independently of the older
+   preview, which uses the same version label.
+3. Keep physical disks disconnected from test VMs. The alpha excludes
+   24-hour runs. Keep [reference workloads and 10 GiB recovery](gates/qualification.md)
+   and [operator acceptance](gates/exercises.md) open for qualification.
 
 ### Local laboratory paths
 
@@ -77,7 +67,7 @@ passed 129 checks across four kernel identities, including live SQL,
 editor revocation and power review. The [database matrix](../../scripts/test/test_runtime_database.py)
 passed 514 checks covering the catalog, clients, native calls, records,
 formats, journals, receivers and batch jobs. These are local service
-results. The installed qualification in progress still measures RC18.
+results. The interrupted installed qualification used RC18.
 
 The [journal recovery probe](../../scripts/test/runtime_journal_recovery_probe.py)
 checked sealed captures, simultaneous writers with reversed commit order,

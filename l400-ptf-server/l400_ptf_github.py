@@ -12,6 +12,7 @@ from l400_system_image import require
 def validate(args):
     payload.check_upgrade(args.origin, args.target)
     if args.action == "github-publish":
+        require(args.token_file is not None, "Publishing a PTF requires a GitHub token file.")
         require(re.fullmatch("[0-9a-f]{40}", args.commit), "Se requiere el SHA completo del commit.")
 
 

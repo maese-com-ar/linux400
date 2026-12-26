@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Unactivated ARM64 native profile only; product gates remain pending.
+# Runs inside the Oracle launcher's disposable ARM64 sandbox.
 set -euo pipefail
 [[ $# == 3 ]] || exit 64
 source_root=$1
 approved_sha=$2
 scratch=$3
+[[ "$source_root" == /* && "$scratch" == /* && -d "$scratch" && -w "$scratch" ]]
 [[ "$approved_sha" =~ ^[0-9a-f]{40}$ ]]
 [[ "${ORACLE_CI_SANDBOX_CONTRACT:?}" == linux400-auto-native-v1 ]]
 [[ "${ORACLE_CI_ROOT_MANIFEST_REVISION:?}" == linux400-auto-native-v1 ]]
@@ -30,26 +31,30 @@ export ORACLE_CI_PLATFORM_MANIFEST PYTHONDONTWRITEBYTECODE=1
 python3 - <<'PYCHECK'
 import json,os,sys
 from pathlib import Path
-from scripts.ci.oracle_ci_selector import native_platform_qualified
-p=Path(os.environ.get('ORACLE_CI_PLATFORM_MANIFEST',''))
+from scripts.ci.oracle_ci_selector import native_platform_qualified, trusted_platform_manifest
+path=os.environ.get('ORACLE_CI_PLATFORM_MANIFEST','')
+p=Path(path)
 if not p.is_absolute() or not p.is_file() or p.is_symlink():
  print('GATE BLOCKED: immutable coordinator platform manifest missing',file=sys.stderr);sys.exit(78)
-s=p.stat()
-if s.st_uid!=0 or s.st_mode & 0o022:
- print('GATE BLOCKED: platform manifest must be root-owned/non-writable by CI user',file=sys.stderr);sys.exit(78)
-if not native_platform_qualified(json.loads(p.read_text())):
+with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC),'rb') as stream:
+ payload=stream.read()
+ if not trusted_platform_manifest(path,os.fstat(stream.fileno()),payload):
+  print('GATE BLOCKED: untrusted platform manifest',file=sys.stderr);sys.exit(78)
+if not native_platform_qualified(json.loads(payload)):
  print('GATE BLOCKED: ARM64 native platform qualification required',file=sys.stderr);sys.exit(78)
 PYCHECK
-export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_NET_OFFLINE=true
+export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_NET_OFFLINE=true
 export CARGO_TARGET_DIR="$scratch/native-target"
+printf 'Native ARM64 checks for %s with Rust %s\n' "$approved_sha" "$required_rust"
+for suite in 'test_oracle_*.py' 'test_ci_*.py' test_alpine_build_inputs.py test_release_version.py test_terminal_size.py; do
+  python3 -IB -m unittest discover -s scripts/test -p "$suite" -v
+done
+python3 -B scripts/test/test_live_demo.py
 "$CARGO_BIN" fmt --all -- --check
 "$CARGO_BIN" clippy --offline --locked -j1 -p l400 -p clc -p c400c -p cob400c -p os400-tui -p l400-ebpf-common --all-targets -- -D warnings
-"$CARGO_BIN" test --offline --locked -j1 -p l400 -p clc -p c400c -p cob400c -p os400-tui -p l400-ebpf-common -- --test-threads=1
-python3 -m unittest discover -s scripts/test -p test_oracle_auto_ci_contract.py -v
-python3 -m unittest discover -s scripts/test -p test_ci_image_cache.py -v
-python3 -m unittest discover -s scripts/test -p test_ci_iso_boot_protocol.py -v
-python3 -m unittest discover -s scripts/test -p test_terminal_size.py -v
-python3 scripts/test/test_live_demo.py
+# C, COBOL and RPG reports require the exact compilers and SDK for this checkout.
+python3 -IB scripts/test/test_workspace.py
+"$CARGO_BIN" test --offline --locked -j1 --workspace --exclude l400-ebpf --doc -- --test-threads=1
 "$CARGO_BIN" build --offline --locked -j1 --workspace --exclude l400-ebpf --lib --bins --examples
 export L400_TEST_PREBUILT=1 L400_TEST_BIN_DIR="$CARGO_TARGET_DIR/debug"
 for smoke in test_objects_v1_demo.sh test_toolchain_v1_demo.sh test_workload_demo.sh test_loader_modes.sh test_support_profile.sh; do

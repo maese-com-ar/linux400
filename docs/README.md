@@ -5,7 +5,7 @@
 | Check what works and what remains | [Project status](PROJECT.md) · [Preview verification](plan/preview-0.3.0-alpha.1.md) · [Current checkpoint](plan/resume.md) |
 | Build, contribute or reproduce a result | [Development](DEVELOPMENT.md) · [Dependency policy](DEPENDENCIES.md) · [Branches](BRANCHES.md) · [CI](ci/README.md) |
 | Understand the system | [Platform profiles](KERNEL.md) · [Architecture](architecture/README.md) |
-| Prepare or verify a delivery | [Handover](ENTREGA.md) · [Acceptance](plan/gates/README.md) |
+| Prepare or verify a delivery | [Alpha publication](ci/publication.md) · [Licenses and sources](LICENSING.md) · [Handover](ENTREGA.md) · [Acceptance](plan/gates/README.md) |
 | Run a container | [Docker and SSH](CONTAINER.md) |
 | Operate an installed system | [Operations](OPERACION.md) · [Console](CONSOLE.md) · [Order search](ordapp-search-view.md) |
 | Find a command | [Quick reference](cheetsheet.md) · [Command matrix](COMMAND_MATRIX.md) |
