@@ -14,8 +14,8 @@ COPY --from=media / /
 COPY *.py /opt/l400/container/
 EXPOSE 22
 ENV PATH=/opt/l400/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-LABEL org.opencontainers.image.title="Waimanu Linux Degraded" \
-      org.opencontainers.image.description="Multiuser SSH terminal with local PostgreSQL"
+LABEL org.opencontainers.image.title="Waimanu Linux® distribution · Degraded SSH terminal" \
+      org.opencontainers.image.description="Multiuser SSH terminal with local PostgreSQL. Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries."
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=3 \
     CMD test -S /run/l400/runtime.sock && /usr/libexec/postgresql19/pg_isready -q -h /run/l400/pg -U postgres -d linux400 && nc -w 2 127.0.0.1 22 </dev/null | grep -q '^SSH-'

@@ -1,5 +1,7 @@
 # Maintenance, upgrade and rollback
 
+**Waimanu Linux® distribution**
+
 Choose the procedure by what changes. A PTF replaces a bounded set of
 inventoried files within a release. `UPDSYS` migrates a specific command and
 database catalog pair on a spare disk. `RSTSYS` restores a complete saved
@@ -130,3 +132,5 @@ For Degraded omit `--require-kernel`. Use independent machines for capture,
 migration and rollback. Check two boots without the ISO and compare application
 data, catalog levels, markers and pool identity. Keep the signed maintenance
 drill and [disaster recovery exercise](installed-capacity.md) separate.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

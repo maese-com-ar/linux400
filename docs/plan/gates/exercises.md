@@ -1,4 +1,6 @@
-# Linux/400 user acceptance exercises
+# User acceptance exercises
+
+**Waimanu Linux® distribution**
 
 QA runs two sessions for `full` and repeats both for `degraded`. Use one
 worksheet for all 32 observations. Acceptance requires technical qualification
@@ -128,3 +130,5 @@ python3 -B scripts/test/operational_score.py --candidate "$CANDIDATE" \
 Report the per-area results, missed tasks and separate review findings.
 The percentage describes this exercise set and these participants only.
 All qualification criteria above still apply even at the target score.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

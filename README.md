@@ -1,12 +1,12 @@
-# Waimanu Linux®
+# Waimanu Linux® distribution
 
-<img src="branding/waimanu-linux.png" alt="Waimanu Linux logo" width="240">
+<img src="branding/waimanu-linux.svg" alt="Waimanu Linux® distribution logo" width="384">
 
-Waimanu Linux is a multiuser Linux system with a text console, an object catalog,
+The distribution provides a multiuser text console, an object catalog,
 job queues, program compilers and transactional data services. It includes
 an order-entry application and tools for backup, recovery and signed updates.
-Linux/400 is the internal engineering project; Waimanu Linux is the
-distribution name. The published 0.3.0-alpha.1 images predate this branding.
+Linux/400 is the internal engineering project. The published
+0.3.0-alpha.1 images predate this branding.
 See the [branding and compatibility policy](branding/README.md).
 
 **0.3.0-alpha.1** is experimental. Check [public releases](https://github.com/maese-com-ar/linux400-releases/releases)
@@ -15,7 +15,7 @@ for the SSH container. Review the [verified scope](docs/PROJECT.md) before insta
 
 ## Quick start
 
-From the repository root on Linux, install Rust through rustup and a native
+From the repository root on a Linux host, install Rust through rustup and a native
 C toolchain. The repository pins the Rust version.
 
 ```sh
@@ -37,7 +37,7 @@ not install a system or require a kernel policy.
 Original Linux/400 code is licensed under the [Apache License 2.0](LICENSE).
 Third-party components retain their own [licenses and notices](NOTICE).
 
-[Sponsor Waimanu Linux](https://github.com/sponsors/andrescastiglia) to help
+[Sponsor the project](https://github.com/sponsors/andrescastiglia) to help
 equip the [SLS and DAX research lab](SPONSORSHIP.md).
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

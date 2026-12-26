@@ -1,6 +1,8 @@
-# Building and testing Linux/400
+# Building and testing
 
-Run commands from the repository root on Linux. Use a normal user, a private
+**Waimanu Linux® distribution**
+
+Run commands from the repository root on a Linux host. Use a normal user, a private
 work directory, a filesystem with user xattrs and enough space for build
 outputs. Keep compiler, VM and installation tests separate. Never use live
 customer data as a fixture.
@@ -77,7 +79,7 @@ tests use temporary identities and a simulated remote. See the
 
 ## Local TN5250 experiment
 
-This Linux-only development exercise uses the [client release](DEPENDENCIES.md)
+This development exercise for Linux hosts uses the [client release](DEPENDENCIES.md)
 and the display record format from [RFC 1205](https://www.rfc-editor.org/rfc/rfc1205.html).
 Use a trusted client executable, an ordinary account and a fresh evidence
 file. The command below creates a disposable catalog and runs real clients
@@ -119,7 +121,7 @@ the [acceptance scope](plan/implementation_plan.md#deferred-clients).
 
 The optional development adapter needs a private SDK. Set `BDB_SOURCE` to
 the source archive matching the [recorded digest](DEPENDENCIES.md). Choose
-a fresh destination. The adapter requires Linux with `/proc/self/fd`.
+a fresh destination. The adapter requires a Linux host with `/proc/self/fd`.
 
 ```sh
 python3 -B scripts/dev/audit_dependency_versions.py --check-locks --berkeleydb --output target/dependencies.json
@@ -208,5 +210,7 @@ requirements, tested results and outstanding work. Record the test scope,
 commit and media hashes for measured results. Rebuild the
 [command matrix](COMMAND_MATRIX.md) after a metadata change. The checker
 compiles the command definitions, compares acceptance IDs, checks local
-links and parses shell examples with Bash. It does not execute the examples
+links, checks the publication logo and trademark notice, and parses shell examples with Bash. It does not execute the examples
 or contact external links. Run the relevant tests before committing.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

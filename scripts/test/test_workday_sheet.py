@@ -46,6 +46,10 @@ class Worksheet(unittest.TestCase):
         self.assertEqual(sheet.GUIDE.name, "exercises.md")
         content = sheet.worksheet(self.candidate)
         self.assertIn('<html lang="en">', content)
+        self.assertIn('<title>Waimanu Linux® distribution · Acceptance worksheet</title>', content)
+        self.assertIn('<div class="brand">Waimanu Linux® distribution', content)
+        caption = "Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries."
+        self.assertIn(f'<p>{caption}</p>\n  </footer>', content)
         for action in ("Open draft", "Save draft", "Export record"):
             self.assertIn(f">{action}</button>", content)
         directions = sheet.instructions(sheet.GUIDE.read_text(encoding="utf-8"))

@@ -1,6 +1,8 @@
-# Linux/400 project documentation
+# Project documentation
 
-Waimanu Linux is the distribution name; Linux/400 identifies the engineering project.
+**Waimanu Linux® distribution**
+
+Linux/400 identifies the engineering project.
 
 | Task | Guide |
 | --- | --- |
@@ -13,3 +15,5 @@ Waimanu Linux is the distribution name; Linux/400 identifies the engineering pro
 | Find a command | [Quick reference](cheetsheet.md) · [Command matrix](COMMAND_MATRIX.md) |
 | Recover or update a system | [Backup and recovery](BACKUP_RESTORE.md) · [Signed maintenance](PTF_FORMAT.md) |
 | Plan and verify work | [Milestones](plan/implementation_plan.md) · [Requirements](plan/requirements.md) · [Verification matrix](plan/verification_matrix.md) |
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

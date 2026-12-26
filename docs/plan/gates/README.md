@@ -1,4 +1,6 @@
-# Linux/400 qualification and acceptance
+# Qualification and acceptance
+
+**Waimanu Linux® distribution**
 
 Use the [verification matrix](../verification_matrix.md) to assign reviewers
 for gates G00–G13. The [RC18 record](../calificacion-rc18.md) covers one
@@ -13,3 +15,5 @@ candidate. Recheck every changed input before carrying a result forward.
 
 Technical verification, user acceptance and publication require separate
 decisions. Keep the first failure and each repeat with its own evidence.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

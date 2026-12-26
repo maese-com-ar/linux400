@@ -1,4 +1,6 @@
-# Linux/400 batch order close
+# Batch order close
+
+**Waimanu Linux® distribution**
 
 The `ORDDEMO` example uses CL to run a COBOL calculation and a C module
 to validate and publish the report. The fixed input comes from
@@ -24,3 +26,5 @@ WRKSPLF OUTQ(ORDDEMO/ORDOUT)
 
 Expect net `63.17`, tax `6.32` and gross `69.49`. Check `ORDDEMO/LASTRUN`
 and the existing report before resubmitting a batch.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

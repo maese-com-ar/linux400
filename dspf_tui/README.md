@@ -1,4 +1,6 @@
-# Linux/400 display file terminal adapter
+# Display file terminal adapter
+
+**Waimanu Linux® distribution**
 
 The adapter maps terminal keys to DSPF events and renders the resulting
 screen into a buffer. The preview uses sample order data and runs without
@@ -12,3 +14,5 @@ cargo run --locked --example buffer_preview
 ```
 
 See the [in-memory order example](../examples/order_entry_memory/).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

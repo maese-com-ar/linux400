@@ -1,4 +1,6 @@
-# Linux/400 alpha publication
+# Alpha publication
+
+**Waimanu Linux® distribution**
 
 Use the [Oracle CI checks](qualification.md) for each approved change
 and promotion. Record the merged `main` SHA and use a clean checkout of
@@ -6,7 +8,7 @@ that exact revision for the x86_64 builds. Follow the
 [branch policy](../BRANCHES.md) for remote changes.
 
 The examples below describe the original version identifiers. The
-published alpha predates Waimanu Linux branding. Preserve the published
+published alpha predates the current distribution name. Preserve the published
 tag, versioned image and checksums. Use a fresh version for new media.
 
 ## Prepare the release
@@ -47,8 +49,10 @@ python3 -IB scripts/build/public_alpha.py \
 
 Review the two output directories independently.
 
-- `repository` contains the generated English README, `manifest.json`, `LICENSE`, `NOTICE`,
-  `waimanu-linux.png`, [sponsorship guide](../../SPONSORSHIP.md) and `.github/FUNDING.yml`.
+- `repository` contains the generated English README, `GUIDE.md`, `manifest.json`, `LICENSE`, `NOTICE`,
+  `waimanu-linux.svg`, [sponsorship guide](../../SPONSORSHIP.md) and `.github/FUNDING.yml`.
+  At release time, compare the web guide with the copy in `assets`.
+  Keep later editorial changes on the web and retain the original release bytes.
   Preserve the hidden directory and check the recipient against the guide.
   Compare the source revision, image identity, registry
   digest, release tag and asset hashes with the trusted records.
@@ -71,3 +75,5 @@ Stop on any discrepancy and preserve the failed attempt for review.
 Keep [signed PTFs](../PTF_FORMAT.md#github-releases) on separate release
 tags. The initial maintenance level is `0.3.0`. Never create a placeholder
 PTF or use a moving release alias to select an update.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

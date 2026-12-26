@@ -1,5 +1,7 @@
 # Dependency policy and audit
 
+**Waimanu Linux® distribution**
+
 Use stable releases and the repository lockfiles. Keep the kernel program's
 specialized compiler separate from the stable user-space toolchain. Review
 the relevant native packages, SDKs and images whenever a component changes.
@@ -35,7 +37,7 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
-The Waimanu Linux branding change was audited on 2026-12-26 at 21:32 UTC
+The distribution branding change was audited on 2026-12-26 at 21:32 UTC
 with `--check-locks --alpine-cache <private-cache> --media-tools`. The
 report SHA-256 is
 `19d13220e33accb8d68d07d00fd7ae32e11e8a01625d1f83bd40dc6dc0dc9fbb`.
@@ -208,3 +210,5 @@ and repeat the audit. Do not override a version range to silence the check.
   APK indexes and media hashes. Never substitute the report from a later
   checkout. The [historical index](plan/history.md) identifies earlier
   compatibility tests and dependency decisions.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

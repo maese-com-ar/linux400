@@ -1,13 +1,14 @@
-# Linux/400 development checkpoint
+# Development checkpoint
+
+**Waimanu Linux® distribution**
 
 Recorded on 2026-12-26 UTC. The [project status](../PROJECT.md) distinguishes
 the installed candidate from subsequent changes. Verify live jobs before
 allocating a VM. A log entry showing a start is insufficient to claim a pass.
 
-## Distribution identity: Waimanu Linux
+## Distribution identity
 
-Linux/400 remains the internal engineering project; Waimanu Linux is the
-distribution. The previously published 0.3.0-alpha.1 artifacts and their
+Linux/400 remains the internal engineering project. The previously published 0.3.0-alpha.1 artifacts and their
 SHA-256 manifest retain the original Linux/400 label. Future builds use
 the [branding policy](../../branding/README.md), while preserving API,
 package, service, command, tag, filename, disk label and signature
@@ -20,9 +21,14 @@ altering their bytes.
 
 The follow-up ran 480 TUI tests and the native PTY probe, including
 F1 and F12. The builders mount the original logo read-only. A new
-installation must show Waimanu Linux. An upgrade test takes the original
+installation must show the new name. An upgrade test takes the original
 brand from the boot menu and checks it again on rollback. Retain the
 existing catalog migration limits.
+
+A private Degraded build at `95ccdae9` booted and installed in a VM.
+A disk-only restart recovered the original record through SQL. The
+publication logo adds the registered mark without changing the PNG.
+The documentation check covers the name and notice on every page.
 
 ## Published alpha
 
@@ -295,3 +301,5 @@ without those checks. A fresh run with the corrected inventory verified
 203 checks in a snapshot and 182 in a diskless guest. The original release
 attempt remains failed. The [new build](preview-0.3.0-alpha.1.md) at
 `16976682` completed both release gates with the corrected checks.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

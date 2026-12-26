@@ -1,5 +1,7 @@
 # Runtime, terminal and catalog
 
+**Waimanu Linux® distribution**
+
 ## Admission and job ownership
 
 The installed supervisor starts the database and publishes the runtime
@@ -157,3 +159,5 @@ bounded session negotiation, escaped and fragmented records, terminal model
 and character conversion, field protection and cursor semantics, authenticated
 application access, clean disconnect and independent client traces. SSH
 terminal evidence covers only the implemented PTY path.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

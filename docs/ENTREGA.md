@@ -1,5 +1,7 @@
 # Offline release handover
 
+**Waimanu Linux® distribution**
+
 The handover binds both media profiles, source revision, operator notes,
 manuals and transfer tools to a technical review. Preparation, signing,
 acceptance and publication approval are separate decisions.
@@ -7,7 +9,7 @@ acceptance and publication approval are separate decisions.
 ## Private evaluation
 
 Use the [local preview builder](../scripts/build/private_preview.py) for
-an unsigned preliminary build on Linux. Use a clean checkout of the tested
+an unsigned preliminary build on a Linux host. Use a clean checkout of the tested
 revision. Keep the build tree outside the checkout. Under `$WORK`, keep
 the two original directories `full` and `degraded`. Each holds its named
 ISO, `components.json`, `live` and `install`. Degraded also requires
@@ -128,7 +130,7 @@ SHA-256 of the DER SubjectPublicKeyInfo.
 
 ## Verify on receipt
 
-Use Linux with Python 3.11 or later, `/proc` and Ed25519 support in
+Use a Linux host with Python 3.11 or later, `/proc` and Ed25519 support in
 `/usr/bin/openssl`. Work from a read-only copy. Check the verifier digest
 independently before running it. Keep the signature, public key and policy
 outside the received directory. Save the output in the operator record.
@@ -178,3 +180,5 @@ and digest checks in place for both modes.
 [Encrypted backup transfer](BACKUP_RESTORE.md#encrypted-backup-transfer)
 uses the second tool alone. Provision station policies, certificates and
 identities independently.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -1,5 +1,7 @@
 # Branch and recovery policy
 
+**Waimanu Linux® distribution**
+
 `develop` is the integration branch. `testing` and `main` are the other
 permanent branches. Keep all three. Use at most one additional remote
 branch for the single active pull request. Reuse its existing branch.
@@ -46,3 +48,5 @@ any irreversible loss. Preserve the earlier local bundles.
 The retired local-recovery branch ended at
 `8d6f19aba5d9be19f94f6e07edd276c061a7e49f`. The original ref map and recovery
 record are in the [previous documentation snapshot](plan/history.md).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -1,4 +1,6 @@
-# Waimanu Linux command quick reference
+# Command quick reference
+
+**Waimanu Linux® distribution**
 
 Use these examples in a signed-on job. Replace sample names and job numbers
 with values from that session. Check F1 for help, F4 for parameters, F5 for
@@ -45,3 +47,5 @@ maintenance status. Follow [backup and recovery](BACKUP_RESTORE.md) and
 
 The [command matrix](COMMAND_MATRIX.md) lists service parameters. Terminal
 menus, prompts and rescue actions also depend on the current environment.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

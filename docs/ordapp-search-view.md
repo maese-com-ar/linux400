@@ -1,5 +1,7 @@
 # ORDAPP search results
 
+**Waimanu Linux® distribution**
+
 Run the formatter from the source tree to inspect one saved page. It reads
 the message text or a successful version 1 JSON response with code `CPF0000`
 and a string `message`. It never runs the suggested continuation command.
@@ -17,7 +19,7 @@ ORDSEARCH_PAGE {"type":"C","key":"Same","count":1,"more":true,"after":"C1"}
 ```
 
 The table shows the group, row count and limit. When more rows exist,
-run the displayed command in Linux/400 and save the **new** response.
+run the displayed command in the console and save the **new** response.
 
 ```text
 CALL PGM(ORDAPP/FINDRUN) PARM('C' 'Same' 'C1' '1')
@@ -62,3 +64,5 @@ without a partial table. Use `--help` for the local command reference.
 PYTHONPATH=scripts/test python3 -B -m unittest \
   test_order_search_protocol test_order_search_presentation
 ```
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.
