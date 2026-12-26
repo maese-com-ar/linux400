@@ -274,9 +274,51 @@ def main():
               denied["code"] == "CPF2204" and not denied.get("tables")
               and "QSYS/STRSQL" in denied["message"]
               and "42" in exiting.call("STRSQL", "SELECT 42")["message"])
+        refused = survivor.call("RUNSQL", "SQL('SELECT 44')", succeeds=False)
+        check("revoking STRSQL also blocks SQL through RUNSQL",
+              refused["code"] == "CPF2204" and "QSYS/STRSQL" in refused["message"]
+              and not refused.get("tables"))
         bootstrap_admin.call("RVKOBJAUT", *grant, "AUT(*ALL)")
+        sql_command = ["OBJ(QSYS/RUNSQL)", "OBJTYPE(*CMD)", "USER(NOBODY)"]
+        bootstrap_admin.call("GRTOBJAUT", *sql_command, "AUT(*EXCLUDE)")
+        refused = survivor.call("RUNSQL", "SQL('SELECT 45')", succeeds=False)
+        check("RUNSQL checks its own definition before SQL execution",
+              refused["code"] == "CPF2204" and "QSYS/RUNSQL" in refused["message"]
+              and "46" in survivor.call("STRSQL", "SELECT 46")["message"])
+        bootstrap_admin.call("RVKOBJAUT", *sql_command, "AUT(*ALL)")
+        for control_command in ("STRCMTCTL", "COMMIT", "ROLLBACK"):
+            survivor.call(control_command, "UNEXPECTED", succeeds=False)
+        survivor.call("STRCMTCTL")
+        check("commitment control runs SQL in the live authorized job",
+              "44" in survivor.call("RUNSQL", "SQL('SELECT 44')")["message"])
+        survivor.call("ROLLBACK")
+        survivor.call("STRCMTCTL")
+        survivor.call("COMMIT")
         check("removing a command exclusion restores use on the same job",
               "43" in survivor.call("STRSQL", "SELECT 43")["message"])
+        editor_job = NativeSession(65534)
+        source_file = "FILE(QTEMP/EDITOR)"
+        source_member = "MBR(START)"
+        editor_job.call("CRTSRCPF", source_file)
+        editor_job.call("ADDPFM", source_file, source_member, "SRCTYPE(CLP)")
+        editor = editor_job.call("STRSEU", source_file, source_member)["tables"][0]
+        original_revision = editor["rows"][0][editor["columns"].index("REVISION")]
+        pdm = editor_job.call("STRPDM", "LIB(QTEMP)")["tables"][0]
+        check("PDM lists the current source file and SEU reads its revision",
+              pdm["rows"][0][pdm["columns"].index("NAME")] == "EDITOR" and bool(original_revision))
+        editor_grant = ["OBJ(QSYS/STRSEU)", "OBJTYPE(*CMD)", "USER(NOBODY)"]
+        bootstrap_admin.call("GRTOBJAUT", *editor_grant, "AUT(*EXCLUDE)")
+        refused = editor_job.call("STRSEU", source_file, source_member, succeeds=False)
+        editor_job.call("L400SRC", source_file, source_member, "OP(WRITE)",
+                      f"REVISION({original_revision})", "CONTENT('refused')", succeeds=False)
+        bootstrap_admin.call("RVKOBJAUT", *editor_grant, "AUT(*ALL)")
+        check("revoking the editor during review blocks reads and saves without changing source",
+              refused["code"] == "CPF2204" and not refused.get("tables")
+              and editor_job.call("STRSEU", source_member, source_file)["tables"][0] == editor)
+        editor_job.call("STRPDM", "LIB(QTEMP)", "BAD(1)", succeeds=False)
+        editor_job.call("STRSEU", source_file, source_member, "OP(WRITE)", succeeds=False)
+        editor_job.call("PWRDWNSYS", "OPTION(*RESTART)", "CONFIRM(*YES)", succeeds=False)
+        editor_job.close()
         exiting.call("CRTLIB", "LIB(HIDDENPF)")
         exiting.call("GRTOBJAUT", "OBJ(QSYS/HIDDENPF)", "OBJTYPE(*LIB)", "USER(NOBODY)", "AUT(*CHANGE)")
         survivor.call("CRTPF", "FILE(HIDDENPF/SECRET)")

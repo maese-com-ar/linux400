@@ -33,7 +33,7 @@ fn present_result(command: &str, response: &mut l400::service::Response) {
         "RUNSQL" | "STRSQL" if response.message.contains('\n') => "Query completed",
         "WRKMBRPDM" => "Member list refreshed",
         "GO" => "Menu selected",
-        "L400SRC" => "Source member synchronized",
+        "L400SRC" | "STRSEU" => "Source member synchronized",
         "ADDPFM" if response.tables[0].columns == ["CONTENT", "REVISION", "SRCTYPE", "TEXT"] => {
             "Source member added"
         }
@@ -557,13 +557,16 @@ impl SessionContext {
         let mut arguments = vec![
             format!("FILE({})", l400::cl::quote_value(file)),
             format!("MBR({})", l400::cl::quote_value(member)),
-            format!("OP({})", if update.is_some() { "WRITE" } else { "READ" }),
         ];
-        if let Some((content, revision)) = update {
+        let command = if let Some((content, revision)) = update {
+            arguments.push("OP(WRITE)".into());
             arguments.push(format!("CONTENT({})", l400::cl::quote_value(content)));
             arguments.push(format!("REVISION({})", l400::cl::quote_value(revision)));
-        }
-        let response = self.execute_runtime("L400SRC", &arguments)?;
+            "L400SRC"
+        } else {
+            "STRSEU"
+        };
+        let response = self.execute_runtime(command, &arguments)?;
         let table = response
             .tables
             .first()
@@ -632,7 +635,7 @@ mod tests {
                 ]],
             }],
         };
-        for request in ["addpfm", "L400SRC", "WRKMBRPDM"] {
+        for request in ["addpfm", "L400SRC", "STRSEU", "WRKMBRPDM"] {
             response.message = response.tables[0].display();
             present_result(request, &mut response);
             assert!(!response.message.contains("private"));

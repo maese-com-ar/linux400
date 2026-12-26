@@ -37,6 +37,13 @@ const OBJ_ID: P = P {
 };
 const CONFIRM: P = field("CONFIRM", "*NO,*YES", true, "*NO");
 const LIBRARY: P = field("LIB", "Library of an unqualified file", false, "");
+const POWER: &[P] = &[
+    super::POWER_PARAMS[0],
+    P {
+        required: false,
+        ..CONFIRM
+    },
+];
 const CREATE_COMMAND: &[P] = &[
     P {
         name: "CMD",
@@ -109,6 +116,31 @@ const REVOKE: &[P] = &[
 
 pub(super) fn project(mut m: CommandMetadata) -> CommandMetadata {
     m.parameters = match m.name {
+        "STRPDM" => {
+            m.text = "Browse authorized libraries or source files";
+            m.authority = "STRPDM and WRKLIB or WRKOBJ *USE";
+            &[P {
+                name: "LIB",
+                type_: "NAME",
+                values: "Library name, *CURLIB or *ALL for the library list",
+                required: false,
+                default: "*ALL",
+            }]
+        }
+        "STRSEU" => {
+            m.text = "Open a source member with its current revision";
+            m.authority = "STRSEU and file *USE, file *CHANGE to save";
+            super::SEU_PARAMS
+        }
+        "PWRDWNSYS" => {
+            m.text = "Review installed power action and confirm on the console";
+            m.authority = "Interactive QSECOFR, L400OPS and PWRDWNSYS *ALL";
+            POWER
+        }
+        "RUNSQL" => {
+            m.authority = "RUNSQL and STRSQL *USE plus data authority";
+            m.parameters
+        }
         "CRTCMD" => {
             m.text = "Bind an application command to a native program in its library";
             m.authority = "Library *CHANGE, CALL and program *USE";

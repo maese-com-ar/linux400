@@ -50,34 +50,23 @@ pub struct PowerDownSystem {
 }
 
 impl PowerDownSystem {
-    pub fn with_option(session: SessionContext, option: String, confirm_param: String) -> Self {
+    pub fn with_option(session: SessionContext, option: String, _confirm_param: String) -> Self {
+        let question = if option == "*RESTART" {
+            "Confirm restart of Linux/400?"
+        } else {
+            "Confirm power down of Linux/400?"
+        };
         Self {
             session,
-            confirm: if confirm_param == "*YES" {
-                None
-            } else {
-                Some(ConfirmDialog::new(
-                    "PWRDWNSYS",
-                    "Confirm power down of Linux/400?",
-                ))
-            },
+            // A supplied CONFIRM value cannot simulate a keystroke.
+            confirm: Some(ConfirmDialog::new("PWRDWNSYS", question)),
             message: "Enter=Confirm   F12=Cancel".to_string(),
             option,
         }
     }
-}
 
-impl PowerDownSystem {
     pub fn new(session: SessionContext) -> Self {
-        Self {
-            session,
-            confirm: Some(ConfirmDialog::new(
-                "PWRDWNSYS",
-                "Confirm power down of Linux/400?",
-            )),
-            message: "Enter=Confirm   F12=Cancel".to_string(),
-            option: "POWEROFF".to_string(),
-        }
+        Self::with_option(session, "*CNTRLD".into(), "*NO".into())
     }
 
     fn check_shutdown(&self, previous: Option<&str>) -> bool {
@@ -91,8 +80,16 @@ impl PowerDownSystem {
         {
             return false;
         }
+        let option = if self.option == "POWEROFF" {
+            "*CNTRLD"
+        } else {
+            &self.option
+        };
         self.session
-            .execute_runtime("L400OPS", &[])
+            .execute_runtime(
+                "PWRDWNSYS",
+                &[format!("OPTION({option})"), "CONFIRM(*YES)".into()],
+            )
             .is_ok_and(|response| authorized(&response, job))
     }
 
@@ -166,9 +163,13 @@ impl Screen for PowerDownSystem {
             .border_style(STYLE_BORDER);
         frame.render_widget(block, chunks[0]);
         frame.render_widget(
-            Paragraph::new("Power down Linux/400")
-                .style(STYLE_NORMAL)
-                .alignment(Alignment::Center),
+            Paragraph::new(if self.option == "*RESTART" {
+                "Restart Linux/400"
+            } else {
+                "Power down Linux/400"
+            })
+            .style(STYLE_NORMAL)
+            .alignment(Alignment::Center),
             chunks[1],
         );
         frame.render_widget(
@@ -201,7 +202,6 @@ impl Screen for PowerDownSystem {
         }
 
         match key.code {
-            KeyCode::Enter => self.execute(),
             KeyCode::F(3) | KeyCode::F(12) | KeyCode::Esc => ScreenResult::back(),
             _ => ScreenResult::none(),
         }
@@ -306,6 +306,18 @@ mod tests {
                 Some(crate::screens::ScreenId::Exit)
             );
         }
+    }
+
+    #[test]
+    fn prefilled_confirmation_cannot_skip_a_power_review() {
+        let mut screen = PowerDownSystem::with_option(
+            SessionContext::new(920),
+            "*RESTART".into(),
+            "*YES".into(),
+        );
+        assert!(screen.confirm.is_some());
+        let result = screen.handle_key(KeyEvent::from(KeyCode::F(12)));
+        assert_eq!(result.next, Some(crate::screens::ScreenId::Back));
     }
 
     #[test]

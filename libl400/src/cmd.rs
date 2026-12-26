@@ -21,7 +21,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 123;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 124;
 
 /// Application commands are always qualified, including when their
 /// short name is also a shared command. QSYS remains the compiled catalog.
@@ -76,35 +76,36 @@ pub fn builtin_menu(target: &str) -> bool {
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
         match self.name {
-            "STRPDM" | "STRSEU" | "PWRDWNSYS" => "L1",
+            "STRPDM" | "STRSEU" | "PWRDWNSYS" => "L2",
             "GO" | "SIGNOFF" | "CRTMNU" | "DSPMNU" | "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV"
             | "CRTBNDDIR" | "DSPBNDDIR" | "DSPPGM" | "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF"
             | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ"
             | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ"
             | "DLTMSGQ" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT"
-            | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ"
-            | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "CPYSPLF"
-            | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM"
-            | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR"
-            | "CRTPGM" | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD" | "CRTCBLPGM" | "CRTRPGPGM"
-            | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "L400DSPMDE" | "SNDRPY"
-            | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT"
-            | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF"
-            | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS"
-            | "L400DSPSBS" | "WRKSBS" | "DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ"
-            | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD"
-            | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER"
-            | "L400CHGBUD" | "L400DSPBUD" | "WRKPOOL" | "L400CRTRTG" | "L400DSPRTG"
-            | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS"
-            | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR"
-            | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV"
-            | "CRTPRTF" | "CRTDSPF" | "L400DSPDSP" | "L400DSPPRT" | "L400PRTF" | "L400SPOOL"
-            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
-            | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
-            | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "CHGSYSVAL"
-            | "L400OPS" | "WRKUSRPRF" | "DSPUSRPRF" | "CRTUSRPRF" | "CRTAUTL" | "DSPAUTL"
-            | "ADDAUTLE" | "CHGAUTLE" | "RMVAUTLE" | "DLTAUTL" | "CHGUSRPRF" | "DLTUSRPRF"
-            | "WRKSAVF" | "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
+            | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "RUNSQL" | "STRCMTCTL"
+            | "COMMIT" | "ROLLBACK" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ"
+            | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "CPYSPLF" | "DSPFFD" | "CRTSRCPF"
+            | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
+            | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD"
+            | "CRTCLMOD" | "CRTCBLMOD" | "CRTCBLPGM" | "CRTRPGPGM" | "CALL" | "SNDPGMMSG"
+            | "RCVMSG" | "DSPMSG" | "L400DSPMDE" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG"
+            | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR"
+            | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD"
+            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS"
+            | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
+            | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR"
+            | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "WRKPOOL"
+            | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD"
+            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
+            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG"
+            | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "CRTPRTF" | "CRTDSPF"
+            | "L400DSPDSP" | "L400DSPPRT" | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ"
+            | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL"
+            | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
+            | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF"
+            | "DSPUSRPRF" | "CRTUSRPRF" | "CRTAUTL" | "DSPAUTL" | "ADDAUTLE" | "CHGAUTLE"
+            | "RMVAUTLE" | "DLTAUTL" | "CHGUSRPRF" | "DLTUSRPRF" | "WRKSAVF" | "SAVOBJ"
+            | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -173,6 +174,10 @@ impl CommandMetadata {
             "PWRDWNSYS" => &["PWRDWNSYS OPTION(*RESTART) CONFIRM(*YES)"],
             "CRTPF" => &["CRTPF FILE(QGPL/CUST) RCDLEN(80)"],
             "STRSQL" => &["STRSQL SELECT * FROM QGPL/CUST"],
+            "RUNSQL" => &["RUNSQL SQL('SELECT 1')"],
+            "STRCMTCTL" => &["STRCMTCTL"],
+            "COMMIT" => &["COMMIT"],
+            "ROLLBACK" => &["ROLLBACK"],
             "GRTOBJAUT" => &[
                 "GRTOBJAUT OBJ(QGPL/HELLO) OBJTYPE(*PGM) USER(QPGMR) AUT(*USE)",
                 "GRTOBJAUT OBJ(APP/ORDERS) OBJTYPE(*DTAQ) AUTL(SALES)",
@@ -5438,6 +5443,36 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: SEU_PARAMS,
     },
     CommandMetadata {
+        name: "STRCMTCTL",
+        text: "Start commitment control for the current database job",
+        authority: "*USE",
+        parameters: &[],
+    },
+    CommandMetadata {
+        name: "COMMIT",
+        text: "Commit pending record and SQL changes in this job",
+        authority: "*USE",
+        parameters: &[],
+    },
+    CommandMetadata {
+        name: "ROLLBACK",
+        text: "Roll back pending record and SQL changes in this job",
+        authority: "*USE",
+        parameters: &[],
+    },
+    CommandMetadata {
+        name: "RUNSQL",
+        text: "Run one SQL statement in the current database job",
+        authority: "*USE",
+        parameters: &[CommandParameter {
+            name: "SQL",
+            type_: "CHAR",
+            required: true,
+            values: "Quoted SQL statement",
+            default: "",
+        }],
+    },
+    CommandMetadata {
         name: "STRSQL",
         text: "Start SQL",
         authority: "*USE",
@@ -5732,6 +5767,10 @@ mod tests {
         "STRPDM",
         "STRSEU",
         "STRSQL",
+        "RUNSQL",
+        "STRCMTCTL",
+        "COMMIT",
+        "ROLLBACK",
         "WRKMBRPDM",
         "DLTMBR",
         "CPYMBR",

@@ -240,7 +240,7 @@ pub(super) fn label(name: &str) -> &str {
         "SRVPGM" => "Service program",
         "STATE" => "State",
         "STATUS" => "Status",
-        "STMT" => "SQL statement",
+        "SQL" | "STMT" => "SQL statement",
         "SYSVAL" => "System value",
         "TEXT" => "Description",
         "TIMEOUT" => "Time limit",

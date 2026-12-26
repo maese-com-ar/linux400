@@ -7,8 +7,7 @@ to inspect a definition. Press F4 to prompt for values. See the
 ## Reading the table
 
 The [compiled catalog](../libl400/src/cmd.rs) assigns a level to each command.
-L1 marks visible stubs in the base catalog. Their terminal actions depend on
-the active screen. L2 marks partial coverage and L3 marks an
+L2 marks partial coverage and L3 marks an
 operational path within its supported scope. A command name does not establish
 that every invocation is available. Authority, job type, profile and the current
 transaction still apply.
@@ -38,9 +37,9 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 123
+## Schema 124
 
-195 commands. L1 (3), L2 (164), L3 (28).
+199 commands. L2 (171), L3 (28).
 
 | Command | Level | Override | Required | Optional |
 | --- | --- | --- | --- | --- |
@@ -66,6 +65,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `CHKOBJAUT` | L2 | Job | OBJ OBJTYPE | USER AUT |
 | `CHKOBJINT` | L3 | - | OBJ | LIB OBJTYPE REPAIR OBJID |
 | `CLRPFM` | L2 | Job | FILE CONFIRM | MBR LIB |
+| `COMMIT` | L2 | - | - | - |
 | `CPYMBR` | L2 | - | FILE MBR TOMBR | TOFILE REVISION |
 | `CPYOBJ` | L3 | - | OBJ TOOBJ | LIB TOLIB OBJTYPE DATA OBJID |
 | `CPYSPLF` | L2 | - | SPLF TOFILE | - |
@@ -194,7 +194,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `L400WAITMSG` | L2 | - | MSGQ MSGKEY | WAIT |
 | `L400WRKSBS` | L2 | - | - | - |
 | `OVRDBF` | L2 | - | FILE OVRSCOPE | TOFILE MBR POSITION |
-| `PWRDWNSYS` | L1 | - | CONFIRM | OPTION |
+| `PWRDWNSYS` | L2 | Job | - | OPTION CONFIRM |
 | `RCVDTAQ` | L2 | - | DTAQ | LIB WAIT RCVFMT MAXLEN OBJID KEYHEX KEYORDER PEEK |
 | `RCVJOB` | L2 | - | JOB CONFIRM | - |
 | `RCVMSG` | L2 | - | MSGQ | MSGTYPE ATTENDED SEV MSGKEY RMV WAIT KEY |
@@ -206,9 +206,11 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `RMVLIBLE` | L3 | - | LIB | - |
 | `RMVM` | L2 | - | FILE MBR | REVISION |
 | `RNMOBJ` | L3 | - | OBJ | NEWNAME OBJTYPE NEWOBJ OBJID |
+| `ROLLBACK` | L2 | - | - | - |
 | `RSTLIB` | L2 | - | LIB SAVF SHA256 CONFIRM | IDENTITY MAPUSER |
 | `RSTOBJ` | L2 | - | OBJ OBJTYPE SAVF SHA256 CONFIRM | IDENTITY MAPUSER |
 | `RTVDTAARA` | L2 | - | DTAARA | POS LEN |
+| `RUNSQL` | L2 | Job | SQL | - |
 | `RVKOBJAUT` | L2 | Job | OBJ OBJTYPE | USER GROUP AUT AUTL DOMAIN REV |
 | `SAVLIB` | L2 | - | LIB SAVF | - |
 | `SAVOBJ` | L2 | - | OBJ OBJTYPE SAVF | - |
@@ -217,9 +219,10 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `SNDDTAQ` | L2 | - | DTAQ | LIB MSG DATAHEX OBJID KEYHEX |
 | `SNDPGMMSG` | L2 | - | - | TOMSGQ MSGTYPE SEV MSG KEY MSGF MSGID ARG1 ARG2 ARG3 ARG4 ARG5 ARG6 ARG7 ARG8 |
 | `SNDRPY` | L2 | - | MSGQ MSGKEY RPY KEY | - |
-| `STRPDM` | L1 | - | - | - |
+| `STRCMTCTL` | L2 | - | - | - |
+| `STRPDM` | L2 | Job | - | LIB |
 | `STRSBS` | L2 | - | SBS | - |
-| `STRSEU` | L1 | - | FILE MBR | - |
+| `STRSEU` | L2 | Job | FILE MBR | - |
 | `STRSQL` | L2 | - | - | STMT |
 | `WRKACTJOB` | L3 | Job | - | SBS USER JOB SEQ OBJID |
 | `WRKCMD` | L3 | - | - | CMD AUTH STATUS |

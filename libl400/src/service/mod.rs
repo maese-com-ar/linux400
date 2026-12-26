@@ -1333,6 +1333,34 @@ impl Session {
                 }
             };
         }
+        if command == "STRPDM" {
+            let library = match crate::cl::pdm_library(&request.arguments) {
+                Ok(name) => name,
+                Err(error) => return Response::status("CPF0006", error),
+            };
+            let list = library == "*ALL";
+            for name in ["STRPDM", if list { "WRKLIB" } else { "WRKOBJ" }] {
+                if let Err(error) = command_catalog::authorize_compiled(self, name) {
+                    return Response::status("CPF2204", error);
+                }
+            }
+            raw = crate::cl::encode_field("LIB", &library);
+            if list {
+                command = "WRKLIB".into();
+            }
+        }
+        if command == "STRSEU" {
+            let (file, member) = match crate::cl::editor_target(&request.arguments) {
+                Ok(values) => values,
+                Err(error) => return Response::status("CPF0006", error),
+            };
+            raw = format!(
+                "{} {} OP(READ)",
+                crate::cl::encode_field("FILE", &file),
+                crate::cl::encode_field("MBR", &member)
+            );
+            command = "L400SRC".into();
+        }
         if command == "RUNSQL" {
             match crate::cl::parse_fields(&raw) {
                 Ok(fields) if fields.len() == 1 && fields.contains_key("SQL") => {
@@ -1499,11 +1527,17 @@ impl Session {
         ) || (command == "ADDPFM"
             && crate::context::with_context(&self.context, || source::manages(&raw)))
         {
-            // Registered source commands share the current QSYS definition and
-            // *CMD USE gate. L400SRC is an internal file-authorized operation,
-            // without a registered command definition.
-            if command != "L400SRC"
-                && let Err(error) = command_catalog::authorize_compiled(self, &command)
+            // The private editor adapter must recheck STRSEU even if access
+            // was revoked after opening the member but before saving.
+            let required = if command == "L400SRC" {
+                "STRSEU"
+            } else {
+                &command
+            };
+            if (self.lifetime.requires_command_catalog()
+                || command != "L400SRC"
+                || request.command.eq_ignore_ascii_case("STRSEU"))
+                && let Err(error) = command_catalog::authorize_compiled(self, required)
             {
                 return Response {
                     session: Some(self.info()),
@@ -1538,6 +1572,7 @@ impl Session {
             "WRKOBJ"
                 | "DSPOBJD"
                 | "WRKLIB"
+                | "STRPDM"
                 | "DSPLIB"
                 | "DLTLIB"
                 | "CRTLIB"
@@ -1706,7 +1741,7 @@ impl Session {
                     Err(error) => Response::status("CPF0001", error),
                 }
             }
-            "L400OPS" | "DSPLOG" => match operations::command(self, &request) {
+            "L400OPS" | "DSPLOG" | "PWRDWNSYS" => match operations::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),
             },
@@ -2288,6 +2323,27 @@ fn execute_request_inner(
         && let Err(error) = command_catalog::authorize_compiled(session, &command)
     {
         return Response::status("CPF2204", format!("QSYS/{command}: {error}"));
+    }
+    // SQL through an explicit statement or the structured client adapter
+    // requires the same underlying authority even on a retained job.
+    if command == "RUNSQL" {
+        if session.lifetime.requires_command_catalog()
+            && let Err(error) = command_catalog::authorize_compiled(session, "STRSQL")
+        {
+            return Response::status("CPF2204", format!("QSYS/STRSQL: {error}"));
+        }
+        if request.arguments.len() != 1
+            || !matches!(
+             crate::cl::named_argument(&request.arguments[0]), Ok(Some((ref keyword, _)))
+                if keyword == "SQL" || (keyword == "BIND" && request.structured))
+        {
+            return Response::status("CPF0006", "RUNSQL requires a single SQL(statement)");
+        }
+    }
+    if matches!(command.as_str(), "STRCMTCTL" | "COMMIT" | "ROLLBACK")
+        && !request.arguments.is_empty()
+    {
+        return Response::status("CPF0006", "Commitment commands accept no parameters");
     }
     if command == "STRSQL" && !request.arguments.is_empty() {
         match crate::cl::sql_statement(&request.arguments.join(" ")) {

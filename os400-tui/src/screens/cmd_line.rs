@@ -611,14 +611,31 @@ impl CommandLine {
                 self.show_usage_error("SIGNOFF takes no parameters.");
                 Some(ScreenResult::none())
             }
-            "STRPDM" => Some(ScreenResult::goto(ScreenId::PdmBrowser)),
+            "STRPDM" => Some(match l400::cl::pdm_library(&tokens[1..]) {
+                Ok(library) if library == "*ALL" => ScreenResult::goto(ScreenId::PdmBrowser),
+                Ok(library) => {
+                    let name = if library == "*CURLIB" {
+                        self.session.snapshot().current_library
+                    } else {
+                        library
+                    };
+                    ScreenResult::with_data(ScreenId::PdmBrowser, name)
+                }
+                Err(error) => {
+                    self.show_usage_error(&error.to_string());
+                    ScreenResult::none()
+                }
+            }),
             "STRSQL" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::StrSql)),
             "SBMJOB" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::SubmitJob)),
             "PWRDWNSYS" => {
-                let option = extract_command_arg(&tokens[1..], "OPTION")
-                    .unwrap_or_else(|| "POWEROFF".to_string());
-                let confirm = extract_command_arg(&tokens[1..], "CONFIRM")
-                    .unwrap_or_else(|| "*NO".to_string());
+                let (option, confirm) = match l400::cl::power_options(&tokens[1..]) {
+                    Ok(values) => values,
+                    Err(error) => {
+                        self.show_usage_error(&error.to_string());
+                        return Some(ScreenResult::none());
+                    }
+                };
                 Some(ScreenResult::with_data(
                     ScreenId::PowerDown,
                     format!("OPTION({}) CONFIRM({})", option, confirm),
@@ -698,34 +715,16 @@ impl CommandLine {
                     }
                 }
             }
-            "STRSEU" => {
-                let file = extract_command_arg(&tokens[1..], "FILE").or_else(|| {
-                    tokens
-                        .get(1)
-                        .filter(|token| !token.contains('('))
-                        .map(|value| value.to_string())
-                });
-                let member = extract_command_arg(&tokens[1..], "MBR").or_else(|| {
-                    tokens
-                        .get(2)
-                        .filter(|token| !token.contains('('))
-                        .map(|value| value.to_string())
-                });
-                match (file, member) {
-                    (Some(file), Some(member)) => Some(ScreenResult::with_data(
-                        ScreenId::StrSeu,
-                        format!(
-                            "{}/{}",
-                            normalize_file_spec(&file, &self.session),
-                            member.trim().to_uppercase()
-                        ),
-                    )),
-                    _ => {
-                        self.show_usage_error("Usage: STRSEU FILE(QGPL/QCLSRC) MBR(HELLO.CLP)");
-                        Some(ScreenResult::none())
-                    }
+            "STRSEU" => Some(match l400::cl::editor_target(&tokens[1..]) {
+                Ok((file, member)) => ScreenResult::with_data(
+                    ScreenId::StrSeu,
+                    format!("{}/{member}", normalize_file_spec(&file, &self.session)),
+                ),
+                Err(error) => {
+                    self.show_usage_error(&error.to_string());
+                    ScreenResult::none()
                 }
-            }
+            }),
             _ => None,
         }
     }

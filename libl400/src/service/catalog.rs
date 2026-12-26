@@ -142,7 +142,7 @@ pub(crate) fn execute(
     }
     let allowed: &[&str] = match command {
         "WRKOBJ" | "DSPOBJD" => &["OBJ", "LIB", "OBJTYPE"],
-        "WRKLIB" | "DSPLIB" => &["LIB"],
+        "WRKLIB" | "DSPLIB" | "STRPDM" => &["LIB"],
         "CRTLIB" => &["LIB", "TEXT"],
         "CHGOBJD" => &["OBJ", "LIB", "OBJTYPE", "TEXT", "OBJID"],
         "RNMOBJ" => &["OBJ", "OBJTYPE", "NEWNAME", "OBJID"],
@@ -168,6 +168,9 @@ pub(crate) fn execute(
         validate_text(text)?;
         super::filesystem::create_library(&root, &library, text)?;
         return Ok("Library created".to_string().into());
+    }
+    if command == "STRPDM" {
+        fields.insert("OBJTYPE".into(), "*FILE".into());
     }
     if command == "DSPLIB" {
         fields
@@ -257,7 +260,8 @@ pub(crate) fn execute(
         } else {
             false
         };
-        if matches!(objtype, "*ALL" | "*FILE")
+        if command != "STRPDM"
+            && matches!(objtype, "*ALL" | "*FILE")
             && let Some(job) = job.as_deref_mut()
         {
             for row in job.catalog_rows(&library, &filter)? {
@@ -268,6 +272,7 @@ pub(crate) fn execute(
         }
         for object in object::list_objects(&path).map_err(failure)? {
             if matches(&object.name, &filter)
+                && (command != "STRPDM" || object.attribute.as_deref() == Some("SRC"))
                 && (objtype == "*ALL" || object.objtype == objtype)
                 && check_authority_for_identity(
                     &object.path,

@@ -169,7 +169,24 @@ fn support_details(reply: &mut Reply, root: &Path) {
 
 pub(super) fn command(session: &Session, request: &Request) -> io::Result<Response> {
     command_catalog::authorize_compiled(session, "L400OPS")?;
-    let values = if request.command.trim().eq_ignore_ascii_case("DSPLOG") {
+    // Only a fresh, authorized installed console can perform the final
+    // action. The service can return a status check, never signal a host.
+    let power = request.command.trim().eq_ignore_ascii_case("PWRDWNSYS");
+    let values = if power {
+        cl::power_options(&request.arguments).map_err(invalid)?;
+        command_catalog::authorize_compiled(session, "PWRDWNSYS")?;
+        if !admin(session)
+            || !auth::check_authority_for_identity(
+                &session.context.root.join("QSYS/PWRDWNSYS"),
+                &session.context.identity,
+                auth::L400Authority::All,
+            )
+            .map_err(invalid)?
+        {
+            return Err(invalid("Use the authorized QSECOFR console"));
+        }
+        fields(&[])?
+    } else if request.command.trim().eq_ignore_ascii_case("DSPLOG") {
         if !request.arguments.is_empty() {
             return Err(invalid("DSPLOG accepts no parameters"));
         }
@@ -220,6 +237,25 @@ pub(super) fn command(session: &Session, request: &Request) -> io::Result<Respon
             "PWRDWNSYS".into(),
             if allowed { "*YES" } else { "*NO" }.into(),
         ]);
+    }
+    if power {
+        let (option, _) = cl::power_options(&request.arguments).map_err(invalid)?;
+        if !reply.ok
+            || !reply
+                .rows
+                .iter()
+                .any(|row| row[0] == "PWRDWNSYS" && row[1] == "*YES")
+        {
+            return Err(invalid(UNAVAILABLE));
+        }
+        reply.rows = vec![
+            ["PWRDWNSYS".into(), "*YES".into()],
+            ["OPTION".into(), option.into()],
+            [
+                "ACTION".into(),
+                "Review only. Confirm at the installed console.".into(),
+            ],
+        ];
     }
     let message = reply
         .rows

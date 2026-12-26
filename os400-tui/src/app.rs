@@ -572,7 +572,7 @@ impl App {
                 data.as_deref(),
                 true,
             )),
-            ScreenId::PdmBrowser => Box::new(PdmBrowser::with_session(self.session.clone())),
+            ScreenId::PdmBrowser => Box::new(PdmBrowser::with_library(self.session.clone(), data)),
             ScreenId::WrkMbrPdm => {
                 let (library, file) = parse_library_file_spec(data.as_deref(), &self.session);
                 Box::new(WrkMbrPdm::with_session(library, file, self.session.clone()))

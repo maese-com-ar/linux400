@@ -107,8 +107,9 @@ struct Caller<'a> {
 impl Host for Caller<'_> {
     type Error = io::Error;
     fn run_sql(&mut self, sql: &str) -> io::Result<()> {
-        // RUNSQL in CL lowers to the existing STRSQL ingress. RUNSQL is also
-        // a private wire operation, not a compiled *CMD catalog definition.
+        // Recheck both definitions for each statement on this retained job.
+        self.selected
+            .authorize(self.session, self.catalog, self.guard, "RUNSQL")?;
         self.selected
             .authorize(self.session, self.catalog, self.guard, "STRSQL")?;
         let request = Request {

@@ -408,6 +408,51 @@ fn library_commands(session: &SessionContext) {
                 .all(|row| row["NAME"] != name)
         );
 
+        let source = format!("QTEMP/QSRC{width}");
+        let selected = format!("FILE({source})");
+        session
+            .execute_runtime("CRTSRCPF", std::slice::from_ref(&selected))
+            .unwrap();
+        session
+            .execute_runtime(
+                "ADDPFM",
+                &[selected, "MBR(HELLO)".into(), "SRCTYPE(CLP)".into()],
+            )
+            .unwrap();
+        let mut form = CommandLine::with_command(session.clone(), Some("STRPDM LIB(QTEMP)"), true);
+        let route = form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::PdmBrowser));
+        let mut pdm =
+            os400_tui::screens::pdm_browser::PdmBrowser::with_library(session.clone(), route.data);
+        let frame = show(&mut pdm, &mut terminal);
+        assert!(frame.contains(&format!("QSRC{width}")), "{frame}");
+        let edit_line = format!("STRSEU FILE({source}) MBR(HELLO)");
+        let mut form = CommandLine::with_command(session.clone(), Some(&edit_line), true);
+        let route = form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::StrSeu));
+        assert_eq!(route.data, Some(format!("{source}/HELLO")));
+        assert!(
+            session
+                .source_document(&source, "HELLO", None)
+                .unwrap()
+                .content
+                .is_empty()
+        );
+        let power = "PWRDWNSYS OPTION(*RESTART) CONFIRM(*YES)";
+        let mut form = CommandLine::with_command(session.clone(), Some(power), true);
+        let route = form.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::PowerDown));
+        let mut screen = os400_tui::screens::power_down::PowerDownSystem::with_option(
+            session.clone(),
+            "*RESTART".to_string(),
+            "*YES".to_string(),
+        );
+        let review = show(&mut screen, &mut terminal);
+        assert!(review.contains("Confirm restart of Linux/400?"), "{review}");
+        assert_eq!(
+            screen.handle_key(KeyEvent::from(KeyCode::F(12))).next,
+            Some(ScreenId::Back)
+        );
         let file = format!("FILE(QGPL/UIFILE{width})");
         invoke(
             &format!("CRTPF {file} FIELDS(ID:INT,NAME:CHAR:32) KEY(ID) UNIQUE(*YES)"),
@@ -421,6 +466,15 @@ fn library_commands(session: &SessionContext) {
             &format!("CHKOBJAUT OBJ(QGPL/UIFILE{width}) OBJTYPE(*FILE)"),
             &mut terminal,
         );
+        invoke("STRCMTCTL", &mut terminal);
+        invoke(
+            &format!("RUNSQL SQL('DELETE FROM qgpl.uifile{width} WHERE id=42')"),
+            &mut terminal,
+        );
+        invoke("ROLLBACK", &mut terminal);
+        invoke("STRCMTCTL", &mut terminal);
+        invoke("RUNSQL SQL('SELECT 1')", &mut terminal);
+        invoke("COMMIT", &mut terminal);
         invoke(
             &format!("STRSQL SELECT name FROM qgpl.uifile{width} WHERE id=42"),
             &mut terminal,

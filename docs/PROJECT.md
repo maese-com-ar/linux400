@@ -10,7 +10,7 @@ Independent acceptance and release authorization remain open.
 The distribution label is `0.3.0-alpha.1`. Its numeric maintenance level
 is `0.3.0`. Read both values from the [manifest](../libl400/Cargo.toml)
 using the [version helper](../scripts/build/release_version.py).
-The current [matrix](COMMAND_MATRIX.md) has 195 definitions. The console
+The current [matrix](COMMAND_MATRIX.md) has 199 definitions. The console
 supports additional prompt parameters, keyword labels, per-profile menus,
 qualified job names, queue selection, operator inquiries and local save
 file review. The runtime can distinguish a program from a database file of

@@ -263,6 +263,81 @@ pub fn parse_fields(input: &str) -> Result<BTreeMap<String, String>, SyntaxError
     Ok(fields)
 }
 
+/// Exactly one optional LIB selector for the source browser.
+pub fn pdm_library(args: &[String]) -> Result<String, SyntaxError> {
+    let value = match args {
+        [] => return Ok("*ALL".into()),
+        [one] => match named_argument(one)? {
+            Some((key, raw)) if key == "LIB" => decode_value(&raw).to_ascii_uppercase(),
+            _ => return Err(SyntaxError::new(0, "Use STRPDM LIB(name)")),
+        },
+        _ => return Err(SyntaxError::new(0, "STRPDM accepts only LIB")),
+    };
+    if !matches!(value.as_str(), "*ALL" | "*CURLIB")
+        && crate::object::validate_object_name(&value).is_err()
+    {
+        return Err(SyntaxError::new(0, "Invalid source library"));
+    }
+    Ok(value)
+}
+
+/// Accept the original two positional names or named FILE and MBR. Never
+/// drop a third argument or treat an unknown keyword as a member.
+pub fn editor_target(args: &[String]) -> Result<(String, String), SyntaxError> {
+    let bad = || SyntaxError::new(0, "Use STRSEU FILE(library/file) MBR(member)");
+    let [first, second] = args else {
+        return Err(bad());
+    };
+    let (file, member) = match (named_argument(first)?, named_argument(second)?) {
+        (None, None) => (decode_value(first), decode_value(second)),
+        (Some((k, v)), Some((other, val))) if k == "FILE" && other == "MBR" => {
+            (decode_value(&v), decode_value(&val))
+        }
+        (Some((k, v)), Some((other, val))) if k == "MBR" && other == "FILE" => {
+            (decode_value(&val), decode_value(&v))
+        }
+        _ => return Err(bad()),
+    };
+    let file = file.to_ascii_uppercase();
+    let member = member.to_ascii_uppercase();
+    let (lib, name) = file.split_once('/').unwrap_or(("*CURLIB", &file));
+    if !matches!(lib, "*LIBL" | "*CURLIB") && crate::object::validate_object_name(lib).is_err()
+        || crate::object::validate_object_name(name).is_err()
+        || crate::object::validate_object_name(&member).is_err()
+    {
+        return Err(bad());
+    }
+    Ok((file, member))
+}
+
+/// A power request can select the operation, never authorize or execute it.
+/// The console requires a separate confirmation even for CONFIRM(*YES).
+pub fn power_options(args: &[String]) -> Result<(&'static str, &'static str), SyntaxError> {
+    validate_arguments(args)?;
+    let mut option = "*CNTRLD";
+    let mut confirm = "*NO";
+    for argument in args {
+        let (key, raw) = named_argument(argument)?
+            .ok_or_else(|| SyntaxError::new(0, "Use OPTION or CONFIRM"))?;
+        match (
+            key.as_str(),
+            decode_value(&raw).to_ascii_uppercase().as_str(),
+        ) {
+            ("OPTION", "*CNTRLD") => option = "*CNTRLD",
+            ("OPTION", "*RESTART") => option = "*RESTART",
+            ("CONFIRM", "*YES") => confirm = "*YES",
+            ("CONFIRM", "*NO") => confirm = "*NO",
+            _ => {
+                return Err(SyntaxError::new(
+                    0,
+                    "Use OPTION(*CNTRLD or *RESTART) and CONFIRM(*NO or *YES)",
+                ));
+            }
+        }
+    }
+    Ok((option, confirm))
+}
+
 /// Replace block comments with whitespace, preserving byte offsets and lines.
 pub fn strip_comments(source: &str) -> Result<String, SyntaxError> {
     let mut output = String::with_capacity(source.len());
@@ -310,6 +385,40 @@ pub fn strip_comments(source: &str) -> Result<String, SyntaxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_commands_reject_ignored_or_conflicting_fields() {
+        assert_eq!(pdm_library(&[]).unwrap(), "*ALL");
+        assert_eq!(pdm_library(&["LIB(work)".into()]).unwrap(), "WORK");
+        assert!(pdm_library(&["LIB(work)".into(), "EXTRA".into()]).is_err());
+        assert_eq!(
+            editor_target(&["MBR(test.clp)".into(), "FILE(app/src)".into()]).unwrap(),
+            editor_target(&["APP/SRC".into(), "TEST.CLP".into()]).unwrap()
+        );
+        for args in [
+            ["../SRC", "TEST"],
+            ["SRC", "../TEST"],
+            ["MBR(M)", "MBR(M)"],
+            ["FILE(A)", "OTHER(M)"],
+        ] {
+            assert!(editor_target(&args.map(String::from)).is_err());
+        }
+        assert_eq!(power_options(&[]).unwrap(), ("*CNTRLD", "*NO"));
+        assert_eq!(
+            power_options(&["OPTION(*restart)".into(), "CONFIRM(*YES)".into()]).unwrap(),
+            ("*RESTART", "*YES")
+        );
+        for arg in [
+            "OPTION(*IMMED)",
+            "CONFIRM(YES)",
+            "UNKNOWN(*YES)",
+            "OPTION(*RESTART) CONFIRM(*YES)",
+            "YES",
+        ] {
+            assert!(power_options(&[arg.into()]).is_err());
+        }
+        assert!(power_options(&["CONFIRM(*NO)".into(), "confirm(*yes)".into()]).is_err());
+    }
 
     #[test]
     fn strsql_accepts_sql_or_a_single_nonempty_keyword() {

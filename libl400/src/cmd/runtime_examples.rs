@@ -180,7 +180,7 @@ pub(super) fn additional(name: &str) -> &'static [&'static str] {
             &["SNDPGMMSG TOMSGQ(APP/INBOX) MSGTYPE(*INFO) MSG('Batch complete') KEY(batch-42)"]
         }
         "SNDRPY" => &["SNDRPY MSGQ(APP/INBOX) MSGKEY(42) RPY('Continue') KEY(reply-42)"],
-        "STRPDM" => &["STRPDM"],
+        "STRPDM" => &["STRPDM", "STRPDM LIB(APP)"],
         "STRSEU" => &["STRSEU FILE(APP/QCLSRC) MBR(START)"],
         "WRKLIB" => &["WRKLIB LIB(APP)"],
         "WRKMBRPDM" => &["WRKMBRPDM FILE(APP/QCLSRC)"],

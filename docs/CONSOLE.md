@@ -48,6 +48,15 @@ revoked or the connection fails, recheck the target before proceeding.
 Never resubmit a write merely because the reply was lost. An explicit
 local development session uses different storage and job identifiers.
 
+### Installed power controls
+
+`PWRDWNSYS` requests a controlled shutdown. `OPTION(*RESTART)` selects
+a restart. Review the exact action on the installed QSECOFR console.
+Enter confirms and F12 cancels. `CONFIRM(*YES)` still requires a separate
+keystroke. The service checks the active job and current grants. An API
+request can only review the action. Live and container sessions cannot
+power off a host through this command.
+
 ### Initial menus
 
 Create a private `*MENU` in a permanent library with change authority.
@@ -71,6 +80,14 @@ object returns the operator to `MAIN` with a diagnostic. The terminal checks
 access and identity again when selecting a number. Use `INLMNU(MAIN)` to
 reset the preference. The profile change requires a separate command and
 cannot be combined with password, status or special authority changes.
+
+### Source browser and editor
+
+`STRPDM` lists authorized libraries. Use `STRPDM LIB(APP)` to open
+its source files directly. `STRSEU FILE(APP/QCLSRC) MBR(START)` opens a
+member with the revision that the editor must present on save. A revoked
+editor grant or a newer revision stops the write. Review the current
+member before retrying.
 
 ### Application commands
 
@@ -121,6 +138,10 @@ supply a quoted JSON object in `VALUES` or use `KEY` and `DATA` for the
 two-column format. Review the file and member before changing `CONFIRM`
 on `CLRPFM`. The underlying program interface still accepts an omitted
 confirmation. `STRSQL` accepts raw SQL or one `STMT` parameter.
+`RUNSQL SQL('SELECT 1')` requires access to both SQL commands. Use
+`STRCMTCTL`, then `COMMIT` or `ROLLBACK` in the **same session** for
+related SQL and record changes. These three commands take no arguments.
+A new shell process starts a different job. F12 only exits the prompt.
 
 ### Objects with the same name
 

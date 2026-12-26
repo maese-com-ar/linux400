@@ -51,24 +51,58 @@ held by parent requirements. Update those consumers or adapt the affected
 interfaces and repeat the relevant gates. See [history](history.md) for
 older investigations and original evidence.
 
+## Preview verification
+
+On 2026-12-26 the development branch advanced to the `0.3.0-alpha.1`
+preview with command schema 124 and SQL catalog 8. The
+[command contract test](../../scripts/test/test_command_surface.py)
+verified 199 definitions and denied altered definitions. The
+[authority fixture](../../scripts/test/test_runtime_authority_domain.py)
+passed 127 checks across four kernel identities, including live SQL and
+editor revocation. The [database matrix](../../scripts/test/test_runtime_database.py)
+passed 485 checks covering the catalog, clients, native calls, records,
+formats, journals, receivers and batch jobs. These are local service
+results. The installed qualification in progress still measures RC18.
+
+### Reproduce the service review
+
+Set `BIN` to the private directory containing the runtime binaries, compilers,
+native library and terminal probes. Prepare a new `QA` directory and the
+[pinned test containers](../../scripts/test/fixture_images.py).
+
+```sh
+umask 077
+python3 -B scripts/test/test_command_surface.py --bin-dir "$BIN" \
+  --evidence "$QA/commands.json"
+python3 -B scripts/test/test_runtime_authority_domain.py --bin-dir "$BIN" \
+  --journal --journal-receivers --postgres-backup --evidence "$QA/authority.json"
+python3 -B scripts/test/test_runtime_database.py --bin-dir "$BIN" --catalog \
+  --clients --call --records --dds --journal --journal-receivers --batch \
+  --evidence "$QA/database.json"
+```
+
 ## Application library recovery
 
-On 2026-12-26 the local PostgreSQL 19 matrix passed 461 checks with no
-blocked cases. The application drill restored 14 objects, including a program
-and data file with the same name. It checked six damaged envelopes, rebuilt
-a program from its restored source and module, and resolved a service through
-the original binding directory. A separate disposable cluster exercised
-aborted and committed votes, interrupted publication, a changed staged menu
-and two restarts. All 26 local checks passed, including menu inspection
-within an open transaction. See [selective saves](../BACKUP_RESTORE.md).
+The PostgreSQL 19 application drill restored 15 objects including a program
+and data file with the same name, a private command and its original native
+program. Seven damaged archives failed inspection and restore. The test
+rebuilt a program from source, resolved a binding directory and refused
+an application command after its program was replaced.
+
+The local drill covered interrupted publication, aborted and committed votes,
+a changed staged menu and two restarts. With the RC18 binaries supplied
+to `--upgrade-from`, all 40 checks passed. They include catalog migration
+over a populated database with an attached authorization list. Verify the
+source ISO and extracted binaries before running the earlier version.
+See [selective saves](../BACKUP_RESTORE.md).
 
 Use a private build of the runtime, bootstrap, CL and C compilers, and
 the runtime library in the same directory. Run as an ordinary user.
 
 ```sh
 python3 -B scripts/test/test_application_restore_local.py \
-  --bin-dir target/debug --postgres-bin-dir "$PG_BIN" \
-  --evidence target/restore-application.json
+  --bin-dir "$BIN" --postgres-bin-dir "$PG_BIN" \
+  --upgrade-from "$RC18_BIN" --evidence "$QA/restore-application.json"
 ```
 
 Repeat this drill on each installed profile. The local fixture uses the

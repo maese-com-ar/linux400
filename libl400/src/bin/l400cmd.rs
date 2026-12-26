@@ -104,6 +104,10 @@ const COMMAND_BINARIES: &[&str] = &[
     "STRPDM",
     "STRSEU",
     "STRSQL",
+    "RUNSQL",
+    "STRCMTCTL",
+    "COMMIT",
+    "ROLLBACK",
     "WRKMBRPDM",
     "DLTMBR",
     "CPYMBR",
@@ -261,8 +265,8 @@ fn dispatch(command: &str, args: &[String]) -> ExitCode {
             eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
             ExitCode::from(1)
         }
-        "DSPFD" | "DSPDBR" | "DSPFFD" | "L400DSPJRN" | "L400JRNRCV" | "OVRDBF" | "DLTOVR"
-        | "DSPOVR" => {
+        "RUNSQL" | "STRCMTCTL" | "COMMIT" | "ROLLBACK" | "DSPFD" | "DSPDBR" | "DSPFFD"
+        | "L400DSPJRN" | "L400JRNRCV" | "OVRDBF" | "DLTOVR" | "DSPOVR" => {
             eprintln!(
                 "CPF9898 This command requires L400_RUNTIME_SOCKET and the PostgreSQL profile"
             );
