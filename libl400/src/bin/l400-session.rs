@@ -51,7 +51,17 @@ fn execute(client: &mut Client, source: &str, json: bool, structured: bool) -> i
 fn run(args: Args) -> io::Result<bool> {
     let mut client = Client::connect(&args.socket)?;
     if let Some(command) = args.command {
-        return execute(&mut client, &command, args.json, args.structured);
+        let success = execute(&mut client, &command, args.json, args.structured)?;
+        // Preserve the original command's result, including its single JSON
+        // response. The interactive stream below still requires SIGNOFF.
+        if !command.trim().eq_ignore_ascii_case("SIGNOFF")
+            && !client
+                .command("SIGNOFF", &[])
+                .is_ok_and(|reply| reply.succeeded())
+        {
+            eprintln!("Temporary storage retirement unconfirmed. Review the job log.");
+        }
+        return Ok(success);
     }
     let mut successful = execute(&mut client, "SESSION", args.json, args.structured)?;
     for line in io::stdin().lock().lines() {

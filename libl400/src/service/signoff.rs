@@ -1,5 +1,8 @@
-//! Only the live interactive owner can retire an empty QTEMP namespace.
+//! Only the live interactive owner can retire its own QTEMP publications.
 //! Disconnects, Drop, batch and restart never acquire this authority.
+mod publications;
+pub(super) use publications::{prepare, with_owner};
+
 use super::{Session, invalid};
 use rustix::fs::{self, AtFlags, Dir, Mode, OFlags, RenameFlags, ResolveFlags};
 use std::fs::File;
@@ -10,11 +13,13 @@ use std::time::Duration;
 use xattr::FileExt;
 
 pub(super) struct Namespace {
+    root: File,
     jobs: File,
     job: File,
     temp: File,
     id: String,
     library_id: Vec<u8>,
+    issued: std::sync::Mutex<publications::Inventory>,
 }
 
 fn child(parent: &File, name: &str) -> io::Result<File> {
@@ -85,11 +90,13 @@ impl Namespace {
         let temp = child(&job, "QTEMP")?;
         let library_id = library_id(&temp)?;
         let captured = Self {
+            root: session.lifetime.root_directory()?.try_clone()?,
             jobs,
             job,
             temp,
             id,
             library_id,
+            issued: Default::default(),
         };
         captured.verify(session, &captured.id)?;
         Ok(Arc::new(captured))
@@ -121,7 +128,7 @@ impl Namespace {
             return Err(invalid("QTEMP library identity changed"));
         }
         only(&self.job, Some(b"QTEMP"))?;
-        only(&self.temp, None)
+        self.inventory()?.check(&self.temp, false)
     }
 
     fn remove(self, session: &Session) -> io::Result<()> {
@@ -137,6 +144,8 @@ impl Namespace {
             RenameFlags::NOREPLACE,
         )?;
         self.verify(session, &private)?;
+        self.inventory()?.check(&self.temp, true)?;
+        only(&self.temp, None)?;
         fs::unlinkat(&self.job, "QTEMP", AtFlags::REMOVEDIR)?;
         self.job.sync_all()?;
         same(&self.job, &child(&self.jobs, &private)?)?;
@@ -159,6 +168,9 @@ pub(super) fn retire(session: &mut Session, catalog: &RwLock<()>) -> io::Result<
         .take()
         .and_then(Arc::into_inner)
         .ok_or_else(|| invalid("Temporary library is still borrowed"))?;
+    if super::filesystem::pending(&session.context.root)? {
+        return Err(invalid("Unresolved catalog change requires retention"));
+    }
     original.verify(session, &original.id)?;
     if let Some(job) = session.database.as_mut() {
         job.sign_off(&session.job_id, session.peer.uid)

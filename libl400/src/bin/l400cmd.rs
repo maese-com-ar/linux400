@@ -198,6 +198,12 @@ fn main() -> ExitCode {
                     }
                 };
                 println!("{output}");
+                // This invocation owns one complete request. Never retire the
+                // inherited channel of a calling program or retry a mutation
+                // whose response has already been delivered.
+                if invocation.command != "SIGNOFF" && session.sign_off().is_err() {
+                    eprintln!("Temporary storage retirement unconfirmed. Review the job log.");
+                }
                 if response.succeeded() {
                     ExitCode::SUCCESS
                 } else {

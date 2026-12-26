@@ -335,7 +335,26 @@ fn commit_using(
         &payload,
         0o600,
     )?;
-    resume_using(root, &mut operation, live_spool)
+    // Capture the actual staged inodes before the first rename. Evidence can
+    // only be issued by the live owner after the audit commit succeeds.
+    let publications: Vec<_> = operation
+        .actions
+        .iter()
+        .filter_map(|action| {
+            let (from, to, id) = match action {
+                Action::Move { from, to, identity } => (from, to, identity),
+                Action::Attributes { path, identity, .. } => (path, path, identity),
+                _ => return None,
+            };
+            let staged = from.starts_with(STAGE) && from.components().count() == 3;
+            super::signoff::prepare(&operation.job, from, to, (id.device, id.inode), staged)
+        })
+        .collect();
+    resume_using(root, &mut operation, live_spool)?;
+    for publication in publications {
+        publication.complete();
+    }
+    Ok(())
 }
 pub(crate) fn pending(root: &Path) -> io::Result<bool> {
     Ok(fs::read_dir(root.join(PENDING))?.next().is_some()

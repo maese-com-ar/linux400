@@ -19,6 +19,10 @@ def exercise(connect, admin, check):
         for job in [owner, other]:
             job.call("CRTPF", "FILE(QTEMP/ONE)")
             job.write("QTEMP/ONE", {"KEY": "A", "DATA": "private"})
+            job.call("CRTDTAARA", "DTAARA(QTEMP/STATE)", "TYPE(*CHAR)", "LEN(8)", "VALUE(ORIGINAL)")
+            job.call("CHGDTAARA", "DTAARA(QTEMP/STATE)", "VALUE(UPDATED)")
+            job.call("CRTSRCPF", "FILE(QTEMP/SOURCES)")
+            job.call("ADDPFM", "FILE(QTEMP/SOURCES)", "MBR(TEMP.CLP)")
         owner.call("CRTLF", "FILE(QTEMP/TWO)", "SRCFILE(QTEMP/ONE)", "KEY(KEY)")
         owner.call("CRTPF", "FILE(QGPL/PERSIST)")
         owner.write("QGPL/PERSIST", {"KEY": "B", "DATA": "permanent"})
@@ -31,6 +35,9 @@ def exercise(connect, admin, check):
         check("sign-off preserves another namespace and permanent LF base", private(other) == "ONE"
               and "private" in other.call("DSPPFM", "FILE(QTEMP/ONE)")["message"]
               and "permanent" in other.sql("SELECT * FROM qgpl.persist"))
+        check("sign-off preserves the other job's filesystem objects alongside its private SQL schema",
+              "UPDATED" in other.call("DSPDTAARA", "DTAARA(QTEMP/STATE)")["message"]
+              and other.call("DSPOBJD", "OBJ(QTEMP/SOURCES)")["code"] == "CPF0000")
         check("private catalog retirement retains audited object identities", admin(
             f"SELECT count(*) FROM l400_catalog.object_audit WHERE operation='SIGNOFF' AND job_id='{scope(owner)}'"), "3")
         try:

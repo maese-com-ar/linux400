@@ -44,19 +44,33 @@ adopt old jobs or reconstruct missing scheduler metadata. New jobs get fresh
 namespaces. A controlled stop or a dropped local handle alone cannot prove
 all borrowers have exited.
 
-An explicit interactive `SIGNOFF` follows a separate path. The runtime
-finishes program resources, joins the job's writers and checks the original
-directory descriptors and library ID. With an empty filesystem QTEMP and
-no open SQL transaction, it checks backend exit and retires the job's
-PostgreSQL files, schema and role in one transaction. Logical files go
-first. Permanent bases, audit and record history survive. The service then
-isolates the directory without replacing an entry, verifies it again and
-removes only the empty directories. The SQL commit and directory removal
-are separate steps. A failed acknowledgment requires inspection.
+An explicit interactive `SIGNOFF` finishes program resources, joins the job's
+writers and checks the original directory descriptors and library ID.
+The single-command clients `l400cmd` and `l400-session --command` also request
+sign-off on their own connection after delivering the result. An inherited
+program channel stays with the caller. Review a cleanup warning separately
+from the command result. Retrying a completed mutation can duplicate work.
+
+The [publication tracker](../../libl400/src/service/signoff/publications.rs)
+keeps up to 64 live descriptors per job for private data areas, message
+files, source files and their individual members. It captures each staged
+inode before publication and records it only after the catalog audit
+commits. An empty QTEMP also qualifies. An unknown file, alias, untracked
+member, changed identity or pending catalog operation stops retirement
+before the SQL transaction. A new process cannot reconstruct this evidence.
+
+With no open SQL transaction the service verifies backend exit and retires
+the job's PostgreSQL files, schema and role in one transaction. Logical files
+go first. Permanent bases, audit and record history survive. The service then
+isolates the job directory without replacing an entry, verifies the inventory
+again, removes the identified files and closes the empty directories. The
+SQL commit and filesystem removal are separate steps. A failed acknowledgment
+requires inspection.
 
 An unexpected disconnect, a batch job, an uncertain close, a changed
-identity, an outstanding borrower or a filesystem payload does not grant
-permission to remove the namespace. Keep that evidence for review.
+identity, an outstanding borrower or unrecognized content leaves the
+namespace for review. Private local record and queue stores need their
+own storage checks and remain outside automatic removal.
 
 ## Objects and authority
 

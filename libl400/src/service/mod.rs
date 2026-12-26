@@ -2189,14 +2189,16 @@ fn execute_request_with_resources(
 ) -> Response {
     let lease = session.lifetime.clone();
     crate::storage::with_runtime_lifetime(&lease, || {
-        execute_request_with_resources_scoped(
-            session,
-            request,
-            catalog_lock,
-            kernel_guard,
-            resources,
-            channel,
-        )
+        signoff::with_owner(session, |session| {
+            execute_request_with_resources_scoped(
+                session,
+                request,
+                catalog_lock,
+                kernel_guard,
+                resources,
+                channel,
+            )
+        })
     })
     .unwrap_or_else(|error| Response::status("CPF9898", error))
 }

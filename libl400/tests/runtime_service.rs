@@ -183,6 +183,115 @@ fn signoff_retires_only_the_owned_job_and_cannot_reopen_its_channel() {
 }
 
 #[test]
+fn signoff_retires_only_issued_private_objects_and_updated_source_generations() {
+    let runtime = Runtime::start_source();
+    let mut owner = runtime.connect();
+    let mut other = runtime.connect();
+    let job = call(&mut owner, "SESSION").session.unwrap().job_id;
+    let sibling = call(&mut other, "SESSION").session.unwrap().job_id;
+    for client in [&mut owner, &mut other] {
+        for command in [
+            "CRTDTAARA DTAARA(QTEMP/STATUS) TYPE(*CHAR) LEN(8) VALUE(FIRST)",
+            "CHGDTAARA DTAARA(QTEMP/STATUS) VALUE(SECOND)",
+            "CRTMSGF MSGF(QTEMP/MESSAGES)",
+            "ADDMSGD MSGF(QTEMP/MESSAGES) MSGID(TMP0001) MSGTYPE(*INFO) MSG(OK)",
+            "CRTSRCPF FILE(QTEMP/SOURCES)",
+            "ADDPFM FILE(QTEMP/SOURCES) MBR(TEMP.CLP)",
+        ] {
+            let response = call(client, command);
+            assert!(response.succeeded(), "{command}: {}", response.message);
+        }
+    }
+    let revision = source_document(&mut owner, "QTEMP/SOURCES", "TEMP.CLP", None).tables[0].rows[0]
+        [1]
+    .clone()
+    .unwrap();
+    assert!(
+        source_document(
+            &mut owner,
+            "QTEMP/SOURCES",
+            "TEMP.CLP",
+            Some(("PGM\nENDPGM\n", &revision))
+        )
+        .succeeded()
+    );
+    let jobs = runtime.root.join(".jobs");
+    let protected = jobs.join(&sibling).join("QTEMP/STATUS");
+    let before = identity(&protected);
+    let response = call(&mut owner, "SIGNOFF");
+    assert!(response.succeeded(), "{}", response.message);
+    assert!(!jobs.join(job).try_exists().unwrap());
+    assert_eq!(identity(&protected), before);
+    assert!(
+        call(&mut other, "DSPDTAARA DTAARA(QTEMP/STATUS)")
+            .message
+            .contains("SECOND")
+    );
+    assert!(call(&mut other, "SIGNOFF").succeeded());
+    assert!(!jobs.join(sibling).try_exists().unwrap());
+}
+
+#[test]
+fn signoff_keeps_all_publications_if_even_one_member_is_unverified() {
+    let runtime = Runtime::start_source();
+    for variant in [
+        "foreign", "renamed", "extra", "hardlink", "link", "changed", "retagged",
+    ] {
+        let mut owner = runtime.connect();
+        let job = call(&mut owner, "SESSION").session.unwrap().job_id;
+        for command in [
+            "CRTDTAARA DTAARA(QTEMP/KEEP) TYPE(*CHAR) LEN(8) VALUE(SAFE)",
+            "CRTSRCPF FILE(QTEMP/SOURCES)",
+            "ADDPFM FILE(QTEMP/SOURCES) MBR(TEMP.CLP)",
+        ] {
+            let result = call(&mut owner, command);
+            assert!(result.succeeded(), "{}", result.message);
+        }
+        let temp = runtime.root.join(".jobs").join(job).join("QTEMP");
+        let before = identity(&temp.join("KEEP"));
+        let member = temp.join("SOURCES/TEMP.CLP");
+        let extra = temp.join("SOURCES/OTHER.CLP");
+        let outside = runtime.root.join(format!("outside-{variant}"));
+        match variant {
+            "foreign" => {
+                std::fs::rename(&member, &outside).unwrap();
+                std::fs::write(&member, b"replacement").unwrap();
+                xattr::set(&member, "user.l400.srctype", b"CLP").unwrap();
+            }
+            "renamed" => std::fs::rename(&member, &extra).unwrap(),
+            "extra" => std::fs::write(&extra, b"unpublished").unwrap(),
+            "hardlink" => std::fs::hard_link(&member, &outside).unwrap(),
+            "link" => std::os::unix::fs::symlink(&member, &extra).unwrap(),
+            "changed" => std::fs::write(&member, b"unexpected edit").unwrap(),
+            "retagged" => xattr::set(temp.join("KEEP"), "user.l400.objtype", b"*PGM").unwrap(),
+            _ => unreachable!(),
+        }
+        assert!(!call(&mut owner, "SIGNOFF").succeeded(), "{variant}");
+        assert_eq!(identity(&temp.join("KEEP")), before);
+        assert!(member.exists() || extra.exists());
+    }
+}
+
+#[test]
+fn signoff_keeps_the_complete_job_if_its_publication_limit_was_exceeded() {
+    let runtime = Runtime::start_source();
+    let mut owner = runtime.connect();
+    let job = call(&mut owner, "SESSION").session.unwrap().job_id;
+    for i in 0..65 {
+        let result = call(
+            &mut owner,
+            &format!("CRTDTAARA DTAARA(QTEMP/ITEM{i}) TYPE(*CHAR) LEN(1) VALUE(X)"),
+        );
+        assert!(result.succeeded(), "{}", result.message);
+    }
+    let temp = runtime.root.join(".jobs").join(job).join("QTEMP");
+    let before = identity(&temp);
+    assert!(!call(&mut owner, "SIGNOFF").succeeded());
+    assert_eq!(identity(&temp), before);
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 65);
+}
+
+#[test]
 fn signoff_never_follows_replaced_directories_or_discards_untracked_content() {
     let runtime = Runtime::start_source();
     for variant in ["file", "symlink", "replacement", "tag", "job"] {
@@ -485,6 +594,47 @@ fn library_commands_update_only_the_authenticated_session_and_reject_invalid_lis
         call(&mut first, "SESSION").session.unwrap().current_library,
         "QTEMP"
     );
+}
+
+#[test]
+fn one_shot_clients_close_their_own_job_and_preserve_the_original_result() {
+    let runtime = Runtime::start_source();
+    let jobs = runtime.root.join(".jobs");
+    let mut other = runtime.connect();
+    let id = call(&mut other, "SESSION").session.unwrap().job_id;
+    let before = identity(&jobs.join(&id));
+    for success in [true, false] {
+        let command = if success {
+            "CRTDTAARA DTAARA(QTEMP/ITEM) TYPE(*CHAR) LEN(4) VALUE(AB)"
+        } else {
+            "DSPDTAARA DTAARA(QTEMP/MISSING)"
+        };
+        let record = runtime.command(command).output().unwrap();
+        assert_eq!(record.status.success(), success);
+        let response: Response = serde_json::from_slice(&record.stdout).unwrap();
+        assert_eq!(response.succeeded(), success);
+        assert!(
+            record.stderr.is_empty(),
+            "{:?}",
+            String::from_utf8_lossy(&record.stderr)
+        );
+        let output = Command::new(env!("CARGO_BIN_EXE_l400cmd"))
+            .args(command.split_whitespace())
+            .env_remove("L400_RUNTIME_FD")
+            .env("L400_RUNTIME_SOCKET", &runtime.socket)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), success);
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("Signed off"));
+        assert!(
+            output.stderr.is_empty(),
+            "{:?}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(std::fs::read_dir(&jobs).unwrap().count(), 1);
+        assert_eq!(identity(&jobs.join(&id)), before);
+    }
+    assert!(call(&mut other, "SIGNOFF").succeeded());
 }
 
 #[test]
