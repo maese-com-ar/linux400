@@ -89,6 +89,44 @@ fn output(rows: Vec<CatalogRow>) -> CommandOutput {
     }
 }
 
+/// The service dispatcher holds the exclusive catalog guard. Check all
+/// storage providers even when an object would be invisible to this job.
+pub(super) fn delete_library(session: &super::Session, raw: &str) -> Result<CommandOutput> {
+    let fields = crate::cl::parse_fields(raw).map_err(failure)?;
+    if fields.len() != 3 || !required(&fields, "CONFIRM")?.eq_ignore_ascii_case("*YES") {
+        return Err(invalid(
+            "DLTLIB requires LIB, OBJID and explicit CONFIRM(*YES)",
+        ));
+    }
+    let name = required(&fields, "LIB")?.to_ascii_uppercase();
+    let id = required(&fields, "OBJID")?;
+    super::filesystem::validate_removable_library(&name).map_err(failure)?;
+    let root = &session.context.root;
+    library_authority("QSYS", L400Authority::All)?;
+    library_authority(&name, L400Authority::All)?;
+    if super::filesystem::object_id(&root.join(&name)).map_err(failure)? != id {
+        return Err(invalid("Library identity changed. Refresh WRKLIB."));
+    }
+    if session.lifetime.library_in_use(&name).map_err(failure)?
+        || session
+            .batch
+            .as_ref()
+            .ok_or_else(|| invalid("Scheduler unavailable"))?
+            .uses_library(&name)
+            .map_err(failure)?
+        || super::batch::definitions::references_library(root, &name).map_err(failure)?
+    {
+        return Err(invalid("Library in use by a job or a job description"));
+    }
+    session
+        .database
+        .as_ref()
+        .ok_or_else(|| invalid("DLTLIB requires the configured data catalog"))?
+        .require_empty_library(&name)?;
+    super::filesystem::remove_empty_library(root, &name, id).map_err(failure)?;
+    Ok("Empty library deleted".to_string().into())
+}
+
 pub(crate) fn execute(
     mut job: Option<&mut dyn JobSession>,
     command: &str,
@@ -104,7 +142,7 @@ pub(crate) fn execute(
     }
     let allowed: &[&str] = match command {
         "WRKOBJ" | "DSPOBJD" => &["OBJ", "LIB", "OBJTYPE"],
-        "WRKLIB" => &["LIB"],
+        "WRKLIB" | "DSPLIB" => &["LIB"],
         "CRTLIB" => &["LIB", "TEXT"],
         "CHGOBJD" => &["OBJ", "LIB", "OBJTYPE", "TEXT", "OBJID"],
         "RNMOBJ" => &["OBJ", "OBJTYPE", "NEWNAME", "OBJID"],
@@ -130,6 +168,11 @@ pub(crate) fn execute(
         validate_text(text)?;
         super::filesystem::create_library(&root, &library, text)?;
         return Ok("Library created".to_string().into());
+    }
+    if command == "DSPLIB" {
+        fields
+            .entry("LIB".to_string())
+            .or_insert_with(|| "*CURLIB".into());
     }
     if command == "WRKLIB" {
         let filter = fields.get("LIB").map(String::as_str).unwrap_or("*ALL");

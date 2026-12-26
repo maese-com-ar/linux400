@@ -1,4 +1,6 @@
 mod pool_console;
+mod runtime_catalog;
+mod runtime_examples;
 mod runtime_jobs;
 pub use runtime_jobs::{runtime_command_examples, runtime_command_metadata};
 

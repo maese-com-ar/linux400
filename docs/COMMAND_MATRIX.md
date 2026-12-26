@@ -22,6 +22,12 @@ Target object and operation checks still apply.
 Development runtimes without a bootstrapped library may omit this option.
 Private transport messages are outside this public inventory.
 
+Each definition includes an example in `DSPCMD` and console help.
+Examples illustrate syntax. They may refer to a different job or a
+destructive action. Review the target, authority and confirmation.
+Use actual inventory identifiers and fresh receipts in place of the
+sample IDs, keys and zero-filled digests. Opening help runs no commands.
+
 The table lists parameter names in service order. **Required** and **Optional**
 reflect the metadata flags. Use the installed help for defaults, value sets and
 conditional rules. A **Job** entry marks [service-specific metadata](../libl400/src/cmd/runtime_jobs.rs)
@@ -39,7 +45,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | Command | Level | Override | Required | Optional |
 | --- | --- | --- | --- | --- |
 | `ADDAUTLE` | L2 | - | AUTL USER AUT | DOMAIN REV |
-| `ADDLIBLE` | L3 | - | LIB | - |
+| `ADDLIBLE` | L3 | Job | LIB | POSITION |
 | `ADDMSGD` | L2 | - | MSGF MSGID MSGTYPE MSG | PARMS SEV |
 | `ADDPFM` | L2 | - | FILE MBR | SRCTYPE TEXT |
 | `CALL` | L2 | - | PGM | PARM DSPMODE |
@@ -48,7 +54,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `CHGDTAARA` | L2 | - | DTAARA VALUE | POS LEN |
 | `CHGJOB` | L2 | - | JOB JOBPTY | - |
 | `CHGJOBQ` | L2 | - | MAXACT | JOBQ OBJID |
-| `CHGLIBL` | L3 | - | - | LIB POSITION |
+| `CHGLIBL` | L3 | Job | LIBL | - |
 | `CHGMBRD` | L2 | - | FILE MBR | TEXT SRCTYPE REVISION |
 | `CHGOBJD` | L3 | - | OBJ | OBJTYPE LIB TEXT OBJATTR OBJID |
 | `CHGOBJOWN` | L2 | - | OBJ OBJTYPE NEWOWN | CUROWNAUT OBJID |
@@ -57,9 +63,9 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `CHGSPLFA` | L2 | - | SPLF | FILE STATUS STATE OUTQ RTNDAYS |
 | `CHGSYSVAL` | L2 | - | SYSVAL VALUE REVISION | - |
 | `CHGUSRPRF` | L2 | - | USRPRF UID CONFIRM | STATUS ACTION SPCAUT REVISION INLMNU |
-| `CHKOBJAUT` | L2 | - | OBJ | LIB OBJTYPE USER AUT |
+| `CHKOBJAUT` | L2 | Job | OBJ OBJTYPE | USER AUT |
 | `CHKOBJINT` | L3 | - | OBJ | LIB OBJTYPE REPAIR OBJID |
-| `CLRPFM` | L2 | - | FILE | LIB MBR CONFIRM |
+| `CLRPFM` | L2 | Job | FILE CONFIRM | MBR LIB |
 | `CPYMBR` | L2 | - | FILE MBR TOMBR | TOFILE REVISION |
 | `CPYOBJ` | L3 | - | OBJ TOOBJ | LIB TOLIB OBJTYPE DATA OBJID |
 | `CPYSPLF` | L2 | - | SPLF TOFILE | - |
@@ -75,13 +81,13 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `CRTDSPF` | L2 | - | FILE SRCFILE SRCMBR | TEXT |
 | `CRTDTAARA` | L2 | - | DTAARA TYPE LEN | VALUE TEXT |
 | `CRTDTAQ` | L2 | - | DTAQ | LIB SEQ KEYLEN MAXLEN MAXENTRIES MAXBYTES |
-| `CRTLF` | L2 | - | FILE | LIB SRCFILE SRCLIB KEY TEXT DDS SRCMBR |
-| `CRTLIB` | L3 | - | LIB | - |
+| `CRTLF` | L2 | Job | FILE | LIB SRCFILE SRCLIB KEY DDS SRCMBR |
+| `CRTLIB` | L3 | Job | LIB | TEXT |
 | `CRTMNU` | L2 | - | MENU TEXT OPTIONS | - |
 | `CRTMSGF` | L2 | - | MSGF | TEXT |
 | `CRTMSGQ` | L2 | - | MSGQ | TEXT |
 | `CRTOUTQ` | L2 | - | OUTQ | TEXT |
-| `CRTPF` | L2 | - | FILE | LIB RCDLEN FIELDS KEY TEXT RETAIN ROUTING STATUS DDS SRCFILE SRCMBR |
+| `CRTPF` | L2 | Job | FILE | LIB FIELDS KEY UNIQUE DDS SRCFILE SRCMBR |
 | `CRTPGM` | L2 | - | PGM SRCFILE SRCMBR | REPLACE TEXT OUTPUT OUTQ INCSRCFILE INCSRCMBR MODULE RPTSRCFILE RPTSRCMBR |
 | `CRTPRTF` | L2 | - | FILE SRCFILE SRCMBR | TEXT |
 | `CRTRPGPGM` | L2 | - | PGM SRCFILE SRCMBR | REPLACE TEXT OUTPUT OUTQ SRCFMT PARMVAR RESULTVAR RCDSRCFILE RCDSRCMBR RPTSRCFILE RPTSRCMBR |
@@ -89,7 +95,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `CRTSRVPGM` | L2 | - | SRVPGM FROMFILE | TEXT |
 | `CRTUSRPRF` | L2 | - | USRPRF CONFIRM | GROUP |
 | `DLTAUTL` | L2 | - | AUTL REV CONFIRM | DOMAIN |
-| `DLTLIB` | L2 | - | LIB | - |
+| `DLTLIB` | L2 | Job | LIB OBJID CONFIRM | - |
 | `DLTMBR` | L2 | - | FILE MBR | CONFIRM REVISION |
 | `DLTMSGQ` | L2 | - | MSGQ OBJID CONFIRM | - |
 | `DLTOBJ` | L3 | - | OBJ | OBJTYPE LIB CONFIRM OBJID |
@@ -107,17 +113,17 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `DSPFD` | L2 | - | FILE | TYPE OUTPUT |
 | `DSPFFD` | L2 | - | FILE | - |
 | `DSPJOBLOG` | L2 | - | JOB | FROM MAXENT |
-| `DSPLIB` | L3 | - | - | LIB |
+| `DSPLIB` | L3 | Job | - | LIB |
 | `DSPLIBL` | L3 | - | - | - |
-| `DSPLOG` | L3 | - | - | - |
+| `DSPLOG` | L3 | Job | - | - |
 | `DSPMNU` | L2 | - | MENU | OBJID |
 | `DSPMSG` | L2 | - | MSGQ | MSGTYPE ATTENDED SEV MSGKEY STATUS |
 | `DSPMSGD` | L2 | - | MSGF | MSGID |
-| `DSPOBJAUT` | L2 | - | OBJ | LIB OBJTYPE |
+| `DSPOBJAUT` | L2 | Job | OBJ OBJTYPE | - |
 | `DSPOBJD` | L3 | - | OBJ | OBJTYPE LIB |
 | `DSPOUTQ` | L2 | - | OUTQ | OUTQID |
 | `DSPOVR` | L2 | - | LVL | FILE MRGOVR |
-| `DSPPFM` | L2 | - | FILE | MBR |
+| `DSPPFM` | L2 | Job | FILE | MBR LOCK LIB |
 | `DSPPGM` | L2 | - | PGM | DETAIL |
 | `DSPPOLICY` | L2 | - | - | SCOPE |
 | `DSPSAVF` | L2 | - | SAVF SHA256 | IDENTITY MAPUSER |
@@ -128,7 +134,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `ENDJOB` | L3 | Job | JOB | OPTION |
 | `ENDSBS` | L2 | - | SBS | - |
 | `GO` | L2 | - | MENU | OBJID |
-| `GRTOBJAUT` | L2 | - | OBJ | LIB OBJTYPE AUTL DOMAIN REV USER AUT GROUP |
+| `GRTOBJAUT` | L2 | Job | OBJ OBJTYPE | USER AUT GROUP AUTL DOMAIN REV |
 | `HLDJOB` | L3 | Job | JOB | - |
 | `HLDJOBQ` | L2 | - | - | JOBQ OBJID |
 | `HLDOUTQ` | L2 | - | OUTQ | OUTQID |
@@ -203,7 +209,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `RSTLIB` | L2 | - | LIB SAVF SHA256 CONFIRM | IDENTITY MAPUSER |
 | `RSTOBJ` | L2 | - | OBJ OBJTYPE SAVF SHA256 CONFIRM | IDENTITY MAPUSER |
 | `RTVDTAARA` | L2 | - | DTAARA | POS LEN |
-| `RVKOBJAUT` | L2 | - | OBJ | LIB OBJTYPE AUTL DOMAIN REV USER GROUP AUT |
+| `RVKOBJAUT` | L2 | Job | OBJ OBJTYPE | USER GROUP AUT AUTL DOMAIN REV |
 | `SAVLIB` | L2 | - | LIB SAVF | - |
 | `SAVOBJ` | L2 | - | OBJ OBJTYPE SAVF | - |
 | `SBMJOB` | L3 | Job | CMD | JOB JOBQ JOBPTY JOBD RTGDTA AT TIMEZONE FOLD MISSED GRACE REPEAT COUNT WINDOW |
@@ -220,7 +226,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `WRKJOB` | L3 | Job | JOB | - |
 | `WRKJOBQ` | L3 | Job | - | JOBQ |
 | `WRKLIB` | L3 | - | - | LIB |
-| `WRKMBRPDM` | L2 | - | FILE | MBR |
+| `WRKMBRPDM` | L2 | Job | FILE | - |
 | `WRKOBJ` | L3 | - | - | OBJ FILTER OBJTYPE LIB |
 | `WRKOUTQ` | L2 | - | - | OUTQ OUTQID |
 | `WRKPOOL` | L2 | - | - | ACTION POOL GEN PARENT PARGEN CPUUS MEMMB HIGHMB PIDS CPUWGT IOWGT JOBQ JOB REVIEW CONFIRM |
@@ -232,4 +238,4 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `WRKUSRJOB` | L2 | - | - | USER |
 | `WRKUSRPRF` | L2 | - | - | USRPRF ACTION GROUP CONFIRM |
 | `WRKWTR` | L2 | - | - | WTR OUTQ |
-| `WRTPFM` | L2 | - | FILE DATA | LIB MBR KEY |
+| `WRTPFM` | L2 | Job | FILE | MBR VALUES KEY DATA RRN LIB |

@@ -435,6 +435,16 @@ fn references_previous(root: &Path, target: &DefinitionRef, kind: &str) -> io::R
     }
 }
 
+pub(in crate::service) fn references_library(root: &Path, library: &str) -> io::Result<bool> {
+    visit_job_definitions(root, |definition| {
+        definition.current_library.eq_ignore_ascii_case(library)
+            || definition
+                .library_list
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(library))
+    })
+}
+
 pub(super) fn references_queue(root: &Path, queue: &str) -> io::Result<bool> {
     let id = queue_identity(root, queue)?;
     let queue = crate::scheduler::registry::canonical_name(queue)?;

@@ -29,6 +29,7 @@ struct Original {
     lock: File,
     open: AtomicBool,
     require_command_catalog: AtomicBool,
+    selections: Mutex<Vec<Weak<Mutex<Vec<String>>>>>,
 }
 
 /// The sole producer, acquired at the actual Service root-lock boundary.
@@ -70,6 +71,7 @@ impl Owner {
                 catalog: OnceLock::new(),
                 open: AtomicBool::new(true),
                 require_command_catalog: AtomicBool::new(false),
+                selections: Mutex::new(Vec::new()),
             }),
         };
         owner.lease()?;
@@ -124,9 +126,62 @@ impl Drop for Owner {
     }
 }
 
+/// Non-owning service registry. A closed session cannot retain a library by
+/// leaving a history record or its job directory behind.
+pub(super) struct LibraryUse(Arc<Mutex<Vec<String>>>);
+
+impl LibraryUse {
+    pub(super) fn update(&self, context: &crate::context::ExecutionContext) {
+        let mut selected = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        selected.clone_from(&context.library_list);
+        selected.push(context.current_library.clone());
+    }
+}
+
 impl Lease {
+    pub(super) fn register_libraries(
+        &self,
+        context: &crate::context::ExecutionContext,
+    ) -> io::Result<LibraryUse> {
+        let selection = LibraryUse(Arc::default());
+        selection.update(context);
+        let mut registry = self
+            .original
+            .selections
+            .lock()
+            .map_err(|_| denied("Job library registry unavailable"))?;
+        registry.retain(|selection| selection.strong_count() != 0);
+        registry.push(Arc::downgrade(&selection.0));
+        Ok(selection)
+    }
+
+    /// The caller holds the catalog write guard. Changes to a job's library
+    /// context require catalog access and finish publishing under that guard.
+    pub(super) fn library_in_use(&self, library: &str) -> io::Result<bool> {
+        self.check()?;
+        let registry = self
+            .original
+            .selections
+            .lock()
+            .map_err(|_| denied("Job library registry unavailable"))?;
+        for selection in registry.iter().filter_map(Weak::upgrade) {
+            let names = selection
+                .try_lock()
+                .map_err(|_| denied("Library context unavailable"))?;
+            if names.iter().any(|s| s.eq_ignore_ascii_case(library)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn requires_command_catalog(&self) -> bool {
-        self.original.require_command_catalog.load(Ordering::Acquire)
+        self.original
+            .require_command_catalog
+            .load(Ordering::Acquire)
     }
 
     pub(crate) fn downgrade(&self) -> WeakOriginal {

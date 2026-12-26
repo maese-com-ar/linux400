@@ -361,6 +361,7 @@ impl JobView<'_> {
             )?;
         let previous = self.session.context.clone();
         self.context.library = next.current_library.clone();
+        self.session.library_use.update(&next);
         self.session.context = next;
         // Keep the entry's authenticated ambient scope current after a genuine
         // library transition. Failure is partial/uncertain, never rollback.

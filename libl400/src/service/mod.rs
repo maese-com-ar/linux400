@@ -974,6 +974,7 @@ struct Session {
     resource_cleanup_attempted: bool,
     directory_identity: Option<(u64, u64)>,
     terminal_namespace: Option<Arc<signoff::Namespace>>,
+    library_use: lifetime::LibraryUse,
     // All Session resources are destroyed before this original lease.
     lifetime: lifetime::Lease,
 }
@@ -1037,6 +1038,7 @@ impl Session {
             resource_cleanup_attempted: false,
             directory_identity: None, // A lifetime lease is not namespace-disposal authority.
             terminal_namespace: self.terminal_namespace.clone(),
+            library_use: self.lifetime.register_libraries(&self.context)?,
             lifetime: self.lifetime.clone(),
         };
         snapshot.lifetime.check_root(&snapshot.context.root)?;
@@ -1112,6 +1114,7 @@ impl Session {
             own_embedding: None,
             candidate_cl_ingress: None,
             job_id,
+            library_use: lifetime.register_libraries(&context)?,
             context,
             directory,
             database: None,
@@ -1276,6 +1279,7 @@ impl Session {
     fn library_command(&mut self, command: &str, raw: &str) -> Response {
         match self.library_context(command, raw) {
             Ok(context) => {
+                self.library_use.update(&context);
                 self.context = context;
                 Response::status("CPF0000", "Library context changed")
             }
@@ -1533,6 +1537,8 @@ impl Session {
             "WRKOBJ"
                 | "DSPOBJD"
                 | "WRKLIB"
+                | "DSPLIB"
+                | "DLTLIB"
                 | "CRTLIB"
                 | "CHGOBJD"
                 | "RNMOBJ"
@@ -1540,8 +1546,11 @@ impl Session {
                 | "CPYOBJ"
                 | "CHKOBJINT"
         ) {
-            let result = crate::context::with_context(&self.context, || {
-                if command == "CHKOBJINT" {
+            let context = self.context.clone();
+            let result = crate::context::with_context(&context, || {
+                if command == "DLTLIB" {
+                    catalog::delete_library(self, &raw)
+                } else if command == "CHKOBJINT" {
                     integrity::execute(
                         self.database
                             .as_mut()
@@ -1692,7 +1701,7 @@ impl Session {
                     Err(error) => Response::status("CPF0001", error),
                 }
             }
-            "L400OPS" => match operations::command(self, &request) {
+            "L400OPS" | "DSPLOG" => match operations::command(self, &request) {
                 Ok(response) => response,
                 Err(error) => Response::status("CPF0001", error),
             },
@@ -1739,6 +1748,9 @@ impl Session {
                     },
                     Err(error) => Response::status("CPF0001", error.detail()),
                 }
+            }
+            "DSPLIBL" if !request.arguments.is_empty() => {
+                Response::status("CPF0006", "DSPLIBL accepts no parameters")
             }
             "SESSION" | "DSPLIBL" if request.arguments.is_empty() => {
                 let mut response = Response::status("CPF0000", "Session context");
@@ -2245,7 +2257,7 @@ fn execute_request_with_resources_scoped(
 
 fn execute_request_inner(
     session: &mut Session,
-    request: Request,
+    mut request: Request,
     catalog_lock: &std::sync::RwLock<()>,
     kernel_guard: Option<&KernelGuard>,
     resources: &mut own_services::Job,
@@ -2269,6 +2281,22 @@ fn execute_request_inner(
         && let Err(error) = command_catalog::authorize_compiled(session, &command)
     {
         return Response::status("CPF2204", format!("QSYS/{command}: {error}"));
+    }
+    if command == "STRSQL" && !request.arguments.is_empty() {
+        match crate::cl::sql_statement(&request.arguments.join(" ")) {
+            Ok(statement) => request.arguments = vec![statement],
+            Err(error) => return Response::status("CPF0006", error),
+        }
+    }
+    if command == "CHKOBJAUT" {
+        for arg in &mut request.arguments {
+            if let Ok(Some((key, value))) = crate::cl::named_argument(arg)
+                && key == "USER"
+                && crate::cl::decode_value(&value).eq_ignore_ascii_case("*CURRENT")
+            {
+                *arg = crate::cl::encode_field("USER", &session.context.identity.profile);
+            }
+        }
     }
     // ADDPFM has two implementations. A catalog SRC member must use the
     // existing source-command policy and journal, never the SQL PF facade.
@@ -2662,6 +2690,7 @@ fn execute_request_inner(
         || matches!(
             command.as_str(),
             "CRTLIB"
+                | "DLTLIB"
                 | "CHGUSRPRF"
                 | "DLTUSRPRF"
                 | "CHGSYSVAL"

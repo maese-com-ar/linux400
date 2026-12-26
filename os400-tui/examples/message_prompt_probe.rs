@@ -72,7 +72,15 @@ fn main() {
         key(&mut form, KeyCode::F(11));
         for width in [80, 132] {
             let text = render(&mut form, width);
-            for fragment in ["MSGTYPE", "ATTENDED", "SEV", "QGPL/PROMPTQ", "*INFO", "99", "STATUS"] {
+            for fragment in [
+                "MSGTYPE",
+                "ATTENDED",
+                "SEV",
+                "QGPL/PROMPTQ",
+                "*INFO",
+                "99",
+                "STATUS",
+            ] {
                 assert!(text.contains(fragment), "{fragment}: {text}");
             }
         }

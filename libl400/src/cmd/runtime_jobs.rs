@@ -238,10 +238,12 @@ pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
         }
         _ => {}
     }
-    Some(metadata)
+    Some(super::runtime_catalog::project(metadata))
 }
 pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
     match name.trim().to_ascii_uppercase().as_str() {
+        "CRTPF" => &["CRTPF FILE(APP/ORDERS) FIELDS(ID:INT,NAME:CHAR:32) KEY(ID)"],
+        "STRSQL" => &["STRSQL SELECT * FROM app.orders"],
         "CHGJOB" => &["CHGJOB JOB(1) JOBPTY(10)"],
         "WRKACTJOB" => &[
             "WRKACTJOB",
@@ -269,7 +271,14 @@ pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
             "DSPJOBLOG JOB(1) FROM(1025) MAXENT(128)",
         ],
         "SBMJOB" => &["SBMJOB CMD(CALL PGM(QGPL/MYPGM)) JOB(MYJOB)"],
-        _ => command_metadata(name).map_or(&[], CommandMetadata::examples),
+        other => {
+            let examples = command_metadata(other).map_or(&[][..], CommandMetadata::examples);
+            if examples.is_empty() {
+                super::runtime_examples::additional(other)
+            } else {
+                examples
+            }
+        }
     }
 }
 

@@ -668,6 +668,7 @@ impl Job {
                 &next.current_library,
             )?;
         }
+        session.library_use.update(&next);
         session.context = next;
         Ok(())
     }

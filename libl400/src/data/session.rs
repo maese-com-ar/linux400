@@ -150,6 +150,13 @@ pub(crate) trait JobSession: CatalogLookup + Send {
     }
     fn manages_authority(&self, raw: &str) -> Result<bool>;
     fn embedded_exchange(&mut self, request: wire::Request, library: &str) -> wire::Envelope;
+    /// A destructive namespace change needs the complete catalog, including
+    /// objects the caller cannot enumerate. Unknown providers fail closed.
+    fn require_empty_library(&self, _library: &str) -> Result<()> {
+        Err(super::Error::Invalid(
+            "Cannot verify an empty library".into(),
+        ))
+    }
     fn catalog_rows(&self, library: &str, filter: &str) -> Result<Vec<CatalogRow>>;
     fn change_catalog(
         &mut self,

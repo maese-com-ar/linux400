@@ -554,7 +554,7 @@ impl App {
                 self.session.clone(),
             )),
             ScreenId::DspLog if self.session.uses_runtime() => {
-                Box::new(SystemPanel::new("L400OPS OP(EVENTS)", self.session.clone()))
+                Box::new(SystemPanel::new("DSPLOG", self.session.clone()))
             }
             ScreenId::DspLog => Box::new(DspLog::new()),
             ScreenId::DspPolicy => Box::new(DspPolicy::with_command(

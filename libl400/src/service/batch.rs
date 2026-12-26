@@ -904,6 +904,35 @@ pub(super) struct Manager {
     root: std::path::PathBuf,
 }
 impl Manager {
+    pub(super) fn uses_library(&self, library: &str) -> io::Result<bool> {
+        let store = self
+            .store
+            .try_lock()
+            .map_err(|_| invalid("Scheduler busy. Retry DLTLIB."))?;
+        let state = store.snapshot()?;
+        let selected = |context: &crate::scheduler::JobContext| {
+            context.current_library.eq_ignore_ascii_case(library)
+                || context
+                    .library_list
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(library))
+        };
+        Ok(state.jobs.values().any(|job| {
+            matches!(
+                job.state,
+                JobState::Queued
+                    | JobState::Held
+                    | JobState::Starting
+                    | JobState::Running
+                    | JobState::RunningHeld
+                    | JobState::Ending
+            ) && selected(&job.context)
+        }) || state.cursors.values().any(|cursor| {
+            cursor.status != crate::scheduler::cursors::Status::Cancelled
+                && selected(&cursor.template.admission.context)
+        }))
+    }
+
     /// Read-only actual scheduler record for an explicitly configured fixture.
     #[cfg(test)]
     pub(super) fn witness_ending(
@@ -2345,6 +2374,7 @@ impl Manager {
                                 session.context.current_library =
                                     job.context.current_library.clone();
                                 session.context.library_list = job.context.library_list.clone();
+                                session.library_use.update(&session.context);
                                 session.kernel_guard = guard.clone();
                                 session.batch_policy = job.policy.clone();
                                 session.batch_host_execution_seconds =

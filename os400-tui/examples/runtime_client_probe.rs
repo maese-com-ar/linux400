@@ -334,10 +334,115 @@ fn menus(session: &SessionContext, profile: &str) {
     println!("PASS TUI menus");
 }
 
+fn library_commands(session: &SessionContext) {
+    for (width, height) in [(80, 24), (132, 27)] {
+        let name = format!("UILIB{width}");
+        let lib = format!("LIB({name})");
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let show = |screen: &mut dyn Screen, terminal: &mut Terminal<TestBackend>| {
+            terminal.draw(|frame| screen.render(frame)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+        };
+        let invoke = |source: &str, terminal: &mut Terminal<TestBackend>| {
+            let mut form = CommandLine::with_command(session.clone(), Some(source), true);
+            key(&mut form, KeyCode::F(10));
+            key(&mut form, KeyCode::F(11));
+            show(&mut form, terminal);
+            key(&mut form, KeyCode::Enter);
+            let output = show(&mut form, terminal);
+            assert!(output.contains("CPF0000"), "{source}: {output}");
+        };
+        invoke(&format!("CRTLIB {lib} TEXT('Test library')"), &mut terminal);
+        let obtain = || {
+            let rows = session
+                .catalog_objects("WRKLIB", std::slice::from_ref(&lib))
+                .unwrap();
+            assert_eq!(rows.len(), 1);
+            rows[0]["ID"].clone()
+        };
+        let original = obtain();
+        let mut screen = WrkLib::new(session.clone());
+        key(&mut screen, KeyCode::F(17));
+        type_command(&mut screen, &name);
+        type_command(&mut screen, "4");
+        key(&mut screen, KeyCode::Enter);
+        let dialog = show(&mut screen, &mut terminal);
+        assert!(
+            dialog.contains("F10=Confirm") && dialog.contains(&name),
+            "{dialog}"
+        );
+        key(&mut screen, KeyCode::F(12));
+        assert_eq!(obtain(), original);
+        type_command(&mut screen, "4");
+        session
+            .execute_runtime(
+                "DLTLIB",
+                &[
+                    lib.clone(),
+                    format!("OBJID({original})"),
+                    "CONFIRM(*YES)".into(),
+                ],
+            )
+            .unwrap();
+        session
+            .execute_runtime("CRTLIB", std::slice::from_ref(&lib))
+            .unwrap();
+        let replacement = obtain();
+        assert_ne!(replacement, original);
+        key(&mut screen, KeyCode::F(10));
+        assert_eq!(obtain(), replacement);
+        key(&mut screen, KeyCode::F(5));
+        type_command(&mut screen, "4");
+        key(&mut screen, KeyCode::F(10));
+        assert!(
+            session
+                .catalog_objects("WRKLIB", &[])
+                .unwrap()
+                .iter()
+                .all(|row| row["NAME"] != name)
+        );
+
+        let file = format!("FILE(QGPL/UIFILE{width})");
+        invoke(
+            &format!("CRTPF {file} FIELDS(ID:INT,NAME:CHAR:32) KEY(ID) UNIQUE(*YES)"),
+            &mut terminal,
+        );
+        invoke(
+            &format!(r#"WRTPFM {file} VALUES('{{"ID":"42","NAME":"Example"}}')"#),
+            &mut terminal,
+        );
+        invoke(
+            &format!("CHKOBJAUT OBJ(QGPL/UIFILE{width}) OBJTYPE(*FILE)"),
+            &mut terminal,
+        );
+        invoke(
+            &format!("STRSQL SELECT name FROM qgpl.uifile{width} WHERE id=42"),
+            &mut terminal,
+        );
+        assert_eq!(
+            session
+                .catalog_objects("DSPPFM", std::slice::from_ref(&file))
+                .unwrap()[0]["NAME"],
+            "Example"
+        );
+    }
+    println!("PASS TUI reviewed library deletion and prompt dispatch");
+}
+
 fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
     let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--library-commands") {
+        library_commands(&session);
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--menus") {
         menus(&session, &authenticated.session.unwrap().profile);
         return;

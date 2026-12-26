@@ -17,6 +17,7 @@ pub struct ConfirmDialog {
     title: String,
     message: String,
     confirmed: Option<bool>,
+    confirmation: KeyCode,
 }
 
 impl ConfirmDialog {
@@ -26,13 +27,20 @@ impl ConfirmDialog {
             title: title.into(),
             message: message.into(),
             confirmed: None,
+            confirmation: KeyCode::Enter,
         }
+    }
+
+    /// Require a separate function key to confirm a reviewed destructive action.
+    pub fn require_f10(mut self) -> Self {
+        self.confirmation = KeyCode::F(10);
+        self
     }
 
     /// Handle a key event. Returns `true` if the dialog consumed the event.
     pub fn handle_key(&mut self, key: KeyEvent) -> bool {
         match key.code {
-            KeyCode::Enter => {
+            code if code == self.confirmation => {
                 self.confirmed = Some(true);
                 true
             }
@@ -95,9 +103,13 @@ impl ConfirmDialog {
         );
 
         frame.render_widget(
-            Paragraph::new("Enter=Confirm   F12=Cancel")
-                .style(STYLE_HELP)
-                .alignment(Alignment::Center),
+            Paragraph::new(if self.confirmation == KeyCode::F(10) {
+                "F10=Confirm   F12=Cancel"
+            } else {
+                "Enter=Confirm   F12=Cancel"
+            })
+            .style(STYLE_HELP)
+            .alignment(Alignment::Center),
             chunks[1],
         );
     }

@@ -171,6 +171,30 @@ pub fn validate_arguments(tokens: &[String]) -> Result<(), SyntaxError> {
     Ok(())
 }
 
+/// STRSQL accepts a raw SQL statement or one STMT keyword. Never treat SQL
+/// operators or function calls in the raw form as additional CL fields.
+pub fn sql_statement(raw: &str) -> Result<String, SyntaxError> {
+    let input = raw.trim();
+    if !input.get(..5).is_some_and(|prefix| {
+        prefix.eq_ignore_ascii_case("STMT(") || prefix.eq_ignore_ascii_case("STMT=")
+    }) {
+        return Ok(raw.to_owned());
+    }
+    if tokenize(input)?.len() != 1 {
+        return Err(SyntaxError::new(
+            0,
+            "STRSQL accepts only one STMT parameter",
+        ));
+    }
+    let (_, sql) =
+        named_argument(input)?.ok_or_else(|| SyntaxError::new(0, "Expected STMT(statement)"))?;
+    let sql = decode_value(&sql);
+    if sql.trim().is_empty() {
+        return Err(SyntaxError::new(0, "STMT must contain an SQL statement"));
+    }
+    Ok(sql)
+}
+
 /// Remove one enclosing literal and decode doubled quote delimiters.
 pub fn decode_value(raw: &str) -> String {
     let raw = raw.trim();
@@ -286,6 +310,27 @@ pub fn strip_comments(source: &str) -> Result<String, SyntaxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strsql_accepts_sql_or_a_single_nonempty_keyword() {
+        let sql = "SELECT  coalesce('D''Ángelo', 'a  b') WHERE 1=1";
+        assert_eq!(sql_statement(sql).unwrap(), sql);
+        for encoded in [
+            format!("STMT({sql})"),
+            format!("stmt({})", quote_value(sql)),
+        ] {
+            assert_eq!(sql_statement(&encoded).unwrap(), sql);
+        }
+        for bad in [
+            "STMT()",
+            "STMT('')",
+            "STMT(a) STMT(b)",
+            "STMT(a) OPT(X)",
+            "STMT(a)b",
+        ] {
+            assert!(sql_statement(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn nested_commands_and_escaped_literals_are_preserved() {

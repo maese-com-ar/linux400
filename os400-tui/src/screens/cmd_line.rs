@@ -33,6 +33,8 @@ fn parameter_choices(values: &str) -> Option<Vec<&str>> {
             let end = part.find(char::is_whitespace).unwrap_or(part.len());
             let (token, description) = part.split_at(end);
             if token.is_empty()
+                || token.contains('/')
+                || token.contains("..")
                 || (!description.trim().is_empty() && !description.trim_start().starts_with('('))
             {
                 None
@@ -183,12 +185,15 @@ impl CommandLine {
         self.journal_query = None;
         self.output_scroll = 0;
         self.output_limit = 0;
-        if let Err(error) = crate::cl_parser::checked_command(&cmd) {
-            self.output = vec![error.to_string()];
-            self.show_output = true;
-            self.session.set_last_message(error.to_string());
-            return ScreenResult::none();
-        }
+        let tokens = match crate::cl_parser::checked_command(&cmd) {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                self.output = vec![error.to_string()];
+                self.show_output = true;
+                self.session.set_last_message(error.to_string());
+                return ScreenResult::none();
+            }
+        };
 
         self.session.remember_command(&cmd);
         if let Some(route) = self.route_interactive_command(&cmd) {
@@ -203,7 +208,6 @@ impl CommandLine {
         self.output.push("".to_string());
 
         if self.session.uses_runtime() {
-            let tokens = tokenize_cl_command(&cmd);
             let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).ok();
             if tokens[0].eq_ignore_ascii_case("CALL")
                 && fields.as_ref().is_some_and(|f| {
@@ -415,6 +419,9 @@ impl CommandLine {
                 self.focus_field(index);
                 return false;
             }
+            if command == "STRSQL" && field.name == "STMT" {
+                continue;
+            }
             if !field.value.trim().is_empty() {
                 let encoded = format!("{}({})", field.name, field.value.trim());
                 if let Err(e) = l400::cl::named_argument(&encoded) {
@@ -448,7 +455,13 @@ impl CommandLine {
             .prompt_fields
             .iter()
             .filter(|field| !field.value.trim().is_empty())
-            .map(|field| format!("{}({})", field.name, field.value.trim()))
+            .map(|field| {
+                if command == "STRSQL" && field.name == "STMT" {
+                    field.value.trim().to_owned()
+                } else {
+                    format!("{}({})", field.name, field.value.trim())
+                }
+            })
             .collect::<Vec<_>>()
             .join(" ");
         let rebuilt = format!("{command} {params}").trim().to_string();
@@ -638,7 +651,7 @@ impl CommandLine {
             "WRKUSRPRF" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::UserProfiles)),
             "DSPMSG" => Some(ScreenResult::with_data(ScreenId::MessageQueue, command)),
             "DSPDTAQ" => Some(ScreenResult::with_data(ScreenId::DataQueueViewer, command)),
-            "DSPLOG" => Some(ScreenResult::goto(ScreenId::DspLog)),
+            "DSPLOG" if tokens.len() == 1 => Some(ScreenResult::goto(ScreenId::DspLog)),
             "DSPPOLICY" => Some(ScreenResult::with_data(ScreenId::DspPolicy, command)),
             "DSPAUD" => Some(ScreenResult::with_data(ScreenId::PolicyAudit, command)),
             "DSPCMD" | "WRKCMD" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),

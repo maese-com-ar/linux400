@@ -483,6 +483,8 @@ def main():
                 from runtime_authority_probe import exercise
                 exercise(first, runtime_socket, binaries, admin, check, blocked=blocked)
             if args.catalog:
+                from runtime_library_probe import exercise as exercise_library
+                exercise_library(first, second, admin, check)
                 from runtime_catalog_probe import exercise as exercise_catalog
                 exercise_catalog(first, second, admin, check)
                 from runtime_signoff_probe import exercise as exercise_signoff
@@ -500,6 +502,12 @@ def main():
                     exercise_application_save(connect, root, toolchain / "c400c", check)
             structured = first.call("STRSQL", "SELECT E'a\\tb\\nc' AS value, NULL::text AS absent", structured=True)
             check("structured results preserve separators and null", structured["tables"][0]["rows"], [["a\tb\nc", None]])
+            prompted = first.call("STRSQL", "STMT('SELECT ''Á  b'' AS txt')", structured=True)
+            check("STRSQL prompt preserves literal spaces and UTF-8",
+                  prompted["tables"][0]["rows"], [["Á  b"]])
+            invalid = first.call("STRSQL", "STMT(SELECT 1)", "STMT(SELECT 2)", succeeds=False)
+            check("STRSQL rejects a second prompted statement before SQL dispatch",
+                  invalid["code"] == "CPF0006" and not invalid.get("tables"))
             if args.clients:
                 repository = Path(__file__).resolve().parents[2]
                 fixture = Path(__file__).parent / "fixtures"
@@ -514,6 +522,10 @@ def main():
                     str(toolchain / "libl400.a"), "-ldl", "-lpthread", "-lm", "-o", str(c_program))
                 run(str(c_program), env=client_env)
                 check("C API keeps one job and quotes keyword values", "C data with ' quotes and ) delimiters" in first.sql("SELECT data FROM qgpl.clresult"))
+                libraries = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket),
+                                "--library-commands", env=client_env)
+                check("TUI reviewed library deletion and record F4 dispatch at both widths",
+                      "PASS TUI reviewed library deletion and prompt dispatch" in libraries.stdout)
                 menus = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), "--menus", env=client_env)
                 check("TUI verifies the profile menu, prompts before calls and refuses replacements at both widths",
                       "PASS TUI menus" in menus.stdout)

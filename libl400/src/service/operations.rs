@@ -169,7 +169,15 @@ fn support_details(reply: &mut Reply, root: &Path) {
 
 pub(super) fn command(session: &Session, request: &Request) -> io::Result<Response> {
     command_catalog::authorize_compiled(session, "L400OPS")?;
-    let values = fields(&request.arguments)?;
+    let values = if request.command.trim().eq_ignore_ascii_case("DSPLOG") {
+        if !request.arguments.is_empty() {
+            return Err(invalid("DSPLOG accepts no parameters"));
+        }
+        command_catalog::authorize_compiled(session, "DSPLOG")?;
+        fields(&["OP(EVENTS)".into()])?
+    } else {
+        fields(&request.arguments)?
+    };
     let admin = admin(session);
     // The supervisor receives a privileged request only for a fixed
     // read operation. Never forward operator-supplied fields as admin.

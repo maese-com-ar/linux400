@@ -277,6 +277,18 @@ def main():
         bootstrap_admin.call("RVKOBJAUT", *grant, "AUT(*ALL)")
         check("removing a command exclusion restores use on the same job",
               "43" in survivor.call("STRSQL", "SELECT 43")["message"])
+        exiting.call("CRTLIB", "LIB(HIDDENPF)")
+        exiting.call("GRTOBJAUT", "OBJ(QSYS/HIDDENPF)", "OBJTYPE(*LIB)", "USER(NOBODY)", "AUT(*CHANGE)")
+        survivor.call("CRTPF", "FILE(HIDDENPF/SECRET)")
+        survivor.call("GRTOBJAUT", "OBJ(HIDDENPF/SECRET)", "OBJTYPE(*FILE)", "USER(PROBEOWNER)", "AUT(*EXCLUDE)")
+        lib = exiting.call("WRKLIB", "LIB(HIDDENPF)")["tables"][0]
+        reviewed = lib["rows"][0][lib["columns"].index("ID")]
+        hidden = exiting.call("DSPLIB", "LIB(HIDDENPF)")["tables"][0]["rows"]
+        blocked = exiting.call("DLTLIB", "LIB(HIDDENPF)", f"OBJID({reviewed})",
+                               "CONFIRM(*YES)", succeeds=False)
+        check("an invisible database file prevents library deletion without disclosing the name",
+              not hidden and "not empty" in blocked["message"] and "SECRET" not in blocked["message"]
+              and survivor.call("DSPLIB", "LIB(HIDDENPF)")["tables"][0]["rows"][0][1] == "SECRET")
         inventory = bootstrap_admin.call("WRKSAVF")
         check("only the interactive service owner can enumerate private saves",
               inventory["tables"][0]["rows"] == []

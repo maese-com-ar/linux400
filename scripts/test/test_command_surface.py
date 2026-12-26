@@ -81,7 +81,7 @@ def run(bins, report):
                             or [p['PARAMETER'] for p in params if p['REQUIRED'] == 'false'] != optional
                             or len(set(required + optional)) != len(params)
                             or any(not p['TYPE'] or p['DEFAULT'] is None for p in params)
-                            or any(e['COMMAND'].split()[0] != name for e in examples)):
+                            or not examples or any(e['COMMAND'].split()[0] != name for e in examples)):
                         raise ValueError(f'Inconsistent {name} fields or examples')
                     # Tamper with a private fixture. A rejected definition must never
                     # expose its fields or appear as a partial business success.

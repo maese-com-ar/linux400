@@ -21,15 +21,15 @@ pub(super) enum Access {
 pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> Option<Access> {
     use Access::*;
     Some(match command {
-        "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "CHKOBJINT" | "WRKMBRPDM" | "DSPCMD" | "WRKCMD"
-        | "WRKACTJOB" | "WRKJOB" | "WRKUSRJOB" | "WRKJOBQ" | "L400WRKSBS" | "L400DSPSBS"
-        | "WRKSBS" | "DSPSBS" | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL" | "WRKSYSSTS"
-        | "DSPPOLICY" | "DSPAUD" | "GO" | "DSPMNU" => Inspect,
+        "WRKOBJ" | "DSPOBJD" | "WRKLIB" | "DSPLIB" | "DSPLOG" | "CHKOBJINT" | "WRKMBRPDM"
+        | "DSPCMD" | "WRKCMD" | "WRKACTJOB" | "WRKJOB" | "WRKUSRJOB" | "WRKJOBQ" | "L400WRKSBS"
+        | "L400DSPSBS" | "WRKSBS" | "DSPSBS" | "WRKPOOL" | "DSPJOBLOG" | "WRKSYSVAL"
+        | "WRKSYSSTS" | "DSPPOLICY" | "DSPAUD" | "GO" | "DSPMNU" => Inspect,
         // These commands use the caller's original catalog handle or the
         // filesystem. None of them can use the parked SQL facade for data.
         "GRTOBJAUT" | "RVKOBJAUT" | "DSPOBJAUT" | "CHKOBJAUT" => Authority,
         name if super::catalog::autl::handles(name) => Authority,
-        "CRTLIB" | "CRTMNU" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ" | "CRTDTAQ"
+        "CRTLIB" | "DLTLIB" | "CRTMNU" | "CHGOBJD" | "RNMOBJ" | "DLTOBJ" | "CPYOBJ" | "CRTDTAQ"
         | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" => Catalog,
         // These observers deliberately use a committed read-only snapshot.
         // Do not end the original job's transaction to inspect the journal.

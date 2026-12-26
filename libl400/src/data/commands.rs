@@ -211,7 +211,8 @@ fn execute_record<B: Operations + ?Sized>(
         "DSPDBR" => &["FILE", "LIB", "MBR", "RCDFMT", "OUTPUT"],
         "WRTPFM" => &["FILE", "LIB", "MBR", "VALUES", "KEY", "DATA", "RRN"],
         "DSPPFM" => &["FILE", "LIB", "MBR", "LOCK"],
-        "ADDPFM" | "CLRPFM" => &["FILE", "LIB", "MBR"],
+        "ADDPFM" => &["FILE", "LIB", "MBR"],
+        "CLRPFM" => &["FILE", "LIB", "MBR", "CONFIRM"],
         "STRCMTCTL" | "COMMIT" | "ROLLBACK" => &[],
         "GRTOBJAUT" | "RVKOBJAUT" => &["OBJ", "OBJTYPE", "USER", "GROUP", "AUT"],
         "DSPOBJAUT" => &["OBJ", "OBJTYPE"],
@@ -220,6 +221,15 @@ fn execute_record<B: Operations + ?Sized>(
     };
     if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err(Error::parameter("Unsupported command parameter"));
+    }
+    if command == "CLRPFM"
+        && fields
+            .get("CONFIRM")
+            .is_some_and(|v| !v.eq_ignore_ascii_case("*YES"))
+    {
+        return Err(Error::parameter(
+            "CLRPFM cancelled. Review the member and use CONFIRM(*YES).",
+        ));
     }
     match command {
         "STRCMTCTL" => {

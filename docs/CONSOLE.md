@@ -72,6 +72,30 @@ access and identity again when selecting a number. Use `INLMNU(MAIN)` to
 reset the preference. The profile change requires a separate command and
 cannot be combined with password, status or special authority changes.
 
+### Libraries and records
+
+Use `WRKLIB` to review the authorized inventory. Option 2 changes the
+current library, 3 lists its contents and 5 displays its attributes.
+`DSPLIB LIB(APP)` displays accessible objects from both storage providers.
+`ADDLIBLE LIB(APP) POSITION(*LAST)` appends to the list. To replace the
+list, use `CHGLIBL LIBL(APP QGPL QSYS)`. Check the result with `DSPLIBL`.
+
+In a configured database session, option 4 requires F10 to remove **one
+empty library**. Enter leaves the confirmation open. F12 cancels. The
+service checks the reviewed ID, `*ALL` on QSYS and the library, every
+database object, filesystem entries, active selections, scheduled work and
+job descriptions. A name change or replacement invalidates the selection.
+There is no recursive delete. System and temporary libraries are reserved.
+For command entry use `DLTLIB LIB(APP) OBJID(reviewed-id) CONFIRM(*YES)`
+only after reading the current ID with `WRKLIB`.
+
+Use `F4` for the record fields accepted by the configured service.
+`CRTPF` accepts field definitions, DDS or source members. For `WRTPFM`
+supply a quoted JSON object in `VALUES` or use `KEY` and `DATA` for the
+two-column format. Review the file and member before changing `CONFIRM`
+on `CLRPFM`. The underlying program interface still accepts an omitted
+confirmation. `STRSQL` accepts raw SQL or one `STMT` parameter.
+
 ### Objects with the same name
 
 In a database-backed session a program and a physical or logical database

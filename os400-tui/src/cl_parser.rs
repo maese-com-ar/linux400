@@ -9,12 +9,18 @@ pub fn tokenize_cl_command(command: &str) -> Vec<String> {
 
 pub fn checked_command(command: &str) -> Result<Vec<String>, l400::cl::SyntaxError> {
     let tokens = l400::cl::tokenize(command)?;
-    if !tokens
-        .first()
-        .is_some_and(|name| name.eq_ignore_ascii_case("STRSQL"))
+    if let Some(name) = tokens.first()
+        && name.eq_ignore_ascii_case("STRSQL")
+        && tokens.len() > 1
     {
-        l400::cl::validate_arguments(tokens.get(1..).unwrap_or_default())?;
+        // Preserve whitespace and SQL operators, including spaces inside
+        // dollar-quoted text. STMT is validated at the service boundary.
+        return Ok(vec![
+            name.clone(),
+            command.trim()[name.len()..].trim_start().to_owned(),
+        ]);
     }
+    l400::cl::validate_arguments(tokens.get(1..).unwrap_or_default())?;
     Ok(tokens)
 }
 
