@@ -31,3 +31,6 @@ not install a system or require a kernel policy.
 
 Linux/400 code is available under the [MIT](LICENSE-MIT) or
 [Apache 2.0](LICENSE-APACHE) license. See [third-party notices](NOTICE).
+
+[Sponsor Linux/400](https://github.com/sponsors/andrescastiglia) to help
+equip the [SLS and DAX research lab](SPONSORSHIP.md).

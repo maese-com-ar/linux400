@@ -43,8 +43,10 @@ python3 -IB scripts/build/public_alpha.py \
 
 Review the two output directories independently.
 
-- `repository` contains only the generated English README and
-  `manifest.json`. Compare the source revision, image identity, registry
+- `repository` contains the generated English README, `manifest.json`,
+  [sponsorship guide](../../SPONSORSHIP.md) and `.github/FUNDING.yml`.
+  Preserve the hidden directory and check the recipient against the guide.
+  Compare the source revision, image identity, registry
   digest, release tag and asset hashes with the trusted records.
 - `assets` contains the two ISO files, Compose file, PTF client and
   validator, both ZIP files, guide and checksum list. Each file is

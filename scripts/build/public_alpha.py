@@ -161,6 +161,9 @@ before loading an update.
 
 [Licenses and notices]({url}/linux400-{version}-notices.zip) ·
 [Third-party sources]({url}/linux400-{version}-sources.zip)
+
+[Sponsor Linux/400](https://github.com/sponsors/andrescastiglia) to help
+equip the [SLS and DAX research lab](SPONSORSHIP.md).
 """
 
 
@@ -275,6 +278,14 @@ def prepare(args):
         manifest['assets_sha256'] = hashes
         preview.save(repository, 'manifest.json', manifest)
         preview.save(repository, 'README.md', readme(manifest))
+        (repository / '.github').mkdir()
+        for name in ('.github/FUNDING.yml', 'SPONSORSHIP.md'):
+            source = ROOT / name
+            require(source.resolve(strict=True) == source, 'Unexpected sponsorship link')
+            with evidence_file(source) as stream:
+                content = stream.read(8193)
+            require(0 < len(content) <= 8192, 'Invalid sponsorship document')
+            preview.save(repository, name, content.decode('utf-8'))
         preview.publish(stage, destination)
     return hashes['SHA256SUMS']
 

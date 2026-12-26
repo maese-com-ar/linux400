@@ -90,7 +90,12 @@ class PublicAlpha(unittest.TestCase):
             (folder / 'extra.key').write_bytes(b'QA-only')
         checksum = alpha.prepare(self.args)
         self.assertEqual({p.name for p in self.args.output.iterdir()}, {'assets', 'repository'})
-        self.assertEqual({p.name for p in self.repository.iterdir()}, {'README.md', 'manifest.json'})
+        files = {p.relative_to(self.repository).as_posix() for p in self.repository.rglob('*') if p.is_file()}
+        self.assertEqual(files, {'README.md', 'manifest.json', 'SPONSORSHIP.md', '.github/FUNDING.yml'})
+        for name in ('SPONSORSHIP.md', '.github/FUNDING.yml'):
+            self.assertEqual((self.repository / name).read_bytes(), (alpha.ROOT / name).read_bytes())
+        self.assertIn('github: [andrescastiglia]', (self.repository / '.github/FUNDING.yml').read_text())
+        self.assertIn('https://github.com/sponsors/andrescastiglia', (self.repository / 'SPONSORSHIP.md').read_text())
         hashes = {p.name: alpha.digest(p) for p in self.assets.iterdir()}
         self.assertEqual(set(hashes), {'l400-ptf-create', 'l400-ptf-server', 'compose.yaml', 'GUIDE.md',
                                        'SHA256SUMS', *self.notices, *(alpha.iso(VERSION, p) for p in alpha.PROFILES)})
@@ -105,6 +110,7 @@ class PublicAlpha(unittest.TestCase):
         self.assertEqual(data['docker']['digest'], REGISTRY)
         self.assertEqual(data['docker']['image_id'], IMAGE)
         readme = (self.repository / 'README.md').read_text()
+        self.assertIn('](SPONSORSHIP.md)', readme)
         for profile in alpha.PROFILES:
             self.assertIn('https://github.com/maese-com-ar/linux400-releases/releases/download/'
                           f'release%2F{VERSION}/{alpha.iso(VERSION, profile)}', readme)
@@ -119,8 +125,8 @@ class PublicAlpha(unittest.TestCase):
                     self.assertNotIn(forbidden, path.read_bytes())
         self.args.output = self.root / 'second'
         self.assertEqual(alpha.prepare(self.args), checksum)
-        for path in self.repository.iterdir():
-            self.assertEqual(path.read_bytes(), (self.args.output / 'repository' / path.name).read_bytes())
+        for name in files:
+            self.assertEqual((self.repository / name).read_bytes(), (self.args.output / 'repository' / name).read_bytes())
 
     def test_wrong_revision_registry_digest_or_platform(self):
         for data in [dict(source_commit='4' * 40), dict(docker_digest='preview'),
