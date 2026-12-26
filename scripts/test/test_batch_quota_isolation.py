@@ -9,6 +9,7 @@ import subprocess
 import time
 from command_schema import command_schema
 from local_runtime_fixture import PrivateRuntime
+from runtime_interactive_jobs import log_prompt_matches
 
 SOURCE = r'''#define _DEFAULT_SOURCE
 #include "@HEADER@"
@@ -160,7 +161,13 @@ def main():
                         final_header = json.loads(header.read_bytes())
                         check('absolute quota remains16x1024 without rejected command intent', len(final_header['pages']) == 15 and len(final_header['events']) == 1024 and all(e['command'] != 'CRTLIB' for e in final_header['events']))
                         metadata = runtime.metadata('DSPJOBLOG')
-                        check('current command schema and bounded parser remain unchanged', os.getxattr(runtime.root / 'QSYS/DSPJOBLOG', 'user.l400.cmd.schema') == command_schema() and [p['PARAMETER'] for p in metadata] == ['JOB','FROM','MAXENT'])
+                        check('current job log prompt preserves batch defaults and interactive selectors',
+                              os.getxattr(runtime.root / 'QSYS/DSPJOBLOG', 'user.l400.cmd.schema') == command_schema()
+                              and log_prompt_matches(metadata))
+                        explicit = runtime.call('DSPJOBLOG', 'TYPE(*BATCH)', f'JOB({number})',
+                                                'FROM(16382)', 'MAXENT(3)')
+                        check('explicit batch scope returns the same final page at quota',
+                              explicit['tables'][0]['rows'] == tail)
                         env = dict(runtime.env, L400_RUNTIME_SOCKET=str(runtime.endpoint))
                         env.pop('L400_RUNTIME_FD', None)
                         cli = subprocess.run([str(runtime.binaries / 'l400cmd'), 'DSPJOBLOG', f'JOB({number})', 'FROM(16384)', 'MAXENT(1)'], env=env, capture_output=True, text=True, timeout=10)

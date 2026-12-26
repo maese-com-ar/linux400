@@ -7,6 +7,13 @@ from test_runtime_database import Session
 KIND = "TYPE(*INTERACT)"
 
 
+def log_prompt_matches(parameters):
+    return [(p["PARAMETER"], p["DEFAULT"], p["REQUIRED"]) for p in parameters] == [
+        ("JOB", "*", "false"), ("FROM", "1", "false"), ("MAXENT", "1024", "false"),
+        ("TYPE", "", "false"), ("SESSION", "", "false"),
+    ]
+
+
 def rows(response):
     table = response["tables"][0]
     return [dict(zip(table["columns"], row, strict=True)) for row in table["rows"]]

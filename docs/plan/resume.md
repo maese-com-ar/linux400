@@ -141,6 +141,15 @@ suite passed 2,045 checks and left 61 environment-dependent cases separate.
 The media preflight found both `lsblk` and `findmnt` at 2.42.4 and no
 remaining builder tool differences. Check the actual ISO inventories again.
 
+The first local integration run after the connected job changes failed
+an outdated three-field prompt assertion. Both batch fixtures now verify
+the five parameters, the current-job default, the 1,024-event page and
+the explicit batch selector. The full local rerun passed, including
+the 16,384-event limit, PTF signature and transfer checks, database
+backup and the order application after service and database failures.
+These fixtures use one Linux identity. The four-identity authority
+exercise above remains a separate check.
+
 ### Local terminal interoperability
 
 The [client exercise](../../scripts/test/test_tn5250_local.py) passed 20

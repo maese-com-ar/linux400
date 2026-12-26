@@ -50,6 +50,12 @@ builder. Diagnostic output remained available on standard error.
 The inventories from `17893e91` identified a host tool discrepancy.
 `lsblk` and `findmnt` resolved to util-linux 2.42.2. Both media remain
 laboratory builds. The private 2.42.4 installation was checked separately.
+
+On 2026-12-26 the [backup smoke test](../scripts/test/test_l400_backup_restore.sh)
+also checked both restored data versions with `getfattr` 2.6.0.
+The workstation used a private extraction of the Ubuntu 26.10
+`attr` package 1:2.6.0-1 for amd64. Its SHA-512 matched the package
+index. This check does not add a dependency to the installed system.
 Put its binary directory ahead of the host paths for both builds and
 require an empty `tools_to_review` before preparing a preview.
 
