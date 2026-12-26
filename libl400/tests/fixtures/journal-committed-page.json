@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "code": "CPF0000",
+  "message": "COMMITTED METADATA FIXTURE; NO AUTHENTICATION CLAIM",
+  "session": null,
+  "tables": [
+    {
+      "columns": [
+        "SEQUENCE",
+        "OBJECT_ID",
+        "CURRENT_LIBRARY",
+        "CURRENT_FILE",
+        "MEMBER",
+        "RRN",
+        "OPERATION",
+        "SQL_ACTOR_ROLE",
+        "TRANSACTION_ID",
+        "RECORDED_UTC"
+      ],
+      "rows": [
+        [
+          "10",
+          "42",
+          "LIB",
+          "PF",
+          "M1",
+          "1",
+          "INSERT",
+          "old_sql_role_not_a_person",
+          "123",
+          "2026-10-26T00:00:00.000001Z"
+        ],
+        [
+          "20",
+          "42",
+          "LIB",
+          "PF",
+          "M1",
+          "1",
+          "INSERT",
+          "old_sql_role_not_a_person",
+          "123",
+          "2026-10-26T00:00:00.000001Z"
+        ]
+      ]
+    },
+    {
+      "columns": [
+        "FROMSEQ",
+        "MAXENT",
+        "COUNT",
+        "HAS_MORE",
+        "NEXT_FROMSEQ",
+        "ORDER",
+        "CONSISTENCY"
+      ],
+      "rows": [
+        [
+          "1",
+          "2",
+          "2",
+          "YES",
+          "21",
+          "ALLOCATION_SEQUENCE",
+          "COMMITTED_SNAPSHOT_NOT_WATERMARK"
+        ]
+      ]
+    }
+  ]
+}

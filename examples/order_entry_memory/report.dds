@@ -1,0 +1,15 @@
+     A          R HEADER
+     A                                  1  1'ORDAPP - INFORME DE SELECCION SINTETICA'
+     A                                  1120PAGNBR
+     A                                  2  1'Consulta:'
+     A            QUERY         64A     2 12
+     A          R DETAIL
+     A            ID            10A     1  1
+     A            NAME          64A     1 13
+     A            PRICE          8S 2   1 80
+     A            QTY           10S 0   1 93
+     A            AMOUNT        18S 2   1108
+     A          R TOTAL
+     A                                  1  1'TOTAL SELECCION'
+     A            QTYSUM        15S 0   1 88
+     A            NETSUM        18S 2   1108

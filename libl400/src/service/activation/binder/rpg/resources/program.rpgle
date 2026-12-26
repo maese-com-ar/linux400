@@ -1,0 +1,21 @@
+**free
+dcl-s Calls int(5) inz(0);
+dcl-pr Step int(5);
+ Mode int(5) value;
+ Amount packed(18:2);
+end-pr;
+dcl-proc Run;
+ dcl-pi *n int(5);
+  Mode int(5) value;
+  Amount packed(18:2);
+  Flag ind;
+  Note char(8) const;
+ end-pi;
+ Calls += 1;
+ Flag = *on;
+ return Step(Mode:Amount);
+end-proc;
+dcl-proc Count;
+ dcl-pi *n int(5);end-pi;
+ return Calls;
+end-proc;

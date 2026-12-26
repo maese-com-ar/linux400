@@ -1,0 +1,2 @@
+# Golden terminal snapshots include all blank cells through the last column.
+*.txt whitespace=-blank-at-eol

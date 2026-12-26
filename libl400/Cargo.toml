@@ -1,0 +1,88 @@
+[package]
+license = "Apache-2.0"
+name = "l400"
+version = "0.3.0"
+edition = "2024"
+build = "build.rs"
+
+[package.metadata.linux400]
+release = "0.3.0-alpha.1"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# Own GnuCOBOL SELECT/FD modules over an explicitly borrowed synthetic caller.
+native-cobol-record-tests = []
+# Two own generic DCL-F/SETLL producers; finite synthetic storage only.
+native-rpg-record-program-tests = []
+default = []
+berkeleydb = []
+# Explicit isolated native C producer/consumer fixture; no installed runtime.
+native-service-c-tests = []
+# Own linked C producers with borrowed graph context; no installed runtime.
+native-service-borrowed-c-tests = ["native-service-c-tests"]
+# Own ABI3 C orchestration over explicit Rust SQL/DSPF providers in process.
+native-service-resource-c-tests = ["native-service-borrowed-c-tests"]
+# Own freshly compiled freestanding ABI3 images; finite synthetic SQL/DSPF only.
+native-service-resource-image-tests = []
+# Own native RPG profile3 + relocatable producer, explicitly selected frontend.
+native-service-resource-rpg-tests = []
+# Own RPG object -> managed C ABI3 image -> finite resource graph.
+native-service-resource-rpg-image-tests = ["native-service-resource-image-tests"]
+# Own GnuCOBOL ABI3 images, linked existing libcob only; no static COBOL fixture.
+native-service-resource-cobol-image-tests = ["native-service-resource-rpg-image-tests"]
+# Own GnuCOBOL borrowed producers with explicit existing runtime scope.
+native-service-borrowed-cobol-tests = ["native-service-cobol-tests"]
+# Own linked Rust/RPG/C/COBOL graph, no installed or arbitrary image loader.
+native-service-mixed-tests = ["native-service-borrowed-cobol-tests", "native-service-borrowed-c-tests"]
+# Own freestanding C images only, compiled inside isolated unit fixtures.
+native-service-image-tests = ["native-service-c-tests"]
+# Own reviewed freestanding C ABI2 images in isolated borrowed graph fixtures.
+native-service-borrowed-image-tests = ["native-service-image-tests", "native-service-borrowed-c-tests"]
+# Own borrowed GnuCOBOL images, explicit existing resident Runtime/Lease.
+native-service-borrowed-cobol-image-tests = ["native-service-borrowed-image-tests", "native-service-managed-image-tests", "native-service-borrowed-cobol-tests"]
+# Own RPG-FREE1 native borrowed images; exact existing frontend/managed runtime.
+native-service-borrowed-rpg-image-tests = ["native-service-borrowed-cobol-image-tests"]
+native-service-borrowed-rust-image-tests = ["native-service-borrowed-rpg-image-tests"]
+# Own managed language images and an existing explicitly configured libcob.
+native-service-managed-image-tests = ["native-service-image-tests", "native-service-cobol-tests"]
+native-service-cobol-tests = ["native-service-c-tests"]
+# Explicit project compiler integration fixtures, using an already built c400c.
+native-service-package-tests = ["native-service-c-tests"]
+# Exact COBOL/RPG package objects, explicitly precompiled from project fixtures.
+native-service-language-package-tests = ["native-service-package-tests", "native-service-cobol-tests"]
+
+[dependencies]
+l400-ptf-create = { path = "../l400-ptf-create" }
+l400-dspf = { path = "../dspf_compiler" }
+l400-format-bindings = { path = "../format_bindings" }
+l400-format-file = { path = "../format_file", features=["program-config"] }
+l400-prtf = { path = "../prtf_compiler" }
+l400-sql-session = { path = "../sql_session" }
+l400-rpg-frontend = { path = "../rpg_frontend" }
+xattr = "1.7.0"
+zeroize = { version = "1.9.2", default-features = false }
+thiserror = "2.0.24"
+l400-ebpf-common = { path = "../l400-ebpf-common" }
+sled = "0.34.7"
+rustix = { version = "1.1.7", features = ["fs", "std"] }
+libc = "0.2.192"
+clap = { version = "4.6.10", features = ["derive"] }
+sha2 = "0.11.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+postgres = "0.19.15"
+tokio-postgres = "0.7.19"
+tokio = { version = "1.55.0", features = ["rt", "time", "net"] }
+futures-util = "0.3.34"
+
+tempfile = "3.27.0"
+
+[build-dependencies]
+l400-rpg-frontend = { path = "../rpg_frontend" }
+cc = "1.16.0"
+
+[dev-dependencies]
+tar = "0.4.47"
+flate2 = "1.1.11"

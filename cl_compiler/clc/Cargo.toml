@@ -1,0 +1,18 @@
+[package]
+license = "Apache-2.0"
+name = "clc"
+version = "0.3.0"
+edition = "2024"
+description = "Linux/400 Control Language Compiler"
+
+[features]
+# llvm-sys discovers and links a matching LLVM 23.1 SDK through LLVM_SYS_231_PREFIX.
+# Userspace default does not enable this feature.
+llvm-backend = ["inkwell", "llvm-sys"]
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+inkwell = { version = "0.11.0", features = ["llvm23-1"], optional = true }
+llvm-sys = { version = "231.0.6", features = ["prefer-dynamic", "strict-versioning"], optional = true }
+l400 = { path = "../../libl400" }
+tempfile = "3.27.0"

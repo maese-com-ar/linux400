@@ -1,0 +1,15 @@
+     A          R HEADER
+     A                                  1  1'ORDAPP / CLOSED ORDERS'
+     A                                  1 63'Page'
+     A                                  1 70PAGNBR
+     A                                  2  1'Order       Customer       Lines                 Net'
+     A          R DETAIL
+     A            OID           10A     1  1
+     A            CID           10A     1 13
+     A            NLINE          2S 0   1 31
+     A            NET           18S 2   1 36
+     A                                  2  1'Revision'
+     A            REV           10S 0   2 11
+     A          R TOTAL
+     A                                  1  1'TOTAL CLOSED'
+     A            SUMNET        31S 2   1 22

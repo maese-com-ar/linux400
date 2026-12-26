@@ -1,0 +1,23 @@
+**free
+dcl-f Source usage(*input);
+dcl-f Target keyed usage(*update:*output:*delete);
+dcl-ds Row qualified;
+  DEPT char(1);ID packed(5:0);AMOUNT packed(8:2);
+end-ds;
+dcl-s Total packed(10:2);
+dcl-s SourceEnd ind;
+dcl-s TargetEnd ind;
+read Source Row;
+dow not %eof(Source);
+  write Target Row;
+  Total+=Row.AMOUNT;
+  read Source Row;
+enddo;
+SourceEnd=%eof(Source);
+setll ('A':1) Target;
+read Target Row;
+Row.AMOUNT+=1;
+update Target Row;
+read Target Row;
+delete Target;
+TargetEnd=%eof(Target);

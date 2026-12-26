@@ -1,0 +1,9 @@
+[package]
+license = "Apache-2.0"
+name = "l400-ebpf"
+version = "0.3.0"
+edition = "2024"
+
+[dependencies]
+aya-ebpf = "0.3.0"
+l400-ebpf-common = { path = "../l400-ebpf-common" }

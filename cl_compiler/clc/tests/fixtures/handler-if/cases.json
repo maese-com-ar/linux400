@@ -1,0 +1,44 @@
+{
+  "contract": "D07AK/C: bounded conditional MONMSG handler; expectations only",
+  "cases": [
+    {
+      "id": "H01",
+      "source_file": "H01.clp",
+      "expected": {
+        "user_messages": [
+          "OK"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "H02",
+      "source_file": "H02.clp",
+      "expected": {
+        "user_messages": [],
+        "exit": 0
+      }
+    },
+    {
+      "id": "H03",
+      "source_file": "H03.clp",
+      "expected": {
+        "user_messages": [
+          "FIX",
+          "END"
+        ],
+        "exit": 0
+      }
+    },
+    {
+      "id": "H04",
+      "source_file": "H04.clp",
+      "expected": {
+        "user_messages": [
+          "BEFORE"
+        ],
+        "exit": 1
+      }
+    }
+  ]
+}

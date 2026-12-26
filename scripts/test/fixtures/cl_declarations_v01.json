@@ -1,0 +1,1830 @@
+{
+  "document_version": "0.1",
+  "created_utc": "2026-10-19T02:35:42.204137+00:00",
+  "base_commit": "ae4db37fa7fde25b1a07176176b04290f0aa457d",
+  "artifact_kind": "Planned acceptance cases; no implementation, build, fixture execution or qualification",
+  "all_cases_status": "NO_EJECUTADO",
+  "case_count": 104,
+  "representation_note": "Numeric boundary values are decimal strings, not JSON floating point numbers",
+  "rule_labels": {
+    "V": "vigente; regression criterion, not rerun here",
+    "P": "technical proposal, not implemented or accepted as current",
+    "O": "technical decision open"
+  },
+  "cases": [
+    {
+      "id": "V01",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V01",
+      "input": {
+        "statement": "CHGVAR VALUE(1)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo ubicado antes de C/artefactos",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "artefacto previo intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "V02",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V02",
+      "input": {
+        "statement": "CHGVAR VAR(&A) VALUE(&A)",
+        "previous": "kept"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito; bytes kept intactos",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "autocopia sin corrupcion"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "V03",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V02",
+      "input": {
+        "descriptor": "legado buffer1024",
+        "previous": "kept",
+        "value_length_bytes": 1024
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo sin prefijo copiado",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino kept; MONMSG vigente"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "V04",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V04",
+      "input": {
+        "parameter_supplied": true,
+        "value": "",
+        "default": "fallback"
+      },
+      "expected": {
+        "phase": "entrada_DCL",
+        "outcome": "vacío suministrado conservado; default omitido",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "ausente distinto de vacío"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "V05",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V05",
+      "input": {
+        "parameter_supplied": false,
+        "type": "*DEC",
+        "LEN": null,
+        "VALUE": null
+      },
+      "expected": {
+        "phase": "DCL",
+        "outcome": "default textual 0 histórico",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "V06",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V08",
+      "input": {
+        "descriptor": "*DEC sin LEN",
+        "value": "1e400",
+        "comparison": "mayor que 9e399"
+      },
+      "expected": {
+        "phase": "comparacion",
+        "outcome": "dominio histórico exacto conservado; no aplicar P04 a esta forma",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "V07",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V10",
+      "input": {
+        "accessor": "result_field",
+        "capacity": "insuficiente",
+        "cached_result": "valor existente"
+      },
+      "expected": {
+        "phase": "accessor",
+        "outcome": "status3; longitud requerida; sin copiar",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "CPF previo y buffer intactos; cero RPC"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "V08",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V10",
+      "input": {
+        "accessor": "result_field",
+        "variants": [
+          "NULL",
+          "ausente",
+          "texto vacío"
+        ]
+      },
+      "expected": {
+        "phase": "accessor",
+        "outcome": "estados y longitudes diferenciados según header",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "no convertir NULL/ausente en vacío"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "V09",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V09",
+      "input": {
+        "operation": "RTVDTAARA",
+        "area_descriptor": "DEC(20,3)",
+        "local_descriptor": "DEC(18,2)",
+        "value": "1.200"
+      },
+      "expected": {
+        "phase": "recibo",
+        "outcome": "rechazo por identidad p/s",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino vaciado según D05AM"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "V10",
+      "family": "regresion",
+      "rule_state": "V",
+      "rule": "V12",
+      "input": {
+        "operation": "CRTCLPGM",
+        "source": "target VAR inválido"
+      },
+      "expected": {
+        "phase": "servicio_compilacion",
+        "outcome": "envoltorio CPF0001; mensaje contiene parser CPF0006 y ubicación",
+        "diagnostic_or_runtime_cpf": "CPF0001",
+        "preservation": "programa previo intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C01",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(1)",
+        "text": "A",
+        "previous": "X"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito sin padding",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino anterior intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C02",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(1)",
+        "text": "AB",
+        "previous": "X"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo por capacidad",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino anterior intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C03",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(4)",
+        "text": "éé",
+        "previous": "X"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito4bytes completos",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino anterior intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C04",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(4)",
+        "text": "ééa",
+        "previous": "X"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo5bytes",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino anterior intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C05",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(1)",
+        "text": "é",
+        "previous": "X"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo2bytes; no dividir UTF8",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino anterior intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C06",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(4)",
+        "text": "",
+        "previous": "X"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito vacío; longitud0",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino anterior intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C07",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(2000)",
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito;2000 bytes más NUL interno",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C08",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P02",
+      "input": {
+        "type": "*CHAR",
+        "LEN_form": "LEN(0)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "descriptor no soportado o fuera de rango",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin C/artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C09",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P02",
+      "input": {
+        "type": "*CHAR",
+        "LEN_form": "LEN(2001)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "descriptor no soportado o fuera de rango",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin C/artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C10",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P02",
+      "input": {
+        "type": "*CHAR",
+        "LEN_form": "LEN(&N)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "descriptor no soportado o fuera de rango",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin C/artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C11",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P02",
+      "input": {
+        "type": "*CHAR",
+        "LEN_form": "LEN(1 2)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "descriptor no soportado o fuera de rango",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin C/artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C12",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P02",
+      "input": {
+        "type": "*CHAR",
+        "LEN_form": "LEN(+4)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "descriptor no soportado o fuera de rango",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin C/artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C13",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P02",
+      "input": {
+        "type": "*CHAR",
+        "LEN_forms": [
+          "LEN('4')",
+          "LEN(0004)"
+        ]
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "descriptor literal candidato de capacidad4; VALUE no normalizado",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C14",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(4)",
+        "source_literal": "A\u0000B"
+      },
+      "expected": {
+        "phase": "fuente_antes_C",
+        "outcome": "rechazo NUL; no ocultar sufijo",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "artefacto previo intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C15",
+      "family": "char",
+      "rule_state": "V",
+      "rule": "V09",
+      "input": {
+        "operation": "RTVDTAARA",
+        "area_length": 2,
+        "destination_length": 4,
+        "area_text": "AB"
+      },
+      "expected": {
+        "phase": "recibo",
+        "outcome": "destino AB seguido de dos espacios; no quitar padding vigente",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C16",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(4)",
+        "direct_argv_bytes_hex": "c328"
+      },
+      "expected": {
+        "phase": "entrada_PGM",
+        "outcome": "rechazo UTF8 inválido completo",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "antes de DCL/cuerpo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C17",
+      "family": "char",
+      "rule_state": "O",
+      "rule": "O02",
+      "input": {
+        "descriptor": "CHAR(4)",
+        "text": "AB"
+      },
+      "expected": {
+        "phase": "decision_tecnica",
+        "outcome": "padding fijo general no decidido; candidato propone preservar AB sin padding",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D01",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(18,2)",
+        "text": "9007199254740992.03",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito exacto sin float",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D02",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(18,2)",
+        "text": "10000000000000000.00",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo entero significativo excesivo",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D03",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "12.34",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D04",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "123.45",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo entero significativo excesivo",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D05",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "12.345",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo sin redondear",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D06",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "12.340",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo aun excedente cero",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D07",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "+0001.2",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito; conservar spelling completo",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D08",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "-0.00",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito de asignacion candidata; conservar texto; valor numerico cero",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D09",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(63,63)",
+        "text": "-0.999999999999999999999999999999999999999999999999999999999999999",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito66bytes",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D10",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(63,63)",
+        "text": "1",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo entero no cero",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D11",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(63,0)",
+        "text": "-999999999999999999999999999999999999999999999999999999999999999",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito; signo no consume precision",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D12",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "1e1",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo exponente en descriptor completo",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D13",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": " 1.00",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo espacio",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D14",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "NaN",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo no finito",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D15",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": ".5",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo sin digito entero",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D16",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "1.",
+        "previous": "0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo fraccion vacia",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D17",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P02/P04",
+      "input": {
+        "type": "*DEC",
+        "LEN_form": "LEN(64 0)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo descriptor",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D18",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P02/P04",
+      "input": {
+        "type": "*DEC",
+        "LEN_form": "LEN(2 3)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo descriptor",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D19",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P02/P04",
+      "input": {
+        "type": "*DEC",
+        "LEN_form": "LEN(18)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo descriptor",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D20",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P02/P04",
+      "input": {
+        "type": "*DEC",
+        "LEN_form": "LEN(18 &S)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo descriptor",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D21",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04/P08",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "provided_argument": ""
+      },
+      "expected": {
+        "phase": "entrada_PGM",
+        "outcome": "vacío suministrado inválido; nunca default sustituto",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "antes de DCL/cuerpo; caller MONMSG"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D22",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "default": "bad",
+        "provided_argument": "1.20"
+      },
+      "expected": {
+        "phase": "entrada_DCL",
+        "outcome": "exito; no evaluar default inválido",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D23",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "default": "bad",
+        "provided_argument": null,
+        "monitor": "CPF0006"
+      },
+      "expected": {
+        "phase": "DCL",
+        "outcome": "fallo de valor en ejecucion; handler una vez",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin parcial; no error de sintaxis por literal"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D24",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "CHGVAR_VALUE_omitted": true,
+        "previous": "1.20"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "vacío actual propuesto para validacion; rechazo numerico",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino1.20 intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I2-MIN",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(2)",
+        "text": "-32768"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito exacto",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I2-MAX",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(2)",
+        "text": "32767"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito exacto",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I2-BELOW",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(2)",
+        "text": "-32769"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo de rango sin overflow del validador",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I2-ABOVE",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(2)",
+        "text": "32768"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo de rango sin overflow del validador",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I4-MIN",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(4)",
+        "text": "-2147483648"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito exacto",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I4-MAX",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(4)",
+        "text": "2147483647"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito exacto",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I4-BELOW",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(4)",
+        "text": "-2147483649"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo de rango sin overflow del validador",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I4-ABOVE",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(4)",
+        "text": "2147483648"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo de rango sin overflow del validador",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I8-MIN",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(8)",
+        "text": "-9223372036854775808"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito exacto",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I8-MAX",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(8)",
+        "text": "9223372036854775807"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito exacto",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I8-BELOW",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(8)",
+        "text": "-9223372036854775809"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo de rango sin overflow del validador",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I8-ABOVE",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(8)",
+        "text": "9223372036854775808"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo de rango sin overflow del validador",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I13",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(4)",
+        "text": "1.00"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo: no remover fraccion",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I14",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "type": "*INT",
+        "LEN_form": "LEN(3)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "ancho no soportado",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I15",
+      "family": "integer",
+      "rule_state": "V",
+      "rule": "V03",
+      "input": {
+        "type": "*INT",
+        "LEN": null,
+        "text": "2147483648"
+      },
+      "expected": {
+        "phase": "legado",
+        "outcome": "no atribuir un limite INT32 que no existe hoy; requiere decision O01",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "X01",
+      "family": "conversion",
+      "rule_state": "P",
+      "rule": "P06",
+      "input": {
+        "from": "CHAR",
+        "to": "DEC(4,2)",
+        "text": "1.20"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito; texto idéntico",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "X02",
+      "family": "conversion",
+      "rule_state": "P",
+      "rule": "P06",
+      "input": {
+        "from": "DEC(4,2)",
+        "to": "CHAR(4)",
+        "text": "1.20"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito; sin formato nuevo",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "X03",
+      "family": "conversion",
+      "rule_state": "P",
+      "rule": "P06",
+      "input": {
+        "from": "DEC(20,3)",
+        "to": "DEC(4,2)",
+        "text": "1.20"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito candidato por texto completo que cabe; distinto de recibo D05AM",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "X04",
+      "family": "conversion",
+      "rule_state": "P",
+      "rule": "P06",
+      "input": {
+        "from": "DEC(20,3)",
+        "to": "DEC(4,2)",
+        "text": "1.200"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo sin quitar cero",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "X05",
+      "family": "conversion",
+      "rule_state": "P",
+      "rule": "P04/P06",
+      "input": {
+        "to": "DEC(4,2)",
+        "text": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "numeric_text_capacity_bytes": 1023
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo textual aunque valor numerico cero quepa",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin truncamiento"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S01",
+      "family": "symbols",
+      "rule_state": "P",
+      "rule": "P07",
+      "input": {
+        "source_description": "DCL duplicado del mismo nombre"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo; no elegir ultimo",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "artefacto previo intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S02",
+      "family": "symbols",
+      "rule_state": "P",
+      "rule": "P07",
+      "input": {
+        "source_description": "&A-B y &A_B"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo de colision de almacenamiento C",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "artefacto previo intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S03",
+      "family": "symbols",
+      "rule_state": "P",
+      "rule": "P07",
+      "input": {
+        "source_description": "referencia a &NOEXISTE no declarado ni formal"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo antes de gcc",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "artefacto previo intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S04",
+      "family": "symbols",
+      "rule_state": "P",
+      "rule": "P07",
+      "input": {
+        "source_description": "CHGVAR VAR(&A) VALUE(1) VAL(2)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo de alternatives ambiguas",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "artefacto previo intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S05",
+      "family": "symbols",
+      "rule_state": "P",
+      "rule": "P07",
+      "input": {
+        "source_description": "DCL VAR(&A) TYPE(*CHAR) LEN(4) STG(*AUTO)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo keyword no soportado en descriptor completo",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "artefacto previo intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S06",
+      "family": "symbols",
+      "rule_state": "P",
+      "rule": "P07",
+      "input": {
+        "source_description": "VALUE(&A + 1) sobre destino estricto"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "rechazo expresion no implementada; no stringificar suma",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "artefacto previo intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S07",
+      "family": "symbols",
+      "rule_state": "V",
+      "rule": "V04",
+      "input": {
+        "formal": "PGM PARM(&A)",
+        "DCL": null
+      },
+      "expected": {
+        "phase": "legado",
+        "outcome": "formal textual conocido; no convertirlo en variable no declarada",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S08",
+      "family": "symbols",
+      "rule_state": "O",
+      "rule": "O01",
+      "input": {
+        "type": "*LGL",
+        "source_current": "aceptacion textual no prueba semantica lógica"
+      },
+      "expected": {
+        "phase": "decision_tecnica",
+        "outcome": "resolver subconjunto y migracion; no marcar tipo implementado ni rechazo ya vigente",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S09",
+      "family": "symbols",
+      "rule_state": "O",
+      "rule": "O04",
+      "input": {
+        "source_description": "uso antes de ejecutar DCL o default que refiere a declaracion posterior"
+      },
+      "expected": {
+        "phase": "decision_tecnica",
+        "outcome": "conservar orden actual en primer bloque; no inventar inicializacion fuerte",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S10",
+      "family": "symbols",
+      "rule_state": "V",
+      "rule": "V04",
+      "input": {
+        "provided_formal": "copiado antes de DCL",
+        "local_initializer": "VALUE(&FORMAL)"
+      },
+      "expected": {
+        "phase": "DCL",
+        "outcome": "ver argumento suministrado; no aplicar default primero",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S11",
+      "family": "symbols",
+      "rule_state": "V",
+      "rule": "V04",
+      "input": {
+        "source_description": "texto citado contiene &A + 1"
+      },
+      "expected": {
+        "phase": "texto",
+        "outcome": "no interpolar ni evaluar",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "G01",
+      "family": "integracion",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "formal_descriptor": "CHAR(4)",
+        "argument": "ABCD"
+      },
+      "expected": {
+        "phase": "CALL",
+        "outcome": "exito; mismo job y texto exacto",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "G02",
+      "family": "integracion",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "formal_descriptor": "CHAR(4)",
+        "argument": "ABCDE",
+        "callee_monitor": "CPF0006"
+      },
+      "expected": {
+        "phase": "entrada_PGM",
+        "outcome": "fallo antes de monitores del callee; caller puede monitorizar",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "cuerpo no ejecutado; efectos previos del caller no revertidos"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "G03",
+      "family": "integracion",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "formal_descriptor": "CHAR(4)",
+        "default": "ABCDE",
+        "argument": "AB"
+      },
+      "expected": {
+        "phase": "DCL",
+        "outcome": "exito: no evaluar default que no se usa",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "G04",
+      "family": "integracion",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "formal_descriptor": "CHAR(4)",
+        "default": "ABCDE",
+        "argument": null,
+        "DCL_monitor": "CPF0006"
+      },
+      "expected": {
+        "phase": "DCL",
+        "outcome": "fallo runtime con monitor una vez, sin prefijo",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "solo efectos explícitos del handler"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "G05",
+      "family": "integracion",
+      "rule_state": "P",
+      "rule": "P08/P09",
+      "input": {
+        "operation": "CRTCLPGM REPLACE(*YES)",
+        "new_source": "descriptor inválido",
+        "previous_program": "válido"
+      },
+      "expected": {
+        "phase": "servicio_compilacion",
+        "outcome": "CPF0001 envolvente con diagnóstico CPF0006 ubicado",
+        "diagnostic_or_runtime_cpf": "CPF0001",
+        "preservation": "ELF/ID/checksum previos intactos"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "G06",
+      "family": "integracion",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "operation": "CALL CL->CL",
+        "arguments": [
+          "9007199254740992.03",
+          "José's 東京  "
+        ]
+      },
+      "expected": {
+        "phase": "CALL_anidado",
+        "outcome": "valor/texto/job preservados; sin copia por referencia ni reconexion",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "G07",
+      "family": "integracion",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "operation": "reinicio runtime privado; CALL mismo programa compilado"
+      },
+      "expected": {
+        "phase": "runtime",
+        "outcome": "misma semantica y nueva invocacion inicializada normalmente",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "no certificar reboot/disco/pérdida de energía"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "G08",
+      "family": "integracion",
+      "rule_state": "P",
+      "rule": "P08",
+      "input": {
+        "operation": "fallo runtime por autoridad o transporte"
+      },
+      "expected": {
+        "phase": "runtime",
+        "outcome": "mantener CPF original y no reintentar",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "no remapear todo a tipo/rango"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C18",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(4)",
+        "text": "🙂"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito4bytes UTF8",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C19",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(3)",
+        "text": "🙂"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo4bytes; sin prefijo",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C20",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(3)",
+        "text": "東"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "exito3bytes UTF8",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "C21",
+      "family": "char",
+      "rule_state": "P",
+      "rule": "P03",
+      "input": {
+        "descriptor": "CHAR(2)",
+        "text": "東"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo3bytes; sin dividir caracter",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto si falla"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D25",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "Infinity"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo sin conversion ni normalizacion",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D26",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "١.٢"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo sin conversion ni normalizacion",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "D27",
+      "family": "decimal",
+      "rule_state": "P",
+      "rule": "P04",
+      "input": {
+        "descriptor": "DEC(4,2)",
+        "text": "1.20suffix"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo sin conversion ni normalizacion",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin mutacion"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I16",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(4)",
+        "text": "1e0"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo de sintaxis entera simple",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I17",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(4)",
+        "text": " 1"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo de sintaxis entera simple",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "I18",
+      "family": "integer",
+      "rule_state": "P",
+      "rule": "P05",
+      "input": {
+        "descriptor": "INT(4)",
+        "text": "++1"
+      },
+      "expected": {
+        "phase": "asignacion",
+        "outcome": "rechazo de sintaxis entera simple",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "destino intacto"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S12",
+      "family": "symbols",
+      "rule_state": "P",
+      "rule": "P01",
+      "input": {
+        "type": "&DYNAMIC",
+        "LEN": "4"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "TYPE dinamico no es descriptor literal",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S13",
+      "family": "symbols",
+      "rule_state": "P",
+      "rule": "P01",
+      "input": {
+        "type": "*DECIMAL",
+        "LEN": "(4 2)"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "no clasificar por substring; descriptor no soportado",
+        "diagnostic_or_runtime_cpf": "CPF0006",
+        "preservation": "sin artefacto nuevo"
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S14",
+      "family": "symbols",
+      "rule_state": "P",
+      "rule": "P01",
+      "input": {
+        "type_literal": "'*char'",
+        "LEN": "4"
+      },
+      "expected": {
+        "phase": "compilacion",
+        "outcome": "candidato normaliza case del TYPE literal; no cambia VALUE",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    },
+    {
+      "id": "S15",
+      "family": "symbols",
+      "rule_state": "O",
+      "rule": "O01",
+      "input": {
+        "TYPE": null,
+        "LEN": "4"
+      },
+      "expected": {
+        "phase": "decision_tecnica",
+        "outcome": "no deducir un default TYPE CHAR ni capacidad nueva como regla ya acordada",
+        "diagnostic_or_runtime_cpf": null,
+        "preservation": null
+      },
+      "status": "NO_EJECUTADO"
+    }
+  ]
+}

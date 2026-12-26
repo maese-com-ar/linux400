@@ -1,0 +1,22 @@
+services:
+  linux400:
+    image: ${L400_IMAGE:-acastiglia/linux400:0.3.0-alpha.1}
+    platform: linux/amd64
+    init: true
+    stop_grace_period: 100s
+    ports:
+      - "127.0.0.1:${L400_SSH_PORT:-2222}:22"
+    volumes:
+      - catalog:/l400
+      - database:/var/lib/l400
+      - configuration:/etc/l400
+      - type: bind
+        source: ${L400_PUBLIC_KEYS:-./keys}
+        target: /run/secrets/linux400
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  catalog:
+  database:
+  configuration:

@@ -1,0 +1,35 @@
+[package]
+license = "Apache-2.0"
+name = "os400-tui"
+version = "0.3.0"
+edition = "2024"
+description = "Interactive Linux/400 terminal console"
+
+[features]
+terminal-5250 = []
+
+[[example]]
+name = "block_terminal"
+required-features = ["terminal-5250"]
+
+[dependencies]
+clc = { path = "../cl_compiler/clc" }
+l400-source-tools = { path = "../source_tools" }
+l400-dspf-tui = { path = "../dspf_tui" }
+# Use the Crossterm backend's native underline support. The umbrella
+# underline-color flag also resolves backends this application never uses.
+ratatui = { version = "0.30.2", default-features = false, features = ["all-widgets", "crossterm", "layout-cache", "macros"] }
+crossterm = "0.29.0"
+l400 = { path = "../libl400" }
+l400-ebpf-common = { path = "../l400-ebpf-common" }
+anyhow = "1.0.105"
+serde_json = "1.0.157"
+libc = "0.2.192"
+unicode-segmentation = "1.14.0"
+unicode-width = "0.2.3"
+sha-crypt = "0.6.0"
+zeroize = { version = "1.9.2", default-features = false }
+
+[dev-dependencies]
+l400-dspf = { path = "../dspf_compiler" }
+tempfile = "3.27.0"

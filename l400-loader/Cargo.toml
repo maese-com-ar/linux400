@@ -1,0 +1,19 @@
+[package]
+license = "Apache-2.0"
+name = "l400-loader"
+version = "0.3.0"
+edition = "2024"
+
+[dependencies]
+aya = "0.16.0"
+env_logger = "0.11.13"
+log = "0.4.35"
+tokio = { version = "1.55.0", features = ["macros", "rt", "rt-multi-thread", "signal", "time"] }
+anyhow = "1.0.105"
+libc = "0.2.192"
+xattr = "1.7.0"
+sha2 = "0.11.3"
+l400-ebpf-common = { path = "../l400-ebpf-common" }
+l400 = { path = "../libl400" }
+clap = { version = "4.6.10", features = ["derive", "env"] }
+tempfile = "3.27.0"

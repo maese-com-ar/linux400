@@ -1,0 +1,64 @@
+{
+  "contract": "D07AK/C: single inline IF, known signed integer constants up to15 decimal digits, supported simple THEN only; expectations, not execution receipts",
+  "cases": [
+    {
+      "id": "I01",
+      "source_file": "I01.clp",
+      "expected": {
+        "exit": 0,
+        "user_messages": [
+          "TRUE0",
+          "TRUE1",
+          "TRUE2",
+          "TRUE3",
+          "TRUE4",
+          "TRUE5",
+          "TRUE6",
+          "TRUE7",
+          "TRUE8",
+          "TRUE9",
+          "TRUE10",
+          "TRUE11",
+          "TRUE12",
+          "TRUE13",
+          "TRUE14",
+          "TRUE15",
+          "TRUE16",
+          "TRUE17",
+          "SIGNED",
+          "ZERO"
+        ]
+      }
+    },
+    {
+      "id": "I02",
+      "source_file": "I02.clp",
+      "expected": {
+        "exit": 0,
+        "user_messages": [
+          "BEFORE"
+        ]
+      }
+    },
+    {
+      "id": "I03",
+      "source_file": "I03.clp",
+      "expected": {
+        "exit": 0,
+        "user_messages": [
+          "OK"
+        ]
+      }
+    },
+    {
+      "id": "I04",
+      "source_file": "I04.clp",
+      "expected": {
+        "exit": 1,
+        "user_messages": [
+          "BEFORE"
+        ]
+      }
+    }
+  ]
+}

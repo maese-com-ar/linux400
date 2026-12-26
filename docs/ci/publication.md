@@ -1,0 +1,69 @@
+# Linux/400 alpha publication
+
+Use the [Oracle CI checks](qualification.md) for each approved change
+and promotion. Record the merged `main` SHA and use a clean checkout of
+that exact revision for the x86_64 builds. Follow the
+[branch policy](../BRANCHES.md) for remote changes.
+
+## Prepare the release
+
+1. Build and verify Full and Degraded media plus the SSH container from
+   the same revision. Prepare the [evaluation directory](../ENTREGA.md#private-evaluation)
+   and verify its `SHA256SUMS` against the saved digest. Retain the original
+   records outside the publication area.
+2. Review both archives from the [notice builder](../../scripts/build/distribution_notices.py).
+   Keep only `linux400-0.3.0-alpha.1-notices.zip` and
+   `linux400-0.3.0-alpha.1-sources.zip` under `NOTICES`. Check their digests
+   independently and review redistributable contents before upload.
+3. Set `TOOLS` to the matching Degraded user-space binary directory.
+   The station needs Python 3.11 or newer, `xorriso` and `unsquashfs`.
+   The generator compares the PTF client with a fresh build and checks
+   the validator against the copy in the ISO.
+4. Check the reviewed Docker image ID and revision. Publish only
+   `acastiglia/linux400:0.3.0-alpha.1` and `acastiglia/linux400:preview`
+   when authorized. Verify both registry tags resolve to the same
+   manifest digest. Pull by digest and check the image ID and SSH
+   login. Supply the registry digest as `DOCKER_DIGEST`.
+
+## Stage an isolated publication
+
+Choose a new destination with an existing parent on a Linux filesystem.
+The [generator](../../scripts/build/public_alpha.py) reads local files
+without registry credentials. It creates the destination only after
+verification. Preserve the source and staging inputs separately.
+
+```sh
+umask 077
+python3 -IB scripts/build/public_alpha.py \
+  --preview "$PREVIEW" --source-commit "$SOURCE_COMMIT" \
+  --docker-digest "$DOCKER_DIGEST" --tools "$TOOLS" \
+  --notices "$NOTICES" --output "$OUTPUT"
+(cd "$OUTPUT/assets" && sha256sum --check --strict SHA256SUMS)
+```
+
+Review the two output directories independently.
+
+- `repository` contains the generated English README, `manifest.json`, `LICENSE`, `NOTICE`,
+  [sponsorship guide](../../SPONSORSHIP.md) and `.github/FUNDING.yml`.
+  Preserve the hidden directory and check the recipient against the guide.
+  Compare the source revision, image identity, registry
+  digest, release tag and asset hashes with the trusted records.
+- `assets` contains the two ISO files, Compose file, PTF client and
+  validator, both ZIP files, guide and checksum list. Each file is
+  limited to 2,000,000,000 bytes. Keep the Docker save archive, QA
+  reports, deployment keys and source checkout off the public repository.
+
+## Publish and check
+
+Commit only the contents of `repository` to the public
+[distribution repository](https://github.com/maese-com-ar/linux400-releases).
+Use that public commit for the tag `release/0.3.0-alpha.1`. Create one
+draft prerelease and upload exactly the contents of `assets`. Refuse
+conflicting tags and unexpected files. Compare downloaded bytes with
+the reviewed manifest before publishing. Check the public release,
+both ISO links, checksums and container instructions without credentials.
+Stop on any discrepancy and preserve the failed attempt for review.
+
+Keep [signed PTFs](../PTF_FORMAT.md#github-releases) on separate release
+tags. The initial maintenance level is `0.3.0`. Never create a placeholder
+PTF or use a moving release alias to select an update.

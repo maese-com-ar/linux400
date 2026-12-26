@@ -1,0 +1,14 @@
+# Linux/400 terminal
+
+Use the terminal to sign in, run commands, manage jobs and output queues,
+and work with source members. The session shows the active profile and job.
+
+Run the terminal tests from this directory.
+
+```sh
+cargo test --locked --manifest-path Cargo.toml
+```
+
+For navigation, prompts and function keys, see the
+[console guide](../docs/CONSOLE.md). For installed workflows, see the
+[operator guide](../docs/OPERACION.md).

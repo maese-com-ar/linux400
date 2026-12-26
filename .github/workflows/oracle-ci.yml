@@ -1,0 +1,109 @@
+name: Oracle CI
+on:
+  push:
+    branches: [wip/cloud-f05-writers-2026-10-08, develop, testing, main]
+
+permissions:
+  contents: read
+concurrency:
+  group: linux400-oracle-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  oracle-native:
+    name: Tests (l400)
+    if: >-
+      github.repository == 'maese-com-ar/linux400' && github.repository_id == '1197487873' &&
+      github.repository_owner == 'maese-com-ar' && github.event.repository.private == true &&
+      github.actor == 'andrescastiglia' && github.triggering_actor == 'andrescastiglia' &&
+      github.event_name == 'push' && github.event.deleted == false && github.event.after == github.sha &&
+      (github.ref == 'refs/heads/wip/cloud-f05-writers-2026-10-08' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/testing' ||
+       github.ref == 'refs/heads/main')
+    runs-on: [self-hosted, Linux, ARM64, maese-standard-arm64-v1]
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    env:
+      BASH_ENV: /dev/null
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+      CI_SOURCE_SHA: ${{ github.event.after }}
+    steps:
+      - name: Verify Oracle worker and event before checkout
+        run: |
+          python3 -IB - <<'PY'
+          import os, platform, re, subprocess
+          from pathlib import Path
+
+          env = os.environ
+          def require(valid, message):
+              if not valid:
+                  raise SystemExit('Oracle CI admission failed: ' + message)
+
+          require(env['RUNNER_NAME'] == 'oracle-maese' and env['RUNNER_OS'] == 'Linux'
+                  and env['RUNNER_ARCH'] == 'ARM64' and platform.machine() == 'aarch64', 'worker')
+          require(os.geteuid() != 0 and subprocess.check_output(['id', '-un'], text=True).strip() == 'ci-maese'
+                  and subprocess.check_output(['id', '-Gn'], text=True).split() == ['ci-maese'], 'identity')
+          status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
+          require(status['NoNewPrivs'].strip() == '1' and int(status['CapEff'], 16) == 0, 'process privileges')
+          group = '/oracleci.slice/oracle-ci-maese.service'
+          require('0::' + group in Path('/proc/self/cgroup').read_text().splitlines(), 'service')
+          service = Path('/sys/fs/cgroup' + group)
+          for cgroup in (service, service.parent):
+              quota, period = map(int, (cgroup / 'cpu.max').read_text().split())
+              memory = int((cgroup / 'memory.max').read_text())
+              require(0 < quota <= 2 * period and 4 * 1024**3 <= memory <= 6 * 1024**3, 'resource limits')
+          workers = subprocess.check_output(['pgrep', '-u', 'ci-maese', '-x', 'Runner.Worker'], text=True)
+          require(len(workers.splitlines()) == 1, 'worker count')
+          launcher = Path('/usr/local/libexec/linux400-oracle-ci')
+          require(launcher.is_file() and os.access(launcher, os.X_OK), 'missing launcher')
+          for item in (launcher, *launcher.parents):
+              st = item.lstat()
+              require(not item.is_symlink() and st.st_uid == 0 and not st.st_mode & 0o022, 'launcher ownership')
+
+          sha, ref = env['GITHUB_SHA'], env['GITHUB_REF']
+          require(re.fullmatch('[0-9a-f]{40}', sha) and env['GITHUB_WORKFLOW_SHA'] == sha, 'workflow SHA')
+          require(env['GITHUB_WORKFLOW_REF'] == 'maese-com-ar/linux400/.github/workflows/oracle-ci.yml@' + ref,
+                  'workflow source')
+          require(env['GITHUB_EVENT_NAME'] == 'push' and sha == env['CI_SOURCE_SHA'], 'push SHA')
+          require(ref in ('refs/heads/wip/cloud-f05-writers-2026-10-08', 'refs/heads/develop',
+                          'refs/heads/testing', 'refs/heads/main'), 'push ref')
+          run, attempt = env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT']
+          require(all(re.fullmatch('[1-9][0-9]*', i) for i in (run, attempt)), 'run identifier')
+          require(not os.path.lexists(Path(env['GITHUB_WORKSPACE']) / f'linux400-{run}-{attempt}'), 'used checkout')
+          print(f'Oracle ARM64 run={run} attempt={attempt} ref={ref} sha={sha}')
+          PY
+
+      - name: Checkout exact integration commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: linux400-${{ github.run_id }}-${{ github.run_attempt }}
+          persist-credentials: false
+          fetch-depth: 1
+          fetch-tags: false
+          submodules: false
+          lfs: false
+          set-safe-directory: false
+
+      - name: Test the verified checkout inside the offline sandbox
+        run: |
+          source_root="$GITHUB_WORKSPACE/linux400-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          [[ -d "$source_root/.git" && ! -L "$source_root" ]]
+          repo=(git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$source_root")
+          actual=$("${repo[@]}" rev-parse --verify HEAD)
+          changes=$("${repo[@]}" status --porcelain --untracked-files=all)
+          [[ "$actual" == "$GITHUB_SHA" && "$actual" == "$CI_SOURCE_SHA" && -z "$changes" ]]
+          printf 'Testing push %s at %s\n' "$GITHUB_REF" "$actual"
+          exec /usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" LANG=C.UTF-8 \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_REF="$GITHUB_REF" GITHUB_SHA="$GITHUB_SHA" \
+            GITHUB_ACTOR="$GITHUB_ACTOR" GITHUB_TRIGGERING_ACTOR="$GITHUB_TRIGGERING_ACTOR" \
+            GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" GITHUB_WORKFLOW_SHA="$GITHUB_WORKFLOW_SHA" \
+            GITHUB_JOB="$GITHUB_JOB" CI_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
+            CI_SOURCE_SHA="$CI_SOURCE_SHA" \
+            /usr/local/libexec/linux400-oracle-ci "$source_root" "$GITHUB_SHA" "$RUNNER_TEMP"

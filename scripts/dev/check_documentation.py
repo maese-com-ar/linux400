@@ -1,0 +1,150 @@
+"""Verify the published Markdown and the command reference against the working tree."""
+import argparse
+from collections import Counter
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[2]
+MATRIX = ROOT / "docs/COMMAND_MATRIX.md"
+MARK = "<!-- generated from cmd.rs -->"
+# The interface guide uses the same metadata as the job, without linking the runtime.
+PROBE = """
+mod cmd;
+fn main() {
+    println!("{}", cmd::COMMAND_METADATA_SCHEMA_VERSION);
+    for base in cmd::COMMAND_METADATA {
+        let job = cmd::runtime_command_metadata(base.name).unwrap();
+        let names = |required| job.parameters.iter()
+            .filter(|p| p.required == required).map(|p| p.name)
+            .collect::<Vec<_>>().join(" ");
+        println!("{}\\t{}\\t{}\\t{}\\t{}", job.name, job.linux400_level(),
+                 if job == *base { "-" } else { "Job" }, names(true), names(false));
+    }
+}
+"""
+# Keep historical platform names out of public-facing prose, including URLs.
+OLD_NAMES = re.compile(r"ibm|(?:as|os)[ /_-]?400|iseries|\bi5/os\b|\bdb2\b|\bsystem i\b|"
+                       r"megasync|megacmd|mega\.(?:io|nz)\b", re.I)
+
+
+def command_reference():
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "commands"
+        subprocess.run(["rustc", "--edition=2024", "-Aunused", "--crate-name", "commands",
+                        "-o", probe, "-"], cwd=ROOT / "libl400/src", input=PROBE, text=True, check=True)
+        schema, *lines = subprocess.check_output([probe], text=True).splitlines()
+    rows = sorted(line.split("\t") for line in lines)
+    if not rows or len({row[0] for row in rows}) != len(rows):
+        raise ValueError("Empty or duplicate command catalog")
+    counts = Counter(row[1] for row in rows)
+    levels = ", ".join(f"{level} ({counts[level]})" for level in sorted(counts))
+    table = [f"## Schema {schema}", "", f"{len(rows)} commands. {levels}.", "",
+             "| Command | Level | Override | Required | Optional |", "| --- | --- | --- | --- | --- |"]
+    for name, level, override, required, optional in rows:
+        table.append(f"| `{name}` | {level} | {override} | {required or '-'} | {optional or '-'} |")
+    return "\n".join(table) + "\n"
+
+
+def files():
+    names = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others",
+                                     "--exclude-standard", "--", "*.md", ".antigravityrules"],
+                                    cwd=ROOT).decode().split("\0")
+    return sorted({ROOT / name for name in names if name and (ROOT / name).is_file()})
+
+
+def headings(text):
+    anchors = set()
+    for title in re.findall(r"^#{1,6} (.+)$", text, re.M):
+        base = re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
+        slug, suffix = base, 0
+        while slug in anchors:
+            suffix += 1
+            slug = f"{base}-{suffix}"
+        anchors.add(slug)
+    return anchors
+
+
+def check_links(path, body, anchors):
+    fenced = False
+    for number, line in enumerate(body.splitlines(), 1):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        for target in re.findall(r"\]\(([^)\s]+)\)", re.sub(r"`[^`]*`", "", line)):
+            url = urlsplit(target)
+            if url.scheme in ("http", "https", "mailto"):
+                continue
+            dest = (path.parent / unquote(url.path)).resolve() if url.path else path
+            fragment = unquote(url.fragment)
+            if (not dest.is_relative_to(ROOT) or not dest.exists()
+                    or (fragment and dest in anchors and fragment not in anchors[dest])):
+                yield f"{path.relative_to(ROOT)}:{number}: broken link {target}"
+    if fenced:
+        yield f"{path.relative_to(ROOT)}: unclosed code block"
+
+
+def check_examples(path, body):
+    # Syntax only. An example can install a system or publish a release.
+    for block in re.finditer(r"^```(?:sh|bash|shell) *\n(.*?)^```", body, re.M | re.S):
+        check = subprocess.run(["bash", "--noprofile", "--norc", "-n"], input=block[1],
+                               text=True, capture_output=True)
+        if check.returncode:
+            number = body.count("\n", 0, block.start()) + 1
+            yield f"{path.relative_to(ROOT)}:{number}: {check.stderr.strip()}"
+    for ref in re.findall(r"(?<![:\w-])(?:scripts/(?:test|build|dev|runtime)|libl400/src|docs/plan)"
+                          r"/[\w/.-]+\.(?:py|md|sh|h|rs|json|tsv)\b", body):
+        if not (ROOT / ref).is_file():
+            yield f"{path.relative_to(ROOT)}: missing file in example {ref}"
+
+
+def check_traceability(pages):
+    plan = ROOT / "docs/plan"
+    expected = {f"{prefix}{n:02}" for prefix, count in (("R", 15), ("N", 8))
+                for n in range(1, count + 1)}
+    for name in ("requirements.md", "verification_matrix.md"):
+        rows = re.findall(r"^\| ([RN]\d\d) \|", pages[plan / name], re.M)
+        if set(rows) != expected or len(rows) != len(expected):
+            yield f"{name}: expected exactly one row for each of R01–R15 and N01–N08"
+    cases = set(re.findall(r"^\| (A\d\d) \|", pages[plan / "gates/exercises.md"], re.M))
+    mapped = set(re.findall(r"\bA\d\d\b", pages[plan / "requirements.md"]))
+    if mapped != cases:
+        yield "User exercises and acceptance requirements disagree"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--update-commands", action="store_true", help="Rewrite the generated catalog table")
+    args = parser.parse_args()
+    current = MATRIX.read_text()
+    if current.count(MARK) != 1:
+        raise ValueError("Missing or duplicated command table marker")
+    expected = current.split(MARK)[0] + MARK + "\n\n" + command_reference()
+    issues = []
+    if current != expected:
+        if args.update_commands:
+            MATRIX.write_text(expected)
+        else:
+            issues.append("Command matrix differs from Rust metadata. Run with --update-commands.")
+    pages = {path: path.read_text() for path in files()}
+    issues.extend(check_traceability(pages))
+    anchors = {path: headings(text) for path, text in pages.items()}
+    for path, body in pages.items():
+        if not body.startswith(("# ", "---\n")):
+            issues.append(f"{path.relative_to(ROOT)}: missing title or front matter")
+        if match := OLD_NAMES.search(body):
+            number = body.count("\n", 0, match.start()) + 1
+            issues.append(f"{path.relative_to(ROOT)}:{number}: obsolete product name")
+        issues.extend(check_links(path, body, anchors))
+        issues.extend(check_examples(path, body))
+    if issues:
+        raise SystemExit("\n".join(issues))
+    print(f"Checked {len(pages)} documents and the compiled command catalog.")
+
+
+if __name__ == "__main__":
+    main()

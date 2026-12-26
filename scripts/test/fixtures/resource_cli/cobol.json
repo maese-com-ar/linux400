@@ -1,0 +1,145 @@
+{
+  "bindings": {
+    "exports": [
+      {
+        "module": "RESRUN",
+        "name": "RUN",
+        "prefix": "CRUN"
+      },
+      {
+        "module": "RESCOUNT",
+        "name": "COUNT",
+        "prefix": "CCOUNT"
+      }
+    ],
+    "initial": {
+      "COUNT": "0"
+    },
+    "state_format": "STATE",
+    "state_prefix": "SSTATE",
+    "state_source": "     A          R STATE\n     A            COUNT          5S 0O  1  1\n"
+  },
+  "config_version": 1,
+  "descriptor": {
+    "abi": "l400-service-borrowed-resources-v1",
+    "descriptor_version": 3,
+    "exports": [
+      {
+        "context": "borrowed-resources-v1",
+        "name": "RUN",
+        "native_symbol": "own_cob_resource_run",
+        "parameters": [
+          {
+            "mode": "value",
+            "name": "MODE",
+            "scalar": {
+              "kind": "int16"
+            }
+          },
+          {
+            "mode": "copy_in_out",
+            "name": "AMOUNT",
+            "scalar": {
+              "kind": "decimal",
+              "precision": 18,
+              "scale": 2
+            }
+          },
+          {
+            "mode": "copy_in_out",
+            "name": "FLAG",
+            "scalar": {
+              "kind": "indicator"
+            }
+          },
+          {
+            "mode": "value",
+            "name": "NOTE",
+            "scalar": {
+              "kind": "character",
+              "length": 8
+            }
+          }
+        ],
+        "result": {
+          "kind": "int16"
+        },
+        "semantic_version": 1
+      },
+      {
+        "context": "borrowed-resources-v1",
+        "name": "COUNT",
+        "native_symbol": "own_cob_resource_count",
+        "parameters": [],
+        "result": {
+          "kind": "int16"
+        },
+        "semantic_version": 1
+      }
+    ],
+    "producer": "own-cobol-image-resource-v1",
+    "provider": "COBIMAGEROOT3",
+    "target": {
+      "architecture": "x86_64",
+      "endian": "little",
+      "environment": "gnu",
+      "operating_system": "linux",
+      "pointer_bits": 64
+    }
+  },
+  "imports": [
+    {
+      "alias": "STEP",
+      "prefix": "ISTEP"
+    }
+  ],
+  "language": "cobol",
+  "profile": {
+    "context": "borrowed-resources-v1",
+    "imports": [
+      {
+        "alias": "STEP",
+        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "export": {
+          "context": "borrowed-resources-v1",
+          "name": "STEP",
+          "native_symbol": "own_cob_resource_step",
+          "parameters": [
+            {
+              "mode": "value",
+              "name": "MODE",
+              "scalar": {
+                "kind": "int16"
+              }
+            },
+            {
+              "mode": "copy_in_out",
+              "name": "AMOUNT",
+              "scalar": {
+                "kind": "decimal",
+                "precision": 18,
+                "scale": 2
+              }
+            }
+          ],
+          "result": {
+            "kind": "int16"
+          },
+          "semantic_version": 1
+        },
+        "object_id": "own-cli-step",
+        "service": "APP/STEP"
+      }
+    ],
+    "profile_version": 2
+  },
+  "requirements": {
+    "sql": true,
+    "display": {
+      "alias": "SCREEN",
+      "reference": "APP/DISPLAY",
+      "object_id": "own-cli-display",
+      "manifest_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  }
+}
