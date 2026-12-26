@@ -33,6 +33,15 @@ class Worksheet(unittest.TestCase):
         self.assertEqual(set(values["directions"]), set(TASKS))
         self.assertNotIn("/*FORM*/", content)
 
+    def test_review_and_preview_produce_identical_bytes_for_reordered_candidate_keys(self):
+        preview = dict(version=self.candidate["version"], source_commit=self.candidate["source_commit"],
+                       media_sha256={p: self.candidate["media_sha256"][p] for p in ("full", "degraded")})
+        saved = json.loads(json.dumps(preview, sort_keys=True))
+        original = json.dumps(saved)
+        self.assertEqual(sheet.worksheet(preview), sheet.worksheet(self.candidate))
+        self.assertEqual(sheet.worksheet(preview), sheet.worksheet(saved))
+        self.assertEqual(json.dumps(saved), original)
+
     def test_english_worksheet_uses_the_exercise_guide_and_preserves_record_ids(self):
         self.assertEqual(sheet.GUIDE.name, "exercises.md")
         content = sheet.worksheet(self.candidate)
