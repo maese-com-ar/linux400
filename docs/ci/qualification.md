@@ -6,13 +6,33 @@ Run from the repository root with Python 3, PyYAML, Bash and Git.
 
 ```sh
 python3 -IB -m unittest discover -s scripts/test -p 'test_oracle_*.py'
-python3 -IB -m unittest discover -s scripts/test -p test_ci_image_cache.py
-python3 -IB -m unittest discover -s scripts/test -p test_ci_iso_boot_protocol.py
+python3 -IB -m unittest discover -s scripts/test -p 'test_ci_*.py'
+python3 -IB -m unittest discover -s scripts/test -p test_alpine_build_inputs.py
 python3 -IB -m unittest discover -s scripts/test -p test_release_version.py
 ```
 
 These tests simulate runner and compiler responses, check the image cache
 policy and replay terminal output. They run without a remote runner or VM.
+
+## Inspect the CI image
+
+Both workflows build one **Degraded** x86_64 image. The
+[staging script](../../scripts/build/stage_ci_rootfs.sh) takes the full
+local Alpine image ID after acquisition. It requires a fresh output
+directory with the staged user-space tools. The container updates the
+builder packages and installs Python before reading the version. It
+mounts the inputs read-only and streams the guest files to the runner.
+For an offline rehearsal, supply the verified minirootfs in the output
+directory and set `L400_APK_CACHE` to the signed Alpine cache.
+
+Check `output/kernel-version` against the sole module tree and the
+initramfs name. The guest uses Alpine `linux-virt` and static BusyBox
+from the same repositories. The ISO must contain a UEFI boot entry,
+the staged kernel, and a single live filesystem at
+`/live/rootfs.squashfs`. Extract that filesystem with `xorriso` and use
+`unsquashfs -lln` to verify `bin/bbsuid` has mode `4111` and owner
+`0/0`. Check both version files under `opt/l400` before starting a VM.
+Keep these artifacts separate from the [two release builds](../DEVELOPMENT.md).
 
 ## Review a pull request
 

@@ -84,8 +84,8 @@ executable digest and reported version for each run. A local development
 build reporting 0.19.0 provided an additional compatibility check.
 Neither client is packaged in the system images.
 
-The [branch packaging](ci/qualification.md) review on 2026-12-26 at
-10:55 UTC matched the published stable releases of
+The [CI packaging](ci/qualification.md) reviews on 2026-12-26 at
+10:55 and 12:16 UTC matched the published stable releases of
 [checkout 7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1),
 [cache 6.1.0](https://github.com/actions/cache/releases/tag/v6.1.0),
 [upload-artifact 7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2)
@@ -94,8 +94,24 @@ The Rust action's stable ref resolved to
 `e3de266d830a87de7ef0d2a8fd0427848d6e58f1`.
 The Alpine tags `latest` and `3.25.1` then shared the Linux amd64 digest
 `sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1`.
-Recheck moving references and runner packages at execution. The local
-filename check used no hosted runner.
+The image still contained apk-tools 3.0.12-r0 and BusyBox 1.38.0-r9.
+The [staging script](../scripts/build/stage_ci_rootfs.sh) updated them
+to 3.0.15-r0 and 1.38.0-r13 in the temporary builder. Both network and
+offline staging produced the preview's Degraded kernel 7.3.11-0-virt,
+static BusyBox and module dependency list byte for byte. The online
+target and the Degraded preview had the same 136 installed APK versions.
+
+The local packaging rehearsal used the Ubuntu 26.04 amd64 container
+`sha256:59ece4bf6b7ecc5850550e13c2703fd252715fa4b0108bddb402651f68274c4c`.
+Its signed repositories supplied GRUB 2.14, squashfs-tools 4.7.5,
+cpio 2.15, kmod 34.2, mtools 4.0.49, xorriso 1.5.6, QEMU 10.2.1 and
+OVMF 2025.11. Several versions trail the audited media tools above.
+Ubuntu's static BusyBox omitted the `blkid` applet. Both CI workflows
+now use Alpine's static copy and kernel together. Extraction verified
+the UEFI entry, guest kernel, initramfs contents, helper mode and both
+version files. No guest ran in this packaging check. Verify the actual
+runner packages and moving references on the hosted run. The rehearsal
+does not qualify those packages for the release images.
 
 The optional SDK source SHA-256 is
 `0cecb2ef0c67b166de93732769abdeba0555086d51de1090df325e18ee8da9c8`.

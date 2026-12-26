@@ -190,10 +190,14 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             xorriso \
-            syslinux \
-            syslinux-common \
-            syslinux-utils \
-            isolinux \
+            grub2-common \
+            grub-pc-bin \
+            grub-efi-amd64-bin \
+            binutils \
+            cpio \
+            kmod \
+            xz-utils \
+            zstd \
             mtools \
             curl \
             squashfs-tools \
@@ -222,25 +226,19 @@ jobs:
           fi
 
       - name: Build Alpine rootfs (Docker)
+        id: alpine_rootfs
         run: |
           mkdir -p "${{ github.workspace }}/output"
-          docker run --rm --pull=never \
-            -v "${{ github.workspace }}:/work" \
-            -w /work \
-            -e OUTPUT_DIR=/work/output \
-            -e L400_SRC_DIR=/work \
-            "${{ steps.alpine_image.outputs.image_id }}" \
-            sh -lc '
-              set -eu
-              apk add --no-cache bash curl
-              bash scripts/build/build_alpine_base.sh
-            '
-          sudo chown -R "$(id -u):$(id -g)" "${{ github.workspace }}/output"
+          bash scripts/build/stage_ci_rootfs.sh "${{ steps.alpine_image.outputs.image_id }}"
 
       - name: Build initramfs
         run: |
           bash scripts/build/build_initramfs.sh
         env:
+          EMBED_LIVE_ROOTFS: "0"
+          KERNEL_VERSION: ${{ steps.alpine_rootfs.outputs.kernel_version }}
+          KERNEL_MODULE_ROOT: ${{ github.workspace }}/output/kernel
+          L400_BUSYBOX: ${{ github.workspace }}/output/kernel/bin/busybox.static
           OUTPUT_DIR: ${{ github.workspace }}/output
           L400_SRC_DIR: ${{ github.workspace }}
 
@@ -248,6 +246,8 @@ jobs:
         run: |
           bash scripts/build/build_iso.sh
         env:
+          SQUASHFS_COMPRESSION: zstd
+          KERNEL_VERSION: ${{ steps.alpine_rootfs.outputs.kernel_version }}
           OUTPUT_DIR: ${{ github.workspace }}/output
           ISO_NAME: ${{ steps.iso_name.outputs.iso_name }}
 
