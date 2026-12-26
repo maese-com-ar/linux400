@@ -123,7 +123,12 @@ run_dev_fast() (
     echo "=== Cargo test gate ==="
     # Select test targets explicitly: Cargo's default selection also rebuilds
     # runnable examples, invalidating probes already used by native checks.
-    python3 -B scripts/test/test_workspace.py
+    # This host must exercise every sealed launch unavailable under Oracle's
+    # AppArmor policy, including in both installation media builds.
+    workspace_log="$(mktemp)"
+    trap 'rm -f -- "$workspace_log"' EXIT
+    python3 -B scripts/test/test_workspace.py | tee "$workspace_log"
+    python3 -IB scripts/ci/oracle_libtest.py --verify-release "$workspace_log"
     if [[ "$L400_RELEASE_GATE" == userspace || "$L400_RELEASE_GATE" == all ]]; then
         echo "=== Service tool source generation and artifact contracts ==="
         python3 -B scripts/test/qualify_service_tools.py

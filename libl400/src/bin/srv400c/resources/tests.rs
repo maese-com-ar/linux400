@@ -152,10 +152,12 @@ fn catalog_image_command_exports_only_metadata_and_preserves_destinations_on_err
         env!("CARGO_MANIFEST_DIR"),
         "/../scripts/test/fixtures/resource_cli/c.json"
     ));
-    let Config::C(mut c) = Config::decode(raw).unwrap() else {
+    // The checked-in C fixture targets x86_64 GNU. Decode validates the host ABI.
+    let mut fixture: service::resources::Config = serde_json::from_slice(raw).unwrap();
+    fixture.descriptor.target = l400::service::activation::binder::Target::current();
+    let Config::C(mut c) = Config::decode(&fixture.bytes().unwrap()).unwrap() else {
         panic!("C fixture")
     };
-    c.descriptor.target = l400::service::activation::binder::Target::current();
     let source = root.path().join("own.c");
     fs::write(
         &source,

@@ -55,6 +55,7 @@ python3 -B scripts/test/test_live_demo.py
 "$CARGO_BIN" clippy --offline --locked -j1 -p l400 -p clc -p c400c -p cob400c -p os400-tui -p l400-ebpf-common --all-targets -- -D warnings
 # C, COBOL and RPG reports require the exact compilers and SDK for this checkout.
 runner="python3 -IB $source_root/scripts/ci/oracle_libtest.py"
+L400_ARM_INVENTORY="$scratch/arm-library-tests.txt" \
 CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="$runner" \
 CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER="$runner" \
     python3 -IB scripts/test/test_workspace.py
@@ -65,12 +66,17 @@ for smoke in test_objects_v1_demo.sh test_toolchain_v1_demo.sh test_workload_dem
   bash "scripts/test/$smoke"
 done
 python3 scripts/test/test_native_terminal.py --binary "$L400_TEST_BIN_DIR/os400-tui" --evidence "$scratch/native-terminal.json"
-python3 - "$approved_sha" "$scratch/native-profile.json" <<'PYRESULT'
+python3 - "$approved_sha" "$scratch/native-profile.json" "$scratch/arm-library-tests.txt" <<'PYRESULT'
 import json,sys
 from pathlib import Path
 from scripts.ci.oracle_ci_selector import PROFILE,REVISION,PRODUCT_GATES
+from scripts.ci.oracle_libtest import sealed_execution
+selected=Path(sys.argv[3]).read_text().splitlines()
+if not selected or len(selected)!=len(set(selected)) or set(selected).intersection(sealed_execution()):
+    raise SystemExit('Missing or overlapping ARM64 library test selection')
 Path(sys.argv[2]).write_text(json.dumps(dict(source_sha=sys.argv[1],revision=REVISION,
  profile=PROFILE,status='passed',promotion_allowed=False,
+ arm_library_cases_selected=len(selected),required_on_release_host=sealed_execution(),
  product_gates={gate:'pending' for gate in PRODUCT_GATES}),indent=2)+'\n')
 PYRESULT
 printf 'ARM64 native profile completed; PostgreSQL/product/ISO/boot/full gates remain pending.\n'

@@ -21,7 +21,8 @@ REPO = 'maese-com-ar/linux400'
 FLOW = '.github/workflows/oracle-ci.yml'
 PATHS = (FLOW, 'scripts/ci/oracle_auto_ci.sh', 'scripts/ci/oracle_ci_selector.py',
          'scripts/ci/oracle_runner.py', 'scripts/ci/rust.version', 'scripts/test/test_workspace.py',
-         'scripts/ci/oracle_libtest.py', 'Cargo.lock', 'source_tools/Cargo.lock')
+         'scripts/ci/oracle_libtest.py', 'scripts/ci/sealed_execution.txt',
+         'Cargo.lock', 'source_tools/Cargo.lock')
 BRANCHES = ['wip/cloud-f05-writers-2026-10-08', 'develop', 'testing', 'main']
 
 
@@ -38,15 +39,8 @@ def event(env, sha):
     require(env['GITHUB_ACTOR'] == env['GITHUB_TRIGGERING_ACTOR'] == 'andrescastiglia', 'actor')
     require(re.fullmatch('[0-9a-f]{40}', sha) and sha == env['GITHUB_SHA'] == env['GITHUB_WORKFLOW_SHA']
             and env['GITHUB_WORKFLOW_REF'] == env['CI_WORKFLOW_REF'] == flow, 'workflow revision')
-    if env['GITHUB_EVENT_NAME'] == 'pull_request':
-        number = env['CI_PR_NUMBER']
-        require(re.fullmatch('[1-9][0-9]*', number) and ref == f'refs/pull/{number}/merge', 'pull request')
-        pair = env['GITHUB_HEAD_REF'], env['GITHUB_BASE_REF']
-        require(pair in zip(BRANCHES, BRANCHES[1:]), 'promotion sequence')
-        require(all(re.fullmatch('[0-9a-f]{40}', env[k]) for k in ('CI_SOURCE_SHA','CI_BASE_SHA')), 'parents')
-    else:
-        require(env['GITHUB_EVENT_NAME'] == 'push' and sha == env['CI_SOURCE_SHA']
-                and ref in ['refs/heads/' + b for b in BRANCHES], 'untrusted push')
+    require(env['GITHUB_EVENT_NAME'] == 'push' and sha == env['CI_SOURCE_SHA']
+            and ref in ['refs/heads/' + b for b in BRANCHES], 'untrusted push')
     run, attempt = env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT']
     require(all(re.fullmatch('[1-9][0-9]*', k) for k in (run, attempt)), 'run identity')
     return f'linux400-{run}-{attempt}'
@@ -75,22 +69,32 @@ def sandbox(root, sha, scratch):
     sdk = trusted(BASE / ('rust-' + version))
     cache = trusted(BASE / settings['inputs']['Cargo.lock'])
     require(shutil.disk_usage(scratch).free > 8 * 1024**3, 'scratch disk space')
-    with trusted(BASE / 'lease').open('rb') as lease, tempfile.TemporaryDirectory(
-            prefix='linux400-', dir=scratch) as tmp:
+    with (trusted(BASE / 'lease').open('rb') as lease,
+          tempfile.TemporaryDirectory(prefix='linux400-', dir=scratch) as tmp,
+          tempfile.TemporaryDirectory(prefix='linux400-zone-', dir=scratch) as zone_root):
         fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         work = Path(tmp)
         for name in ('tmp', 'home', 'cargo'):
             (work / name).mkdir(mode=0o700)
         shutil.copyfile(trusted(cache / 'config.toml'), work / 'cargo/config.toml')
         uid, gid = os.getuid(), os.getgid()
+        # These names are authorization fixtures, not additional host accounts.
+        require(uid not in (0, 1, 65534) and gid not in (0, 1, 65534), 'worker identifiers')
         (work / 'passwd').write_text('root:x:0:0::/root:/bin/sh\n'
+                                    'daemon:x:1:1::/nonexistent:/usr/sbin/nologin\n'
+                                    'nobody:x:65534:65534::/nonexistent:/usr/sbin/nologin\n'
                                     f'ci-maese:x:{uid}:{gid}::/work/home:/bin/sh\n')
-        (work / 'group').write_text(f'root:x:0:\nci-maese:x:{gid}:\n')
+        (work / 'group').write_text(f'root:x:0:\ndaemon:x:1:\nnogroup:x:65534:\nci-maese:x:{gid}:\n')
         (work / 'hosts').write_text('127.0.0.1 localhost\n::1 localhost\n')
+        # The calendar checks that timezone files and the namespace root have
+        # the same owner. Keep this snapshot outside the writable /work tree.
+        zones = Path(zone_root) / 'zoneinfo'
+        shutil.copytree(trusted(Path('/usr/share/zoneinfo')), zones, symlinks=True)
         # No host home, credentials, sockets, other checkouts or network. Keep
         # an executable temporary directory and the real kernel boot identity.
         cmd = ['/usr/bin/bwrap', '--unshare-all', '--new-session', '--die-with-parent',
                '--cap-drop', 'ALL', '--clearenv', '--ro-bind', '/usr', '/usr', '--tmpfs', '/usr/local',
+               '--ro-bind', str(zones), '/usr/share/zoneinfo',
                '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/sbin', '/sbin', '--symlink', 'usr/lib', '/lib',
                '--dev', '/dev', '--proc', '/proc', '--dir', '/run', '--dir', '/var',
                '--bind', tmp, '/work', '--bind', str(work / 'tmp'), '/tmp',

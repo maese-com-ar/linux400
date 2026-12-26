@@ -2,9 +2,6 @@ name: Oracle CI
 on:
   push:
     branches: [wip/cloud-f05-writers-2026-10-08, develop, testing, main]
-  pull_request:
-    branches: [develop, testing, main]
-    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -19,19 +16,10 @@ jobs:
       github.repository == 'maese-com-ar/linux400' && github.repository_id == '1197487873' &&
       github.repository_owner == 'maese-com-ar' && github.event.repository.private == true &&
       github.actor == 'andrescastiglia' && github.triggering_actor == 'andrescastiglia' &&
-      (
-        (github.event_name == 'push' && github.event.deleted == false &&
-         github.event.after == github.sha &&
-         (github.ref == 'refs/heads/wip/cloud-f05-writers-2026-10-08' ||
-          github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/testing' ||
-          github.ref == 'refs/heads/main')) ||
-        (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
-         github.event.pull_request.head.repo.id == github.event.repository.id &&
-         github.event.pull_request.head.repo.full_name == github.repository &&
-         ((github.head_ref == 'wip/cloud-f05-writers-2026-10-08' && github.base_ref == 'develop') ||
-          (github.head_ref == 'develop' && github.base_ref == 'testing') ||
-          (github.head_ref == 'testing' && github.base_ref == 'main')))
-      )
+      github.event_name == 'push' && github.event.deleted == false && github.event.after == github.sha &&
+      (github.ref == 'refs/heads/wip/cloud-f05-writers-2026-10-08' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/testing' ||
+       github.ref == 'refs/heads/main')
     runs-on: [self-hosted, Linux, ARM64, maese-standard-arm64-v1]
     timeout-minutes: 120
     defaults:
@@ -41,9 +29,7 @@ jobs:
       BASH_ENV: /dev/null
       GIT_CONFIG_NOSYSTEM: '1'
       GIT_CONFIG_GLOBAL: /dev/null
-      CI_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+      CI_SOURCE_SHA: ${{ github.event.after }}
     steps:
       - name: Verify Oracle worker and event before checkout
         run: |
@@ -81,12 +67,9 @@ jobs:
           require(re.fullmatch('[0-9a-f]{40}', sha) and env['GITHUB_WORKFLOW_SHA'] == sha, 'workflow SHA')
           require(env['GITHUB_WORKFLOW_REF'] == 'maese-com-ar/linux400/.github/workflows/oracle-ci.yml@' + ref,
                   'workflow source')
-          if env['GITHUB_EVENT_NAME'] == 'pull_request':
-              require(re.fullmatch('refs/pull/[1-9][0-9]*/merge', ref)
-                      and ref == 'refs/pull/' + env['CI_PR_NUMBER'] + '/merge', 'PR ref')
-              require(all(re.fullmatch('[0-9a-f]{40}', env[k]) for k in ('CI_SOURCE_SHA','CI_BASE_SHA')), 'parents')
-          else:
-              require(env['GITHUB_EVENT_NAME'] == 'push' and sha == env['CI_SOURCE_SHA'], 'push SHA')
+          require(env['GITHUB_EVENT_NAME'] == 'push' and sha == env['CI_SOURCE_SHA'], 'push SHA')
+          require(ref in ('refs/heads/wip/cloud-f05-writers-2026-10-08', 'refs/heads/develop',
+                          'refs/heads/testing', 'refs/heads/main'), 'push ref')
           run, attempt = env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT']
           require(all(re.fullmatch('[1-9][0-9]*', i) for i in (run, attempt)), 'run identifier')
           require(not os.path.lexists(Path(env['GITHUB_WORKSPACE']) / f'linux400-{run}-{attempt}'), 'used checkout')
@@ -113,20 +96,14 @@ jobs:
           repo=(git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$source_root")
           actual=$("${repo[@]}" rev-parse --verify HEAD)
           changes=$("${repo[@]}" status --porcelain --untracked-files=all)
-          [[ "$actual" == "$GITHUB_SHA" && -z "$changes" ]]
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            # Read the raw commit header. Shallow history hides parents from rev-list.
-            parents=$("${repo[@]}" cat-file commit HEAD | awk 'NF == 0 {body=1} !body && $1 == "parent" {print $2}')
-            [[ "$parents" == "$CI_BASE_SHA"$'\n'"$CI_SOURCE_SHA" ]]
-          fi
-          printf 'Testing %s with source %s and base %s\n' "$actual" "$CI_SOURCE_SHA" "${CI_BASE_SHA:-none}"
+          [[ "$actual" == "$GITHUB_SHA" && "$actual" == "$CI_SOURCE_SHA" && -z "$changes" ]]
+          printf 'Testing push %s at %s\n' "$GITHUB_REF" "$actual"
           exec /usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" LANG=C.UTF-8 \
             GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_REF="$GITHUB_REF" GITHUB_SHA="$GITHUB_SHA" \
             GITHUB_ACTOR="$GITHUB_ACTOR" GITHUB_TRIGGERING_ACTOR="$GITHUB_TRIGGERING_ACTOR" \
-            GITHUB_HEAD_REF="${GITHUB_HEAD_REF:-}" GITHUB_BASE_REF="${GITHUB_BASE_REF:-}" \
             GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" GITHUB_WORKFLOW_SHA="$GITHUB_WORKFLOW_SHA" \
             GITHUB_JOB="$GITHUB_JOB" CI_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
-            CI_SOURCE_SHA="$CI_SOURCE_SHA" CI_BASE_SHA="${CI_BASE_SHA:-}" CI_PR_NUMBER="${CI_PR_NUMBER:-}" \
+            CI_SOURCE_SHA="$CI_SOURCE_SHA" \
             /usr/local/libexec/linux400-oracle-ci "$source_root" "$GITHUB_SHA" "$RUNNER_TEMP"

@@ -20,14 +20,29 @@ The [automatic workflow](../../.github/workflows/oracle-ci.yml) accepts
 `andrescastiglia` as both actor and triggering actor in the private repository
 `maese-com-ar/linux400` (ID `1197487873`). It accepts pushes to
 `wip/cloud-f05-writers-2026-10-08`, `develop`, `testing` and `main`.
-Only non-draft pull requests from the same repository along that sequence
-are eligible. Forks, comments and other branch pairs cannot request this job.
+Pull requests, reviews and comments from any author start no workflows.
 
-1. Check that `Tests (l400)` ran successfully on `oracle-maese`. A skipped
-   job provides no evidence. Record the run ID, attempt and workflow SHA.
-   For a push, verify the branch tip. For a pull request, match both parents
-   of the tested merge commit to the reviewed base and head. Recheck them
-   before merging. Review the new push separately after every merge.
+### Qualify each promotion
+
+1. The maintainer reviews contributions and pushes the approved integration
+   tree to the active work branch. Follow the branch sequence above, one
+   pull request at a time.
+2. Require a successful `Tests (l400)` job on `oracle-maese` for the exact
+   source tip. A skipped job provides no evidence. Record the push run ID,
+   attempt, workflow SHA, approved commit and tree ID.
+3. Immediately before merging, check the current base and head against
+   the reviewed commits. Fetch GitHub's `refs/pull/<number>/merge` and
+   verify it has exactly two parents in order, the reviewed base and
+   tested head. Its tree must equal the approved tree. If the preview is
+   missing or stale, stop. If either tip changes, review the updated
+   integration and require a successful push run for the new source tip.
+4. Check the actual merge parents and tree against the same values. Require
+   a fresh successful push run on that exact destination commit before
+   the next promotion or publication.
+
+### Verify the worker and build evidence
+
+1. Check that the push SHA, workflow SHA and checked-out commit match.
 2. The worker uses `ci-maese` without supplementary groups, effective
    capabilities or privilege escalation. Check for one worker, at most two
    CPUs and 4–6 GiB of memory at the service and slice levels. Checkout is
@@ -54,11 +69,23 @@ are eligible. Forks, comments and other branch pairs cannot request this job.
    and stage the corresponding runtime libraries. The [test runner](../../scripts/ci/oracle_libtest.py)
    lists all library tests and runs groups of up to 24 exact names in
    separate processes. This releases background database threads between
-   groups. Check the reported counts, Python contracts, formatting, lint,
+   groups. The local account database includes non-login test identities
+   for authority checks. A read-only copy of the system timezone data
+   matches the owner of the isolated root directory.
+   Check the reported counts, Python contracts, formatting, lint,
    unit tests, native build, five smoke scripts and the terminal exercise.
    Save the logs including `native-terminal.json` and `native-profile.json`.
    The native profile reports `promotion_allowed=false`. It supplies only
    the ARM64 result. Each product check needs its own evidence.
+
+The worker's AppArmor profile denies execution from sealed memory files.
+The [specified cases](../../scripts/ci/sealed_execution.txt) require successful
+native launches. The ARM64 job records them under `required_on_release_host`.
+Run the unfiltered workspace suite on the x86_64 release host before promotion.
+Each [release gate](../../scripts/test/test_release_rc.sh) also checks the
+test log for exactly one passing result per name. Missing, ignored, failed
+or duplicate results block the build. Review changes to this list alongside
+the root-owned manifest. Keep the worker's security controls enabled.
 
 ## Verify the local x86_64 release
 
