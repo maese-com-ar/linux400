@@ -68,9 +68,11 @@ fn main() {
         }
         checks.push("F4 preserves actual queue key and all current selection criteria");
         let mut form = CommandLine::with_command(session.clone(), prompt.data.as_deref(), true);
+        key(&mut form, KeyCode::F(10));
+        key(&mut form, KeyCode::F(11));
         for width in [80, 132] {
             let text = render(&mut form, width);
-            for fragment in ["MSGTYPE", "ATTENDED", "SEV", "QGPL/PROMPTQ", "*INFO", "99"] {
+            for fragment in ["MSGTYPE", "ATTENDED", "SEV", "QGPL/PROMPTQ", "*INFO", "99", "STATUS"] {
                 assert!(text.contains(fragment), "{fragment}: {text}");
             }
         }

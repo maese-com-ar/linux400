@@ -81,6 +81,7 @@ impl MainMenu {
             "ORDAPP" => "Work with Orders",
             "OFFICE" => "Office Tasks",
             "BACKUP" => "Save and Restore",
+            "OPERATOR" => "System Operator Tasks",
             "GENERAL" => "General System Tasks",
             "FILES" => "Files, Libraries, and Folders",
             "PROGRAM" => "Programming",
@@ -150,7 +151,38 @@ impl MainMenu {
                 ("7", "Work with job queue dispatch", "WRKJOBQ"),
                 ("8", "Work with logical pools", "WRKPOOL"),
                 ("9", "Save and restore", "GO BACKUP"),
+                ("10", "System operator tasks", "GO OPERATOR"),
                 ("90", "Power down system", "PWRDWNSYS"),
+            ],
+            "OPERATOR" => vec![
+                (
+                    "1",
+                    "Work with pending inquiries",
+                    "DSPMSG MSGQ(QSYS/QSYSOPR) MSGTYPE(*INQ) STATUS(*PENDING)",
+                ),
+                (
+                    "2",
+                    "Work with unattended messages",
+                    "DSPMSG MSGQ(QSYS/QSYSOPR) ATTENDED(*NO)",
+                ),
+                (
+                    "3",
+                    "Work with all operator messages",
+                    "DSPMSG MSGQ(QSYS/QSYSOPR)",
+                ),
+                (
+                    "4",
+                    "Send a message to the operator",
+                    "SNDPGMMSG TOMSGQ(QSYS/QSYSOPR)",
+                ),
+                ("5", "Work with active jobs", "WRKACTJOB"),
+                ("6", "Work with subsystems", "WRKSBS"),
+                ("7", "Work with job queues", "WRKJOBQ"),
+                ("8", "Work with output queues", "WRKOUTQ"),
+                ("9", "Work with writers", "WRKWTR"),
+                ("10", "Display system status", "WRKSYSSTS"),
+                ("11", "Save and restore", "GO BACKUP"),
+                ("12", "Display operator events", "L400OPS OP(EVENTS)"),
             ],
             "BACKUP" => vec![
                 ("1", "Work with save files", "WRKSAVF"),
@@ -283,8 +315,18 @@ impl MainMenu {
             | "L400OPS OP(SUPPORT)" => ScreenResult::with_data(ScreenId::SystemPanel, command),
             "WRKUSRPRF" => ScreenResult::goto(ScreenId::UserProfiles),
             "WRKWTR" | "L400DSPWTR" => ScreenResult::with_data(ScreenId::Writers, command),
+            "WRKOUTQ" if self.session.uses_runtime() => {
+                ScreenResult::with_data(ScreenId::OutputQueues, command)
+            }
             "WRKSPLF" | "WRKOUTQ" => ScreenResult::with_data(ScreenId::SpoolOutq, command),
             "DSPMSG" => ScreenResult::goto(ScreenId::MessageQueue),
+            "WRKSBS" | "DSPSBS" => ScreenResult::with_data(ScreenId::BatchRegistry, command),
+            "SNDPGMMSG TOMSGQ(QSYS/QSYSOPR)" => {
+                ScreenResult::with_data(ScreenId::CommandPrompt, command)
+            }
+            _ if uppercase.starts_with("DSPMSG ") && self.session.uses_runtime() => {
+                ScreenResult::with_data(ScreenId::MessageQueue, command)
+            }
             "DSPLOG" => ScreenResult::goto(ScreenId::DspLog),
             "DSPPOLICY" => ScreenResult::with_data(ScreenId::DspPolicy, command),
             "DSPAUD" => ScreenResult::with_data(ScreenId::PolicyAudit, "DSPAUD"),
@@ -506,6 +548,41 @@ mod tests {
             menu.route_command("L400OPS OP(ENDSSH) CONFIRM(*YES)").next,
             Some(ScreenId::CommandLine)
         );
+    }
+    #[test]
+    fn operator_tasks_route_without_sending_or_resolving_a_message() {
+        let root = tempfile::tempdir().unwrap();
+        let session = SessionContext::with_runtime(700123, root.path().join("unused.sock"));
+        let mut general = MainMenu::command_menu("GENERAL", session.clone());
+        general.command_input.value = "10".into();
+        let route = general.handle_key(key(KeyCode::Enter));
+        assert_eq!(route.next, Some(ScreenId::CommandMenu));
+        assert_eq!(route.data.as_deref(), Some("OPERATOR"));
+        let mut menu = MainMenu::command_menu("OPERATOR", session);
+        for (i, id) in [
+            ScreenId::MessageQueue,
+            ScreenId::MessageQueue,
+            ScreenId::MessageQueue,
+            ScreenId::CommandPrompt,
+            ScreenId::WorkManagement,
+            ScreenId::BatchRegistry,
+            ScreenId::WrkJobQueue,
+            ScreenId::OutputQueues,
+            ScreenId::Writers,
+            ScreenId::SystemPanel,
+            ScreenId::CommandMenu,
+            ScreenId::SystemPanel,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            menu.command_input.value = (i + 1).to_string();
+            let route = menu.handle_key(key(KeyCode::Enter));
+            assert_eq!(route.next, Some(id), "option {}", i + 1);
+            if i <= 3 {
+                assert!(route.data.unwrap().contains("QSYS/QSYSOPR"));
+            }
+        }
     }
     #[test]
     fn recovery_menu_prompts_before_every_operation() {

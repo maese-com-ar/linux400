@@ -643,6 +643,10 @@ impl App {
                 data.as_deref(),
                 self.session.clone(),
             )),
+            ScreenId::OutputQueues => Box::new(crate::screens::output_queues::OutputQueues::new(
+                data.as_deref(),
+                self.session.clone(),
+            )),
             ScreenId::SpoolOutq => {
                 if self.session.uses_runtime() {
                     Box::new(crate::screens::spool::SpoolView::new(

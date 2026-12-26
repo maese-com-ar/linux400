@@ -135,6 +135,75 @@ fn capture_interrupted_job(session: &SessionContext, number: u64) -> serde_json:
                        "help":detail.contextual_help(), "captures":captures})
 }
 
+fn operator_menu(session: &SessionContext) {
+    use os400_tui::screens::{main_menu::MainMenu, message_queue::MessageQueue};
+    let command = |line: &str| {
+        let args = l400::cl::tokenize(line).unwrap();
+        session.execute_runtime(&args[0], &args[1..]).unwrap()
+    };
+    let pending = "DSPMSG MSGQ(QSYS/QSYSOPR) MSGTYPE(*INQ) STATUS(*PENDING)";
+    for (w, h) in [(80, 24), (132, 27)] {
+        let mut menu = MainMenu::command_menu("OPERATOR", session.clone());
+        command(&format!(
+            "SNDPGMMSG TOMSGQ(QSYS/QSYSOPR) MSGTYPE(*INQ) KEY(ui-{w}) MSG('Review-{w}')"
+        ));
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|frame| menu.render(frame)).unwrap();
+        let text = term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>();
+        for item in [
+            "System Operator Tasks",
+            "Work with pending inquiries",
+            "Display operator events",
+        ] {
+            assert!(text.contains(item), "{text}");
+        }
+        key(&mut menu, KeyCode::Char('1'));
+        let target = menu.handle_key(KeyCode::Enter.into());
+        assert_eq!(target.next, Some(ScreenId::MessageQueue));
+        assert_eq!(target.data.as_deref(), Some(pending));
+        let mut queue = MessageQueue::new(target.data.as_deref(), session.clone());
+        term.draw(|frame| queue.render(frame)).unwrap();
+        let text = term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>();
+        assert!(
+            text.contains("QSYS/QSYSOPR") && text.contains(&format!("Review-{w}")),
+            "{text}"
+        );
+        key(&mut queue, KeyCode::Char('6'));
+        key(&mut queue, KeyCode::Enter);
+        for ch in "PROCEED".chars() {
+            key(&mut queue, KeyCode::Char(ch));
+        }
+        key(&mut queue, KeyCode::Enter);
+        assert_eq!(command(pending).tables[0].rows.len(), 1);
+        key(&mut queue, KeyCode::Enter);
+        let all = command("DSPMSG MSGQ(QSYS/QSYSOPR) MSGTYPE(*INQ)");
+        let table = &all.tables[0];
+        let cell = |column: &str| table.columns.iter().position(|n| n == column).unwrap();
+        assert!(
+            table.rows.iter().any(|row| row[cell("TEXT")].as_deref()
+                == Some(&format!("Review-{w}"))
+                && row[cell("REPLY")].as_deref() == Some("PROCEED")),
+            "{table:?}"
+        );
+        assert!(command(pending).tables[0].rows.is_empty());
+        let answered = command("DSPMSG MSGQ(QSYS/QSYSOPR) STATUS(*ANSWERED) ATTENDED(*NO)");
+        assert_eq!(answered.tables[0].rows.len(), if w == 80 { 1 } else { 2 });
+    }
+    println!("PASS TUI operator inquiries");
+}
+
 fn backup_menu(session: &SessionContext) {
     use os400_tui::screens::{main_menu::MainMenu, save_files::SaveFiles};
     let command = |line: &str| {
@@ -260,6 +329,7 @@ fn menus(session: &SessionContext, profile: &str) {
     command(&change("MAIN"));
     command("DLTOBJ OBJ(QGPL/TUIMENU) OBJTYPE(*MENU) CONFIRM(*YES)");
     backup_menu(session);
+    operator_menu(session);
     session.sign_off();
     println!("PASS TUI menus");
 }

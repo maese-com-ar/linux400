@@ -7,6 +7,7 @@ pub struct Selection {
     kind: Option<Kind>,
     attended: Option<bool>,
     minimum_severity: u8,
+    answered: Option<bool>,
 }
 impl Selection {
     pub fn parse(kind: &str, attendance: &str, severity: &str) -> io::Result<Self> {
@@ -34,8 +35,33 @@ impl Selection {
             kind,
             attended,
             minimum_severity,
+            answered: None,
         })
     }
+    /// Reply state and acknowledgment are independent. A reply can still be
+    /// waiting for receipt. Never silently change the meaning of ATTENDED.
+    pub fn with_reply_status(mut self, value: &str) -> io::Result<Self> {
+        self.answered = match value {
+            "*ALL" => None,
+            "*PENDING" => Some(false),
+            "*ANSWERED" => Some(true),
+            _ => return Err(invalid("Invalid inquiry reply status")),
+        };
+        if self.answered.is_some() {
+            if self.kind.is_some_and(|kind| kind != Kind::Inquiry) {
+                return Err(invalid("Reply status selects inquiry messages only"));
+            }
+            if self.answered == Some(false) && self.attended == Some(true) {
+                return Err(invalid("Pending inquiries cannot be acknowledged"));
+            }
+            self.kind = Some(Kind::Inquiry);
+        }
+        Ok(self)
+    }
+    pub fn matches_reply(&self, answered: bool) -> bool {
+        self.answered.is_none_or(|expected| expected == answered)
+    }
+
     pub fn is_unfiltered(&self) -> bool {
         *self == Self::default()
     }
@@ -50,7 +76,7 @@ impl Selection {
             message.kind,
             message.acknowledgement.is_some(),
             message.severity,
-        )
+        ) && self.matches_reply(message.reply.is_some())
     }
     /// Canonical read arguments; omit neutral fields for legacy request stability.
     pub fn arguments(&self) -> Vec<String> {
@@ -74,6 +100,12 @@ impl Selection {
         if self.minimum_severity != 0 {
             args.push(format!("SEV({})", self.minimum_severity));
         }
+        if let Some(answered) = self.answered {
+            args.push(format!(
+                "STATUS({})",
+                if answered { "*ANSWERED" } else { "*PENDING" }
+            ));
+        }
         args
     }
     pub fn summary(&self) -> String {
@@ -89,6 +121,30 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn answered_inquiries_can_be_unattended_and_do_not_remain_pending() {
+        let all = Selection::parse("*ALL", "*NO", "0").unwrap();
+        let pending = all.with_reply_status("*PENDING").unwrap();
+        let answered = all.with_reply_status("*ANSWERED").unwrap();
+        assert!(pending.matches_reply(false) && !pending.matches_reply(true));
+        assert!(answered.matches_reply(true) && !answered.matches_reply(false));
+        assert_eq!(
+            pending.arguments(),
+            ["MSGTYPE(*INQ)", "ATTENDED(*NO)", "STATUS(*PENDING)"]
+        );
+        assert!(answered.matches_fields(Kind::Inquiry, false, 0));
+        assert!(!answered.matches_fields(Kind::Informational, false, 0));
+        assert_eq!(all.with_reply_status("*ALL").unwrap(), all);
+        assert!(all.with_reply_status("*OTHER").is_err());
+        for (kind, attendance) in [("*INFO", "*NO"), ("*DIAG", "*ALL"), ("*INQ", "*YES")] {
+            assert!(
+                Selection::parse(kind, attendance, "0")
+                    .unwrap()
+                    .with_reply_status("*PENDING")
+                    .is_err()
+            );
+        }
+    }
     #[test]
     fn type_attendance_and_inclusive_severity_have_independent_intersection() {
         let kinds = [

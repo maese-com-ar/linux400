@@ -48,6 +48,9 @@ const COMMAND_BINARIES: &[&str] = &[
     "RSTLIB",
     "WRKSPLF",
     "WRKOUTQ",
+    "DSPOUTQ",
+    "HLDOUTQ",
+    "RLSOUTQ",
     "CRTOUTQ",
     "DLTOUTQ",
     "DSPSPLF",
@@ -132,7 +135,17 @@ fn runtime_output(command: &str, response: &l400::service::Response) -> String {
     if response.succeeded()
         && matches!(
             command.to_ascii_uppercase().as_str(),
-            "WRKSAVF" | "L400DSPSESSIONLOG" | "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS"
+            "WRKSPLF"
+                | "WRKOUTQ"
+                | "DSPOUTQ"
+                | "HLDOUTQ"
+                | "RLSOUTQ"
+                | "WRKSAVF"
+                | "L400DSPSESSIONLOG"
+                | "WRKSBS"
+                | "DSPSBS"
+                | "L400WRKSBS"
+                | "L400DSPSBS"
         )
     {
         for table in &response.tables {
@@ -243,8 +256,8 @@ fn dispatch(command: &str, args: &[String]) -> ExitCode {
         "WRKSAVF" | "SAVOBJ" | "SAVLIB" | "RSTOBJ" | "RSTLIB" | "DSPSAVF" | "L400DSPCUR"
         | "L400CTLCUR" | "CRTMNU" | "DSPMNU" | "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM"
         | "RMVM" | "CRTCBLPGM" | "CRTCBLMOD" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
-        | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "WRKSBS"
-        | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS" => {
+        | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB"
+        | "DSPJOBLOG" | "CHGJOB" | "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS" => {
             eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
             ExitCode::from(1)
         }

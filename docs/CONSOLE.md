@@ -308,6 +308,14 @@ key. No keyed operation proceeds without the key. `RCVDTAQ` also supports
 
 ## Messages
 
+Use `GO OPERATOR` or option 10 under General System Tasks. Options 1 to 3
+open pending inquiries, unattended messages or the complete history of
+`QSYS/QSYSOPR`. Option 4 prompts for a new message. Supply the type, text and
+a unique retry key. Selecting the menu alone never sends a message. The
+same menu opens active jobs, subsystems, queues, writers, system status,
+recovery and installed operator events. Each command checks its own
+authority. Installed events require the operations service.
+
 Enter a qualified queue or use a filtered command.
 
 ```text
@@ -315,6 +323,9 @@ DSPMSG MSGQ(QGPL/MIQ) MSGTYPE(*INFO) ATTENDED(*NO) SEV(40)
 ```
 
 This selects unattended informational messages of severity 40 or higher.
+For inquiries use `STATUS(*PENDING)` for unanswered requests and
+`STATUS(*ANSWERED)` for replies. An answered inquiry remains unattended until
+the recipient acknowledges it. The two filters are independent.
 Use `*ALL` for type or attendance, severity 0 for all levels, and an optional
 `MSGKEY` for one number. F4 keeps the current criteria. Finish pending row
 actions first. F5 rechecks identity, filters and authority. A concurrent
@@ -368,8 +379,17 @@ is the explicit generic filter.
 
 ## Spool and writers
 
-`WRKSPLF` accepts `OUTQ`, `SPLF` and `JOB` filters. F6 selects an output
-queue. `DSPSPLF` uses the durable file number. The viewer checks byte count
+`WRKOUTQ` lists accessible queues, including empty queues. It reports
+only the files you can inspect. F4 accepts `OUTQ(LIB/*ALL)` or one queue.
+Use 5 to open its files, 3 to hold dispatch or 6 to release dispatch. F10
+confirms a change. F12 cancels it. These actions check the selected name
+and object ID. F5 refreshes the list. A result over 256 queues requires
+a narrower scope.
+
+`WRKSPLF` accepts `OUTQ`, `SPLF` and `JOB` filters. Specify a job number or
+`number/user/name`. F6 selects a queue unless the parent list supplied an
+`OUTQID`. In that case use F12 to return and select another queue.
+`DSPSPLF` uses the durable file number. The viewer checks byte count
 and digest. F5 reloads. F12 continues queued options and Esc cancels them.
 Each action rechecks ownership, queue and current authority.
 

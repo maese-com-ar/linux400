@@ -16,6 +16,7 @@ pub mod object_authority;
 pub mod object_browser;
 pub mod object_detail;
 mod object_selector;
+pub mod output_queues;
 pub mod pdm_browser;
 mod pool_console;
 pub mod power_down;
@@ -92,6 +93,7 @@ pub enum ScreenId {
     UserProfiles,
     WrkSysVal,
     PolicyAudit,
+    OutputQueues,
     SpoolOutq,
     Writers,
     BatchRegistry,

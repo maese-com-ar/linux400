@@ -647,6 +647,9 @@ impl CommandLine {
                 Some(ScreenResult::with_data(ScreenId::BatchRegistry, command))
             }
             "WRKWTR" | "L400DSPWTR" => Some(ScreenResult::with_data(ScreenId::Writers, command)),
+            "WRKOUTQ" if self.session.uses_runtime() => {
+                Some(ScreenResult::with_data(ScreenId::OutputQueues, command))
+            }
             "WRKSPLF" | "WRKOUTQ" => Some(ScreenResult::with_data(ScreenId::SpoolOutq, command)),
             "WRKSYSVAL" => Some(ScreenResult::goto(ScreenId::WrkSysVal)),
             "WRKSYSSTS" => Some(ScreenResult::with_data(ScreenId::SystemPanel, command)),

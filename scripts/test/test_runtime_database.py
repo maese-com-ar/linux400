@@ -517,6 +517,8 @@ def main():
                 menus = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), "--menus", env=client_env)
                 check("TUI verifies the profile menu, prompts before calls and refuses replacements at both widths",
                       "PASS TUI menus" in menus.stdout)
+                check("operator replies require confirmation and stay separate from acknowledgment at both widths",
+                      "PASS TUI operator inquiries" in menus.stdout)
                 check("save inventory and verify and restore prompts retain only the local name at both widths",
                       "PASS TUI save inventory" in menus.stdout)
                 probe = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), env=client_env)

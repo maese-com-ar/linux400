@@ -23,7 +23,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 122
+## Schema 123
 
 195 commands. L1 (3), L2 (164), L3 (28).
 
@@ -102,11 +102,11 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `DSPLIBL` | L3 | - | - | - |
 | `DSPLOG` | L3 | - | - | - |
 | `DSPMNU` | L2 | - | MENU | OBJID |
-| `DSPMSG` | L2 | - | MSGQ | MSGTYPE ATTENDED SEV MSGKEY |
+| `DSPMSG` | L2 | - | MSGQ | MSGTYPE ATTENDED SEV MSGKEY STATUS |
 | `DSPMSGD` | L2 | - | MSGF | MSGID |
 | `DSPOBJAUT` | L2 | - | OBJ | LIB OBJTYPE |
 | `DSPOBJD` | L3 | - | OBJ | OBJTYPE LIB |
-| `DSPOUTQ` | L2 | - | OUTQ | - |
+| `DSPOUTQ` | L2 | - | OUTQ | OUTQID |
 | `DSPOVR` | L2 | - | LVL | FILE MRGOVR |
 | `DSPPFM` | L2 | - | FILE | MBR |
 | `DSPPGM` | L2 | - | PGM | DETAIL |
@@ -122,7 +122,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `GRTOBJAUT` | L2 | - | OBJ | LIB OBJTYPE AUTL DOMAIN REV USER AUT GROUP |
 | `HLDJOB` | L3 | Job | JOB | - |
 | `HLDJOBQ` | L2 | - | - | JOBQ OBJID |
-| `HLDOUTQ` | L2 | - | OUTQ | - |
+| `HLDOUTQ` | L2 | - | OUTQ | OUTQID |
 | `HLDSPOOL` | L2 | - | SPLF | FILE |
 | `L400ACKMSG` | L2 | - | MSGQ MSGKEY KEY | - |
 | `L400ADDJOBQE` | L2 | - | JOBQ OBJID SBS SBSID | MAXACT |
@@ -185,7 +185,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `RCVMSG` | L2 | - | MSGQ | MSGTYPE ATTENDED SEV MSGKEY RMV WAIT KEY |
 | `RLSJOB` | L3 | Job | JOB | - |
 | `RLSJOBQ` | L2 | - | - | JOBQ OBJID |
-| `RLSOUTQ` | L2 | - | OUTQ | - |
+| `RLSOUTQ` | L2 | - | OUTQ | OUTQID |
 | `RLSSPOOL` | L2 | - | SPLF | FILE |
 | `RMVAUTLE` | L2 | - | AUTL USER | DOMAIN REV |
 | `RMVLIBLE` | L3 | - | LIB | - |
@@ -213,11 +213,11 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `WRKLIB` | L3 | - | - | LIB |
 | `WRKMBRPDM` | L2 | - | FILE | MBR |
 | `WRKOBJ` | L3 | - | - | OBJ FILTER OBJTYPE LIB |
-| `WRKOUTQ` | L2 | - | OUTQ | - |
+| `WRKOUTQ` | L2 | - | - | OUTQ OUTQID |
 | `WRKPOOL` | L2 | - | - | ACTION POOL GEN PARENT PARGEN CPUUS MEMMB HIGHMB PIDS CPUWGT IOWGT JOBQ JOB REVIEW CONFIRM |
 | `WRKSAVF` | L2 | - | - | SAVF AFTER |
 | `WRKSBS` | L2 | - | - | - |
-| `WRKSPLF` | L2 | - | - | OUTQ SPLF JOB |
+| `WRKSPLF` | L2 | - | - | OUTQ SPLF JOB OUTQID |
 | `WRKSYSSTS` | L3 | Job | - | - |
 | `WRKSYSVAL` | L3 | - | - | - |
 | `WRKUSRJOB` | L2 | - | - | USER |

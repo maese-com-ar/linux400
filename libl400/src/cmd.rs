@@ -19,7 +19,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 122;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 123;
 
 pub fn builtin_menu(target: &str) -> bool {
     matches!(
@@ -30,6 +30,7 @@ pub fn builtin_menu(target: &str) -> bool {
             | "OFFICE"
             | "GENERAL"
             | "BACKUP"
+            | "OPERATOR"
             | "FILES"
             | "PROGRAM"
             | "COMM"
@@ -2290,13 +2291,33 @@ const WRITER_RECON_PARAMS: &[CommandParameter] = &[
         default: "*NO",
     },
 ];
-const SERVICE_OUTQ_PARAMS: &[CommandParameter] = &[CommandParameter {
-    name: "OUTQ",
-    type_: "NAME",
-    required: true,
-    values: "LIB/OUTQ; current authority required",
+const SERVICE_OUTQ_ID: CommandParameter = CommandParameter {
+    name: "OUTQID",
+    type_: "CHAR",
+    required: false,
+    values: "original object ID with one qualified OUTQ",
     default: "",
-}];
+};
+const SERVICE_WORK_OUTQ_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OUTQ",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL, LIB/*ALL or LIB/OUTQ",
+        default: "*ALL",
+    },
+    SERVICE_OUTQ_ID,
+];
+const SERVICE_OUTQ_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "OUTQ",
+        type_: "NAME",
+        required: true,
+        values: "LIB/OUTQ; current authority required",
+        default: "",
+    },
+    SERVICE_OUTQ_ID,
+];
 const SERVICE_SPLF_LIST_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "OUTQ",
@@ -2314,11 +2335,12 @@ const SERVICE_SPLF_LIST_PARAMS: &[CommandParameter] = &[
     },
     CommandParameter {
         name: "JOB",
-        type_: "DEC",
+        type_: "CHAR",
         required: false,
-        values: "positive durable job number; current JOBQ/SBSD and OUTQ authorities apply",
+        values: "number or number/user/name with current job and queue authority",
         default: "",
     },
+    SERVICE_OUTQ_ID,
 ];
 const SERVICE_SPOOL_PARAMS: &[CommandParameter] = &[
     CommandParameter {
@@ -3341,6 +3363,13 @@ const INQUIRY_DISPLAY_PARAMS: &[CommandParameter] = &[
         required: false,
         values: "optional durable inquiry number",
         default: "",
+    },
+    CommandParameter {
+        name: "STATUS",
+        type_: "CHAR",
+        required: false,
+        values: "*ALL|*PENDING|*ANSWERED",
+        default: "*ALL",
     },
 ];
 const INQUIRY_REPLY_PARAMS: &[CommandParameter] = &[
@@ -4530,9 +4559,9 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "WRKOUTQ",
-        text: "Inspect one authorized output queue service policy",
+        text: "Work with authorized output queues and visible file counts",
         authority: "*USE",
-        parameters: SERVICE_OUTQ_PARAMS,
+        parameters: SERVICE_WORK_OUTQ_PARAMS,
     },
     CommandMetadata {
         name: "CRTOUTQ",

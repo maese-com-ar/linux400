@@ -203,7 +203,7 @@ impl MessageQueue {
         if fields.keys().any(|k| {
             !matches!(
                 k.as_str(),
-                "MSGQ" | "MSGKEY" | "MSGTYPE" | "ATTENDED" | "SEV"
+                "MSGQ" | "MSGKEY" | "MSGTYPE" | "ATTENDED" | "SEV" | "STATUS"
             )
         }) {
             return Err("Unsupported DSPMSG parameter".into());
@@ -213,6 +213,7 @@ impl MessageQueue {
             fields.get("ATTENDED").map_or("*ALL", String::as_str),
             fields.get("SEV").map_or("0", String::as_str),
         )
+        .and_then(|s| s.with_reply_status(fields.get("STATUS").map_or("*ALL", String::as_str)))
         .map_err(|e| e.to_string())?;
         let queue = fields
             .get("MSGQ")
@@ -252,6 +253,7 @@ impl MessageQueue {
             !self
                 .selection
                 .matches_fields(kind, row.attended, row.severity)
+                || !self.selection.matches_reply(row.state == "ANSWERED")
                 || number.is_some_and(|n| n != row.number)
         }) {
             return Err("Message result no longer matches selection; refresh before acting".into());
