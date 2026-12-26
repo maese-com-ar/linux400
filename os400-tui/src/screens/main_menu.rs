@@ -191,6 +191,13 @@ impl MainMenu {
                 ("4", "Verify a save file", "DSPSAVF"),
                 ("5", "Restore a missing object", "RSTOBJ"),
                 ("6", "Restore a library", "RSTLIB"),
+                ("7", "Manage journal receivers", "L400JRNRCV OP(LIST)"),
+                ("8", "List recovery times", "L400JRNRCV OP(POINTS)"),
+                (
+                    "9",
+                    "Recover records to a temporary file",
+                    "L400JRNRCV OP(RECOVER)",
+                ),
             ],
             "FILES" | "CMDOBJ" => vec![
                 ("1", "Work with libraries", "WRKLIB"),
@@ -292,9 +299,14 @@ impl MainMenu {
             "SIGNOFF" => ScreenResult::goto(ScreenId::SignOn),
             "WRKLIB" => ScreenResult::goto(ScreenId::WrkLib),
             "WRKSAVF" if self.session.uses_runtime() => ScreenResult::goto(ScreenId::SaveFiles),
-            "SAVOBJ" | "SAVLIB" | "DSPSAVF" | "RSTOBJ" | "RSTLIB" => {
-                ScreenResult::with_data(ScreenId::CommandPrompt, command)
-            }
+            "SAVOBJ"
+            | "SAVLIB"
+            | "DSPSAVF"
+            | "RSTOBJ"
+            | "RSTLIB"
+            | "L400JRNRCV OP(LIST)"
+            | "L400JRNRCV OP(POINTS)"
+            | "L400JRNRCV OP(RECOVER)" => ScreenResult::with_data(ScreenId::CommandPrompt, command),
             "WRKOBJ" => ScreenResult::goto(ScreenId::ObjectBrowser),
             "WRKACTJOB" => ScreenResult::goto(ScreenId::WorkManagement),
             "WRKJOBQ" => ScreenResult::goto(ScreenId::WrkJobQueue),
@@ -595,9 +607,18 @@ mod tests {
             menu.handle_key(key(KeyCode::Enter)).next,
             Some(ScreenId::SaveFiles)
         );
-        for (i, command) in ["SAVOBJ", "SAVLIB", "DSPSAVF", "RSTOBJ", "RSTLIB"]
-            .iter()
-            .enumerate()
+        for (i, command) in [
+            "SAVOBJ",
+            "SAVLIB",
+            "DSPSAVF",
+            "RSTOBJ",
+            "RSTLIB",
+            "L400JRNRCV OP(LIST)",
+            "L400JRNRCV OP(POINTS)",
+            "L400JRNRCV OP(RECOVER)",
+        ]
+        .iter()
+        .enumerate()
         {
             menu.command_input.value = (i + 2).to_string();
             let result = menu.handle_key(key(KeyCode::Enter));

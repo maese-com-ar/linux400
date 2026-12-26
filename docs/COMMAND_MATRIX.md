@@ -37,7 +37,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 125
+## Schema 126
 
 199 commands. L2 (171), L3 (28).
 
@@ -177,7 +177,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `L400DSPWAIT` | L2 | - | JOB | - |
 | `L400DSPWTR` | L2 | - | - | WTR OUTQ |
 | `L400ENDWTR` | L2 | - | WTR | - |
-| `L400JRNRCV` | L2 | - | FILE OP | LIB RCV RCVID CONFIRM FROMID MAXENT |
+| `L400JRNRCV` | L2 | - | FILE OP | LIB RCV RCVID CONFIRM TOFILE ATUTC FROMID MAXENT |
 | `L400OPS` | L2 | - | - | OP IFC ADDRESS GATEWAY DNS REVISION CONFIRM |
 | `L400PRTF` | L2 | - | PRTF OBJID DIGEST OUTQ KEY NAME TEXT | - |
 | `L400RCVLEG` | L2 | - | JOB LIBID REVIEW CONFIRM | - |

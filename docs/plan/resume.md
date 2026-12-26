@@ -54,15 +54,22 @@ older investigations and original evidence.
 ## Preview verification
 
 On 2026-12-26 the development branch advanced to the `0.3.0-alpha.1`
-preview with command schema 125 and SQL catalog 8. The
+preview with command schema 126 and SQL catalog 8. The
 [command contract test](../../scripts/test/test_command_surface.py)
 verified 199 definitions and denied altered definitions. The
 [authority fixture](../../scripts/test/test_runtime_authority_domain.py)
-passed 127 checks across four kernel identities, including live SQL and
+passed 128 checks across four kernel identities, including live SQL and
 editor revocation. The [database matrix](../../scripts/test/test_runtime_database.py)
-passed 485 checks covering the catalog, clients, native calls, records,
+passed 514 checks covering the catalog, clients, native calls, records,
 formats, journals, receivers and batch jobs. These are local service
 results. The installed qualification in progress still measures RC18.
+
+The [journal recovery probe](../../scripts/test/runtime_journal_recovery_probe.py)
+checked sealed captures, simultaneous writers with reversed commit order,
+exact decimals, null values, missing clock data and altered images against
+PostgreSQL 19. The two local clock configurations passed 37 checks in
+total. Recovery creates one fresh job-local file. See the
+[recovery procedure](../BACKUP_RESTORE.md#review-one-file-from-its-journal).
 
 ### Reproduce the service review
 

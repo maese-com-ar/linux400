@@ -526,6 +526,16 @@ impl App {
             ScreenId::SaveFiles => Box::new(crate::screens::save_files::SaveFiles::new(
                 self.session.clone(),
             )),
+            ScreenId::JournalReceivers => {
+                Box::new(crate::screens::journal_receivers::Receivers::new(
+                    self.session.clone(),
+                    data.as_deref().unwrap_or_default(),
+                ))
+            }
+            ScreenId::JournalRecovery => Box::new(CommandLine::journal_recovery(
+                self.session.clone(),
+                data.as_deref().unwrap_or_default(),
+            )),
             ScreenId::WrkJobQueue => Box::new(crate::screens::wrk_jobq::WrkJobQueue::new(
                 data.as_deref(),
                 self.session.clone(),

@@ -113,7 +113,7 @@ def main():
     parser.add_argument("--authorities", action="store_true", help="Exercise data authorities through different kernel UIDs")
     parser.add_argument("--catalog", action="store_true", help="Exercise object catalog and lifecycle commands")
     parser.add_argument("--journal", action="store_true", help="Inspect committed journal metadata, transaction ordering and restart; not receiver/replay acceptance")
-    parser.add_argument("--journal-receivers", action="store_true", help="Sealed event copies and manual retention; requires --journal, no replay/backup claim")
+    parser.add_argument("--journal-receivers", action="store_true", help="Sealed snapshots, private PF recovery and manual retention. Requires --journal")
     parser.add_argument("--batch", action="store_true", help="Verify native SBMJOB -> PostgreSQL -> WRKACTJOB within 30s")
     parser.add_argument("--long-batch", action="store_true", help="Opt-in45s host fixture, >30s native jobs and SQL cancellation")
     parser.add_argument("--decimal-data-areas", action="store_true", help="Decimal area/PF namespace collision and independent filesystem journal versus SQL rollback")
@@ -326,12 +326,12 @@ def main():
         try:
             run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}")
             storage_arguments = []
-            server_arguments = ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe", "-c", "listen_addresses="]
+            server_arguments = ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe", "-c", "listen_addresses=", "-c", "track_commit_timestamp=on"]
             if args.pg_tmpfs_mb:
                 storage_arguments = ["--tmpfs", f"/var/lib/postgresql:rw,size={args.pg_tmpfs_mb}m", "--entrypoint", "sh"]
                 # Keep this NEW container alive while the real postmaster dies;
                 # Docker unmounts a container tmpfs when that container stops.
-                supervisor = 'while :; do docker-entrypoint.sh postgres -c unix_socket_directories=/var/run/postgresql,/probe -c listen_addresses= & child=$!; printf "%s\\n" "$child" > /tmp/l400-pg-child; wait "$child"; sleep 0.1; done'
+                supervisor = 'while :; do docker-entrypoint.sh postgres -c unix_socket_directories=/var/run/postgresql,/probe -c listen_addresses= -c track_commit_timestamp=on & child=$!; printf "%s\\n" "$child" > /tmp/l400-pg-child; wait "$child"; sleep 0.1; done'
                 server_arguments = ["-c", supervisor]
                 evidence["pg_storage"] = {"kind": "container tmpfs", "size_mb": args.pg_tmpfs_mb, "crash_scope": "real postmaster SIGKILL with container kept alive", "disk_container_restart_and_power_durability_qualified": False}
             run("docker", "create", "--name", container, "--network", "none",
@@ -736,7 +736,9 @@ def main():
                     exercise_programs(connect(), check)
             if args.journal_receivers:
                 from runtime_journal_receiver_probe import exercise as exercise_receivers
+                from runtime_journal_recovery_probe import exercise as exercise_recovery
                 receiver_state = exercise_receivers(connect(), connect, admin, check)
+                exercise_recovery(connect, admin, check)
                 if args.call:
                     from runtime_journal_receiver_probe import exercise_programs as exercise_receiver_programs
                     exercise_receiver_programs(connect(), receiver_state, check)

@@ -21,7 +21,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 125;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 126;
 
 /// Application commands are always qualified, including when their
 /// short name is also a shared command. QSYS remains the compiled catalog.
@@ -3653,8 +3653,8 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "L400JRNRCV",
-        text: "Create sealed PostgreSQL event copies or explicitly retire a reviewed receiver; source journal retained",
-        authority: "Permanent PF *ALL; CREATE/DELETE require ended commitment control; no replay or backup contract",
+        text: "Manage sealed PF journal receivers and recover committed rows to a new QTEMP file",
+        authority: "Permanent PF *ALL. End commitment control for changes. RECOVER requires CRTPF and QTEMP *CHANGE",
         parameters: &[
             CommandParameter {
                 name: "FILE",
@@ -3674,42 +3674,56 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 name: "OP",
                 type_: "CHAR",
                 required: true,
-                values: "CREATE,LIST,HISTORY,DELETE",
+                values: "CREATE,LIST,HISTORY,POINTS,RECOVER,DELETE",
                 default: "",
             },
             CommandParameter {
                 name: "RCV",
                 type_: "NAME",
                 required: false,
-                values: "per-PF receiver name; required by CREATE/DELETE",
+                values: "per-PF receiver name for CREATE, POINTS, RECOVER or DELETE",
                 default: "",
             },
             CommandParameter {
                 name: "RCVID",
                 type_: "UINT",
                 required: false,
-                values: "exact reviewed receiver ID required by DELETE",
+                values: "exact reviewed receiver ID for POINTS, RECOVER or DELETE",
                 default: "",
             },
             CommandParameter {
                 name: "CONFIRM",
                 type_: "CHAR",
                 required: false,
-                values: "DELETE requires *YES",
+                values: "RECOVER and DELETE require *YES",
+                default: "",
+            },
+            CommandParameter {
+                name: "TOFILE",
+                type_: "CHAR",
+                required: false,
+                values: "new QTEMP/name for RECOVER only",
+                default: "",
+            },
+            CommandParameter {
+                name: "ATUTC",
+                type_: "CHAR",
+                required: false,
+                values: "inclusive YYYY-MM-DDTHH:MM:SS.ffffffZ for RECOVER. Omit to use the sealed snapshot",
                 default: "",
             },
             CommandParameter {
                 name: "FROMID",
                 type_: "UINT",
                 required: false,
-                values: "positive inclusive ID for LIST/HISTORY",
+                values: "positive inclusive ID for LIST, HISTORY or POINTS",
                 default: "",
             },
             CommandParameter {
                 name: "MAXENT",
                 type_: "UINT",
                 required: false,
-                values: "1..128 for LIST/HISTORY",
+                values: "1..128 for LIST, HISTORY or POINTS",
                 default: "",
             },
         ],

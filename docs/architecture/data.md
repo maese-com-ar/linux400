@@ -106,8 +106,21 @@ and confirmed `DELETE` with reviewed name and ID. Create and delete require
 ended commitment control. A PF can have 32 active receivers, each up to
 4,096 events and 16 MiB of logical content. Reject an oversized capture
 as a unit. Snapshots can overlap. Deleting one preserves the original journal.
-Metadata views expose no row images. There is no automatic purge or replay
-guarantee.
+Metadata views expose no row images. There is no automatic purge.
+
+The [recovery path](../../libl400/src/postgres/journal_receivers/recovery.rs)
+supports `POINTS` and `RECOVER`. It checks the capture receipt, source
+identity, aggregate bounds and original journal images. Each member and
+record number has an independent before/after chain. A single transaction
+creates a private PF, checks the typed round trip and records `JRNRECOVER`.
+The original PF and other jobs stay unchanged.
+
+For `ATUTC`, each time group includes every event at the same verified
+commit instant. A commit omitted by the capture limits the available
+prefix. The service checks transaction age, writer identity and timestamps
+against the [PostgreSQL commit history](https://www.postgresql.org/docs/current/functions-info.html#FUNCTIONS-COMMIT-TIMESTAMP).
+Recovery of the entire receiver works without that clock. See the
+[operator procedure](../BACKUP_RESTORE.md#review-one-file-from-its-journal).
 
 The [component backup](../../libl400/src/postgres/backup.rs) supports
 database majors 18 and 19. `l400-pg-backup` captures one exported snapshot,
@@ -120,6 +133,7 @@ recovery](../BACKUP_RESTORE.md) when state also spans the filesystem.
 Run `cargo test --locked -p l400 test_pf` and
 `cargo test --locked -p l400 journal`. The integrated probes under
 `scripts/test/` include `runtime_record_probe.py`, `runtime_override_probe.py`,
-`runtime_journal_probe.py`, `runtime_journal_receiver_probe.py` and
+`runtime_journal_probe.py`, `runtime_journal_receiver_probe.py`,
+`runtime_journal_recovery_probe.py` and
 `test_postgresql_backup_local.py`. Retain actual role, transaction and
 restart evidence. A direct-store test cannot qualify a database migration.

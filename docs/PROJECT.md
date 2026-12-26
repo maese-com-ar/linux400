@@ -14,7 +14,9 @@ The current [matrix](COMMAND_MATRIX.md) has 199 definitions. The console
 supports additional prompt parameters, keyword labels, per-profile menus,
 qualified job names, queue selection, operator inquiries and local save
 file review. The runtime can distinguish a program from a database file of
-the same name and restore supported application libraries.
+the same name and restore supported application libraries. Operators
+can review a journaled physical file in QTEMP at a sealed capture or
+an available UTC commit time.
 
 The installed evidence for the previous candidate does not cover this
 preview. No independent operational fidelity score has been established.

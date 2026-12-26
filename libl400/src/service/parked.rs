@@ -38,8 +38,8 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         "L400JRNRCV" => {
             let fields = crate::cl::parse_fields(&args.join(" ")).ok()?;
             match fields.get("OP")?.as_str() {
-                "LIST" | "HISTORY" => Inspect,
-                "CREATE" | "DELETE" => Catalog,
+                "LIST" | "HISTORY" | "POINTS" => Inspect,
+                "CREATE" | "DELETE" | "RECOVER" => Catalog,
                 _ => return None,
             }
         }
@@ -171,7 +171,9 @@ mod tests {
         for (arg, expected) in [
             ("OP(LIST)", Some(Inspect)),
             ("OP(HISTORY)", Some(Inspect)),
+            ("OP(POINTS)", Some(Inspect)),
             ("OP(CREATE)", Some(Catalog)),
+            ("OP(RECOVER)", Some(Catalog)),
             ("OP(DELETE)", Some(Catalog)),
             ("OP(LIST) OP(DELETE)", None),
             ("OP(CREATE) RCV('OP(LIST)')", Some(Catalog)),

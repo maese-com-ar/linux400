@@ -164,6 +164,7 @@ int main(void) {
 
 
 def exercise_authorities(owner, factory, admin, check):
+    from runtime_journal_recovery_probe import recover
     file = "QGPL/RCVACL"
     owner.call("CRTPF", f"FILE({file})")
     owner.write(file, {"KEY": "OWNER", "DATA": "private"})
@@ -175,13 +176,18 @@ def exercise_authorities(owner, factory, admin, check):
     command(peer, file, "CREATE", "RCV(DENIED)", succeeds=False)
     remove(peer, file, "BOOT", boot["RCVID"], succeeds=False)
     peer.call("L400DSPJRN", f"FILE({file})", f"RCVID({boot['RCVID']})", succeeds=False)
+    recover(peer, file, boot, "QTEMP/UNAUTH", succeeds=False)
     check("receiver cross-UID USE cannot read create or retire retained history", True)
     for level in ["*CHANGE", "*ALL"]:
         owner.call("GRTOBJAUT", f"OBJ({file})", "OBJTYPE(*FILE)", "USER(NOBODY)", f"AUT({level})")
         if level == "*CHANGE":
             command(peer, file, "CREATE", "RCV(DENIED)", succeeds=False)
             command(peer, file, "LIST", succeeds=False)
+            recover(peer, file, boot, "QTEMP/UNAUTH", succeeds=False)
     own = create(peer, file, "PEER")
+    private = recover(peer, file, boot, "QTEMP/REVIEW")
+    check("only cross-UID ALL can recover a sealed snapshot in the caller job",
+          private["RECORDS"] == "1" and private["TOFILE"] == "QTEMP/REVIEW")
     check("receiver cross-UID ALL capture records actual peer UID and job", own["CREATED_UID"] == "65534" and own["CREATED_JOB"] == peer.info["job_id"])
     for table in ["journal_receivers", "journal_receiver_entries", "journal_receiver_events"]:
         peer.call("STRSQL", f"SELECT * FROM l400_catalog.{table}", succeeds=False)
@@ -189,6 +195,7 @@ def exercise_authorities(owner, factory, admin, check):
     owner.call("GRTOBJAUT", f"OBJ({file})", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*USE)")
     peer = after_reduction(peer, factory, lambda p: command(p, file, "LIST", succeeds=False),
                            "receiver reduction despite earlier capture ownership", check)
+    recover(peer, file, own, "QTEMP/DENIED", succeeds=False)
     owner.call("GRTOBJAUT", f"OBJ({file})", "OBJTYPE(*FILE)", "USER(NOBODY)", "AUT(*ALL)")
     peer.close()
     return {"file": file, "boot": boot, "peer": own}

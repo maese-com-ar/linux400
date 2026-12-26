@@ -163,6 +163,63 @@ another IPL. **Do not delete the staging directory or repeat `RSTLIB`.**
 If the outcome cannot be determined, restore a verified system image to a
 separate disk.
 
+### Review one file from its journal
+
+Use this procedure in one interactive job with a configured PostgreSQL
+service. End commitment control and verify `*ALL` on the permanent PF,
+permission to run `L400JRNRCV` and `CRTPF`, and `*CHANGE` on QTEMP.
+Use a fresh destination. The source, journal and receiver stay in place.
+
+1. Capture a receiver before making changes or select an existing receiver.
+   Option 7 on `GO BACKUP` opens the receiver list prompt.
+
+   ```text
+   L400JRNRCV FILE(QGPL/ORDERS) OP(CREATE) RCV(CLOSE)
+   L400JRNRCV FILE(QGPL/ORDERS) OP(LIST)
+   ```
+
+2. Verify the file, receiver name, capture time, entry count and identifier.
+   Substitute your reviewed receiver ID for `7`. Option 8 lists commit times
+   in UTC. With a qualified file, select 5 from the receiver list to
+   open its times. PgUp and PgDn scroll, F7 and F8 fetch adjacent sets
+   and F5 refreshes the current set. From a client, follow `NEXT_FROMID`
+   with `FROMID` to read the next page.
+
+   ```text
+   L400JRNRCV FILE(QGPL/ORDERS) OP(POINTS) RCV(CLOSE) RCVID(7)
+   ```
+
+3. Select 6 on a receiver or time. The terminal refreshes access and
+   keeps the reviewed identity and time protected in the prompt. Enter
+   a new QTEMP name and confirm separately. Option 9 on `BACKUP` also
+   opens the recovery prompt. Omit `ATUTC` to recover the
+   complete sealed observation. To include commits up to and including a
+   given time, use the second form with the reviewed UTC value. The example
+   requires six decimal places and a final `Z`.
+
+   ```text
+   L400JRNRCV FILE(QGPL/ORDERS) OP(RECOVER) RCV(CLOSE) RCVID(7) TOFILE(QTEMP/REVIEW) CONFIRM(*YES)
+   L400JRNRCV FILE(QGPL/ORDERS) OP(RECOVER) RCV(CLOSE) RCVID(7) TOFILE(QTEMP/EARLIER) ATUTC(2026-12-25T23:59:59.000000Z) CONFIRM(*YES)
+   ```
+
+4. Compare counts, member names, keys and representative rows with the
+   business records. Use `DSPFD FILE(QTEMP/REVIEW) TYPE(*MBR)` and
+   `DSPPFM FILE(QTEMP/REVIEW)`. Finish this review before signing off.
+   The copy belongs to this job. It has its own identity and grants.
+
+The copy preserves record numbers, deleted gaps, the first member and
+members represented in the selected journal entries. Empty members without
+entries, logical files, related files and external effects require separate
+recovery. Use a consistent system backup for a whole application.
+
+Each receiver is limited to 4,096 entries and 16 MiB of logical content.
+UTC recovery also requires at most 4,096 live journal entries for that PF,
+the original inserting transactions and retained commit times. The
+installed service enables commit tracking. Pre-existing, expired or
+reloaded history may lack those times. If a timestamp cannot be verified,
+review the sealed observation separately. A missing receiver, changed
+source identity or inconsistent image stops recovery.
+
 ### Identity after an IPL
 
 Selective saves default to the current boot. After an IPL, add
@@ -293,7 +350,7 @@ python3 -B scripts/test/test_savsys_transfer.py --age-bin /usr/bin
    PostgreSQL 19 and either command level 103 with SQL catalog 7 or command
    level 116 with catalog 8. Use a system without a prior upgrade record or
    loaded, scheduled or active PTFs. The 0.3.0 preview targets command
-   level 125 and SQL catalog 8. Repeat the installed recovery drill before
+   level 126 and SQL catalog 8. Repeat the installed recovery drill before
    relying on this transition.
 2. Select option 4, `UPDSYS`. Choose the backup and a blank disk of identical
    size and sector geometry. Enter the recorded digest and private key.

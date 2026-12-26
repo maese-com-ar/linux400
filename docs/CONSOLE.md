@@ -159,8 +159,10 @@ distinct pathname.
 
 For selective recovery enter `GO BACKUP`. Open `WRKSAVF`, select an
 unchecked row with 5, then supply the original SHA-256 receipt. Options
-6 and 7 open the restore prompts. See [backup and recovery](BACKUP_RESTORE.md)
-before confirming any restore.
+6 and 7 on the list open the restore prompts. On the `BACKUP` menu, use
+7 to list journal receivers, 8 to inspect commit times and 9 to recover
+one PF into QTEMP. See [journal review](BACKUP_RESTORE.md#review-one-file-from-its-journal)
+before confirming a recovery.
 
 ## Jobs and scheduling
 

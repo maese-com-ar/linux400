@@ -125,6 +125,24 @@ impl CommandLine {
         screen
     }
 
+    pub(crate) fn journal_recovery(session: SessionContext, command: &str) -> Self {
+        let mut screen = Self::with_command(session, Some(command), true);
+        for field in &mut screen.prompt_fields {
+            if matches!(field.name, "TOFILE" | "CONFIRM") {
+                field.value.clear();
+                field.required = true;
+                field.additional = false;
+            }
+        }
+        screen.protected_parameters = vec![
+            "FILE", "LIB", "OP", "RCV", "RCVID", "ATUTC", "FROMID", "MAXENT",
+        ];
+        if let Some(index) = screen.prompt_fields.iter().position(|p| p.name == "TOFILE") {
+            screen.focus_field(index);
+        }
+        screen
+    }
+
     pub(super) fn parameter_collector(
         session: SessionContext,
         command: &str,
@@ -394,6 +412,9 @@ impl CommandLine {
         };
         self.show_additional = false;
         self.show_keywords = false;
+        if !self.collect_parameters {
+            self.protected_parameters.clear();
+        }
         self.prompt_command = Some(action);
         self.prompt_fields = fields;
         self.prompt_index = 0;
@@ -657,6 +678,11 @@ impl CommandLine {
             }
             "WRKSAVF" if tokens.len() == 1 && self.session.uses_runtime() => {
                 Some(ScreenResult::goto(ScreenId::SaveFiles))
+            }
+            "L400JRNRCV"
+                if self.session.uses_runtime() && super::journal_receivers::browsable(command) =>
+            {
+                Some(ScreenResult::with_data(ScreenId::JournalReceivers, command))
             }
             "WRKJOBQ" => Some(ScreenResult::with_data(ScreenId::WrkJobQueue, command)),
             "WRKLIB" => Some(ScreenResult::goto(ScreenId::WrkLib)),
@@ -1387,6 +1413,32 @@ mod tests {
         .unwrap();
         let valid = form.finish_prompt();
         assert!(valid, "valid module rejected: {:?}", form.prompt_error);
+    }
+
+    #[test]
+    fn selected_recovery_protects_the_receiver_and_requires_a_fresh_destination_and_confirmation() {
+        use super::*;
+        let request = "L400JRNRCV FILE(QGPL/ORDERS) OP(RECOVER) RCV(CLOSE) RCVID(17) ATUTC(2026-12-25T17:45:46.123456Z)";
+        let mut form = CommandLine::journal_recovery(SessionContext::new(0), request);
+        assert_eq!(form.prompt_fields[form.prompt_index].name, "TOFILE");
+        for c in "QTEMP/REVIEW".chars() {
+            form.handle_key(KeyCode::Char(c).into());
+        }
+        assert!(!form.finish_prompt());
+        assert_eq!(form.prompt_fields[form.prompt_index].name, "CONFIRM");
+        form.handle_key(KeyCode::F(10).into());
+        form.handle_key(KeyCode::F(11).into());
+        form.handle_key(KeyCode::Tab.into());
+        assert_eq!(form.prompt_fields[form.prompt_index].name, "TOFILE");
+        form.handle_key(KeyCode::BackTab.into());
+        for c in "*YES".chars() {
+            form.handle_key(KeyCode::Char(c).into());
+        }
+        assert!(form.finish_prompt(), "{:?}", form.prompt_error);
+        assert!(form.command.contains("TOFILE(QTEMP/REVIEW)"));
+        assert!(form.command.contains("CONFIRM(*YES)"));
+        assert!(form.command.contains("RCVID(17)"));
+        assert!(form.command.contains("ATUTC(2026-12-25T17:45:46.123456Z)"));
     }
 
     #[test]

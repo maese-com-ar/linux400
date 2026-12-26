@@ -72,6 +72,17 @@ fn resolve_target(
     )))
 }
 
+pub(crate) fn recovery_target(fields: &BTreeMap<String, String>) -> Result<String> {
+    let (_, target) = required(fields, "TOFILE")?
+        .split_once('/')
+        .filter(|(lib, _)| lib.eq_ignore_ascii_case("QTEMP"))
+        .ok_or_else(|| invalid("RECOVER requires an explicit TOFILE(QTEMP/name)"))?;
+    if target.trim() != target {
+        return Err(invalid("Invalid recovery target"));
+    }
+    name(target)
+}
+
 fn authorize_creation(library: &str, file: &str) -> Result<()> {
     let path = crate::object::resolve_library_path(&crate::object::resolve_l400_root(), library)
         .map_err(|e| invalid(e.to_string()))?;
@@ -205,7 +216,7 @@ fn execute_record<B: Operations + ?Sized>(
         "DSPFFD" => &["FILE", "LIB"],
         "L400DSPJRN" => &["FILE", "LIB", "FROMSEQ", "MAXENT", "RCVID"],
         "L400JRNRCV" => &[
-            "FILE", "LIB", "OP", "RCV", "RCVID", "CONFIRM", "FROMID", "MAXENT",
+            "FILE", "LIB", "OP", "RCV", "RCVID", "CONFIRM", "FROMID", "MAXENT", "TOFILE", "ATUTC",
         ],
         "DSPFD" => &["FILE", "LIB", "TYPE", "OUTPUT"],
         "DSPDBR" => &["FILE", "LIB", "MBR", "RCDFMT", "OUTPUT"],
@@ -381,6 +392,10 @@ fn execute_record<B: Operations + ?Sized>(
     }
     let definition = job.lookup(&library, &file)?;
     if command == "L400JRNRCV" {
+        if fields.get("OP").is_some_and(|op| op == "RECOVER") {
+            let target = recovery_target(&fields).map_err(Error::before_command)?;
+            authorize_creation("QTEMP", &target).map_err(Error::before_command)?;
+        }
         let output = job.journal_receivers(&definition, &fields)?;
         return Ok((output.message, output.tables));
     }

@@ -1632,6 +1632,13 @@ impl Session {
             }
         };
         if database_route {
+            if command == "L400JRNRCV"
+                && crate::cl::parse_fields(&raw)
+                    .is_ok_and(|fields| fields.get("OP").is_some_and(|op| op == "RECOVER"))
+                && let Err(error) = command_catalog::authorize_compiled(self, "CRTPF")
+            {
+                return Response::status("CPF2204", error);
+            }
             let database = self.database.as_mut().expect("selected provider exists");
             let result = crate::context::with_context(&self.context, || {
                 database.execute_command(&command, &raw, &self.context.current_library)
@@ -2766,6 +2773,9 @@ fn execute_request_inner(
     let command = request.command.trim().to_ascii_uppercase();
     let saving = data_area::backup::commands::handles(&command);
     let exclusive = saving
+        || (command == "L400JRNRCV"
+            && parked::classify(&command, &request.arguments, false)
+                == Some(parked::Access::Catalog))
         || matches!(
             command.as_str(),
             "CRTLIB"

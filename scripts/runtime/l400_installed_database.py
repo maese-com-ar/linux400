@@ -96,6 +96,7 @@ def server(root, account):
         [PG / 'postgres', '-D', data, '-c', 'listen_addresses=',
          '-c', f'unix_socket_directories={SOCKET}', '-c', 'unix_socket_permissions=0700',
          '-c', 'password_encryption=scram-sha-256', '-c', 'shared_buffers=32MB',
+         '-c', 'track_commit_timestamp=on',
          '-c', 'max_connections=64', '-c', f'hba_file={config}/pg_hba.conf',
          '-c', f'ident_file={config}/pg_ident.conf'],
         cwd='/', env=ENV, stdin=subprocess.DEVNULL, **account)

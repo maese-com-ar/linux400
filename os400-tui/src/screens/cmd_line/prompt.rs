@@ -41,6 +41,12 @@ pub(super) fn fields(
             return Err(format!("CPF0006 Duplicate parameter {key}."));
         }
     }
+    // Always expose the fields needed for a reviewed receiver action.
+    // The editable OP can still change. The service validates the final set.
+    let receiver_op = (meta.name == "L400JRNRCV")
+        .then(|| supplied.get("OP").map(|s| s.to_ascii_uppercase()))
+        .flatten()
+        .unwrap_or_default();
     Ok(meta
         .parameters
         .iter()
@@ -50,7 +56,15 @@ pub(super) fn fields(
             PromptField {
                 name: p.name,
                 required: p.required,
-                additional: index >= 4 && !p.required && explicit.is_none() && p.name != "CONFIRM",
+                additional: index >= 4
+                    && !p.required
+                    && explicit.is_none()
+                    && p.name != "CONFIRM"
+                    && !matches!(
+                        (receiver_op.as_str(), p.name),
+                        ("POINTS" | "DELETE" | "RECOVER", "RCVID")
+                            | ("RECOVER", "TOFILE" | "ATUTC")
+                    ),
                 value: explicit.unwrap_or_else(|| p.default.into()),
             }
         })
@@ -73,6 +87,7 @@ pub(super) fn label(name: &str) -> &str {
         "ARG8" => "Argument 8",
         "ASMB" => "Address space (MiB)",
         "AT" => "Start date and time",
+        "ATUTC" => "Commit cutoff (UTC)",
         "ATTENDED" => "Acknowledged",
         "AUT" => "Authority",
         "AUTH" => "Authority filter",

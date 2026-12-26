@@ -17,7 +17,7 @@ from l400_system_image import require, sync_directory
 # No account names, clock values, grants or object IDs enter this digest.
 PREVIOUS = (103, 173, '7254f89f1e5b37c4ed9f70632654e3ef86fbb2d8f3f3704398acabeadb332add')
 RC18 = (116, 190, '5749388b59445ff2957ee76c1e536827bf5e803e92c5eadef15c3334149867af')
-CURRENT = (125, 199, 'bae47e11bb58d6a4ae543b903895da18517c808b349bd11775e60991b2c5bfff')
+CURRENT = (126, 199, 'efe40c73c45269d951109e56fd56fe852a789138693e51eb74da5b8aef42a2aa')
 COMMAND = 'user.l400.cmd.'
 DEFINITIONS = {COMMAND + field for field in ('authority', 'params', 'schema', 'status', 'text')}
 

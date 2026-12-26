@@ -10,6 +10,7 @@ pub mod install_summary;
 pub mod installed_profiles;
 #[cfg(test)]
 pub(crate) mod job_test_support;
+pub mod journal_receivers;
 pub mod main_menu;
 pub mod message_queue;
 pub mod object_authority;
@@ -73,6 +74,8 @@ pub enum ScreenId {
     WrkJob,
     WrkJobQueue,
     SaveFiles,
+    JournalReceivers,
+    JournalRecovery,
     WrkLib,
     ObjectBrowser,
     DataQueueViewer,

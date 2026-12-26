@@ -108,7 +108,12 @@ fn read_image(
     })
 }
 
-fn populate(tx: &mut admin::Transaction<'_>, file: &FileImage, id: i64, actor: &str) -> Result<()> {
+pub(super) fn populate(
+    tx: &mut admin::Transaction<'_>,
+    file: &FileImage,
+    id: i64,
+    actor: &str,
+) -> Result<()> {
     create_pf_storage(
         tx,
         id,
