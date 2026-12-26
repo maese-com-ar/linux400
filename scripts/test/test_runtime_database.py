@@ -496,6 +496,8 @@ def main():
                 from runtime_description_probe import exercise as exercise_descriptions
                 exercise_descriptions(first, second, admin, check)
                 if args.call:
+                    from runtime_signoff_probe import exercise_compiled
+                    exercise_compiled(connect, root, admin, check)
                     from runtime_catalog_pairs import exercise as exercise_pairs
                     exercise_pairs(first, check)
                     from runtime_application_save_probe import exercise as exercise_application_save

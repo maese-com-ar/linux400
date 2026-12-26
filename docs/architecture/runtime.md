@@ -53,7 +53,10 @@ from the command result. Retrying a completed mutation can duplicate work.
 
 The [publication tracker](../../libl400/src/service/signoff/publications.rs)
 keeps up to 64 live descriptors per job for private data areas, message
-files, source files and their individual members. It captures each staged
+files, source files, source members, compiled programs and modules.
+It accepts a compiled object only from the matching compiler operation
+with the expected mode, size limit, toolchain and manifest. A replacement
+must supply its own descriptor. The tracker captures each staged
 inode before publication and records it only after the catalog audit
 commits. An empty QTEMP also qualifies. An unknown file, alias, untracked
 member, changed identity or pending catalog operation stops retirement

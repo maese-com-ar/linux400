@@ -1,5 +1,73 @@
 """Explicit service sign-off retires a single job. Disconnects retain evidence."""
 from contextlib import closing
+import os
+import shutil
+
+
+def exercise_compiled(connect, root, admin, check):
+    """Use the real compiler and verify retirement of the exact published generation."""
+    def program_count(job):
+        return admin("SELECT count(*) FROM l400_catalog.objects WHERE library='QTEMP' "
+                     f"AND name='PRIVATE' AND scope='{job.info['job_id']}'")
+
+    source = "FILE(QTEMP/QCLSRC)"
+    member = "MBR(MAIN.CLP)"
+    inputs = "SRCFILE(QTEMP/QCLSRC)", "SRCMBR(MAIN.CLP)"
+    module = "MODULE(QTEMP/MOD)", *inputs, "ENTRY(L400CL_TEMP)"
+    program = "PGM(QTEMP/PRIVATE)", *inputs
+
+    def prepare(job):
+        job.call("CRTPF", "FILE(QTEMP/PRIVATE)")
+        job.call("CRTSRCPF", source)
+        job.call("ADDPFM", source, member, "SRCTYPE(CLP)")
+        current = job.call("L400SRC", "OP(READ)", source, member, structured=True)
+        revision = current["tables"][0]["rows"][0][1]
+        job.call("L400SRC", "OP(WRITE)", source, member, "CONTENT('PGM\nENDPGM\n')", f"REVISION({revision})")
+        job.call("CRTCLMOD", *module)
+        return root / ".jobs" / job.info["job_id"]
+
+    with closing(connect()) as owner, closing(connect()) as other:
+        directory = prepare(owner)
+        sibling = prepare(other)
+        owner.call("CRTCLPGM", *program)
+        target = directory / "QTEMP/PRIVATE"
+        identity = target.stat()
+        owner.call("CALL", program[0])
+        owner.call("CRTCLPGM", *program, "REPLACE(*YES)")
+        check("a new compiled generation coexists with its same-name private file",
+              target.is_file() and target.stat().st_ino != identity.st_ino and program_count(owner) == "1")
+        owner.call("SIGNOFF")
+        check("sign-off retires the recompiled program, source, module and database file",
+              not directory.exists() and program_count(owner) == "0")
+        check("sign-off leaves the other job's same-name module, source and database file",
+              (sibling / "QTEMP/MOD").is_file() and (sibling / "QTEMP/QCLSRC/MAIN.CLP").is_file()
+              and program_count(other) == "1")
+        other.call("SIGNOFF")
+        check("each job retires only its own compiled objects", not sibling.exists())
+
+    for variant, description in (
+        ("changed", "changed bytes"), ("alias", "a hard link"),
+        ("substitution", "a replacement inode"), ("manifest", "a missing manifest"),
+    ):
+        with closing(connect()) as job:
+            directory = prepare(job)
+            target = directory / "QTEMP/MOD"
+            if variant == "changed":
+                with target.open("r+b") as stream:
+                    stream.write(b"EDIT")
+            elif variant == "alias":
+                os.link(target, root.parent / "private-module-alias")
+            elif variant == "substitution":
+                replacement = target.with_name("replacement")
+                shutil.copy2(target, replacement)
+                replacement.replace(target)
+            else:
+                os.removexattr(target, "user.l400.toolchain.manifest")
+            before = target.stat()
+            job.call("SIGNOFF", succeeds=False)
+            check(f"a compiled module with {description} blocks all retirement",
+                  target.stat().st_ino == before.st_ino and (directory / "QTEMP/QCLSRC/MAIN.CLP").is_file()
+                  and program_count(job) == "1")
 
 
 def exercise(connect, admin, check):

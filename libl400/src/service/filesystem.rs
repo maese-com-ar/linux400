@@ -347,7 +347,14 @@ fn commit_using(
                 _ => return None,
             };
             let staged = from.starts_with(STAGE) && from.components().count() == 3;
-            super::signoff::prepare(&operation.job, from, to, (id.device, id.inode), staged)
+            super::signoff::prepare(
+                &operation.job,
+                &operation.command,
+                from,
+                to,
+                (id.device, id.inode),
+                staged,
+            )
         })
         .collect();
     resume_using(root, &mut operation, live_spool)?;

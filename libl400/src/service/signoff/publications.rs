@@ -54,6 +54,13 @@ enum Kind {
     Area(Vec<u8>),
     Messages(Vec<u8>),
     Source(Vec<u8>),
+    Compiled {
+        id: Vec<u8>,
+        command: &'static str,
+        attribute: Vec<u8>,
+        manifest: Vec<u8>,
+        size: u64,
+    },
     Member,
 }
 
@@ -86,6 +93,9 @@ impl Kind {
         match tag.as_deref() {
             Some(b"*DTAARA") if meta.is_file() && meta.len() == 0 => Ok(Self::Area(id)),
             Some(b"*MSGF") if meta.is_file() && meta.len() == 0 => Ok(Self::Messages(id)),
+            Some(b"*PGM" | b"*MODULE") if meta.is_file() => {
+                Self::compiled(file, &meta, id, tag.as_deref() == Some(b"*MODULE"))
+            }
             Some(b"*FILE")
                 if meta.is_dir()
                     && file.get_xattr(crate::object::L400_OBJATTR_ATTR)?.as_deref()
@@ -95,6 +105,53 @@ impl Kind {
             }
             _ => Err(retain()),
         }
+    }
+
+    // Only the catalog compiler can issue the first witness for such an inode.
+    // The manifest is retained for identity comparison, never as permission to
+    // run code or to adopt dependencies named by an executable.
+    fn compiled(file: &File, meta: &Metadata, id: Vec<u8>, module: bool) -> io::Result<Self> {
+        let (mode, limit) = if module {
+            (0o600, crate::compiler::MAX_NATIVE_MODULE as u64)
+        } else {
+            (0o700, crate::compiler::MAX_NATIVE_PROGRAM)
+        };
+        if meta.mode() & 0o777 != mode || !(1..=limit).contains(&meta.len()) {
+            return Err(retain());
+        }
+        let attr = |key: &str| file.get_xattr(key)?.ok_or_else(retain);
+        let attribute = attr(crate::object::L400_OBJATTR_ATTR)?;
+        let tool = attr("user.l400.toolchain")?;
+        let command = match (module, &tool[..], &attribute[..]) {
+            (false, b"c400c", b"C") => "CRTPGM",
+            (false, b"clc", b"CL") => "CRTCLPGM",
+            (false, b"cob400c", b"CBL") => "CRTCBLPGM",
+            (false, b"rpg400c", b"RPGLE") => "CRTRPGPGM",
+            (true, b"c400c", b"C") => "CRTCMOD",
+            (true, b"clc", b"CL") => "CRTCLMOD",
+            (true, b"cob400c", b"CBL") => "CRTCBLMOD",
+            _ => return Err(retain()),
+        };
+        let manifest = attr(crate::storage::L400_TOOLCHAIN_MANIFEST_ATTR)?;
+        let version = env!("CARGO_PKG_VERSION");
+        let prefix = format!(
+            "manifest_version=1\ntoolchain={}\ntoolchain_version={version}\nsize={}\nchecksum=",
+            String::from_utf8_lossy(&tool),
+            meta.len()
+        );
+        if attr("user.l400.toolchain_version")? != version.as_bytes()
+            || manifest.len() > 8192
+            || !manifest.starts_with(prefix.as_bytes())
+        {
+            return Err(retain());
+        }
+        Ok(Self::Compiled {
+            id,
+            command,
+            attribute,
+            manifest,
+            size: meta.len(),
+        })
     }
 }
 
@@ -197,6 +254,7 @@ pub(in crate::service) struct Publication {
 /// An unrecordable publication remains usable but must be retained at exit.
 pub(in crate::service) fn prepare(
     job: &str,
+    command: &str,
     from: &Path,
     to: &Path,
     identity: Key,
@@ -239,6 +297,14 @@ pub(in crate::service) fn prepare(
         return None;
     }
     let kind = Kind::read(&file, member).ok()?;
+    if staged
+        && let Kind::Compiled {
+            command: producer, ..
+        } = &kind
+        && (*producer != command || from.file_name()? != "new")
+    {
+        return None;
+    }
     let parent: File = fs::openat2(
         &owner.root,
         to.parent()?,

@@ -120,6 +120,13 @@ Both console sizes refused an old edit and F5 showed the second writer's
 data. The catalog test covered all 199 commands and the RC18 application
 upgrade drill passed 40 checks with the new fingerprint.
 
+An eight-check PostgreSQL 19 probe compiled, ran and replaced a CL
+program in the same temporary library as a database file of equal name.
+Signing off retired that job's program, module, source and database file.
+A separate job kept its own copies. Changing the module, adding a hard link,
+replacing its inode or removing its manifest retained the entire job,
+including the database file, for review.
+
 ### Local terminal interoperability
 
 The [client exercise](../../scripts/test/test_tn5250_local.py) passed 20
