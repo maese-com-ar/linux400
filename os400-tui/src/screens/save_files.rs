@@ -168,6 +168,11 @@ impl SaveFiles {
 }
 
 impl Screen for SaveFiles {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        Some(&mut self.table)
+    }
+
     fn displayed_status(&self) -> Option<&str> {
         Some(self.status.as_str())
     }

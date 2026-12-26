@@ -619,6 +619,11 @@ fn render_input(field: &InputField, frame: &mut Frame, area: ratatui::layout::Re
     }
 }
 impl Screen for MessageQueue {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        (!self.choosing_queue && self.modal.is_none()).then_some(&mut self.table)
+    }
+
     fn displayed_status(&self) -> Option<&str> {
         Some(self.status.as_str())
     }

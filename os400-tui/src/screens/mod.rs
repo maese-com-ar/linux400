@@ -155,6 +155,30 @@ impl ScreenResult {
 }
 
 pub trait Screen {
+    fn prompt_open(&self) -> bool {
+        false
+    }
+    fn prompt_submitted(&mut self) {}
+
+    /// A block-mode terminal can only return values for declared inputs.
+    /// All screens begin as protected output with function keys.
+    #[cfg(feature = "terminal-5250")]
+    fn device_fields(&mut self, _area: Rect) -> Vec<crate::app::block::Input> {
+        self.device_table()
+            .map(|table| table.device_fields())
+            .unwrap_or_default()
+    }
+    #[cfg(feature = "terminal-5250")]
+    fn device_edit(&mut self, id: usize, value: Option<&str>, focus: bool) {
+        if let Some(table) = self.device_table() {
+            table.device_edit(id, value, focus);
+        }
+    }
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        None
+    }
+
     fn take_order_action(&mut self) -> Option<main_menu::OrderAction> {
         None
     }

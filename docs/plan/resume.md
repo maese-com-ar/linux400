@@ -96,6 +96,20 @@ Power review now requires idle SQL, the original authorized console job
 and a matching power option. Repeat the order and shutdown drill on fresh
 media. Treat both earlier attempts as failed installations for qualification.
 
+### Local terminal interoperability
+
+The [client exercise](../../scripts/test/test_tn5250_local.py) passed 18
+checks with tn5250 0.18.0 and repeated them with the locally installed
+development build reporting 0.19.0. Each run used six jobs on one ordinary
+account with two display sizes. It checked additional parameters, labels,
+help on invalid input, library creation, row selection, command revocation,
+isolated temporary data, client loss and a clean sign-off. The exercise
+changed a private catalog definition to verify denial, then restored it.
+
+These results cover a client launched on the development host. No network
+login, remote device policy or multi-account certification is implied.
+See the [local procedure](../DEVELOPMENT.md#local-tn5250-experiment).
+
 ### Reproduce the service review
 
 Set `BIN` to the private directory containing the runtime binaries, compilers,

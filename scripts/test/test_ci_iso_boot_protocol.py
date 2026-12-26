@@ -10,6 +10,17 @@ from test_ci_iso_boot import (LOGIN, ScreenBuffer, digest, guest_arguments, main
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_curses_incremental_field_edits_survive_each_byte_boundary(self):
+        serial = ("F11=Keywords   F12=Cancel\r\x1b[5GLabel\x1b[2P"
+                  "\r\nDescription\rTEXT \x1b[6b\r\nABCDE\r\x1b[3G\x1b[2X"
+                  "\r\n12YZ\r\x1b[3G\x1b[2@34\r\x1b[4h_\x1b[4l")
+        state = ScreenBuffer()
+        for byte in serial:
+            result = visible_text(byte, state)
+        self.assertEqual(result.splitlines()[:4], ["F11=Labels   F12=Cancel", "TEXT", "AB  E", "_1234YZ"])
+        visible_text("\x1b[999999b\x1b[999999P\x1b[999999@", state)
+        self.assertTrue(all(len(line) == 240 for line in state.cells))
+
     def test_every_ptys_split_preserves_the_same_visible_screen(self):
         serial = ("\x1b[?1049h\x1b[1;5HMain\x1b7\x1b[2;2HPrueba\x1b8 Menu"
                   "\x1b]0;not visible\x1b\\\x1b[2;4H\x1b[Kueba\x1b[1;2H!")

@@ -2,6 +2,9 @@ use anyhow::Result;
 use crossterm::event::KeyEvent;
 use ratatui::{Frame, Terminal, layout::Rect};
 
+#[cfg(feature = "terminal-5250")]
+pub mod block;
+
 use crate::screens::admin_views::AdminCommandView;
 use crate::screens::cmd_line::CommandLine;
 use crate::screens::dsp_log::DspLog;
@@ -377,7 +380,16 @@ impl App {
             self.help_visible = true;
             return;
         }
+        let submitting = key.code == KeyCode::Enter && self.current_screen.prompt_open();
         let result = self.current_screen.handle_key(key);
+        // Keep the original menu input through cancellation or a failed
+        // field validation. Once dispatched, F9 recalls the full command.
+        if submitting
+            && !self.current_screen.prompt_open()
+            && let Some(parent) = self.nav_stack.last_mut()
+        {
+            parent.screen.prompt_submitted();
+        }
 
         match result.next {
             Some(ScreenId::Back) => {
@@ -781,6 +793,51 @@ fn parse_member_spec(spec: Option<&str>, session: &SessionContext) -> (String, S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn f4_keeps_a_cancelled_command_but_consumes_the_menu_line_on_submit() {
+        use super::*;
+        use crate::screens::job_test_support::{server, status};
+        use crossterm::event::KeyCode;
+        let (_root, session, worker) = server(vec![status("CPF0000", "Library created")]);
+        let mut app = App::new();
+        app.session = session;
+        app.current_screen_id = ScreenId::MainMenu;
+        app.current_screen = Box::new(MainMenu::with_session(app.session.clone()));
+        let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        let mut value = |app: &mut App| -> String {
+            terminal.draw(|frame| app.render(frame)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .as_chunks::<80>()
+                .0
+                .iter()
+                .map(|line| line.iter().map(|c| c.symbol()).collect::<String>())
+                .find_map(|s| s.trim().strip_prefix("===>").map(|v| v.trim().to_owned()))
+                .unwrap()
+        };
+        for c in "CRTLIB".chars() {
+            app.handle_key(KeyCode::Char(c).into());
+        }
+        app.handle_key(KeyCode::F(4).into());
+        app.handle_key(KeyCode::Enter.into());
+        assert!(app.current_screen.prompt_open());
+        app.handle_key(KeyCode::F(12).into());
+        assert_eq!(value(&mut app), "CRTLIB");
+        app.handle_key(KeyCode::F(4).into());
+        for c in "TESTLIB".chars() {
+            app.handle_key(KeyCode::Char(c).into());
+        }
+        app.handle_key(KeyCode::Enter.into());
+        assert!(!app.current_screen.prompt_open());
+        app.handle_key(KeyCode::F(12).into());
+        assert_eq!(value(&mut app), "");
+        app.handle_key(KeyCode::F(9).into());
+        assert!(value(&mut app).starts_with("CRTLIB LIB(TESTLIB)"));
+        assert_eq!(worker.join().unwrap()[0].command, "CRTLIB");
+    }
+
     #[test]
     fn f1_explains_the_visible_job_diagnostic_and_leaves_the_underlying_screen_intact() {
         use super::*;

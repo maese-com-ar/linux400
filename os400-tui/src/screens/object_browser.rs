@@ -704,6 +704,12 @@ impl ObjectBrowser {
 }
 
 impl Screen for ObjectBrowser {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        (self.edit_mode.is_none() && self.pending_delete.is_none() && self.pending_rename.is_none())
+            .then_some(&mut self.table)
+    }
+
     fn displayed_status(&self) -> Option<&str> {
         self.status_message.as_deref()
     }

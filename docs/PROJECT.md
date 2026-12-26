@@ -24,6 +24,11 @@ can inspect newly compiled free-form and fixed-column calculations in the
 calling job. It supports stepping into a procedure and reading its variables
 while the caller retains its database session.
 
+The [local TN5250 experiment](DEVELOPMENT.md#local-tn5250-experiment)
+connects a client started by a development account to a private job. It
+exercises menus, command prompts and row options. Installed and container
+terminals retain their existing SSH access policy.
+
 The installed evidence for the previous candidate does not cover this
 preview. No independent operational fidelity score has been established.
 

@@ -907,6 +907,54 @@ impl CommandLine {
 }
 
 impl Screen for CommandLine {
+    fn prompt_open(&self) -> bool {
+        self.standalone_prompt && self.prompt_command.is_some()
+    }
+
+    #[cfg(feature = "terminal-5250")]
+    fn device_fields(&mut self, area: Rect) -> Vec<crate::app::block::Input> {
+        use crate::app::block::Input;
+        if self.prompt_command.is_none() {
+            return vec![Input::command(area, &self.command, self.cursor_position)];
+        }
+        self.prompt_page()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(offset, id)| {
+                let field = &self.prompt_fields[id];
+                (!self.protected_parameters.contains(&field.name)).then(|| Input {
+                    numeric: false,
+                    id,
+                    row: area.y + 6 + offset as u16,
+                    col: area.x + 39,
+                    width: area.width.saturating_sub(39).min(36),
+                    cursor: (id == self.prompt_index).then_some(self.prompt_cursor),
+                    value: field.value.clone(),
+                })
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "terminal-5250")]
+    fn device_edit(&mut self, id: usize, value: Option<&str>, focus: bool) {
+        if self.prompt_command.is_none() {
+            if let Some(value) = value {
+                self.command = value.into();
+                self.cursor_position = value.len();
+            }
+            return;
+        }
+        if let Some(value) = value {
+            self.prompt_fields[id].value = value.into();
+            if self.prompt_index == id {
+                self.prompt_cursor = value.len();
+            }
+        }
+        if focus {
+            self.focus_field(id);
+        }
+    }
+
     fn take_runtime_call(&mut self) -> Option<Vec<String>> {
         self.runtime_call.take()
     }
@@ -1194,6 +1242,18 @@ fn normalize_file_spec(spec: &str, session: &SessionContext) -> String {
 }
 
 impl CommandLine {
+    fn prompt_page(&self) -> Vec<usize> {
+        let visible = self.visible_fields();
+        let count = self.prompt_page_size.max(1);
+        let first = visible
+            .iter()
+            .position(|&i| i == self.prompt_index)
+            .unwrap_or(0)
+            / count
+            * count;
+        visible.into_iter().skip(first).take(count).collect()
+    }
+
     fn render_prompt(&mut self, frame: &mut Frame) {
         let area = crate::screens::screen_area(frame);
         let command = self.prompt_command.as_deref().unwrap_or_default();
@@ -1217,14 +1277,9 @@ impl CommandLine {
         );
         let page_size = usize::from(area.height.saturating_sub(9)).max(1);
         self.prompt_page_size = page_size;
-        let visible = self.visible_fields();
-        let first = visible
-            .iter()
-            .position(|&i| i == self.prompt_index)
-            .unwrap_or(0)
-            / page_size
-            * page_size;
-        for (offset, &index) in visible.iter().skip(first).take(page_size).enumerate() {
+        let page = self.prompt_page();
+        let last_page = page.last() == self.visible_fields().last();
+        for (offset, &index) in page.iter().enumerate() {
             let field = &self.prompt_fields[index];
             let row = 5 + offset as u16;
             let name = if self.show_keywords {
@@ -1257,11 +1312,7 @@ impl CommandLine {
             area,
             area.height.saturating_sub(3),
             area.width.saturating_sub(8),
-            if first + page_size >= visible.len() {
-                "Bottom"
-            } else {
-                "More..."
-            },
+            if last_page { "Bottom" } else { "More..." },
             STYLE_NORMAL,
         );
         if let Some(error) = &self.prompt_error {

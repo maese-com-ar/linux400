@@ -583,6 +583,15 @@ impl Default for WrkMbrPdm {
 }
 
 impl Screen for WrkMbrPdm {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        (self.references.is_none()
+            && self.compile_prompt.is_none()
+            && !self.create_mode
+            && self.action.is_none())
+        .then_some(&mut self.table)
+    }
+
     fn displayed_status(&self) -> Option<&str> {
         self.status_message.as_deref()
     }

@@ -350,6 +350,32 @@ impl MainMenu {
     }
 }
 impl Screen for MainMenu {
+    fn prompt_submitted(&mut self) {
+        self.command_input.clear();
+        self.retrieve_index = 0;
+    }
+
+    #[cfg(feature = "terminal-5250")]
+    fn device_fields(&mut self, area: ratatui::layout::Rect) -> Vec<crate::app::block::Input> {
+        if self.install_pending {
+            return Vec::new();
+        }
+        vec![crate::app::block::Input::command(
+            area,
+            &self.command_input.value,
+            self.command_input.cursor,
+        )]
+    }
+
+    #[cfg(feature = "terminal-5250")]
+    fn device_edit(&mut self, _id: usize, value: Option<&str>, _focus: bool) {
+        if let Some(value) = value {
+            self.command_input.clear();
+            self.command_input.value = value.into();
+            self.command_input.cursor = value.len();
+        }
+    }
+
     fn take_order_action(&mut self) -> Option<OrderAction> {
         self.order_action.take()
     }

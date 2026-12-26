@@ -676,6 +676,15 @@ impl WorkManagement {
 }
 
 impl Screen for WorkManagement {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        (self.detail.is_none()
+            && !self.detail_open
+            && self.pending_action.is_none()
+            && !self.child_open)
+            .then_some(&mut self.table)
+    }
+
     fn displayed_status(&self) -> Option<&str> {
         self.detail.as_deref()
     }

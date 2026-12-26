@@ -273,6 +273,11 @@ impl WriterView {
     }
 }
 impl Screen for WriterView {
+    #[cfg(feature = "terminal-5250")]
+    fn device_table(&mut self) -> Option<&mut crate::widgets::SubfileTable> {
+        (self.modal.is_none()).then_some(&mut self.table)
+    }
+
     fn activate(&mut self) -> ScreenResult {
         if self.modal.is_none() && !self.table.has_options() {
             self.refresh();

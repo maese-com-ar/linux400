@@ -71,7 +71,7 @@ for separate feasibility and authorization reviews.
 | ID | Goal | Evidence required before claiming support |
 | --- | --- | --- |
 | R16 / A12 | Full external editor integration | Pin the client version, inventory its real commands, remote files, source members, custom editors, credentials, diagnostics and build actions. Run each supported path with independent users and revoked rights. |
-| R17 / A13 | Native TCP terminal client interoperability | Verify negotiation, character conversion, screen fields, keyboard actions, protected input, session identity, disconnect and recovery with real clients. The current SSH console exercises a different transport. |
+| R17 / A13 | Native TCP terminal client interoperability | Repeat the [local experiment](../DEVELOPMENT.md#local-tn5250-experiment) at both sizes. Review remote authentication, encrypted transport, character sets, program dialogs and session recovery independently before enabling network clients. |
 
 Keep separate test matrices and implementation decisions for these clients.
 The [historical index](history.md) preserves their original inventory and

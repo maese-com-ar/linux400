@@ -35,9 +35,12 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
-On 2026-12-26 at 05:43 UTC the complete audit covered 61 inputs, 31 direct
+On 2026-12-26 at 06:18 UTC the complete audit covered 61 inputs, 31 direct
 dependencies, 13 Cargo lockfiles and 231 registry versions. No compatible
 lock changes or unresolved lookups remained. The audit SHA-256 was
+`9ba425aa99137f8171fadc07c736fa024c15fd148d660983c6f6a02e74d8819c`.
+The opt-in terminal feature changed one manifest without adding a crate.
+The separate 05:43 UTC audit for the `17893e91` media has SHA-256
 `672fa099666456a203102fd979fd388444f397a4b9c4a81439f47df6936a19e3`.
 The builder streams its binary archive directly to the installer staging
 directory. A local stream test verified 65,302,150 bytes against their
@@ -54,6 +57,15 @@ builder. Diagnostic output remained available on standard error.
 | VM and system tools | QEMU 11.2.0, OVMF 2026.11, util-linux 2.42.4 | [Media tools](../scripts/build/media_tools.py) |
 | Handover tools | cpio 2.15, Git 2.98.0, Python 3.15.3, OpenSSL 4.1.1 | [Media inventory](../scripts/build/media_inventory.py) |
 | Optional Berkeley DB | 18.1.40 | [SDK builder](../scripts/build/berkeleydb_sdk.py) |
+| Local terminal experiment | tn5250 0.18.0 | [Stable client release](https://github.com/tn5250/tn5250/releases/tag/v0.18.0) |
+
+The terminal experiment uses a separate client executable. The SHA-256
+of the tested `tn5250-0.18.0.tar.gz` was
+`b936d39d5210fe447245cf08778655a48876ae2dfcb67373910163602128a919`.
+The [client exercise](../scripts/test/test_tn5250_local.py) records the
+executable digest and reported version for each run. A local development
+build reporting 0.19.0 provided an additional compatibility check.
+Neither client is packaged in the system images.
 
 The optional SDK source SHA-256 is
 `0cecb2ef0c67b166de93732769abdeba0555086d51de1090df325e18ee8da9c8`.

@@ -72,6 +72,46 @@ tests use temporary identities and a simulated remote. See the
   source unless a specific online operation is documented. Use the
   [verification matrix](plan/verification_matrix.md) to select failure cases.
 
+## Local TN5250 experiment
+
+This Linux-only development exercise uses the [client release](DEPENDENCIES.md)
+and the display record format from [RFC 1205](https://www.rfc-editor.org/rfc/rfc1205.html).
+Use a trusted client executable, an ordinary account and a fresh evidence
+file. The command below creates a disposable catalog and runs real clients
+against the same local runtime.
+
+```sh
+umask 077
+cargo build --locked -p l400 --lib --bin l400-runtime --bin l400-bootstrap
+cargo build --locked -p clc -p c400c --bins
+cargo build --locked -p '*-tui' --features terminal-5250 --example block_terminal
+BIN="${CARGO_TARGET_DIR:-target}/debug"
+python3 -B scripts/test/test_tn5250_local.py --bin-dir "$BIN" \
+  --client "$CLIENT" --evidence "$QA/terminal.json"
+```
+
+For interactive use, start a private development runtime in a directory
+with mode 0700 owned by the current user. Set `SOCKET` to the absolute
+socket path. Allow one extra row for client status. Add `--wide` for
+132×27. The default is 80×24.
+
+```sh
+python3 -IB scripts/dev/tn5250_local.py --socket "$SOCKET" \
+  --client "$CLIENT" --terminal "$BIN/examples/block_terminal"
+```
+
+The launcher creates a temporary loopback socket, accepts one connection,
+closes the listener and verifies that the connecting socket belongs to the
+child it started. Only then does it open a job for the current kernel UID.
+It refuses root, shared socket directories and installed systems. The client
+uses printable ASCII through code page 37. The terminal accepts modified
+fields on menus, command entry, F4 forms and supported Opt lists. F1, F3,
+F10, F11, F12 and paging reach the existing console. Cancel or clear an
+input that cannot fit the field. Use the regular console for program
+dialogs, full-screen editors and account changes. Installed systems and
+containers continue to use SSH. Remote TN5250 access remains outside
+the [acceptance scope](plan/implementation_plan.md#deferred-clients).
+
 ## Optional Berkeley DB
 
 The optional development adapter needs a private SDK. Set `BDB_SOURCE` to
