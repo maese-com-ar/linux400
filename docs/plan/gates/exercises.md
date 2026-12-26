@@ -56,7 +56,7 @@ diagnosis, recovery, permissions and checks for partial or duplicate effects.
 | A03 | Create members and use STRSEU to edit and build CL, C, COBOL, RPG, DDS and SQL sources. Navigate from an error, fix it, debug, call across languages and test an invalid link. |
 | A04 | Enter two orders concurrently on screen. Test cancellation and insufficient stock. Compare prices and balances through SQL and record access. |
 | A05 | Hold a queue, submit a closing job, release it, change priority and end a job. Check pending work, history and output after restart. |
-| A06 | Handle one message and allow another to escape. Reply from QSYSOPR, wait on a data queue and read a data area from the intended job. |
+| A06 | Use F4, F10 and F11 on a command prompt. Consult F1 on a diagnostic and follow the recovery procedure. Handle one message and allow another to escape. Reply from QSYSOPR, wait on a data queue and read a data area from the intended job. |
 | A07 | Check report pages, totals, queue, hold, release and delivery. Verify that another user's report is inaccessible. |
 | A08 | Compare the same authority decision through the terminal, a program and SQL. QA independently checks direct access on the host and its audit record. |
 | A09 | Save an object under load and remove it from the disposable system. Restore its version, contents and authorities. Check rejection of a modified copy and review system recovery. |
@@ -80,7 +80,7 @@ diagnosis, recovery, permissions and checks for partial or duplicate effects.
 - Retain original evidence privately. For each exercise prepare one sanitized
   file without an extension named `<profile>-<exercise>`, for example
   `degraded-A08-denegacion`. Include the participant code, terminal size,
-  keys used (F1, F4, F5 and F12 where relevant), observed result and differences.
+  keys used (F1, F4, F5, F10, F11 and F12 where relevant), observed result and differences.
   Remove personal data, credentials and keys.
 - After all 32 observations, choose **Export record**. Give the downloaded
   `jornada-<commit-prefix>.json` and the 32 files to QA for
@@ -91,3 +91,40 @@ diagnosis, recovery, permissions and checks for partial or duplicate effects.
 - QA reviews each file with its author. Product owners and users record
   decisions by role, outstanding gaps and repeat results. Resolve functional
   gaps before signing. Release authorization is a separate decision.
+
+## Operational measurement
+
+Freeze the [version 1 calculation](../../../scripts/test/operational_score.py)
+and task assignments before the sessions. The goal is to reach 90–95% on
+the measured workflows. Each area contributes one ninth of a profile's
+score. Within an area, divide the number of exercises that meet all four
+conditions by the number assigned. The participant must finish, recognize
+the workflow and use neither a shell nor developer assistance. Built-in
+help is permitted. Do not combine profiles or include untested application
+compatibility in the calculation.
+
+| Area | Assigned exercises |
+| --- | --- |
+| Console and navigation | A01, A11 |
+| Libraries and objects | A02 |
+| Jobs, queues and subsystems | A05, A05-bloqueo |
+| Commands and messages | A06 |
+| Output and spool | A07 |
+| Authority | A08, A08-denegacion |
+| Transactional data | A04, A06-error |
+| Programming | A03 |
+| Recovery and maintenance | A09, A09-perdida, A10, A10-corte |
+
+Set `CANDIDATE` to the independently verified JSON object containing
+`version`, `source_commit` and `media_sha256` with `full` and `degraded`
+digests. Set `BOUND` to the completed, evidence-bound record and `FILES`
+to the evidence directory. Investigate duplicate files before scoring.
+
+```sh
+python3 -B scripts/test/operational_score.py --candidate "$CANDIDATE" \
+  --workday "$BOUND" --evidence "$FILES"
+```
+
+Report the per-area results, missed tasks and separate review findings.
+The percentage describes this exercise set and these participants only.
+All qualification criteria above still apply even at the target score.
