@@ -676,6 +676,10 @@ impl WorkManagement {
 }
 
 impl Screen for WorkManagement {
+    fn displayed_status(&self) -> Option<&str> {
+        self.detail.as_deref()
+    }
+
     fn activate(&mut self) -> ScreenResult {
         if self.child_open {
             self.child_open = false;

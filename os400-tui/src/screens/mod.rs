@@ -173,6 +173,12 @@ pub trait Screen {
     ) {
     }
 
+    /// A diagnostic displayed on this screen takes priority over the job
+    /// status bar. F1 must never fetch new data or interpret user input.
+    fn displayed_status(&self) -> Option<&str> {
+        None
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         [
             "Enter confirms the selection or executes the command.",

@@ -642,6 +642,10 @@ impl Default for StrSeu {
 }
 
 impl Screen for StrSeu {
+    fn displayed_status(&self) -> Option<&str> {
+        self.status_msg.as_deref().or(self.load_error.as_deref())
+    }
+
     fn take_local_debug_request(&mut self) -> Option<l400_source_tools::debugger::dialog::Request> {
         self.local_debug_request.take()
     }

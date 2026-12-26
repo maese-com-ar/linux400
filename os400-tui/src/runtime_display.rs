@@ -578,7 +578,15 @@ mod tests {
             input(KeyEvent::new(KeyCode::F(5), KeyModifiers::SHIFT)),
             Some(Input::Event(Event::Function(17)))
         ));
-        assert!(input(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL)).is_none());
+        assert_eq!(
+            input(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL)),
+            Some(Input::Event(Event::FieldPlus))
+        );
+        assert_eq!(
+            input(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT)),
+            Some(Input::Event(Event::FieldMinus))
+        );
+        assert!(input(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL)).is_none());
         let mut k = KeyEvent::from(KeyCode::Enter);
         k.kind = crossterm::event::KeyEventKind::Release;
         assert!(input(k).is_none());

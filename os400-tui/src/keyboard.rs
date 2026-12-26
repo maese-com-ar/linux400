@@ -1,6 +1,32 @@
 //! Terminal key translation shared by every display.
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+/// These keys belong to a writable field. Do not turn them into text, a tab,
+/// or a submission when the display has no editable target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FieldAction {
+    EraseEnd,
+    Exit,
+    ToggleInsert,
+    Reset,
+    Ignore,
+}
+
+pub(crate) fn field_action(key: KeyEvent) -> Option<FieldAction> {
+    let action = match (key.code, key.modifiers) {
+        (KeyCode::Char('e'), KeyModifiers::CONTROL) => FieldAction::EraseEnd,
+        (KeyCode::Char('k'), KeyModifiers::CONTROL) => FieldAction::Exit,
+        (KeyCode::Insert, KeyModifiers::NONE) => FieldAction::ToggleInsert,
+        (KeyCode::Char('r'), KeyModifiers::CONTROL) => FieldAction::Reset,
+        _ => return None,
+    };
+    Some(if key.kind == KeyEventKind::Press {
+        action
+    } else {
+        FieldAction::Ignore
+    })
+}
+
 pub fn translate(mut key: KeyEvent) -> Option<KeyEvent> {
     if key.kind == KeyEventKind::Release {
         return None;

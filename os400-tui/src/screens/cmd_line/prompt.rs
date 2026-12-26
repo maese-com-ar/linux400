@@ -339,48 +339,7 @@ impl CommandLine {
             None
         };
         let Some(line) = line else { return vec![] };
-        let Some(code) = line
-            .get(..7)
-            .filter(|s| s.starts_with("CPF") && s[3..].bytes().all(|c| c.is_ascii_digit()))
-        else {
-            return vec![];
-        };
-        let (cause, recovery) = match code {
-            "CPF0000" => return vec![],
-            "CPF0001" if self.prompt_command.is_some() => (
-                "A required parameter is missing.",
-                "Enter a value in the selected field and press Enter.",
-            ),
-            "CPF0002" => (
-                "The value does not match a supported choice.",
-                "Check Values below and correct the selected field.",
-            ),
-            "CPF0006" => (
-                "The command or parameter syntax is invalid.",
-                "Check keywords, quotes and parentheses. Specify each keyword once.",
-            ),
-            "CPF2204" => (
-                "The current profile lacks access or the target is unavailable.",
-                "Check the library, object type and effective authority with the administrator.",
-            ),
-            "CPF3202" => (
-                "A resource is in use.",
-                "Inspect active jobs and waits. Check the last outcome before retrying.",
-            ),
-            "CPF9802" => (
-                "The requested object is unavailable or its type does not match.",
-                "Use WRKOBJ to check the library, type and access rights.",
-            ),
-            _ => (
-                "The command reported the diagnostic above.",
-                "Review the job log and committed effects before retrying.",
-            ),
-        };
-        vec![
-            line.into(),
-            format!("Cause: {cause}"),
-            format!("Recovery: {recovery}"),
-        ]
+        crate::widgets::diagnostic::help(line, self.prompt_command.is_some())
     }
 }
 

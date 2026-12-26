@@ -196,6 +196,10 @@ impl BatchRegistry {
     }
 }
 impl Screen for BatchRegistry {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         vec![
             "Enter displays a registered subsystem and its authorized queues.".into(),

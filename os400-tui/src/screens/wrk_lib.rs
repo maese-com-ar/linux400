@@ -451,6 +451,10 @@ impl WrkLib {
 }
 
 impl Screen for WrkLib {
+    fn displayed_status(&self) -> Option<&str> {
+        self.status_message.as_deref()
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         if self.pending_delete.is_some() {
             return vec![

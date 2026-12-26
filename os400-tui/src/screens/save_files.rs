@@ -168,6 +168,10 @@ impl SaveFiles {
 }
 
 impl Screen for SaveFiles {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         [
             "WRKSAVF - Work with Save Files",

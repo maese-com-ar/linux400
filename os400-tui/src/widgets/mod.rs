@@ -1,5 +1,6 @@
 pub mod command_input;
 pub mod confirm_dialog;
+pub(crate) mod diagnostic;
 pub mod help_bar;
 pub mod input_field;
 pub mod status_bar;

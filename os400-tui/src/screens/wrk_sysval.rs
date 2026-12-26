@@ -256,6 +256,10 @@ impl Default for WrkSysVal {
 }
 
 impl Screen for WrkSysVal {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         vec![
             "WRKSYSVAL - Work with System Values".into(),

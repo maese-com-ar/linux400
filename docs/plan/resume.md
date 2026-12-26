@@ -71,6 +71,12 @@ PostgreSQL 19. The two local clock configurations passed 37 checks in
 total. Recovery creates one fresh job-local file. See the
 [recovery procedure](../BACKUP_RESTORE.md#review-one-file-from-its-journal).
 
+The field editing changes passed 73 display compiler and adapter checks
+and 473 terminal checks. The local terminal probe selected an earlier
+commit at both geometries. It verified cancellation, required confirmation
+and compared the private result against the unchanged source.
+The Docker SSH test repeats the workflow as a nonadministrative operator.
+
 ### Reproduce the service review
 
 Set `BIN` to the private directory containing the runtime binaries, compilers,

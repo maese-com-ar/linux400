@@ -926,3 +926,92 @@ fn application_errors_can_focus_an_off_page_row_without_losing_other_edits() {
     };
     assert_eq!(candidate.rows[0].values["NET"], "1.10");
 }
+
+#[test]
+fn field_editing_repositions_without_submission_and_preserves_other_rows() {
+    let definition = parse(&source()).unwrap();
+    for size in [(24, 80), (27, 132)] {
+        let p = DisplayPlan {
+            size: ScreenSize::new(size.0, size.1).unwrap(),
+            ..plan()
+        };
+        let mut form = Session::new(&definition, p, values(), rows(2)).unwrap();
+        assert_eq!(form.render().cursor, Some((3, 5)));
+        for event in [
+            Event::Left,
+            Event::Left,
+            Event::Character('v'),
+            Event::Delete,
+            Event::Insert,
+            Event::Left,
+            Event::Character('z'),
+            Event::Reset,
+        ] {
+            assert_eq!(form.event(event).unwrap(), Outcome::Continue);
+        }
+        assert!(form.render().lines[2].starts_with("Sazv "));
+        form.event(Event::FieldExit).unwrap();
+        assert!(form.render().lines[2].starts_with("Saz "));
+        assert_eq!(focused(&form), Some(Target::Field("NUMBER".into())));
+        form.event(Event::Replace("12.34".into())).unwrap();
+        form.event(Event::Left).unwrap();
+        let pos = form.render().cursor.unwrap();
+        form.event(Event::Left).unwrap();
+        assert_eq!(form.render().cursor, Some((pos.0, pos.1 - 1)));
+        form.event(Event::Right).unwrap();
+        form.event(Event::Right).unwrap();
+        form.event(Event::FieldMinus).unwrap();
+        assert_eq!(focused(&form), Some(target("R1", "OPT")));
+        form.event(Event::Character('5')).unwrap();
+        form.event(Event::Down).unwrap();
+        form.event(Event::Character('9')).unwrap();
+        form.event(Event::Left).unwrap();
+        form.event(Event::EraseEnd).unwrap();
+        assert_eq!(focused(&form), Some(target("R2", "OPT")));
+        form.focus(target("R2", "NET")).unwrap();
+        form.event(Event::Replace("-0.15".into())).unwrap();
+        form.event(Event::FieldPlus).unwrap();
+        let Outcome::Submit(data) = form.event(Event::Enter).unwrap() else {
+            panic!("expected submission")
+        };
+        assert_eq!(data.values["NUMBER"], "-12.34");
+        assert_eq!(data.values["NAME"], "Saz");
+        assert_eq!(data.values["TITLE"], "View");
+        assert_eq!(data.rows[0].values["OPT"], "5");
+        assert_eq!(data.rows[1].values["OPT"], "");
+        assert_eq!(data.rows[1].values["NET"], "0.15");
+    }
+}
+
+#[test]
+fn invalid_sign_and_insert_overflow_are_recoverable_without_truncation() {
+    let definition = parse(&source()).unwrap();
+    let mut form = Session::new(&definition, plan(), values(), rows(1)).unwrap();
+    form.event(Event::Replace("ABCDEFGH".into())).unwrap();
+    form.event(Event::Left).unwrap();
+    form.event(Event::Insert).unwrap();
+    let before = form.render();
+    for event in [Event::Character('!'), Event::FieldMinus] {
+        assert!(matches!(
+            form.event(event).unwrap(),
+            Outcome::ValidationErrors(_)
+        ));
+        assert_eq!(form.render().lines, before.lines);
+        assert_eq!(form.render().cursor, before.cursor);
+    }
+    form.event(Event::Reset).unwrap();
+    assert!(form.render().errors.is_empty());
+    form.event(Event::Character('Z')).unwrap();
+    assert!(form.render().lines[2].starts_with("ABCDEFGZ"));
+    form.event(Event::Tab).unwrap();
+    form.event(Event::Replace("1.234".into())).unwrap();
+    let before = form.render();
+    assert!(matches!(
+        form.event(Event::FieldMinus).unwrap(),
+        Outcome::ValidationErrors(_)
+    ));
+    assert_eq!(form.render().lines, before.lines);
+    assert_eq!(form.render().cursor, before.cursor);
+    assert_eq!(form.event(Event::Function(12)).unwrap(), Outcome::Cancel);
+    assert!(form.render().lines[2].starts_with("Same"));
+}

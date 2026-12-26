@@ -583,6 +583,10 @@ impl Default for WrkMbrPdm {
 }
 
 impl Screen for WrkMbrPdm {
+    fn displayed_status(&self) -> Option<&str> {
+        self.status_message.as_deref()
+    }
+
     fn activate(&mut self) -> ScreenResult {
         self.refresh();
         self.process_options()

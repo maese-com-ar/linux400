@@ -27,15 +27,41 @@ L400_CONTAINER_TEST_IMAGE="$L400_IMAGE" python3 -IB scripts/test/test_container_
 ```
 
 A numeric-owner archive is also accepted through `ROOTFS_ARCHIVE`. Use
-uncompressed tar with paths relative to the image root. For an offline
-preview, verify the supplied `SHA256SUMS` and load the image with
-`docker image load --input "$IMAGE_ARCHIVE"` before starting Compose.
+uncompressed tar with paths relative to the image root.
 
-The integration test uses temporary keys and a private Compose project. It
-checks two simultaneous terminal sizes, rejection of remote commands, wrong
-keys and administrative logins, restart, container replacement and persistent
-database, library and host key. It removes only its own project and volumes.
-The default builder mode remains a local runtime without SSH.
+The integration test uses temporary keys and a private Compose project. Two
+operators use 80×24 and 132×27 terminals. Each checks command prompts,
+diagnostic help, operator and recovery menus, queue views and a private
+`QTEMP` object. One selects a UTC commit from a journal receiver and
+recovers a separate copy of the first row. Signing off one operator must
+preserve the other's session and retire only the first job's private data.
+After restart, key rotation and container replacement the test checks the
+database, library, host key, personal menu and live revocation. It also
+checks rejection of remote commands, connections without a terminal,
+administrative logins, incorrect keys and the retired key. It removes
+only the temporary project and its volumes.
+
+## Verify an offline preview
+
+Use the separately recorded checksum of `SHA256SUMS` to check the delivery
+before running any supplied tool. Inspect the candidate revision, version,
+image ID and archive digest in the verified delivery record. The
+[offline checker](../scripts/build/verify_terminal_archive.py) uses Python
+3.11 or later. It compares Docker and OCI references, layer contents and
+the SSH entry point without connecting to a daemon. It supports the Linux/400
+preview exported by Docker Engine with two uncompressed filesystem layers
+inside the gzip archive. It does not authenticate the publisher.
+
+```sh
+sha256sum -c SHA256SUMS
+python3 -IB "$CHECKER" --archive "$IMAGE_ARCHIVE" --sha256 "$ARCHIVE_SHA256" \
+  --image-id "$IMAGE_ID" --source-commit "$SOURCE_COMMIT" --version "$VERSION"
+docker image load --input "$IMAGE_ARCHIVE"
+```
+
+Loading installs the versioned tag and `acastiglia/linux400:preview` locally.
+Review existing tags before loading. Use the Compose file delivered with
+the same image.
 
 ## Start and sign on
 

@@ -347,6 +347,10 @@ impl WrkJob {
 }
 
 impl Screen for WrkJob {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         let mut help = vec![
             "F11 advances to the next tab. F12 returns to the previous tab.".into(),

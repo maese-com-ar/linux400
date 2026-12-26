@@ -9,9 +9,11 @@ use ratatui::{
 use std::process::Command;
 
 use crate::cl_parser::{extract_command_arg, tokenize_cl_command};
+use crate::keyboard::{FieldAction, field_action};
 use crate::screens::{Screen, ScreenId, ScreenResult, classic};
 use crate::session::SessionContext;
 use crate::style::*;
+use crate::widgets::command_input::{EditMode, viewport};
 use crate::widgets::help_bar::{HelpAction, HelpBar};
 
 #[derive(Clone, Debug)]
@@ -46,6 +48,7 @@ fn parameter_choices(values: &str) -> Option<Vec<&str>> {
 }
 
 pub struct CommandLine {
+    mode: EditMode,
     command: String,
     history_index: usize,
     cursor_position: usize,
@@ -81,6 +84,7 @@ impl CommandLine {
 
     pub fn with_session(session: SessionContext) -> Self {
         Self {
+            mode: EditMode::default(),
             command: String::new(),
             history_index: 0,
             cursor_position: 0,
@@ -125,7 +129,8 @@ impl CommandLine {
         screen
     }
 
-    pub(crate) fn journal_recovery(session: SessionContext, command: &str) -> Self {
+    /// Reopen a selected receiver with a protected source and fresh consent.
+    pub fn journal_recovery(session: SessionContext, command: &str) -> Self {
         let mut screen = Self::with_command(session, Some(command), true);
         for field in &mut screen.prompt_fields {
             if matches!(field.name, "TOFILE" | "CONFIRM") {
@@ -193,6 +198,7 @@ impl CommandLine {
     }
 
     fn execute_command(&mut self) -> ScreenResult {
+        self.mode = EditMode::default();
         let cmd = self.command.trim().to_string();
         if cmd.is_empty() {
             return ScreenResult::none();
@@ -388,6 +394,7 @@ impl CommandLine {
     }
 
     fn start_prompt(&mut self) {
+        self.mode = EditMode::default();
         let parsed = crate::cl_parser::checked_command(&self.command)
             .map_err(|e| e.to_string())
             .and_then(|tokens| {
@@ -499,6 +506,21 @@ impl CommandLine {
     }
 
     fn handle_prompt_key(&mut self, key: KeyEvent) -> ScreenResult {
+        if let Some(action) = field_action(key) {
+            if !self.prompt_field_protected()
+                && let Some(field) = self.prompt_fields.get_mut(self.prompt_index)
+            {
+                self.mode
+                    .apply(action, &mut field.value, &mut self.prompt_cursor);
+                if action == FieldAction::Reset {
+                    self.prompt_error = None;
+                } else if action == FieldAction::Exit {
+                    self.step_prompt_field(false);
+                    self.prompt_cursor = 0;
+                }
+            }
+            return ScreenResult::none();
+        }
         if self.prompt_field_protected()
             && matches!(
                 key.code,
@@ -509,6 +531,7 @@ impl CommandLine {
         }
         match key.code {
             KeyCode::F(12) | KeyCode::Esc => {
+                self.mode = EditMode::default();
                 self.prompt_command = None;
                 self.prompt_fields.clear();
                 self.prompt_error = None;
@@ -589,18 +612,18 @@ impl CommandLine {
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
-                if let Some(field) = self.prompt_fields.get_mut(self.prompt_index) {
-                    if self.collect_parameters
-                        && (c.is_control() || field.value.len() + c.len_utf8() > 4096)
-                    {
-                        self.prompt_error = Some(
-                            "CPF0006 Parameter requires at most4096UTF8 bytes without controls"
-                                .into(),
-                        );
-                        return ScreenResult::none();
-                    }
-                    field.value.insert(self.prompt_cursor, c);
-                    self.prompt_cursor += c.len_utf8();
+                let limit = if self.collect_parameters {
+                    4096
+                } else {
+                    usize::MAX
+                };
+                if let Some(field) = self.prompt_fields.get_mut(self.prompt_index)
+                    && !self
+                        .mode
+                        .write(&mut field.value, &mut self.prompt_cursor, c, limit)
+                {
+                    self.prompt_error =
+                        Some("CPF0006 Use printable input within the parameter size limit.".into());
                 }
             }
             _ => {}
@@ -924,14 +947,14 @@ impl Screen for CommandLine {
                     "{} ({}){}",
                     parameter.name,
                     parameter.type_,
-                    if parameter.required {
-                        " - Required"
-                    } else {
-                        ""
-                    }
+                    if field.required { " - Required" } else { "" }
                 ));
                 help.push(format!("Values: {}", parameter.values));
-                help.push(format!("Default: {}", parameter.default));
+                if !self.protected_parameters.is_empty() && field.required && !parameter.required {
+                    help.push("Enter a new value for this request.".into());
+                } else {
+                    help.push(format!("Default: {}", parameter.default));
+                }
             }
             let examples = if self.session.uses_runtime() {
                 l400::cmd::runtime_command_examples(metadata.name)
@@ -950,6 +973,8 @@ impl Screen for CommandLine {
                 "F9=Retrieve previous command. F12=Cancel / return.",
                 "In prompting, Tab / Shift+Tab selects the parameter to edit.",
                 "F10 toggles additional fields. F11 toggles keyword labels. PgUp/PgDn pages.",
+                "Insert toggles overwrite (OVR). Ctrl+R restores insert mode.",
+                "Ctrl+E erases to the end. Ctrl+K also leaves the current field.",
             ]
             .into_iter()
             .map(str::to_string),
@@ -1026,6 +1051,11 @@ impl Screen for CommandLine {
             return self.handle_prompt_key(key);
         }
         if self.collect_parameters {
+            return ScreenResult::none();
+        }
+        if let Some(action) = field_action(key) {
+            self.mode
+                .apply(action, &mut self.command, &mut self.cursor_position);
             return ScreenResult::none();
         }
 
@@ -1135,8 +1165,8 @@ impl Screen for CommandLine {
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
-                self.command.insert(self.cursor_position, c);
-                self.cursor_position += c.len_utf8();
+                self.mode
+                    .write(&mut self.command, &mut self.cursor_position, c, usize::MAX);
                 ScreenResult::none()
             }
             _ => ScreenResult::none(),
@@ -1168,14 +1198,21 @@ impl CommandLine {
         let area = crate::screens::screen_area(frame);
         let command = self.prompt_command.as_deref().unwrap_or_default();
         let metadata = self.prompt_metadata(command);
-        let title = metadata.map_or(command, |meta| meta.text);
+        let title = crate::widgets::ellipsize(
+            metadata.map_or(command, |meta| meta.text),
+            usize::from(area.width).saturating_sub(command.len() + 5),
+        );
         classic::title(frame, area, "", &format!("{title} ({command})"));
         classic::line(
             frame,
             area,
             3,
             1,
-            "Type choices, press Enter.",
+            if self.mode.overwrite {
+                "Type choices, press Enter.   OVR"
+            } else {
+                "Type choices, press Enter."
+            },
             STYLE_NORMAL,
         );
         let page_size = usize::from(area.height.saturating_sub(9)).max(1);
@@ -1204,33 +1241,15 @@ impl CommandLine {
                     STYLE_INPUT_PROTECTED
                 };
             let field_width = usize::from(area.width.saturating_sub(39)).min(36);
-            let cursor_chars = field.value[..if index == self.prompt_index {
+            let cursor = if index == self.prompt_index {
                 self.prompt_cursor
             } else {
                 field.value.len()
-            }]
-                .chars()
-                .count();
-            let offset = cursor_chars.saturating_sub(field_width.saturating_sub(1));
-            let display = field
-                .value
-                .chars()
-                .skip(offset)
-                .take(field_width)
-                .collect::<String>();
-            classic::line(
-                frame,
-                area,
-                row,
-                38,
-                format!("{display:<field_width$}"),
-                style,
-            );
+            };
+            let (display, column) = viewport(&field.value, cursor, field_width);
+            classic::line(frame, area, row, 38, display, style);
             if index == self.prompt_index && area.width > 38 {
-                frame.set_cursor_position((
-                    area.x + 38 + (cursor_chars - offset) as u16,
-                    area.y + row,
-                ));
+                frame.set_cursor_position((area.x + 38 + column as u16, area.y + row));
             }
         }
         classic::line(
@@ -1284,6 +1303,7 @@ impl CommandLine {
     }
     fn render_command_line(&self, frame: &mut Frame, area: Rect) {
         let mut input = crate::widgets::command_input::CommandInput::new();
+        input.mode = self.mode;
         input.value = self.command.clone();
         input.cursor = self.cursor_position;
         input.active = true;
@@ -1413,6 +1433,42 @@ mod tests {
         .unwrap();
         let valid = form.finish_prompt();
         assert!(valid, "valid module rejected: {:?}", form.prompt_error);
+    }
+
+    #[test]
+    fn receiver_prompt_keeps_the_command_title_and_exits_fields_without_running() {
+        use super::*;
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut screen = CommandLine::with_command(
+            SessionContext::new(1),
+            Some("L400JRNRCV FILE(QGPL/ORDERSX) OP(LIST)"),
+            true,
+        );
+        screen.handle_key(KeyCode::Left.into());
+        screen.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+        assert_eq!(screen.prompt_fields[0].value, "QGPL/ORDERS");
+        assert_eq!(screen.prompt_fields[screen.prompt_index].name, "LIB");
+        assert_eq!(screen.prompt_cursor, 0);
+        screen.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL));
+        assert!(screen.prompt_fields[1].value.is_empty());
+        screen.handle_key(KeyCode::Insert.into());
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+            term.draw(|frame| screen.render(frame)).unwrap();
+            let text = term
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>();
+            assert!(text.contains("(L400JRNRCV)") && text.contains("OVR"));
+        }
+        assert!(screen.session.retrieve_command(0).is_none());
+        assert!(screen.finish_prompt());
+        assert!(crate::screens::journal_receivers::browsable(
+            &screen.command
+        ));
     }
 
     #[test]

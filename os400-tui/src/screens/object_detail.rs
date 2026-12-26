@@ -195,6 +195,10 @@ impl ObjectDetail {
 }
 
 impl Screen for ObjectDetail {
+    fn displayed_status(&self) -> Option<&str> {
+        self.status_message.as_deref()
+    }
+
     fn render(&mut self, frame: &mut Frame) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)

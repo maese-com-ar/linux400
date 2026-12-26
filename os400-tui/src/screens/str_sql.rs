@@ -376,6 +376,10 @@ impl Default for StrSql {
 }
 
 impl Screen for StrSql {
+    fn displayed_status(&self) -> Option<&str> {
+        self.status_message.as_deref()
+    }
+
     fn render(&mut self, frame: &mut Frame) {
         if let Some(prompt) = &self.spool {
             prompt.render(frame);

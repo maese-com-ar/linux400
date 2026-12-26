@@ -551,6 +551,10 @@ impl SpoolView {
     }
 }
 impl Screen for SpoolView {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn activate(&mut self) -> ScreenResult {
         if !self.choosing && self.modal.is_none() && !self.table.has_options() {
             self.refresh();

@@ -739,6 +739,11 @@ def main():
                 from runtime_journal_recovery_probe import exercise as exercise_recovery
                 receiver_state = exercise_receivers(connect(), connect, admin, check)
                 exercise_recovery(connect, admin, check)
+                if args.clients:
+                    review = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket),
+                                 "--journal-review", env=client_env)
+                    check("TUI lists and selects an entire transaction in 80 and 132 columns",
+                          "PASS terminal receiver selection and UTC projection" in review.stdout)
                 if args.call:
                     from runtime_journal_receiver_probe import exercise_programs as exercise_receiver_programs
                     exercise_receiver_programs(connect(), receiver_state, check)

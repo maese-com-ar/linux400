@@ -619,6 +619,10 @@ fn render_input(field: &InputField, frame: &mut Frame, area: ratatui::layout::Re
     }
 }
 impl Screen for MessageQueue {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         let mode = match &self.modal {
             Some(Modal::ConfirmRemoval(..)) => {

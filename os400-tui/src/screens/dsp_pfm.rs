@@ -290,6 +290,10 @@ impl DspPfm {
 }
 
 impl Screen for DspPfm {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn render(&mut self, frame: &mut Frame) {
         let chunks = Layout::default()
             .direction(Direction::Vertical)

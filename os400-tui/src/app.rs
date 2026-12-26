@@ -268,7 +268,30 @@ impl App {
         let content = Rect::new(area.x, area.y, area.width, area.height - 1);
         if self.help_visible {
             classic::title(frame, content, "", "Help");
-            let lines = self.current_screen.contextual_help();
+            let mut lines = self.current_screen.contextual_help();
+            // Command and parameter errors may already have more specific
+            // help. Otherwise explain a visible CPF without opening a new job.
+            if self.current_screen_id != ScreenId::SignOn
+                && !lines.first().is_some_and(|line| line.starts_with("CPF"))
+            {
+                let diagnostic = crate::widgets::diagnostic::help;
+                let mut detail = diagnostic(
+                    self.current_screen.displayed_status().unwrap_or_default(),
+                    false,
+                );
+                if detail.is_empty()
+                    && let Some(last) = self.session.snapshot().last_message
+                {
+                    detail = diagnostic(&last, false);
+                    if !detail.is_empty() {
+                        detail.insert(0, "Status line".into());
+                    }
+                }
+                if !detail.is_empty() {
+                    detail.push(String::new());
+                    lines.splice(..0, detail);
+                }
+            }
             let rows = crate::widgets::text::wrapped_rows(
                 lines.iter().map(String::as_str),
                 usize::from(content.width - 4),
@@ -758,6 +781,46 @@ fn parse_member_spec(spec: Option<&str>, session: &SessionContext) -> (String, S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn f1_explains_the_visible_job_diagnostic_and_leaves_the_underlying_screen_intact() {
+        use super::*;
+        use crossterm::event::KeyCode;
+        for (width, height) in [(80, 24), (132, 27)] {
+            let mut app = App::new();
+            app.current_screen_id = ScreenId::MainMenu;
+            app.current_screen = Box::new(MainMenu::with_session(app.session.clone()));
+            let mut terminal =
+                Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            let mut draw = |app: &mut App| -> String {
+                terminal.draw(|frame| app.render(frame)).unwrap();
+                terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect()
+            };
+            app.session
+                .set_last_message("CPF0001 SQLSTATE 42P01 (Session/NotSent): File not found");
+            let initial = draw(&mut app);
+            app.handle_key(KeyEvent::from(KeyCode::F(1)));
+            let help = draw(&mut app);
+            assert!(
+                help.contains("Status line")
+                    && help.contains("Cause:")
+                    && help.contains("WRKOBJ")
+                    && help.contains("QTEMP")
+            );
+            app.handle_key(KeyEvent::from(KeyCode::F(12)));
+            assert_eq!(draw(&mut app), initial);
+            app.session.set_last_message("CPF0000 Successful");
+            app.handle_key(KeyEvent::from(KeyCode::F(1)));
+            let cleared = draw(&mut app);
+            assert!(!cleared.contains("Cause:") && !cleared.contains("42P01"));
+        }
+    }
+
     #[test]
     fn help_replaces_the_form_and_restores_pending_input_at_both_sizes() {
         use super::*;

@@ -489,10 +489,137 @@ fn library_commands(session: &SessionContext) {
     println!("PASS TUI reviewed library deletion and prompt dispatch");
 }
 
+fn journal_review(session: &SessionContext) {
+    use os400_tui::screens::journal_receivers::Receivers;
+    let run = |command: &str, args: &[&str]| {
+        let response = session
+            .execute_runtime(
+                command,
+                &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+            .unwrap();
+        assert!(response.succeeded(), "{command} {}", response.message);
+        response.message
+    };
+    let file = "FILE(QGPL/CTRLTIME)";
+    run("CRTPF", &[file]);
+    for record in ["FIRST", "SECOND"] {
+        run(
+            "WRTPFM",
+            &[
+                file,
+                &format!(r#"VALUES('{{"KEY":"{record}","DATA":"VALUE"}}')"#),
+            ],
+        );
+    }
+    run("L400JRNRCV", &[file, "OP(CREATE)", "RCV(CLOSE)"]);
+    for (width, height) in [(80, 24), (132, 27)] {
+        let render = |screen: &mut dyn Screen| {
+            let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+            term.draw(|frame| screen.render(frame)).unwrap();
+            term.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+        };
+        let mut form =
+            CommandLine::with_command(session.clone(), Some("L400JRNRCV OP(LIST)"), true);
+        assert!(render(&mut form).contains("(L400JRNRCV)"));
+        for c in "QGPL/CTRLTIME".chars() {
+            key(&mut form, KeyCode::Char(c));
+        }
+        let route = form.handle_key(KeyCode::Enter.into());
+        assert_eq!(
+            route.next,
+            Some(ScreenId::JournalReceivers),
+            "{}",
+            render(&mut form)
+        );
+        let mut list = Receivers::new(session.clone(), &route.data.unwrap());
+        list.activate();
+        let output = render(&mut list);
+        assert!(
+            output.contains("CLOSE") && output.contains("5=View commit times"),
+            "{output}"
+        );
+        key(&mut list, KeyCode::Char('5'));
+        let response = list.handle_key(KeyCode::Enter.into());
+        assert_eq!(response.next, Some(ScreenId::JournalReceivers));
+        let mut times = Receivers::new(session.clone(), &response.data.unwrap());
+        times.activate();
+        let text = render(&mut times);
+        assert!(
+            text.contains("Commit UTC") && !text.contains("FIRST"),
+            "{text}"
+        );
+        key(&mut times, KeyCode::Char('6'));
+        let route = times.handle_key(KeyCode::Enter.into());
+        assert_eq!(
+            route.next,
+            Some(ScreenId::JournalRecovery),
+            "{}",
+            render(&mut times)
+        );
+        let command = route.data.unwrap();
+        assert!(command.contains("ATUTC(") && !command.contains("CONFIRM("));
+        let mut recover = CommandLine::journal_recovery(session.clone(), &command);
+        let text = render(&mut recover);
+        assert!(
+            text.contains("CLOSE") && text.contains("Commit cutoff (UTC)"),
+            "{text}"
+        );
+        let destination = format!("QTEMP/CUT{width}");
+        for c in destination.chars() {
+            key(&mut recover, KeyCode::Char(c));
+        }
+        key(&mut recover, KeyCode::F(12));
+        let target = format!("FILE({destination})");
+        let absent = session
+            .execute_runtime("DSPPFM", std::slice::from_ref(&target))
+            .unwrap_err();
+        assert!(
+            absent.contains("SQLSTATE 42P01") && absent.contains("File not found"),
+            "{absent}"
+        );
+        let mut recover = CommandLine::journal_recovery(session.clone(), &command);
+        for c in destination.chars() {
+            key(&mut recover, KeyCode::Char(c));
+        }
+        key(&mut recover, KeyCode::Enter);
+        let warning = render(&mut recover);
+        assert!(
+            warning.contains("CPF0001") && warning.contains("CONFIRM"),
+            "{warning}"
+        );
+        for c in "*YES".chars() {
+            key(&mut recover, KeyCode::Char(c));
+        }
+        key(&mut recover, KeyCode::Enter);
+        let result = render(&mut recover);
+        assert!(
+            result.contains("CPF0000") && result.contains(&destination),
+            "{result}"
+        );
+        let output = run("DSPPFM", &[&target]);
+        assert!(
+            output.contains("FIRST") && !output.contains("SECOND"),
+            "{output}"
+        );
+        assert!(run("DSPPFM", &[file]).contains("SECOND"));
+    }
+    println!("PASS terminal receiver selection and UTC projection");
+}
+
 fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
     let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--journal-review") {
+        journal_review(&session);
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--library-commands") {
         library_commands(&session);
         return;

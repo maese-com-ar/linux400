@@ -209,6 +209,10 @@ impl OutputQueues {
 }
 
 impl Screen for OutputQueues {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         [
             "WRKOUTQ - Work with Output Queues",

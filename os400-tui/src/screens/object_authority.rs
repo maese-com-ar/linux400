@@ -389,6 +389,10 @@ impl ObjectAuthority {
 }
 
 impl Screen for ObjectAuthority {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         vec![if self.confirmation.is_some() {
             "Enter revokes the captured authority. F12/Esc cancels the remaining options."

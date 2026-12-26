@@ -24,6 +24,19 @@ daily checks, network changes and shutdown.
 | PgUp, PgDn | Page through results |
 | Shift+F1 through Shift+F12 | F13 through F24 |
 
+In command entry and prompts, Insert switches between inserting text and
+overwriting it. The `OVR` indicator marks overwrite mode. Ctrl+E erases from
+the cursor to the end of the field. Ctrl+K also moves to the next input
+field or returns to the beginning of a single command. Ctrl+R restores
+insert mode. None of these keys submits the form.
+
+In program display files, use Left, Right, Home, End, Delete and Backspace
+inside an editable field. Insert toggles insertion. Ctrl+R clears field
+errors and restores overwrite mode. Ctrl+E and Ctrl+K erase the remaining
+text, with Ctrl+K advancing to the next input. In decimal fields Ctrl+X
+sets a positive sign and Alt+M sets a negative sign. Both validate the
+digits up to the cursor before advancing. Tab moves without erasing.
+
 Try `SBMJOB` with F4. The first four fields, required fields, confirmation
 fields and explicitly supplied values are visible initially. F10 changes
 visibility without clearing edited values. Hidden values still participate
@@ -31,6 +44,12 @@ in submission. F11 changes labels only. Use PgUp/PgDn for long forms and
 help. Enter validates the form. F12 cancels without executing the command.
 A syntax error or unknown keyword leaves the original command available for
 correction. F1 on a failed submission shows the diagnostic and recovery steps.
+F1 also explains CPF errors on the current screen or the job status line.
+An active prompt error takes priority. For a service error with a
+[SQLSTATE code](https://www.postgresql.org/docs/current/errcodes-appendix.html),
+the guidance distinguishes missing files, insufficient authority, record
+constraints, lock conflicts and uncertain transaction outcomes. Opening
+help leaves the request and transaction untouched.
 
 Follow the active footer for exceptions. In a display form's help or error
 dialog, PgUp and PgDn page through the text. Enter dismisses the dialog

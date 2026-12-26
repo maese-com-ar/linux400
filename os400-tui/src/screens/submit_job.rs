@@ -164,6 +164,10 @@ impl SubmitJob {
 }
 
 impl Screen for SubmitJob {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         if self.session.uses_runtime() {
             vec!["CMD currently accepts CALL PGM(...). USER is the authenticated profile and cannot be edited. Enter submits; F12 cancels.".into()]

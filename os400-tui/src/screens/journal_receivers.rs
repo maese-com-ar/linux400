@@ -69,7 +69,13 @@ impl Query {
         let mut f = l400::cl::parse_fields(&tokens[1..].join(" ")).ok()?;
         let file = f.remove("FILE")?.to_ascii_uppercase();
         let (lib, pf) = file.split_once('/')?;
-        if !name(lib) || !name(pf) {
+        // F4 supplies LIB(*LIBL) from the command definition. A qualified
+        // FILE already fixes the lookup to one library.
+        if !name(lib)
+            || !name(pf)
+            || f.remove("LIB")
+                .is_some_and(|v| v != "*LIBL" && !v.eq_ignore_ascii_case(lib))
+        {
             return None;
         }
         let from = number(&f.remove("FROMID").unwrap_or_else(|| "1".into()))?;
@@ -290,16 +296,14 @@ impl Receivers {
                 vec![3, 19, 12, 27, 7, 1],
             )
         };
-        let mut screen = Self {
+        Self {
             session,
             query,
             table,
             pages: vec![],
             next: None,
             status: String::new(),
-        };
-        screen.refresh();
-        screen
+        }
     }
 
     fn refresh(&mut self) {
@@ -382,6 +386,17 @@ fn selection(q: &Query, row: &[String], times: bool) -> Option<ScreenResult> {
 }
 
 impl Screen for Receivers {
+    fn displayed_status(&self) -> Option<&str> {
+        Some(self.status.as_str())
+    }
+
+    fn activate(&mut self) -> ScreenResult {
+        // Also runs after leaving a child prompt. A grant may have been
+        // revoked, or the receipt may have been retired while it was open.
+        self.refresh();
+        ScreenResult::none()
+    }
+
     fn contextual_help(&self) -> Vec<String> {
         [
             "L400JRNRCV - Review a physical file journal",
@@ -551,6 +566,8 @@ mod tests {
         }
         assert!(!browsable("L400JRNRCV FILE(ORDERS) OP(LIST)"));
         assert!(browsable(LIST));
+        assert!(browsable(&format!("{LIST} LIB(*LIBL)")));
+        assert!(!browsable(&format!("{LIST} LIB(OTHER)")));
     }
 
     #[test]
