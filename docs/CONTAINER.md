@@ -44,6 +44,26 @@ checks rejection of remote commands, connections without a terminal,
 administrative logins, incorrect keys and the retired key. It removes
 only the temporary project and its volumes.
 
+### Check the enrollment limit
+
+The [profile test](../scripts/test/test_container_profiles.py) starts a
+separate, disposable Compose project on loopback. Supply the trusted local
+image tag, image ID, full source commit and a new private evidence path.
+
+```sh
+python3 -IB scripts/test/test_container_profiles.py --image "$L400_IMAGE" \
+  --image-id "$IMAGE_ID" --source-commit "$COMMIT" --evidence "$QA/profiles.json"
+```
+
+The test keeps 32 distinct SSH jobs connected, 16 at each screen size.
+Each operator creates `QTEMP/LOCAL` with a different value, opens
+`WRKACTJOB` and uses F9 to inspect their own job. The clients then read
+their values and sign off in reverse order. The test checks the remaining
+job directories after every sign-off and removes the test volumes on exit.
+This short exercise measures isolation at the enrollment limit. Use the
+[installed workload](plan/gates/qualification.md#capacity-and-latency)
+for capacity, latency and stability.
+
 ## Verify an offline preview
 
 See [private evaluation](ENTREGA.md#private-evaluation) for the two
