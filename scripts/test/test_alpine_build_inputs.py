@@ -131,6 +131,39 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
         return subprocess.run(['/bin/bash', '-c', 'source "$1"; '+action, 'packaging', str(SCRIPT)],
                               env=environment, capture_output=True, text=True, timeout=10)
 
+    def test_private_checkout_produces_a_readable_operator_shell_and_sdk(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            src = SCRIPT.parents[2]
+            for pattern in ('scripts/runtime/*.sh', 'scripts/runtime/*.py', 'scripts/runtime/*.json',
+                            'scripts/build/release_version.py', 'libl400/Cargo.toml',
+                            'examples/order_entry/*', 'examples/order_close/*'):
+                for original in src.glob(pattern):
+                    copy = root / 'source' / original.relative_to(src)
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    copy.write_bytes(original.read_bytes())
+                    copy.chmod(0o700 if original.suffix == '.sh' else 0o600)
+            result = self.packaging(root, '''
+                umask 077
+                mkdir -p "$USERSPACE_DIR"/{bin,lib,include}
+                for name in "${ROOTFS_USERSPACE_BINARIES[@]}"; do
+                    echo binary >"$USERSPACE_DIR/bin/$name"
+                done
+                echo artifact_profile=degraded >"$USERSPACE_DIR/profile"
+                touch "$USERSPACE_DIR/lib/libl400.a" "$USERSPACE_DIR"/include/{l400_runtime.h,l400_service_v1.h,l400-runtime.cpy}
+                install_userspace
+                test "$(umask)" = 0077
+            ''')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for path, mode in [('usr/local/bin/l400-session', 0o755), ('usr/local/bin/l400-live-demo', 0o755),
+                               ('opt/l400/bin/os400-tui', 0o755), ('usr/include/l400_runtime.h', 0o644),
+                               ('usr/share/gnucobol/copy/l400-runtime.cpy', 0o644), ('lib/l400/libl400.a', 0o644),
+                               ('opt/l400/scripts/runtime/l400_installed_access.py', 0o644),
+                               ('opt/l400/examples/order_entry', 0o755), ('opt/l400/examples/order_close/close.cob', 0o644),
+                               ('opt/l400/live-demo-toolchain.json', 0o600)]:
+                self.assertEqual((root / 'rootfs' / path).stat().st_mode & 0o7777, mode, path)
+            self.assertEqual((root / 'source/scripts/runtime/l400-session.sh').stat().st_mode & 0o7777, 0o700)
+
     def test_missing_apk_fails_before_touching_previous_rootfs_or_building(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);(root/'tools').mkdir();(root/'rootfs').mkdir()

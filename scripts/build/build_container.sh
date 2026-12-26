@@ -118,6 +118,16 @@ release = sys.argv[3]
 if release and (read('opt/l400/release-version', 128) != release + '\n'
                 or read('opt/l400/base-version', 128) != release.split('-')[0] + '\n'):
     raise SystemExit('ERROR: terminal image version does not match the distribution.')
+if release:
+    name = 'usr/local/bin/l400-session'
+    if archive:
+        shell = members.get(name)
+        safe = shell and shell.isfile() and shell.mode == 0o755
+    else:
+        shell = root / name
+        safe = shell.is_file() and not shell.is_symlink() and shell.stat().st_mode & 0o7777 == 0o755
+    if not safe:
+        raise SystemExit('ERROR: SSH login requires the regular 0755 session script.')
 if sys.argv[4] and json.loads(read('opt/l400/rpg/manifest.json', 1048576)).get('source_commit') != sys.argv[4]:
     raise SystemExit('ERROR: packaged toolchain and image revision differ.')
 report = json.loads(read('opt/l400/toolchain-validation.json', 65536))

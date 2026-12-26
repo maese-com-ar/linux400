@@ -121,6 +121,22 @@ class ContainerInputsTests(unittest.TestCase):
                 self.assertIn('image version', result.stderr)
                 self.assertFalse((directory / 'calls').exists())
 
+    def test_terminal_refuses_an_execute_only_login_shell_before_docker(self):
+        release = subprocess.check_output([sys.executable, '-IB', SCRIPT.with_name('release_version.py')], text=True).strip()
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            root = self.fixture(directory)
+            (root / 'opt/l400/base-version').write_text(release.split('-')[0] + '\n')
+            (root / 'opt/l400/release-version').write_text(release + '\n')
+            session = root / 'usr/local/bin/l400-session'
+            session.parent.mkdir(parents=True, exist_ok=True)
+            session.write_text('#!/bin/sh\nexit 0\n')
+            session.chmod(0o711)
+            result = self.run_builder(directory, root, CONTAINER_MODE='terminal')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('0755 session script', result.stderr)
+            self.assertFalse((directory / 'calls').exists())
+
     def test_existing_context_is_preserved_before_docker(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
