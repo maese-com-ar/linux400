@@ -261,6 +261,12 @@ The interactive log contains command observations without arguments.
 move between pages up to the original review endpoint. F5 starts a new
 review. Use `L400DSPSESSIONLOG SESSION(*ALL)` for retained histories.
 
+An interruption can leave a private temporary file in `.interactive-logs`.
+On restart, the service keeps up to 1,024 such files from its two writers.
+It never reads their contents or replays a command from them. Only committed
+history appears in the inventory. Leave the directory unchanged while the
+service runs. A missing or changed temporary file invalidates the inventory.
+
 ### Submit and inspect
 
 The `SBMJOB` form takes `CMD(CALL PGM(...))`, `JOB` and `JOBQ`. The

@@ -78,12 +78,55 @@ struct State {
     count: usize,
     poisoned: bool,
 }
+
+// A crash can interrupt either writer before its atomic rename. Never parse,
+// replay or delete the unpublished bytes. Admit only the two private staging
+// formats under the directory lease, keeping inventory strict after startup.
+#[derive(PartialEq, Eq)]
+struct Unpublished {
+    inode: u64,
+    changed: (i64, i64),
+    size: u64,
+}
+
+fn unpublished(entry: &fs::DirEntry, name: &str, device: u64) -> io::Result<Option<Unpublished>> {
+    let Some(fields) = name.strip_suffix(".tmp").and_then(|stem| {
+        stem.strip_prefix(".l400-")
+            .or_else(|| stem.strip_prefix(".history-page-"))
+    }) else {
+        return Ok(None);
+    };
+    let (pid, sequence) = fields
+        .split_once('-')
+        .ok_or_else(|| invalid("Invalid interactive staging name"))?;
+    let pid = pid.parse::<i32>().map_err(invalid)?;
+    let sequence = sequence.parse::<u64>().map_err(invalid)?;
+    let m = entry.metadata()?; // DirEntry::metadata does not follow symlinks.
+    if pid <= 0
+        || fields != format!("{pid}-{sequence}")
+        || !m.is_file()
+        || m.dev() != device
+        || m.nlink() != 1
+        || m.uid() != unsafe { libc::geteuid() }
+        || m.mode() & 0o7777 != 0o600
+        || m.len() > MAX_BYTES
+    {
+        return Err(invalid("Unsafe interactive staging entry"));
+    }
+    Ok(Some(Unpublished {
+        inode: m.ino(),
+        changed: (m.ctime(), m.ctime_nsec()),
+        size: m.len(),
+    }))
+}
+
 pub(super) struct Manager {
     directory: PathBuf,
     mount_device: u64,
     device: u64,
     inode: u64,
     _lease: File,
+    unpublished: BTreeMap<String, Unpublished>,
     live: live::Directory,
     state: Mutex<State>,
 }
@@ -93,12 +136,13 @@ impl Manager {
         private_directory(&directory)?;
         let metadata = fs::symlink_metadata(&directory)?;
         let lease = lock_catalog_root(&directory)?;
-        let manager = Self {
+        let mut manager = Self {
             device: crate::persistence::directory_device(&directory, &metadata)?,
             directory,
             mount_device: metadata.dev(),
             inode: metadata.ino(),
             _lease: lease,
+            unpublished: BTreeMap::new(),
             live: live::Directory::default(),
             state: Mutex::new(State {
                 recent: append::Recent::default(),
@@ -117,6 +161,14 @@ impl Manager {
                 .file_name()
                 .into_string()
                 .map_err(|_| invalid("Invalid interactive history filename"))?;
+            if let Some(metadata) = unpublished(&entry, &name, manager.mount_device)? {
+                if manager.unpublished.len() >= MAX_SESSIONS
+                    || manager.unpublished.insert(name, metadata).is_some()
+                {
+                    return Err(invalid("Unexpected interactive staging inventory"));
+                }
+                continue;
+            }
             let id = name
                 .strip_suffix(".json")
                 .ok_or_else(|| invalid("Unexpected interactive history entry"))?;
@@ -371,6 +423,7 @@ impl Manager {
         let mut ids = BTreeSet::new();
         let mut archived: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         let mut page_count = 0;
+        let mut staged = 0;
         for entry in fs::read_dir(&self.directory)? {
             if crate::cancellation::requested() {
                 return Err(invalid("Session inventory cancelled before publication"));
@@ -383,6 +436,13 @@ impl Manager {
                 .file_name()
                 .into_string()
                 .map_err(|_| invalid("Invalid interactive history filename"))?;
+            if let Some(metadata) = unpublished(&entry, &name, self.mount_device)? {
+                if self.unpublished.get(&name) != Some(&metadata) {
+                    return Err(invalid("Interactive staging entry changed after startup"));
+                }
+                staged += 1;
+                continue;
+            }
             let id = name
                 .strip_suffix(".json")
                 .ok_or_else(|| invalid("Unexpected interactive history entry"))?;
@@ -404,6 +464,11 @@ impl Manager {
                     return Err(invalid("Interactive history session capacity exceeded"));
                 }
             }
+        }
+        if staged != self.unpublished.len() {
+            return Err(invalid(
+                "Interactive staging inventory changed after startup",
+            ));
         }
         if archived.keys().any(|id| !ids.contains(id)) {
             return Err(invalid("Interactive history page has no owner header"));
@@ -1522,6 +1587,83 @@ mod tests {
         assert!(manager.query(&session, "SESSION(*ALL)").is_err());
         assert_eq!(fs::read(page).unwrap(), bytes);
     }
+    #[test]
+    fn restart_keeps_unpublished_bytes_inert_and_detects_later_changes() {
+        let (root, manager, mut session) = fixture();
+        let header = manager.path(&session.job_id).unwrap();
+        let committed = fs::read(&header).unwrap();
+        let staging = manager.directory.join(".l400-9-0.tmp");
+        let page = manager.directory.join(".history-page-9-15.tmp");
+        session.interactive_log = None;
+        drop(manager);
+        for path in [&staging, &page] {
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(path)
+                .unwrap();
+        }
+        fs::write(&page, b"{").unwrap();
+        let reopened = Manager::open(root.path()).unwrap();
+        let view = reopened.query(&session, "SESSION(*ALL)").unwrap();
+        assert_eq!(view.tables[0].rows.len(), 1);
+        assert_eq!(fs::read(&header).unwrap(), committed);
+        assert!(fs::read(&staging).unwrap().is_empty());
+        assert_eq!(fs::read(&page).unwrap(), b"{");
+        fs::remove_file(&page).unwrap();
+        assert!(reopened.query(&session, "SESSION(*ALL)").is_err());
+        drop(reopened);
+        let reopened = Manager::open(root.path()).unwrap();
+        fs::write(&staging, b"new").unwrap();
+        assert!(reopened.query(&session, "SESSION(*ALL)").is_err());
+    }
+
+    #[test]
+    fn restart_rejects_unsafe_or_noncanonical_staging_files() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let (root, manager, mut session) = fixture();
+        let dir = manager.directory.clone();
+        session.interactive_log = None;
+        drop(manager);
+        let external = root.path().join("external");
+        let file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&external)
+            .unwrap();
+        for name in [
+            ".l400-own.tmp",
+            ".l400-0-1.tmp",
+            ".history-page-01-0.tmp",
+            ".l400-1-+2.tmp",
+            ".l400-1-18446744073709551616.tmp",
+            ".other-1-2.tmp",
+        ] {
+            let path = dir.join(name);
+            fs::rename(&external, &path).unwrap();
+            assert!(Manager::open(root.path()).is_err(), "{name}");
+            fs::rename(&path, &external).unwrap();
+        }
+        let path = dir.join(".l400-1-1.tmp");
+        symlink(&external, &path).unwrap();
+        assert!(Manager::open(root.path()).is_err());
+        fs::remove_file(&path).unwrap();
+        fs::hard_link(&external, &path).unwrap();
+        assert!(Manager::open(root.path()).is_err());
+        fs::remove_file(&external).unwrap();
+        file.set_permissions(fs::Permissions::from_mode(0o644))
+            .unwrap();
+        assert!(Manager::open(root.path()).is_err());
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .unwrap();
+        file.set_len(MAX_BYTES + 1).unwrap();
+        assert!(Manager::open(root.path()).is_err());
+        file.set_len(MAX_BYTES).unwrap();
+        Manager::open(root.path()).unwrap();
+    }
+
     #[test]
     fn session_inventory_cancellation_and_unexpected_entries_never_publish_partial_view() {
         let (root, manager, session) = fixture();
