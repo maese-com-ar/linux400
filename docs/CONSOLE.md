@@ -206,6 +206,29 @@ Use an explicit type for `CHKOBJINT`, `CHGOBJD`, `RNMOBJ`, `CPYOBJ` and
 authorities. A source file or another filesystem object still needs a
 distinct pathname.
 
+### Retiring an application file
+
+Review the exact object in `WRKOBJ` or `DSPOBJD`. Check references and
+retain a verified backup. Stop jobs using the file. Only use this action
+to retire an object you have reviewed. Option 4 in the object browser
+retains the selected type and identity for confirmation.
+
+For a source file, first inspect `WRKMBRPDM FILE(APP/SOURCE)`. Remove
+each obsolete member separately with its current revision. The service
+will refuse to remove a source directory containing any entry. The two
+values in angle brackets below come from the current member and object.
+
+```text
+DLTMBR FILE(APP/SOURCE) MBR(OLD) REVISION(<revision>) CONFIRM(*YES)
+DLTOBJ OBJ(APP/SOURCE) OBJTYPE(*FILE) OBJID(<id>) CONFIRM(*YES)
+```
+
+The same typed `DLTOBJ` form accepts a display or printer format, a binding
+directory or a service package file. It requires `*CHANGE` on the library
+and `*ALL` on the object. A replacement ID, an attached authorization list
+or an extra link to a regular file blocks the request. Database files
+continue to follow their database dependency checks.
+
 ### Selective recovery
 
 For selective recovery enter `GO BACKUP`. Open `WRKSAVF`, select an

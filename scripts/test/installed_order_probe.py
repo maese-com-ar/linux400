@@ -121,12 +121,12 @@ def runtime():
             raise RuntimeError("Installed supervisor failed")
 
 
-class Terminal:
-    def __init__(self, user="qsecofr"):
+class CommandSession:
+    def __init__(self, binaries, endpoint, user, identity):
         self.user = user
-        self.child = subprocess.Popen([BIN / "l400-session", "--socket", SOCKET, "--json", "--structured"],
+        self.child = subprocess.Popen([binaries / "l400-session", "--socket", endpoint, "--json", "--structured"],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                                      bufsize=1, **credentials(user))
+                                      bufsize=1, **identity)
         try:
             self.info = self.receive()["session"]
             if (self.info["profile"] != user.upper() or self.info["uid"] != pwd.getpwnam(user).pw_uid):
@@ -161,6 +161,11 @@ class Terminal:
         if (reply["code"] == "CPF0000") != succeeds:
             raise AssertionError(f"{self.user} {command} {arguments}: {str(reply)[:900]}")
         return reply
+
+
+class Terminal(CommandSession):
+    def __init__(self, user="qsecofr"):
+        super().__init__(BIN, SOCKET, user, credentials(user))
 
 
 def grant(admin, item, user, level, kind="*FILE"):
@@ -278,6 +283,14 @@ def exercise(*, prior_review=False):
     from installed_uid_probe import exercise as uid_transfer
     uid_transfer(runtime, Terminal, check)
     writer(runtime, Terminal, check, USERS[1], receipt)
+    from installed_application_probe import exercise as application_restore
+
+    @contextmanager
+    def online():
+        with runtime():
+            yield Terminal
+
+    application_restore(online, check)
 
 
 if __name__ == "__main__":

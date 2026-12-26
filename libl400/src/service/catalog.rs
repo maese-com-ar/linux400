@@ -473,6 +473,20 @@ pub(crate) fn execute(
                     ));
                 }
                 super::filesystem::change_text_as_original(&root, &path, id, library, value)?;
+            } else if command == "DLTOBJ" && row[2].as_deref() == Some("*FILE") {
+                // Application files share their type with database files. A
+                // refreshed name alone must never select a new generation.
+                if objtype != "*FILE" || !fields.contains_key("OBJID") {
+                    return Err(invalid(
+                        "Application files require OBJTYPE(*FILE) and OBJID",
+                    ));
+                }
+                super::filesystem::remove_application_file(
+                    &root,
+                    &path,
+                    id,
+                    row[3].as_deref().unwrap_or_default(),
+                )?;
             } else {
                 if !matches!(
                     row[2].as_deref(),

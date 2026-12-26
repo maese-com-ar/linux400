@@ -4,15 +4,19 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from hashlib import sha256
+from itertools import count
 import json
 import os
 from pathlib import Path
+import pwd
 import signal
 import subprocess
 import tempfile
 import time
 
 from installed_restore_decision_probe import deferred_commit, state
+from installed_application_probe import exercise as command_restore
+from installed_order_probe import CommandSession
 from order_report_probe import records, rows
 from runtime_application_save_probe import CONFIRM, exercise
 from test_postgresql_backup_local import running
@@ -135,16 +139,16 @@ def suite(root, bins, pg, check, previous=None):
         tool.write_text(json.dumps(dict(library_directory=str(bins), cl=str(bins / "clc"),
                                         c=str(bins / "c400c"))))
         run((previous or bins) / "l400-bootstrap", "--root", base, "--quiet")
-        boots = iter(range(10))
+        boots = count()
 
         @contextmanager
-        def runtime(crash=False, refused=False, previous=None):
+        def runtime(crash=False, refused=False, previous=None, *, command_line=False):
             name = str(next(boots))
             endpoint, log = root / (name + ".sock"), root / (name + ".log")
             cmd = [(previous or bins) / "l400-runtime", "--root", base, "--socket", endpoint,
                    "--database-config", cfg]
             if not previous:
-                cmd += ["--toolchain-config", tool]
+                cmd += ["--toolchain-config", tool, "--require-command-catalog"]
             with log.open("xb") as output, subprocess.Popen(
                 cmd, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=output
             ) as process:
@@ -163,7 +167,11 @@ def suite(root, bins, pg, check, previous=None):
                             if process.poll() is not None or time.monotonic() > deadline:
                                 raise RuntimeError(log.read_text(errors="replace")[-1024:])
                             time.sleep(.05)
-                    yield lambda: Session(endpoint)
+                    if command_line:
+                        user = pwd.getpwuid(os.geteuid()).pw_name
+                        yield lambda: CommandSession(bins, endpoint, user, {})
+                    else:
+                        yield lambda: Session(endpoint)
                 finally:
                     if process.poll() is None:
                         process.send_signal(signal.SIGKILL if crash else signal.SIGTERM)
@@ -181,6 +189,7 @@ def suite(root, bins, pg, check, previous=None):
         with runtime() as connect:
             exercise(connect, base, bins / "c400c", check)
         decisions(runtime, sql, base, check)
+        command_restore(lambda: runtime(command_line=True), check)
 
 
 def main():
@@ -194,7 +203,7 @@ def main():
         parser.error("Use an ordinary UID and a new evidence file")
     os.umask(0o077)
     bins, pg = args.bin_dir.resolve(), args.postgres_bin_dir.resolve()
-    tools = [bins / "l400-runtime", bins / "l400-bootstrap", bins / "clc", bins / "c400c",
+    tools = [bins / "l400-runtime", bins / "l400-bootstrap", bins / "l400-session", bins / "clc", bins / "c400c",
              pg / "postgres", pg / "initdb", pg / "psql"]
     previous = args.upgrade_from.resolve() if args.upgrade_from else None
     if previous:

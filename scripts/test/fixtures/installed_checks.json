@@ -202,7 +202,17 @@
     "idle writer does not replay a delivered daily report",
     "conflicting receipt interrupts dispatch without overwriting earlier pages",
     "restart preserves interrupted claim and rejects a different delivery or unconfirmed action",
-    "explicit reconciliation retains protected output without a second delivery"
+    "explicit reconciliation retains protected output without a second delivery",
+    "a compiled program and its physical file share a name in the application library",
+    "two installed jobs have distinct numbers and a qualified session reference",
+    "a second writer invalidates the previous edit without exposing values in the job log",
+    "the private save inventory and pinned receipt describe the mixed library",
+    "ambiguous deletion and nonempty source removal leave the original application intact",
+    "a wrong digest or missing confirmation leaves the emptied library untouched",
+    "the restore command returns the original save receipt",
+    "the restored application preserves file relationships and object identities across restart",
+    "the restored menu, command and compiled target remain bound",
+    "the recovered source builds and runs a second native program"
   ],
   "shutdown": [
     "final shutdown exports ZFS and leaves no worker group"

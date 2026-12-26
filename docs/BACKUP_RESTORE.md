@@ -147,6 +147,16 @@ After restore, check `DSPOBJD`, `CHKOBJINT`, `DSPOBJAUT`, `DSPPFM` for each
 member, and SQL results. Test both allowed reads and expected denials
 from another account.
 
+The [installed recovery exercise](../scripts/test/installed_application_probe.py)
+uses a disposable library to rehearse the full command sequence. Two jobs
+edit the same record. After one succeeds, the earlier edit must fail.
+The exercise saves the committed value, tests rejection of ambiguous
+deletion and nonempty source removal, then simulates loss using
+[reviewed object commands](CONSOLE.md#retiring-an-application-file).
+After restore and a service restart it checks the logical file, menu,
+application command and program, then compiles a new program from the
+recovered source. Keep this destructive rehearsal on an isolated copy.
+
 #### Interrupted library restore
 
 Before commit the service records the staging directory, identities,

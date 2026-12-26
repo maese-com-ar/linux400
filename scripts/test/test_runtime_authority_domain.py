@@ -339,6 +339,25 @@ def main():
         check("an invisible database file prevents library deletion without disclosing the name",
               not hidden and "not empty" in blocked["message"] and "SECRET" not in blocked["message"]
               and survivor.call("DSPLIB", "LIB(HIDDENPF)")["tables"][0]["rows"][0][1] == "SECRET")
+        source = ["OBJ(HIDDENPF/SOURCE)", "OBJTYPE(*FILE)"]
+        exiting.call("CRTSRCPF", "FILE(HIDDENPF/SOURCE)")
+        rights = [*source, "USER(NOBODY)"]
+        exiting.call("GRTOBJAUT", *rights, "AUT(*CHANGE)")
+        selected = survivor.call("DSPOBJD", *source)["tables"][0]
+        file_id = selected["rows"][0][selected["columns"].index("ID")]
+        remove = ["DLTOBJ", *source, f"OBJID({file_id})", "CONFIRM(*YES)"]
+        refused = survivor.call(*remove, succeeds=False)
+        check("library and file change rights do not allow source file deletion",
+              "Authority insufficient" in refused["message"] and not refused.get("tables")
+              and survivor.call("DSPOBJD", *source)["tables"][0]["rows"] == selected["rows"])
+        exiting.call("GRTOBJAUT", *rights, "AUT(*ALL)")
+        survivor.call(*remove)
+        exiting.call("CRTSRCPF", "FILE(HIDDENPF/SOURCE)")
+        exiting.call("GRTOBJAUT", *rights, "AUT(*ALL)")
+        stale = survivor.call(*remove, succeeds=False)
+        check("a previously authorized delete cannot target a replacement source file",
+              "identity changed" in stale["message"] and not stale.get("tables")
+              and survivor.call("DSPOBJD", *source)["tables"][0]["rows"][0][selected["columns"].index("ID")] != file_id)
         inventory = bootstrap_admin.call("WRKSAVF")
         check("only the interactive service owner can enumerate private saves",
               inventory["tables"][0]["rows"] == []

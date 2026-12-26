@@ -1,4 +1,6 @@
 //! Durable namespace and xattr changes. Only the daemon accesses this journal.
+mod application_file;
+pub(super) use application_file::remove_application_file;
 pub(super) mod audit_view;
 mod owned_attributes;
 pub(super) use owned_attributes::PublicationRegistry;
@@ -74,6 +76,9 @@ enum Action {
         path: PathBuf,
         identity: Identity,
         object_id: String,
+    },
+    RemoveApplicationFile {
+        file: application_file::Removal,
     },
     Remove {
         path: PathBuf,
@@ -215,6 +220,7 @@ fn apply_using(
                     .ok_or_else(|| invalid("Missing source parent"))?,
             )
         }
+        Action::RemoveApplicationFile { file } => file.apply(root),
         Action::RemoveEmptyLibrary {
             path,
             identity,

@@ -193,13 +193,26 @@ an application command after its program was replaced.
 
 The local drill covered interrupted publication, aborted and committed votes,
 a changed staged menu and two restarts. With the RC18 binaries supplied
-to `--upgrade-from`, all 40 checks passed. They include catalog migration
+to `--upgrade-from`, all 52 local checks passed. They include catalog migration
 over a populated database with an attached authorization list. Verify the
 source ISO and extracted binaries before running the earlier version.
 See [selective saves](../BACKUP_RESTORE.md).
 
-Use a private build of the runtime, bootstrap, CL and C compilers, and
-the runtime library in the same directory. Run as an ordinary user.
+The first extension of this fixture exhausted its ten log names before
+the final restart. The rerun used one new path for each startup. Both
+application libraries were emptied with reviewed commands. The second
+exercise used two real `l400-session` clients to check a stale update,
+restore the accepted value and rebuild after restart. The new installed
+inventory requires these ten checks as part of the 182 application checks.
+The local run enforced the bootstrapped command catalog. A separate run
+with four identities passed 137 authority checks. A user with change
+rights on the source file and library could not delete it. After an
+authorized removal and recreation, the original ID could not select
+the replacement.
+
+Use a private build of the runtime, bootstrap, `l400-session`, CL and C
+compilers, and the runtime library in the same directory. Run as an
+ordinary user.
 
 ```sh
 python3 -B scripts/test/test_application_restore_local.py \

@@ -126,26 +126,39 @@ def exercise(connect, root, compiler, check):
             job.call("DLTOBJ", f"OBJ(APPSAVE/{name})", "OBJTYPE(*FILE)", CONFIRM)
         for name, kind in [("DOUBLE", "*CMD"), ("WAIT", "*DTAQ"), ("FLAG", "*DTAARA"), ("RUN", "*PGM"), ("CALC", "*PGM"), ("MATH", "*MODULE"), ("TOOLS", "*MENU")]:
             job.call("DLTOBJ", f"OBJ(APPSAVE/{name})", f"OBJTYPE({kind})", CONFIRM)
-        # Simulate losses only in this private fixture.
-        # Keep the prior bytes outside the catalog until the test is complete.
+        # A verified save must be usable without moving files behind the catalog.
+        location = "OBJ(APPSAVE/SOURCE)"
+        kind = "OBJTYPE(*FILE)"
+        pin_source = f"OBJID({before['SOURCE', '*FILE']})"
+        members = records(job, "WRKMBRPDM", SRC)
+        job.call("DLTOBJ", location, kind, pin_source, CONFIRM, succeeds=False)
+        check("deleting a populated source file preserves every member",
+              len(members) == 5 and records(job, "WRKMBRPDM", SRC) == members)
+        for member in members:
+            job.call("DLTMBR", SRC, f"MBR({member['MEMBER']})", f"REVISION({member['REVISION']})", CONFIRM)
+        for arguments in [(kind,), (pin_source,), (kind, "OBJID(stale)")]:
+            job.call("DLTOBJ", location, *arguments, CONFIRM, succeeds=False)
+        job.call("DLTOBJ", location, kind, pin_source, succeeds=False)
+        check("an empty source file still requires its type, ID and confirmation",
+              records(job, "DSPOBJD", location, kind)[0]["ID"] == before["SOURCE", "*FILE"])
+        for name in ["DISPLAY", "REPORT", "SOURCE", "LINKS", "APPSERVICE", "PACKAGE"]:
+            (kind, identity), = [(t, i) for (n, t), i in before.items() if n == name]
+            job.call("DLTOBJ", f"OBJ(APPSAVE/{name})", f"OBJTYPE({kind})", f"OBJID({identity})", CONFIRM)
         lib = root / "APPSAVE"
-        with tempfile.TemporaryDirectory(prefix="lost-", dir=root.parent) as loss:
-            for name in ["DISPLAY", "REPORT", "SOURCE", "APPSERVICE", "LINKS", "PACKAGE"]:
-                (lib / name).rename(Path(loss) / name)
-            check("application restore starts with the original empty library", list(lib.iterdir()), [])
-            for index, content in enumerate(damaged(blob)):
-                name = f"CORRUPT{index}"
-                path = root / ".save-files" / (name + ".savf")
-                with path.open("xb") as stream:
-                    path.chmod(0o600)
-                    stream.write(content)
-                digest = "SHA256(" + sha256(content).hexdigest() + ")"
-                job.call("DSPSAVF", f"SAVF({name})", digest, succeeds=False)
-                job.call("RSTLIB", LIB, f"SAVF({name})", digest, CONFIRM, succeeds=False)
-                check(f"invalid application component {index} leaves both stores empty",
-                      not list(lib.iterdir()) and not records(job, "WRKOBJ", "OBJ(APPSAVE/*ALL)"))
-            restored, = records(job, "RSTLIB", LIB, SAVE, pin, CONFIRM)
-            check("verified application receipt survives restore", restored, saved)
+        check("application restore starts with the original empty library", list(lib.iterdir()), [])
+        for index, content in enumerate(damaged(blob)):
+            name = f"CORRUPT{index}"
+            path = root / ".save-files" / (name + ".savf")
+            with path.open("xb") as stream:
+                path.chmod(0o600)
+                stream.write(content)
+            digest = "SHA256(" + sha256(content).hexdigest() + ")"
+            job.call("DSPSAVF", f"SAVF({name})", digest, succeeds=False)
+            job.call("RSTLIB", LIB, f"SAVF({name})", digest, CONFIRM, succeeds=False)
+            check(f"invalid application component {index} leaves both stores empty",
+                  not list(lib.iterdir()) and not records(job, "WRKOBJ", "OBJ(APPSAVE/*ALL)"))
+        restored, = records(job, "RSTLIB", LIB, SAVE, pin, CONFIRM)
+        check("verified application receipt survives restore", restored, saved)
     with closing(connect()) as job:
         after = {(r["NAME"], r["TYPE"]): r["ID"] for r in records(job, "WRKOBJ", "OBJ(APPSAVE/*ALL)")}
         check("all filesystem IDs survive and data files receive distinct new IDs",
