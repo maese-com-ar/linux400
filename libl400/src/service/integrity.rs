@@ -198,7 +198,7 @@ fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Resu
     ensure(
         matches!(
             object.objtype.as_str(),
-            "*LIB" | "*PGM" | "*SRVPGM" | "*CMD" | "*AUTL"
+            "*LIB" | "*PGM" | "*SRVPGM" | "*CMD" | "*AUTL" | "*MENU"
         ),
         "Content verification unavailable for this object type",
     )?;
@@ -257,7 +257,20 @@ fn check_filesystem(path: &std::path::Path, object: &object::L400Object) -> Resu
         "Manifest and runtime/kernel projections agree",
     );
     let metadata = path.symlink_metadata()?;
-    if object.objtype == "*AUTL" {
+    if object.objtype == "*MENU" {
+        super::menu::verify(path)?;
+        ensure(
+            read(object::L400_SIZE_ATTR)?
+                .parse::<u64>()
+                .map_err(failure)?
+                == metadata.len(),
+            "Menu size differs from content",
+        )?;
+        report.pass(
+            "CONTENT",
+            "Menu version, structure, options and navigation commands",
+        );
+    } else if object.objtype == "*AUTL" {
         ensure(
             metadata.is_file()
                 && read(object::L400_SIZE_ATTR)?

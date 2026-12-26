@@ -10,6 +10,7 @@ pub struct SessionState {
     pub last_message: Option<String>,
     pub job_id: u64,
     pub runtime_job_id: Option<String>,
+    pub initial_menu: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -31,6 +32,7 @@ fn present_result(command: &str, response: &mut l400::service::Response) {
     let summary = match command.to_ascii_uppercase().as_str() {
         "RUNSQL" | "STRSQL" if response.message.contains('\n') => "Query completed",
         "WRKMBRPDM" => "Member list refreshed",
+        "GO" => "Menu selected",
         "L400SRC" => "Source member synchronized",
         "ADDPFM" if response.tables[0].columns == ["CONTENT", "REVISION", "SRCTYPE", "TEXT"] => {
             "Source member added"
@@ -89,6 +91,7 @@ impl SessionContext {
             last_message: None,
             job_id,
             runtime_job_id: None,
+            initial_menu: None,
         };
         let state_path = session_state_path(&job_id.to_string());
         let context = Self {
@@ -142,6 +145,24 @@ impl SessionContext {
             {
                 return Err("Runtime identity differs from the signed-on account.".into());
             }
+            let initial = match response.tables.as_slice() {
+                [] => None,
+                [table]
+                    if table.columns == ["INITIAL_MENU"]
+                        && table.rows.len() == 1
+                        && table.rows[0].len() == 1 =>
+                {
+                    match table.rows[0][0].as_deref() {
+                        Some(name @ ("*INL" | "*UNAVAILABLE")) => Some(name.to_owned()),
+                        _ => return Err("Invalid runtime initial menu".into()),
+                    }
+                }
+                _ => return Err("Invalid sign-on response".into()),
+            };
+            self.inner
+                .lock()
+                .expect("session lock poisoned")
+                .initial_menu = initial;
             return Ok(());
         }
         {
@@ -395,6 +416,7 @@ impl SessionContext {
             }
             let mut state = self.inner.lock().expect("session lock poisoned");
             state.runtime_job_id = None;
+            state.initial_menu = None;
             state.last_message = Some(message);
             return;
         }

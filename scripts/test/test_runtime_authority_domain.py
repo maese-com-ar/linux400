@@ -264,6 +264,27 @@ def main():
             bootstrap_admin.call("GRTOBJAUT", f"OBJ(QSYS/{library})", "OBJTYPE(*LIB)",
                                  "USER(PROBEOWNER)", "AUT(*ALL)")
         exiting, survivor = NativeSession(1001), NativeSession(65534)
+        menu = "MENU(QGPL/MYTOOLS)"
+        option = json.dumps([dict(number=1, label="My jobs", command="WRKUSRJOB")])
+        exiting.call("CRTMNU", menu, "TEXT('My tools')", f"OPTIONS('{option}')")
+        exiting.call("CHGUSRPRF", "USRPRF(*CURRENT)", "UID(1001)", "INLMNU(QGPL/MYTOOLS)", "CONFIRM(*YES)")
+        check("initial menu belongs to its selected kernel profile",
+              exiting.call("GO", "MENU(*INL)")["tables"][0]["rows"][0][0] == "QGPL/MYTOOLS"
+              and survivor.call("GO", "MENU(*INL)")["tables"][0]["rows"][0][0] == "MAIN")
+        survivor.call("GO", menu, succeeds=False)
+        survivor.call("CHGUSRPRF", "USRPRF(PROBEOWNER)", "UID(1001)", "INLMNU(MAIN)", "CONFIRM(*YES)", succeeds=False)
+        target = ["OBJ(QGPL/MYTOOLS)", "OBJTYPE(*MENU)", "USER(NOBODY)"]
+        exiting.call("GRTOBJAUT", *target, "AUT(*USE)")
+        survivor.call("CHGUSRPRF", "USRPRF(*CURRENT)", "UID(65534)", "INLMNU(QGPL/MYTOOLS)", "CONFIRM(*YES)")
+        selected = survivor.call("GO", menu)["tables"][0]["rows"][0][1]
+        exiting.call("RVKOBJAUT", *target, "AUT(*ALL)")
+        survivor.call("GO", menu, f"OBJID({selected})", succeeds=False)
+        survivor.call("GO", "MENU(*INL)", succeeds=False)
+        check("revoked initial menu reports unavailable without exposing its contents",
+              survivor.call("SESSION")["tables"][0]["rows"], [["*UNAVAILABLE"]])
+        for job in (exiting, survivor):
+            job.call("CHGUSRPRF", "USRPRF(*CURRENT)", f"UID({job.uid})", "INLMNU(MAIN)", "CONFIRM(*YES)")
+        exiting.call("DLTOBJ", "OBJ(QGPL/MYTOOLS)", "OBJTYPE(*MENU)", f"OBJID({selected})", "CONFIRM(*YES)")
         for job in (exiting, survivor):
             job.call("CRTPF", "FILE(QTEMP/PRIVATE)")
             job.write("QTEMP/PRIVATE", {"KEY": "A", "DATA": str(job.uid)})

@@ -74,6 +74,7 @@ pub(crate) mod source;
 mod system_status;
 mod system_values;
 use kernel_guard::KernelGuard;
+mod menu;
 mod session_client;
 mod signoff;
 pub use root_lock::lock_catalog_root;
@@ -1670,6 +1671,13 @@ impl Session {
             }
         }
         let response = match command.as_str() {
+            name if matches!(name, "GO" | "DSPMNU" | "CRTMNU")
+                || (name == "CHGUSRPRF"
+                    && crate::cl::parse_fields(&raw).is_ok_and(|f| f.contains_key("INLMNU"))) =>
+            {
+                crate::context::with_context(&self.context, || menu::command(self, name, &request))
+                    .unwrap_or_else(|error| Response::status("CPF0001", error))
+            }
             "WRKUSRPRF" | "CRTUSRPRF" | "CHGUSRPRF" | "DLTUSRPRF" | "DSPUSRPRF" => {
                 match operations::profiles::command(self, &command, &request) {
                     Ok(response) => response,
@@ -1725,7 +1733,15 @@ impl Session {
                 }
             }
             "SESSION" | "DSPLIBL" if request.arguments.is_empty() => {
-                Response::status("CPF0000", "Session context")
+                let mut response = Response::status("CPF0000", "Session context");
+                if command == "SESSION" && request.structured {
+                    response
+                        .tables
+                        .extend(crate::context::with_context(&self.context, || {
+                            menu::session_table(self)
+                        }));
+                }
+                response
             }
             "CHGCURLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" => {
                 self.library_command(&command, &raw)
@@ -2652,6 +2668,7 @@ fn execute_request_inner(
                 | "CRTLF"
                 | "CRTDTAQ"
                 | "CRTDTAARA"
+                | "CRTMNU"
                 | "CRTMSGF"
                 | "CRTMSGQ"
                 | "DLTMSGQ"

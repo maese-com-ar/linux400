@@ -427,6 +427,7 @@ impl App {
                 return;
             }
             self.nav_stack.clear();
+            target_data = self.session.snapshot().initial_menu;
             if let Some(options) = options {
                 if let Some(library) = options["library"].as_str()
                     && let Err(error) = self.session.change_current_library(library)
@@ -436,11 +437,11 @@ impl App {
                     self.current_screen_id = ScreenId::SignOn;
                     return;
                 }
-                if let Some(menu) = options["menu"].as_str().filter(|m| *m != "MAIN") {
-                    target = ScreenId::CommandMenu;
+                if let Some(menu) = options["menu"].as_str().filter(|m| *m != "*INL") {
+                    if menu != "MAIN" {
+                        target = ScreenId::CommandMenu;
+                    }
                     target_data = Some(menu.into());
-                } else {
-                    target_data = None;
                 }
                 if let Some(program) = options["program"]
                     .as_str()
@@ -484,8 +485,7 @@ impl App {
     ) -> Box<dyn Screen> {
         match screen_id {
             ScreenId::SignOn => Box::new(SignOnScreen::new()),
-            ScreenId::MainMenu => Box::new(MainMenu::with_session(self.session.clone())),
-            ScreenId::CommandMenu => Box::new(MainMenu::command_menu(
+            ScreenId::MainMenu | ScreenId::CommandMenu => Box::new(MainMenu::command_menu(
                 data.as_deref().unwrap_or("MAIN"),
                 self.session.clone(),
             )),

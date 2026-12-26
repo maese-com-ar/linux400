@@ -266,7 +266,7 @@ def installed():
                     and status.get("catalog_inode") == str(meta.st_ino)
                     and status.get("service_uid") == "0"
                     and status.get("loader_instance") == instance(loader.pid)
-                    and status.get("policy_version") == "v2.8"
+                    and status.get("policy_version") == "v2.9"
                     and status.get("known_gaps") == "installed-service-lease-required"
                     and status.get("bpf_sha256") == hashlib.sha256(BPF.read_bytes()).hexdigest()
                     and all(status.get(k) == "1" for k in ["btf_available", "cgroups_v2", "xattrs_supported"])

@@ -74,7 +74,7 @@ pub(super) fn inspect(args: &[String]) -> bool {
     fields(args).is_ok_and(|v| matches!(v["OP"].as_str(), "STATUS" | "EVENTS" | "SUPPORT"))
 }
 
-fn admin(session: &Session) -> bool {
+pub(super) fn admin(session: &Session) -> bool {
     session.control.is_none()
         && session.call_depth == 0
         && session.peer.uid == 0

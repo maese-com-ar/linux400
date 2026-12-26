@@ -91,6 +91,8 @@ const COMMAND_BINARIES: &[&str] = &[
     "CRTCBLPGM",
     "CRTRPGPGM",
     "CALL",
+    "CRTMNU",
+    "DSPMNU",
     "GO",
     "SIGNOFF",
     "STRPDM",
@@ -235,9 +237,10 @@ impl Invocation {
 
 fn dispatch(command: &str, args: &[String]) -> ExitCode {
     match command {
-        "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM" | "CRTCBLPGM" | "CRTCBLMOD"
-        | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
-        | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "WRKSBS" | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS" => {
+        "CRTMNU" | "DSPMNU" | "CRTRPGPGM" | "CRTSRCPF" | "CPYSRCF" | "CHGPFM" | "RMVM"
+        | "CRTCBLPGM" | "CRTCBLMOD" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
+        | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "WRKSBS"
+        | "DSPSBS" | "L400WRKSBS" | "L400DSPSBS" => {
             eprintln!("CPF9898 This command requires L400_RUNTIME_SOCKET");
             ExitCode::from(1)
         }

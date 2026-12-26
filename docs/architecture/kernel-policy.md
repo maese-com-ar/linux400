@@ -1,8 +1,8 @@
 # Kernel policy and platform status
 
 The [shared contract](../../l400-ebpf-common/src/lib.rs) defines version
-`v2.8`, 25 hooks and 20 object type tags. Keep their order stable because
-the policy uses those indices in counters. `*MODULE` has index 19. Only
+`v2.9`, 25 hooks and 21 object type tags. Keep their order stable because
+the policy uses those indices in counters. `*MODULE` has index 19 and `*MENU` has index 20. Only
 `*PGM` can be executed directly. Extend the shared list and both sides of
 validation together.
 

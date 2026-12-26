@@ -512,6 +512,9 @@ def main():
                     str(toolchain / "libl400.a"), "-ldl", "-lpthread", "-lm", "-o", str(c_program))
                 run(str(c_program), env=client_env)
                 check("C API keeps one job and quotes keyword values", "C data with ' quotes and ) delimiters" in first.sql("SELECT data FROM qgpl.clresult"))
+                menus = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), "--menus", env=client_env)
+                check("TUI verifies the profile menu, prompts before calls and refuses replacements at both widths",
+                      "PASS TUI menus" in menus.stdout)
                 probe = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), env=client_env)
                 check("TUI screens use one real job and transaction", "PASS TUI" in probe.stdout)
                 check("TUI authority batches confirm, cancel and reject replaced PostgreSQL objects", "PASS TUI authority batches" in probe.stdout)

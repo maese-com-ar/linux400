@@ -39,8 +39,8 @@ impl SignOnScreen {
                 InputField::new("Program/procedure . . . . . .", 21)
                     .with_value("*NONE")
                     .uppercase(),
-                InputField::new("Menu  . . . . . . . . . . . .", 10)
-                    .with_value("MAIN")
+                InputField::new("Menu  . . . . . . . . . . . .", 21)
+                    .with_value("*INL")
                     .uppercase(),
                 InputField::new("Current library . . . . . . .", 10)
                     .with_value("QGPL")
@@ -95,7 +95,10 @@ impl SignOnScreen {
         }
 
         let menu = self.fields[3].value.trim().to_uppercase();
-        if !crate::screens::main_menu::MainMenu::valid_menu(&menu) {
+        if menu != "*INL"
+            && !crate::screens::main_menu::MainMenu::valid_menu(&menu)
+            && l400::menu::qualified(&menu).is_err()
+        {
             self.message = Some("CPF6A00 Initial menu not available.".into());
             self.active_field = ActiveField::InitialMenu;
             return ScreenResult::none();
@@ -161,6 +164,7 @@ impl Screen for SignOnScreen {
         [
             "Use your assigned user profile and password to sign on.",
             "Tab or Down moves to the next field. Shift+Tab or Up goes back.",
+            "Use *INL for the profile menu, MAIN or a library/menu name.",
             "Leave *NONE to start at the selected menu without calling a program.",
             "Enter signs on. F3 exits from the sign-on display.",
             "Use the function keys listed on the current display.",

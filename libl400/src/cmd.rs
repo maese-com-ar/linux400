@@ -19,40 +19,61 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 118;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 119;
+
+pub fn builtin_menu(target: &str) -> bool {
+    matches!(
+        target,
+        "MAIN"
+            | "USER"
+            | "ORDAPP"
+            | "OFFICE"
+            | "GENERAL"
+            | "FILES"
+            | "PROGRAM"
+            | "COMM"
+            | "DEFINE"
+            | "PROBLEM"
+            | "MENUS"
+            | "L400"
+            | "CMDOBJ"
+            | "CMDSQL"
+            | "CMDSYS"
+    )
+}
 
 impl CommandMetadata {
     pub fn linux400_level(&self) -> &'static str {
         match self.name {
-            "GO" | "SIGNOFF" | "STRPDM" | "STRSEU" | "PWRDWNSYS" => "L1",
-            "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV" | "CRTBNDDIR" | "DSPBNDDIR" | "DSPPGM"
-            | "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF" | "DSPPFM" | "CLRPFM" | "ADDPFM"
-            | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ" | "DSPDTAQ" | "CRTDTAARA"
-            | "CHGDTAARA" | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ" | "DLTMSGQ" | "ADDMSGD"
-            | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT" | "RVKOBJAUT" | "CHKOBJAUT"
-            | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ" | "CHGOBJOWN" | "DLTOUTQ"
-            | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "CPYSPLF" | "DSPFFD" | "CRTSRCPF"
-            | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM" | "CPYSRCF" | "CHGPFM"
-            | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR" | "CRTPGM" | "CRTCMOD"
-            | "CRTCLMOD" | "CRTCBLMOD" | "CRTCBLPGM" | "CRTRPGPGM" | "CALL" | "SNDPGMMSG"
-            | "RCVMSG" | "DSPMSG" | "L400DSPMDE" | "SNDRPY" | "L400ACKMSG" | "L400DLTMSG"
-            | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT" | "L400CRTWTR" | "WRKWTR"
-            | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF" | "L400DLTCLS" | "L400DLTJOBD"
-            | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS" | "L400DSPSBS" | "WRKSBS" | "DSPSBS"
-            | "L400CRTSBSD" | "L400CRTJOBQ" | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD"
-            | "L400RMVJOBQE" | "L400DLTSBSD" | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR"
-            | "L400DSPSER" | "L400CTLSER" | "L400CHGBUD" | "L400DSPBUD" | "WRKPOOL"
-            | "L400CRTRTG" | "L400DSPRTG" | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD"
-            | "L400CRTCLS" | "L400DSPCLS" | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR"
-            | "L400DSPWTR" | "L400RECONWTR" | "L400AUTPLAN" | "L400DSPSESSIONLOG"
-            | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV" | "CRTPRTF" | "CRTDSPF"
-            | "L400DSPDSP" | "L400DSPPRT" | "L400PRTF" | "L400SPOOL" | "WRKSPLF" | "WRKOUTQ"
-            | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ" | "HLDSPOOL" | "RLSSPOOL"
-            | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ" | "STRSBS" | "ENDSBS" | "CHGSBSD"
-            | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "CHGSYSVAL" | "L400OPS" | "WRKUSRPRF"
-            | "DSPUSRPRF" | "CRTUSRPRF" | "CRTAUTL" | "DSPAUTL" | "ADDAUTLE" | "CHGAUTLE"
-            | "RMVAUTLE" | "DLTAUTL" | "CHGUSRPRF" | "DLTUSRPRF" | "SAVOBJ" | "DSPSAVF"
-            | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
+            "STRPDM" | "STRSEU" | "PWRDWNSYS" => "L1",
+            "GO" | "SIGNOFF" | "CRTMNU" | "DSPMNU" | "CRTSRVPGM" | "DSPSRVPGM" | "L400BNDSRV"
+            | "CRTBNDDIR" | "DSPBNDDIR" | "DSPPGM" | "DSPPOLICY" | "DSPAUD" | "CRTPF" | "CRTLF"
+            | "DSPPFM" | "CLRPFM" | "ADDPFM" | "WRTPFM" | "CRTDTAQ" | "SNDDTAQ" | "RCVDTAQ"
+            | "DSPDTAQ" | "CRTDTAARA" | "CHGDTAARA" | "DSPDTAARA" | "CRTMSGF" | "CRTMSGQ"
+            | "DLTMSGQ" | "ADDMSGD" | "DSPMSGD" | "RTVDTAARA" | "DSPOBJAUT" | "GRTOBJAUT"
+            | "RVKOBJAUT" | "CHKOBJAUT" | "CRTCMD" | "STRSQL" | "DLTLIB" | "CRTOUTQ"
+            | "CHGOBJOWN" | "DLTOUTQ" | "L400RNMOUTQ" | "DLTSPLF" | "CHGSPLFA" | "CPYSPLF"
+            | "DSPFFD" | "CRTSRCPF" | "WRKMBRPDM" | "DLTMBR" | "CPYMBR" | "CHGMBRD" | "RMVM"
+            | "CPYSRCF" | "CHGPFM" | "OVRDBF" | "DLTOVR" | "DSPOVR" | "DSPFD" | "DSPDBR"
+            | "CRTPGM" | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD" | "CRTCBLPGM" | "CRTRPGPGM"
+            | "CALL" | "SNDPGMMSG" | "RCVMSG" | "DSPMSG" | "L400DSPMDE" | "SNDRPY"
+            | "L400ACKMSG" | "L400DLTMSG" | "L400RTNMSG" | "L400WAITMSG" | "L400DSPGRANT"
+            | "L400CRTWTR" | "WRKWTR" | "L400RUNWTR" | "L400STARTWTR" | "L400DSPDEF"
+            | "L400DLTCLS" | "L400DLTJOBD" | "L400DSPLEG" | "L400RCVLEG" | "L400WRKSBS"
+            | "L400DSPSBS" | "WRKSBS" | "DSPSBS" | "L400CRTSBSD" | "L400CRTJOBQ"
+            | "L400ADDSBSD" | "L400ADDJOBQE" | "L400RMVSBSD" | "L400RMVJOBQE" | "L400DLTSBSD"
+            | "L400DLTJOBQ" | "L400DSPCUR" | "L400CTLCUR" | "L400DSPSER" | "L400CTLSER"
+            | "L400CHGBUD" | "L400DSPBUD" | "WRKPOOL" | "L400CRTRTG" | "L400DSPRTG"
+            | "L400DLTRTG" | "L400REVCLS" | "L400REVJOBD" | "L400CRTCLS" | "L400DSPCLS"
+            | "L400CRTJOBD" | "L400DSPJOBD" | "L400ENDWTR" | "L400DSPWTR" | "L400RECONWTR"
+            | "L400AUTPLAN" | "L400DSPSESSIONLOG" | "L400DSPWAIT" | "L400DSPJRN" | "L400JRNRCV"
+            | "CRTPRTF" | "CRTDSPF" | "L400DSPDSP" | "L400DSPPRT" | "L400PRTF" | "L400SPOOL"
+            | "WRKSPLF" | "WRKOUTQ" | "DSPSPLF" | "DSPOUTQ" | "HLDOUTQ" | "RLSOUTQ"
+            | "HLDSPOOL" | "RLSSPOOL" | "WRKUSRJOB" | "HLDJOBQ" | "RLSJOBQ" | "CHGJOBQ"
+            | "STRSBS" | "ENDSBS" | "CHGSBSD" | "RCVJOB" | "DSPJOBLOG" | "CHGJOB" | "CHGSYSVAL"
+            | "L400OPS" | "WRKUSRPRF" | "DSPUSRPRF" | "CRTUSRPRF" | "CRTAUTL" | "DSPAUTL"
+            | "ADDAUTLE" | "CHGAUTLE" | "RMVAUTLE" | "DLTAUTL" | "CHGUSRPRF" | "DLTUSRPRF"
+            | "SAVOBJ" | "DSPSAVF" | "RSTOBJ" | "SAVLIB" | "RSTLIB" => "L2",
             "WRKSYSSTS" | "WRKACTJOB" | "WRKJOB" | "WRKJOBQ" | "HLDJOB" | "RLSJOB" | "ENDJOB"
             | "WRKSYSVAL" | "DSPLOG" | "DSPCMD" | "WRKCMD" | "SBMJOB" | "CRTCLPGM" | "CRTLIB"
             | "WRKLIB" | "DSPLIB" | "ADDLIBLE" | "RMVLIBLE" | "CHGLIBL" | "DSPLIBL"
@@ -75,6 +96,11 @@ impl CommandMetadata {
 
     pub fn examples(&self) -> &'static [&'static str] {
         match self.name {
+            "GO" => &["GO MENU(*INL)", "GO MENU(QGPL/MYTOOLS)"],
+            "CRTMNU" => &[
+                r#"CRTMNU MENU(QGPL/MYTOOLS) TEXT('My tools') OPTIONS('[{"number":1,"label":"Jobs","command":"WRKACTJOB"}]')"#,
+            ],
+            "DSPMNU" => &["DSPMNU MENU(QGPL/MYTOOLS)"],
             "WRKOBJ" => &["WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)"],
             "DSPCMD" => &["DSPCMD CMD(WRKOBJ)"],
             "DSPPOLICY" => &["DSPPOLICY SCOPE(*RUNTIME)"],
@@ -390,7 +416,7 @@ const ENDJOB_PARAMS: &[CommandParameter] = &[
         default: "*CNTRLD",
     },
 ];
-const OBJECT_TYPES: &str = "*ALL,*PGM,*FILE,*USRPRF,*LIB,*DTAQ,*CMD,*SRVPGM,*OUTQ,*JOBQ,*SPLF,*AUTL,*SAVF,*MSGQ,*SBSD,*DTAARA,*JOBD,*CLS,*RTGE,*MSGF,*MODULE";
+const OBJECT_TYPES: &str = "*ALL,*PGM,*FILE,*USRPRF,*LIB,*DTAQ,*CMD,*SRVPGM,*OUTQ,*JOBQ,*SPLF,*AUTL,*SAVF,*MSGQ,*SBSD,*DTAARA,*JOBD,*CLS,*RTGE,*MSGF,*MODULE,*MENU";
 const SELECTED_OBJECT_ID: CommandParameter = CommandParameter {
     name: "OBJID",
     type_: "CHAR",
@@ -1188,13 +1214,22 @@ const fn cobol_program_parameters() -> [CommandParameter; CBL_BASE_PARAMS.len() 
     result
 }
 const CBLPGM_PARAMS: [CommandParameter; CBL_BASE_PARAMS.len() + 4] = cobol_program_parameters();
-const MENU_PARAMS: &[CommandParameter] = &[CommandParameter {
-    name: "MENU",
-    type_: "NAME",
-    required: true,
-    values: "menu name",
-    default: "MAIN",
-}];
+const MENU_PARAMS: &[CommandParameter] = &[
+    CommandParameter {
+        name: "MENU",
+        type_: "QUAL",
+        required: true,
+        values: "built-in, *INL or [library/]menu",
+        default: "MAIN",
+    },
+    CommandParameter {
+        name: "OBJID",
+        type_: "CHAR",
+        required: false,
+        values: "optional persistent identity",
+        default: "",
+    },
+];
 const SEU_PARAMS: &[CommandParameter] = &[
     CommandParameter {
         name: "FILE",
@@ -4178,10 +4213,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
     },
     CommandMetadata {
         name: "CHGUSRPRF",
-        text: "Change status, replace special authorities or reset password with F7",
-        authority: "installed interactive QSECOFR and command *ALL",
+        text: "Change initial menu, status, special authorities or password (F7)",
+        authority: "interactive *CURRENT for INLMNU or administrator and command *ALL",
         parameters: &[
-            PROFILE_TARGET,
+            CommandParameter {
+                values: "installed operator or *CURRENT for INLMNU",
+                ..PROFILE_TARGET
+            },
             PROFILE_UID,
             CommandParameter {
                 name: "STATUS",
@@ -4209,6 +4247,13 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
                 type_: "DEC",
                 required: false,
                 values: "current DSPUSRPRF revision for SPCAUT only",
+                default: "",
+            },
+            CommandParameter {
+                name: "INLMNU",
+                type_: "QUAL",
+                required: false,
+                values: "MAIN, built-in or library/menu as a separate operation",
                 default: "",
             },
             PROFILE_CONFIRM,
@@ -5256,6 +5301,38 @@ pub const COMMAND_METADATA: &[CommandMetadata] = &[
         parameters: CALL_PARAMS,
     },
     CommandMetadata {
+        name: "CRTMNU",
+        text: "Create a private navigation menu",
+        authority: "*CHANGE",
+        parameters: &[
+            CommandParameter {
+                values: "library/menu",
+                default: "",
+                ..MENU_PARAMS[0]
+            },
+            CommandParameter {
+                name: "TEXT",
+                type_: "CHAR",
+                required: true,
+                values: "title up to 40 characters",
+                default: "",
+            },
+            CommandParameter {
+                name: "OPTIONS",
+                type_: "CHAR",
+                required: true,
+                values: "JSON array of 1 to 11 number, label and command entries",
+                default: "",
+            },
+        ],
+    },
+    CommandMetadata {
+        name: "DSPMNU",
+        text: "Display a menu definition",
+        authority: "*USE",
+        parameters: MENU_PARAMS,
+    },
+    CommandMetadata {
         name: "GO",
         text: "Show menu",
         authority: "*USE",
@@ -5566,6 +5643,8 @@ mod tests {
         "CRTCBLPGM",
         "CRTRPGPGM",
         "CALL",
+        "CRTMNU",
+        "DSPMNU",
         "GO",
         "SIGNOFF",
         "STRPDM",

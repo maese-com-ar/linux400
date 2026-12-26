@@ -23,9 +23,9 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 118
+## Schema 119
 
-192 commands. L1 (5), L2 (159), L3 (28).
+194 commands. L1 (3), L2 (163), L3 (28).
 
 | Command | Level | Override | Required | Optional |
 | --- | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `CHGSBSD` | L2 | - | SBS MAXACT | - |
 | `CHGSPLFA` | L2 | - | SPLF | FILE STATUS STATE OUTQ RTNDAYS |
 | `CHGSYSVAL` | L2 | - | SYSVAL VALUE REVISION | - |
-| `CHGUSRPRF` | L2 | - | USRPRF UID CONFIRM | STATUS ACTION SPCAUT REVISION |
+| `CHGUSRPRF` | L2 | - | USRPRF UID CONFIRM | STATUS ACTION SPCAUT REVISION INLMNU |
 | `CHKOBJAUT` | L2 | - | OBJ | LIB OBJTYPE USER AUT |
 | `CHKOBJINT` | L3 | - | OBJ | LIB OBJTYPE REPAIR OBJID |
 | `CLRPFM` | L2 | - | FILE | LIB MBR CONFIRM |
@@ -68,6 +68,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `CRTDTAQ` | L2 | - | DTAQ | LIB SEQ KEYLEN MAXLEN MAXENTRIES MAXBYTES |
 | `CRTLF` | L2 | - | FILE | LIB SRCFILE SRCLIB KEY TEXT DDS SRCMBR |
 | `CRTLIB` | L3 | - | LIB | - |
+| `CRTMNU` | L2 | - | MENU TEXT OPTIONS | - |
 | `CRTMSGF` | L2 | - | MSGF | TEXT |
 | `CRTMSGQ` | L2 | - | MSGQ | TEXT |
 | `CRTOUTQ` | L2 | - | OUTQ | TEXT |
@@ -100,6 +101,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `DSPLIB` | L3 | - | - | LIB |
 | `DSPLIBL` | L3 | - | - | - |
 | `DSPLOG` | L3 | - | - | - |
+| `DSPMNU` | L2 | - | MENU | OBJID |
 | `DSPMSG` | L2 | - | MSGQ | MSGTYPE ATTENDED SEV MSGKEY |
 | `DSPMSGD` | L2 | - | MSGF | MSGID |
 | `DSPOBJAUT` | L2 | - | OBJ | LIB OBJTYPE |
@@ -116,7 +118,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `DSPUSRPRF` | L2 | - | USRPRF | - |
 | `ENDJOB` | L3 | Job | JOB | OPTION |
 | `ENDSBS` | L2 | - | SBS | - |
-| `GO` | L1 | - | MENU | - |
+| `GO` | L2 | - | MENU | OBJID |
 | `GRTOBJAUT` | L2 | - | OBJ | LIB OBJTYPE AUTL DOMAIN REV USER AUT GROUP |
 | `HLDJOB` | L3 | Job | JOB | - |
 | `HLDJOBQ` | L2 | - | - | JOBQ OBJID |
@@ -196,7 +198,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `SAVLIB` | L2 | - | LIB SAVF | - |
 | `SAVOBJ` | L2 | - | OBJ OBJTYPE SAVF | - |
 | `SBMJOB` | L3 | Job | CMD | JOB JOBQ JOBPTY JOBD RTGDTA AT TIMEZONE FOLD MISSED GRACE REPEAT COUNT WINDOW |
-| `SIGNOFF` | L1 | - | - | - |
+| `SIGNOFF` | L2 | - | - | - |
 | `SNDDTAQ` | L2 | - | DTAQ | LIB MSG DATAHEX OBJID KEYHEX |
 | `SNDPGMMSG` | L2 | - | - | TOMSGQ MSGTYPE SEV MSG KEY MSGF MSGID ARG1 ARG2 ARG3 ARG4 ARG5 ARG6 ARG7 ARG8 |
 | `SNDRPY` | L2 | - | MSGQ MSGKEY RPY KEY | - |

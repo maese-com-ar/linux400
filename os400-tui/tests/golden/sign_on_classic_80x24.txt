@@ -7,7 +7,7 @@
  User  . . . . . . . . . . . . :                                                
  Password  . . . . . . . . . . :                                                
  Program/procedure . . . . . . : *NONE                                          
- Menu  . . . . . . . . . . . . : MAIN                                           
+ Menu  . . . . . . . . . . . . : *INL                                           
  Current library . . . . . . . : QGPL                                           
                                                                                 
                                                                                 

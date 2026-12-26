@@ -48,6 +48,30 @@ revoked or the connection fails, recheck the target before proceeding.
 Never resubmit a write merely because the reply was lost. An explicit
 local development session uses different storage and job identifiers.
 
+### Initial menus
+
+Create a private `*MENU` in a permanent library with change authority.
+Use your assigned UID in the profile change. The example uses 1001.
+
+```text
+CRTMNU MENU(QGPL/MYTOOLS) TEXT('My tools') OPTIONS('[{"number":1,"label":"Jobs","command":"WRKACTJOB"},{"number":5,"label":"Review report","command":"CALL PGM(QGPL/REPORT)"}]')
+DSPMNU MENU(QGPL/MYTOOLS)
+GO MENU(QGPL/MYTOOLS)
+CHGUSRPRF USRPRF(*CURRENT) UID(1001) INLMNU(QGPL/MYTOOLS) CONFIRM(*YES)
+GO MENU(*INL)
+```
+
+Use 1 to 11 entries with unique numbers from 1 through 89. Option 90 signs
+off. Navigation commands use the current job and its authorities. The
+[menu definition](../libl400/src/menu.rs) lists accepted commands and
+parameters. A saved `CALL` opens the command prompt for review. F12 cancels.
+
+The next sign-on selects the saved menu. A renamed, replaced or inaccessible
+object returns the operator to `MAIN` with a diagnostic. The terminal checks
+access and identity again when selecting a number. Use `INLMNU(MAIN)` to
+reset the preference. The profile change requires a separate command and
+cannot be combined with password, status or special authority changes.
+
 ### Objects with the same name
 
 In a database-backed session a program and a physical or logical database

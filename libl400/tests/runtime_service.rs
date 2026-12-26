@@ -1401,3 +1401,117 @@ fn source_copy_rejects_oversized_append_and_invalid_modes_without_changing_targe
     let revision = before.tables[0].rows[0][1].as_deref().unwrap();
     assert!(call(&mut client,&format!("CPYSRCF FROMFILE(QGPL/SOURCES) FROMMBR(ONE) TOFILE(QGPL/SOURCES) TOMBR(TWO) TOREVISION({revision})")).succeeded());
 }
+
+#[test]
+fn initial_menu_is_profile_scoped_durable_and_pinned_to_the_selected_identity() {
+    let mut runtime = Runtime::start_source();
+    let mut client = runtime.connect();
+    let uid = l400::identity::current_uid();
+    let change =
+        |name: &str| format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU({name}) CONFIRM(*YES)");
+    let create = r#"CRTMNU MENU(QGPL/MYTOOLS) TEXT('Operations') OPTIONS('[{"number":1,"label":"Objects","command":"WRKOBJ OBJ(QGPL/*ALL)"},{"number":5,"label":"Run report","command":"CALL PGM(QGPL/RPT)"},{"number":6,"label":"Return","command":"GO MAIN"}]')"#;
+    let initial = |client: &mut Client| {
+        let response = client.command_with_format("SESSION", &[], true).unwrap();
+        assert!(response.succeeded(), "{response:?}");
+        response.tables.first().map(|t| {
+            assert_eq!(t.columns, ["INITIAL_MENU"]);
+            t.rows[0][0].clone().unwrap()
+        })
+    };
+    assert_eq!(initial(&mut client), None);
+    let result = call(&mut client, create);
+    assert!(result.succeeded(), "{result:?}");
+    assert!(!call(&mut client, create).succeeded());
+    for command in [
+        "WRKOBJ OBJ(QGPL/MYTOOLS) OBJTYPE(*MENU)",
+        "CHKOBJINT OBJ(QGPL/MYTOOLS) OBJTYPE(*MENU)",
+        "GO MYTOOLS",
+        "DSPMNU MENU(QGPL/MYTOOLS)",
+    ] {
+        let result = call(&mut client, command);
+        assert!(result.succeeded(), "{command}: {result:?}");
+    }
+    let menu = client
+        .command_with_format("GO", &["MENU(QGPL/MYTOOLS)".into()], true)
+        .unwrap();
+    let rows = &menu.tables[0].rows;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1][5].as_deref(), Some("CALL PGM(QGPL/RPT)"));
+    let id = rows[0][1].as_deref().unwrap();
+    let result = call(&mut client, &change("MYTOOLS"));
+    assert!(result.succeeded(), "{result:?}");
+    assert_eq!(initial(&mut client).as_deref(), Some("*INL"));
+    drop(client);
+    runtime.crash_and_restart();
+    let mut client = runtime.connect();
+    assert_eq!(initial(&mut client).as_deref(), Some("*INL"));
+    assert!(
+        call(&mut client, "GO MENU(*INL)")
+            .message
+            .contains("Operations")
+    );
+    assert!(
+        call(
+            &mut client,
+            &format!("RNMOBJ OBJ(QGPL/MYTOOLS) OBJTYPE(*MENU) NEWNAME(OLDTOOLS) OBJID({id})")
+        )
+        .succeeded()
+    );
+    assert!(call(&mut client, create).succeeded());
+    assert_eq!(initial(&mut client).as_deref(), Some("*UNAVAILABLE"));
+    assert!(!call(&mut client, "GO MENU(*INL)").succeeded());
+    assert!(!call(&mut client, &format!("GO MENU(QGPL/MYTOOLS) OBJID({id})")).succeeded());
+    assert!(call(&mut client, &change("USER")).succeeded());
+    assert!(call(&mut client, "GO MENU(*INL)").message.contains("USER"));
+    assert!(call(&mut client, &change("MAIN")).succeeded());
+    assert_eq!(initial(&mut client), None);
+    assert!(
+        call(
+            &mut client,
+            &format!("DLTOBJ OBJ(QGPL/OLDTOOLS) OBJTYPE(*MENU) OBJID({id}) CONFIRM(*YES)")
+        )
+        .succeeded()
+    );
+}
+
+#[test]
+fn menu_rejects_malformed_or_unsafe_navigation_and_mixed_profile_changes() {
+    let runtime = Runtime::start_source();
+    let mut client = runtime.connect();
+    let uid = l400::identity::current_uid();
+    for definition in [
+        "[]",
+        r#"[{"number":90,"label":"Exit","command":"WRKOBJ"}]"#,
+        r#"[{"number":1,"label":"Exit","command":"PWRDWNSYS CONFIRM(*YES)"}]"#,
+        r#"[{"number":1,"label":"Exit","command":"DLTOBJ OBJ(QGPL/TEST)"}]"#,
+        r#"[{"number":1,"label":"Ship","command":"CALL PGM(QGPL/SHIP) PARM(1)"}]"#,
+        r#"[{"number":1,"label":"Wrong","command":"WRKOBJ OTHER(X)"}]"#,
+        r#"[{"number":1,"label":"A","command":"WRKOBJ"},{"number":1,"label":"B","command":"DSPLOG"}]"#,
+        r#"[{"number":1,"label":"A\nB","command":"WRKOBJ"}]"#,
+        r#"[{"number":1,"label":"A","command":"GO MENU(../BAD)"}]"#,
+        r#"[{"number":1,"label":"A","command":"WRKOBJ","extra":true}]"#,
+    ] {
+        let cmd = format!("CRTMNU MENU(QGPL/INVALID) TEXT(Test) OPTIONS('{definition}')");
+        assert!(!call(&mut client, &cmd).succeeded(), "{cmd}");
+        assert!(!runtime.root.join("QGPL/INVALID").exists());
+    }
+    for command in [
+        format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(USER)"),
+        format!(
+            "CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(USER) CONFIRM(*YES) STATUS(*DISABLED)"
+        ),
+        format!(
+            "CHGUSRPRF USRPRF(*CURRENT) UID({}) INLMNU(USER) CONFIRM(*YES)",
+            uid.wrapping_add(1)
+        ),
+        format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(NOSUCHMENU) CONFIRM(*YES)"),
+    ] {
+        assert!(!call(&mut client, &command).succeeded(), "{command}");
+    }
+    assert!(
+        !runtime
+            .root
+            .join(format!(".initial-menu-{uid}.json"))
+            .exists()
+    );
+}

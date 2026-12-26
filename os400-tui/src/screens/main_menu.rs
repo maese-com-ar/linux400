@@ -1,3 +1,4 @@
+mod custom;
 use crate::screens::{Screen, ScreenId, ScreenResult, classic};
 use crate::session::SessionContext;
 use crate::style::*;
@@ -6,6 +7,8 @@ use crate::widgets::{
     help_bar::{HelpAction, HelpBar},
 };
 use crossterm::event::{KeyCode, KeyEvent};
+use custom::Menu;
+pub(crate) use custom::menu_route;
 use ratatui::Frame;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +21,7 @@ pub struct MainMenu {
     command_input: CommandInput,
     session: SessionContext,
     kind: String,
+    custom: Option<Menu>,
     retrieve_index: usize,
     order_action: Option<OrderAction>,
     install_pending: bool,
@@ -35,6 +39,7 @@ impl MainMenu {
             command_input,
             session,
             kind: "MAIN".into(),
+            custom: None,
             retrieve_index: 0,
             order_action: None,
             install_pending: false,
@@ -42,32 +47,34 @@ impl MainMenu {
         }
     }
     pub fn command_menu(target: &str, session: SessionContext) -> Self {
-        Self {
-            kind: target.trim().to_uppercase(),
-            ..Self::with_session(session)
+        let mut screen = Self::with_session(session);
+        let target = target.trim();
+        let (name, id) = target
+            .split_once(' ')
+            .map_or((target, None), |(name, id)| (name, Some(id)));
+        let upper = name.to_ascii_uppercase();
+        let name = upper.as_str();
+        if Self::valid_menu(name) && id.is_none() {
+            screen.kind = name.into();
+        } else if let Some(menu) = Menu::load(&screen.session, name, id) {
+            screen.kind = menu.name.clone();
+            if !menu.id.is_empty() {
+                screen.custom = Some(menu);
+            }
+        } else {
+            screen.session.set_last_message(
+                "CPF9802 Menu unavailable or authority insufficient. MAIN selected.",
+            );
         }
+        screen
     }
     pub fn valid_menu(target: &str) -> bool {
-        matches!(
-            target,
-            "MAIN"
-                | "USER"
-                | "ORDAPP"
-                | "OFFICE"
-                | "GENERAL"
-                | "FILES"
-                | "PROGRAM"
-                | "COMM"
-                | "DEFINE"
-                | "PROBLEM"
-                | "MENUS"
-                | "L400"
-                | "CMDOBJ"
-                | "CMDSQL"
-                | "CMDSYS"
-        )
+        l400::cmd::builtin_menu(target)
     }
-    fn title(&self) -> &'static str {
+    fn title(&self) -> &str {
+        if let Some(menu) = &self.custom {
+            return &menu.title;
+        }
         match self.kind.as_str() {
             "MAIN" => "Linux/400 Main Menu",
             "USER" => "User Tasks",
@@ -86,7 +93,16 @@ impl MainMenu {
             _ => "System Commands",
         }
     }
-    fn menu_items(&self) -> Vec<(&'static str, &'static str, &'static str)> {
+    fn menu_items(&self) -> Vec<(&str, &str, &str)> {
+        if let Some(menu) = &self.custom {
+            let mut items: Vec<_> = menu
+                .items
+                .iter()
+                .map(|(number, label, command)| (number.as_str(), label.as_str(), command.as_str()))
+                .collect();
+            items.push(("90", "Sign off", "SIGNOFF"));
+            return items;
+        }
         match self.kind.as_str() {
             "MAIN" => vec![
                 ("1", "User tasks", "GO USER"),
@@ -184,6 +200,24 @@ impl MainMenu {
     fn may_install(&self) -> bool {
         self.session.uses_runtime() && self.session.snapshot().user_profile == "QSECOFR"
     }
+    fn refresh_selection(&mut self) -> bool {
+        let input = self.command_input.value.trim();
+        if let Some(menu) = &self.custom
+            && !input.is_empty()
+            && input != "90"
+            && input.bytes().all(|b| b.is_ascii_digit())
+            && Menu::load(&self.session, &menu.name, Some(&menu.id)).as_ref() != Some(menu)
+        {
+            self.session.set_last_message(
+                "CPF9802 Menu changed or authority insufficient. Reopen with GO.",
+            );
+            self.custom = None;
+            self.kind = "MAIN".into();
+            self.command_input.clear();
+            return false;
+        }
+        true
+    }
     fn selected_command(&self) -> Option<String> {
         let value = self.command_input.value.trim();
         if value.is_empty() {
@@ -204,13 +238,13 @@ impl MainMenu {
             return ScreenResult::with_data(ScreenId::CommandLine, command);
         }
         let uppercase = command.to_uppercase();
-        if let Some(target) = uppercase.strip_prefix("GO ") {
-            if target == "MAIN" {
-                return ScreenResult::goto(ScreenId::MainMenu);
-            }
-            if Self::valid_menu(target) {
-                return ScreenResult::with_data(ScreenId::CommandMenu, target);
-            }
+        if let Ok(tokens) = l400::cl::tokenize(command)
+            && tokens
+                .first()
+                .is_some_and(|token| token.eq_ignore_ascii_case("GO"))
+            && let Some(route) = menu_route(&tokens[1..], self.session.uses_runtime())
+        {
+            return route;
         }
         match uppercase.as_str() {
             "SIGNOFF" => ScreenResult::goto(ScreenId::SignOn),
@@ -366,6 +400,7 @@ impl Screen for MainMenu {
                     ScreenResult::back()
                 }
             }
+            KeyCode::F(4) | KeyCode::Enter if !self.refresh_selection() => ScreenResult::none(),
             KeyCode::F(4) => self
                 .selected_command()
                 .map(|cmd| ScreenResult::with_data(ScreenId::CommandPrompt, cmd))
@@ -405,9 +440,24 @@ impl Screen for MainMenu {
                     }
                     return ScreenResult::none();
                 };
-                self.session.remember_command(&command);
+                let prompt = self.custom.is_some()
+                    && self
+                        .command_input
+                        .value
+                        .trim()
+                        .bytes()
+                        .all(|c| c.is_ascii_digit())
+                    && command
+                        .split_whitespace()
+                        .next()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("CALL"));
                 self.retrieve_index = 0;
                 self.command_input.clear();
+                if prompt {
+                    // A visible confirmation is mandatory for saved program calls.
+                    return ScreenResult::with_data(ScreenId::CommandPrompt, command);
+                }
+                self.session.remember_command(&command);
                 self.route_command(&command)
             }
             _ => {

@@ -580,20 +580,15 @@ impl CommandLine {
 
         match action.as_str() {
             "GO" => {
-                let target = match tokens.as_slice() {
-                    [_, value] => {
-                        extract_command_arg(&tokens[1..], "MENU").unwrap_or_else(|| value.clone())
-                    }
-                    _ => String::new(),
-                };
-                let target = l400::cl::decode_value(&target).trim().to_ascii_uppercase();
-                match target.as_str() {
-                    "MAIN" => Some(ScreenResult::goto(ScreenId::MainMenu)),
-                    target if crate::screens::main_menu::MainMenu::valid_menu(target) => {
-                        Some(ScreenResult::with_data(ScreenId::CommandMenu, target))
-                    }
-                    _ => {
-                        self.show_usage_error("Usage: GO MAIN, GO CMDOBJ, GO CMDSQL, GO CMDSYS");
+                match crate::screens::main_menu::menu_route(
+                    &tokens[1..],
+                    self.session.uses_runtime(),
+                ) {
+                    Some(route) => Some(route),
+                    None => {
+                        self.show_usage_error(
+                            "Usage: GO MAIN, GO MENU(*INL) or GO MENU(library/name)",
+                        );
                         Some(ScreenResult::none())
                     }
                 }

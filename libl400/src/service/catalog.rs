@@ -395,7 +395,7 @@ pub(crate) fn execute(
             } else {
                 if !matches!(
                     row[2].as_deref(),
-                    Some("*PGM" | "*MODULE" | "*SRVPGM" | "*CMD" | "*DTAQ" | "*DTAARA")
+                    Some("*PGM" | "*MODULE" | "*SRVPGM" | "*CMD" | "*DTAQ" | "*DTAARA" | "*MENU")
                 ) {
                     return Err(invalid(
                         "This object type requires its specialized lifecycle command",

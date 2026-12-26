@@ -135,10 +135,79 @@ fn capture_interrupted_job(session: &SessionContext, number: u64) -> serde_json:
                        "help":detail.contextual_help(), "captures":captures})
 }
 
+fn menus(session: &SessionContext, profile: &str) {
+    use os400_tui::screens::main_menu::MainMenu;
+    let command = |line: &str| {
+        let args = l400::cl::tokenize(line).unwrap();
+        session.execute_runtime(&args[0], &args[1..]).unwrap()
+    };
+    let create = r#"CRTMNU MENU(QGPL/TUIMENU) TEXT('Operator tools') OPTIONS('[{"number":3,"label":"Work with jobs","command":"WRKACTJOB"},{"number":5,"label":"Review selected order","command":"CALL PGM(QGPL/ORDER)"},{"number":7,"label":"Browse commands","command":"GO MENU(CMDOBJ)"}]')"#;
+    let change = |name: &str| {
+        format!(
+            "CHGUSRPRF USRPRF(*CURRENT) UID({}) INLMNU({name}) CONFIRM(*YES)",
+            l400::identity::current_uid()
+        )
+    };
+    command(create);
+    command(&change("QGPL/TUIMENU"));
+    session.sign_off();
+    session.sign_on(profile).unwrap();
+    let initial = session.snapshot().initial_menu.unwrap();
+    assert_eq!(initial, "*INL");
+    for (w, h) in [(80, 24), (132, 27)] {
+        let mut screen = MainMenu::command_menu(&initial, session.clone());
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|frame| screen.render(frame)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        for value in [
+            "Operator tools",
+            "Work with jobs",
+            "Review selected order",
+            "90. Sign off",
+        ] {
+            assert!(text.contains(value), "{value}: {text}");
+        }
+        for (keycode, expected, action) in [
+            ('3', ScreenId::WorkManagement, None),
+            ('5', ScreenId::CommandPrompt, Some("CALL PGM(QGPL/ORDER)")),
+            ('7', ScreenId::CommandMenu, Some("CMDOBJ")),
+            ('5', ScreenId::CommandPrompt, Some("CALL PGM(QGPL/ORDER)")),
+        ] {
+            key(&mut screen, KeyCode::Char(keycode));
+            let result = screen.handle_key(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(result.next, Some(expected));
+            assert_eq!(result.data.as_deref(), action);
+        }
+        key(&mut screen, KeyCode::Char('5'));
+        let result = screen.handle_key(KeyEvent::from(KeyCode::F(4)));
+        assert_eq!(result.next, Some(ScreenId::CommandPrompt));
+        command("DLTOBJ OBJ(QGPL/TUIMENU) OBJTYPE(*MENU) CONFIRM(*YES)");
+        command(create);
+        let result = screen.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert!(result.next.is_none());
+        assert!(session.snapshot().last_message.unwrap().contains("CPF9802"));
+        command(&change("QGPL/TUIMENU"));
+    }
+    command(&change("MAIN"));
+    command("DLTOBJ OBJ(QGPL/TUIMENU) OBJTYPE(*MENU) CONFIRM(*YES)");
+    session.sign_off();
+    println!("PASS TUI menus");
+}
+
 fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
     let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--menus") {
+        menus(&session, &authenticated.session.unwrap().profile);
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--batch-log") {
         let number = std::env::args().nth(3).unwrap().parse().unwrap();
         println!("{}", capture_interrupted_job(&session, number));
