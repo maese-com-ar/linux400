@@ -265,7 +265,7 @@ impl Program {
     pub fn variables(&self) -> Vec<String> {
         self.symbols.keys().cloned().collect()
     }
-    /// Compile the explicit RPG-COLUMN1 fixed C / column-limited free subset.
+    /// Compile the RPG-COLUMN1 standalone D, fixed C and column-limited free subset.
     /// Diagnostics and emitted native sites retain physical source coordinates.
     pub fn compile_fixed(source: &str) -> Result<Self, Diagnostic> {
         parser::parse_fixed(source)

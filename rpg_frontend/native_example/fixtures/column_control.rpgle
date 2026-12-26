@@ -1,12 +1,12 @@
 00001 * RPG-COLUMN1: bounded loops and physical diagnostic sites.
 00002  dcl-s Phase int(5);
-00003  dcl-s N int(5);
-00004  dcl-s Total packed(10:2);
+00003D N               S              5I 0
+00004D Total           S             10P 2
 00005  dcl-s Note char(8);
 00006C                   EVAL      Note='A; B' // literal semicolon is data
-00007C                   DOW       N<5
-00008C                   EVAL      N+=1
-00009C                   IF        N=2
+00007C     N             DOWLT     5
+00008C                   ADD       1             N
+00009C     N             IFEQ      2
 00010C                   ITER      
 00011C                   ENDIF     
 00012C                   IF        N=4

@@ -106,6 +106,23 @@ record buffers and source positions before selecting the backend. In-memory
 evaluation, generated native execution and catalog publication are three
 distinct checks.
 
+`SRCFMT(*COLUMN)` accepts standalone D fields with character, packed,
+indicator and 5-digit integer types. Traditional C calculations include
+`ADD`, `SUB`, `MULT`, `Z-ADD` and `Z-SUB`. The comparison suffixes
+`EQ`, `NE`, `GT`, `GE`, `LT` and `LE` work with `IF`, `DOW` and `DOU`.
+The editor and debugger use the physical source positions. Unsupported
+indicators and operation extenders produce a diagnostic.
+
+Save the [invoice example](../../rpg_frontend/examples/column_invoice.rpgle)
+as member `INVOICE` of `APP/QRPGLESRC`, preserving leading spaces. Compile
+and call it on a system with the native RPG toolchain. The expected total
+is `37.00`.
+
+```text
+CRTRPGPGM PGM(APP/INVOICE) SRCFILE(APP/QRPGLESRC) SRCMBR(INVOICE) SRCFMT(*COLUMN) PARMVAR(QTY PRICE) RESULTVAR(TOTAL)
+CALL PGM(APP/INVOICE) PARM(3 12.50)
+```
+
 [RPGREC1](../../rpg_frontend/src/record_program.rs) combines explicit file
 declarations, keys and record mutations with declared SQL cursors.
 `CHAIN`, `SETLL` and `READE` can use a leading key prefix. Opening still

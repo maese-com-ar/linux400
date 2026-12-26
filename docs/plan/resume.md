@@ -54,7 +54,7 @@ older investigations and original evidence.
 ## Preview verification
 
 On 2026-12-26 the development branch advanced to the `0.3.0-alpha.1`
-preview with command schema 124 and SQL catalog 8. The
+preview with command schema 125 and SQL catalog 8. The
 [command contract test](../../scripts/test/test_command_surface.py)
 verified 199 definitions and denied altered definitions. The
 [authority fixture](../../scripts/test/test_runtime_authority_domain.py)

@@ -1,6 +1,28 @@
 use l400_source_tools::{build::Revision, compiler::EntrySpec};
 const SOURCE: &str = include_str!("../../rpg_frontend/examples/compiler_invoice.rpgle");
 #[test]
+fn traditional_fields_reach_the_real_entry_descriptor_and_preserve_diagnostics() {
+    use l400_source_tools::compiler::Error;
+    let text = include_str!("../../rpg_frontend/examples/column_invoice.rpgle");
+    let spec =
+        EntrySpec::capture(text, "column", "invoice", &["Qty", "Price"], &["Total"]).unwrap();
+    let verified = EntrySpec::from_manifest(&spec.manifest()).unwrap();
+    assert!(
+        verified
+            .linked_module(text)
+            .unwrap()
+            .contains("extern crate l400 as __l400_runtime")
+    );
+    let invalid = text.replace("Price         Total", "Other         Total");
+    assert!(verified.linked_module(&invalid).is_err());
+    let Err(Error::Source(error)) =
+        EntrySpec::capture(&invalid, "column", "invoice", &["Qty", "Price"], &["Total"])
+    else {
+        panic!("Expected a source diagnostic for the second factor");
+    };
+    assert_eq!((error.line, error.column), (8, 36));
+}
+#[test]
 fn option_errors_do_not_fabricate_a_navigable_source_diagnostic() {
     use l400_source_tools::compiler::Error;
     assert!(matches!(

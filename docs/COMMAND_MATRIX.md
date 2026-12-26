@@ -37,7 +37,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 124
+## Schema 125
 
 199 commands. L2 (171), L3 (28).
 

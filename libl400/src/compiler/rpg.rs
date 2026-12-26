@@ -95,20 +95,19 @@ pub fn descriptor(
     fields: &BTreeMap<String, String>,
     source_sha256: &str,
 ) -> Result<EntryDescriptor, String> {
-    let profile =
-        match fields
-            .get("SRCFMT")
-            .map(|v| v.to_ascii_uppercase())
-            .as_deref()
-            .unwrap_or("*FREE")
-        {
-            "*FREE" => "free",
-            "*COLUMN" => "column",
-            _ => return Err(
-                "RPG SRCFMT requires *FREE or *COLUMN; traditional fixed RPG is not implemented"
-                    .into(),
-            ),
-        };
+    let profile = match fields
+        .get("SRCFMT")
+        .map(|v| v.to_ascii_uppercase())
+        .as_deref()
+        .unwrap_or("*FREE")
+    {
+        "*FREE" => "free",
+        "*COLUMN" => "column",
+        _ => return Err(
+            "RPG SRCFMT requires *FREE or *COLUMN for the supported standalone D and fixed C forms"
+                .into(),
+        ),
+    };
     let list = |key: &str| -> Result<Vec<String>, String> {
         match fields.get(key) {
             None => Ok(vec![]),

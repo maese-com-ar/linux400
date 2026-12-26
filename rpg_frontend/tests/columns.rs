@@ -5,6 +5,134 @@ use std::{
     process::{Command, Stdio},
 };
 const RECORDS: &str = include_str!("../examples/column_records.rpgle");
+const INVOICE: &str = include_str!("../examples/column_invoice.rpgle");
+
+fn calculation(first: &str, op: &str, second: &str, result: &str) -> String {
+    format!("00010C     {first:<14}{op:<10}{second:<14}{result:<14}")
+}
+
+#[test]
+fn traditional_fields_calculate_and_preserve_exact_locations() {
+    let p = Program::compile_fixed(INVOICE).unwrap();
+    let r = p.execute(&BTreeMap::new()).unwrap();
+    for (name, value) in [
+        ("Total", "37.00"),
+        ("Balance", "-37.00"),
+        ("Posted", "*ON"),
+        ("Qty", "1"),
+        ("Discount", "0.00"),
+    ] {
+        assert_eq!(r.text(name).unwrap(), value);
+    }
+    let index = p.cross_reference().unwrap();
+    let positions: Vec<_> = index
+        .references
+        .iter()
+        .filter(|r| r.symbol.name == "TOTAL")
+        .map(|r| (r.position.line, r.position.column))
+        .collect();
+    assert_eq!(positions, [(8, 50), (9, 50), (10, 50), (11, 36), (13, 12)]);
+    assert!(
+        p.debug_sites()
+            .iter()
+            .any(|s| s.location.line == 8 && s.location.column == 50)
+    );
+    assert!(
+        p.emit_entry_module("column", &["QTY", "PRICE"], &["TOTAL"])
+            .is_ok()
+    );
+    assert!(Program::compile(INVOICE).is_err());
+}
+
+#[test]
+fn traditional_decimals_and_control_flow_share_the_typed_backend() {
+    let mut rows = vec![
+        "00001D N               S              5I 0 INZ(-2)".to_owned(),
+        "00002D Text            S              4    INZ('a//b')".to_owned(),
+        "00003D Cost            S              7  2 INZ(2.25)".to_owned(),
+        calculation("N", "DOUGE", "1", ""),
+        calculation("", "ADD", "1", "N"),
+        c("ENDDO", ""),
+        calculation("N", "SUB", "4", "N"),
+        calculation("", "MULT", "-2", "N"),
+        calculation("Cost", "ADD", "-0.75", "Cost"),
+    ];
+    for (op, right) in [
+        ("EQ", "6"),
+        ("NE", "0"),
+        ("GE", "6"),
+        ("LE", "6"),
+        ("GT", "5"),
+        ("LT", "7"),
+    ] {
+        rows.extend([
+            calculation("N", &format!("if{op}"), right, ""),
+            calculation("", "ADD", "0.25", "Cost"),
+            c("ENDIF", ""),
+        ]);
+    }
+    let p = Program::compile_fixed(&rows.join("\r\n")).unwrap();
+    let r = p.execute(&BTreeMap::new()).unwrap();
+    assert_eq!(r.text("N").unwrap(), "6");
+    assert_eq!(r.text("Text").unwrap(), "a//b");
+    assert_eq!(r.text("Cost").unwrap(), "3.00");
+}
+
+#[test]
+fn fixed_fields_never_infer_a_result_type_or_accept_extra_code() {
+    let make = |first, op, second, result| {
+        format!(
+            "00001  dcl-s N int(5);\n{}",
+            calculation(first, op, second, result)
+        )
+    };
+    for (first, op, second, result, column) in [
+        ("N", "Z-ADD", "1", "N", 12),
+        ("", "ADD", "1", "", 50),
+        ("", "ADD", "1 //ignored", "N", 38),
+        ("", "ADD", "1;N=2", "N", 37),
+        ("", "MULT", "N+1", "N", 36),
+        ("N", "SUB", "1", "'X'", 50),
+        ("", "IFEQ", "1", "", 12),
+        ("N", "IFEQ", "1", "N", 50),
+        ("MISSING", "ADD", "1", "N", 12),
+        ("", "ADD", "MISS", "N", 36),
+        ("", "Z-SUB", "1", "MISS", 50),
+    ] {
+        let source = make(first, op, second, result);
+        let error = Program::compile_fixed(&source).unwrap_err();
+        assert_eq!(
+            (error.line, error.column),
+            (2, column),
+            "{source}\n{error:?}"
+        );
+    }
+    for position in [64, 69, 71, 76, 80] {
+        let mut source = make("", "ADD", "1", "N");
+        source.push_str(&" ".repeat(position - 64));
+        source.push('1');
+        let error = Program::compile_fixed(&source).unwrap_err();
+        assert_eq!((error.line, error.column), (2, position));
+    }
+    for spec in [
+        "00001D F               S              8P",
+        "00001D F               S              9I 0",
+        "00001D F               S              8A 0",
+        "00001D F               S              2N",
+        "00001D F               S              8A   INZ('a'); RETURN",
+        "00001D F               S              8A   LIKE(T)",
+        "00001D F               S              8A   INZ('a')//x",
+        "00001D F               S  1           8A",
+        "00001D F               S              7P 2 INZ('TEXT')",
+    ] {
+        assert!(Program::compile_fixed(spec).is_err(), "{spec}");
+    }
+    let p = Program::compile_fixed(&make("", "ADD", "1", "N")).unwrap();
+    let error = p
+        .execute(&BTreeMap::from([("N".into(), "32767".into())]))
+        .unwrap_err();
+    assert_eq!((error.line, error.column), (2, 50));
+}
 fn c(op: &str, text: &str) -> String {
     format!("00010C{}{:10}{text}", " ".repeat(19), op)
 }

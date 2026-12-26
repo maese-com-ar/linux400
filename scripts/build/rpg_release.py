@@ -18,6 +18,10 @@ SPEC.loader.exec_module(PKG)
 TARGETS = {f"{arch}-{vendor}-linux-musl": f"/lib/ld-musl-{arch}.so.1"
            for arch in ("x86_64", "aarch64") for vendor in ("unknown", "alpine")}
 RECEIPT = "L400_RPG_RELEASE_V1"
+PROBE_SOURCES = {
+    "free": "rpg_frontend/examples/compiler_invoice.rpgle",
+    "column": "rpg_frontend/native_example/fixtures/column_control.rpgle",
+}
 PROFILES = {"runtime": ("cargo-core.jsonl", "l400", ".rlib"),
             "frontend": ("cargo-frontend.jsonl", "l400_rpg_frontend", ".rlib"),
             "producer": ("cargo-producer.jsonl", "rpg400c", None)}
@@ -142,6 +146,7 @@ def source_inputs(source):
     # libl400 embeds this exact layout to bind protected order review fields.
     manifests = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml",
                  "examples/order_entry/entry.dds", "dspf_tui/Cargo.toml",
+                 *PROBE_SOURCES.values(),
                  *(m + "/Cargo.toml" for m in workspace["members"])}
     selected = [n for n in files if n in manifests or any(
         n in {root + "Cargo.toml", root + "Cargo.lock", root + "build.rs"}
@@ -154,6 +159,15 @@ def source_inputs(source):
             raise ValueError(f"Build input differs from source commit: {name}")
         inputs[name] = PKG.digest(data)
     return commit, inputs
+
+
+def verify_probes(manifest, commit, inputs):
+    if manifest["source_commit"] != commit:
+        raise ValueError("Release package belongs to a different source commit")
+    for profile, path in PROBE_SOURCES.items():
+        probe = manifest["files"].get(f"probes/{profile}.rpgle")
+        if path not in inputs or not probe or probe["sha256"] != inputs[path]:
+            raise ValueError(f"Packaged {profile} probe differs from the versioned source")
 
 
 def build(args, report):
@@ -209,13 +223,13 @@ def build(args, report):
         producer=artifacts["producer"]["path"], frontend_rlib=artifacts["frontend"]["path"],
         runtime_rlib=artifacts["runtime"]["path"], frontend_dependencies=deps,
         runtime_dependencies=deps, rustc=str(rustc), source_commit=commit, target=args.target,
-        free_source=source / "rpg_frontend/examples/compiler_invoice.rpgle",
-        column_source=source / "rpg_frontend/native_example/fixtures/column_control.rpgle")
+        free_source=source / PROBE_SOURCES["free"], column_source=source / PROBE_SOURCES["column"])
     # The package contract names this primary pin frontend/runtime/producer.
     package = PKG.build(options, report["commands"], inspector)
     after_commit, after_inputs = source_inputs(source)
     if (after_commit, after_inputs) != (commit, inputs):
         raise ValueError("Source changed during release construction")
+    verify_probes(PKG.verify(destination / "package", args.target), commit, inputs)
     receipt = {"schema": RECEIPT, "result": "PASS", "profile": "release", "target": args.target,
         "source_commit": commit, "source_inputs": inputs, "rustc": identity, "cargo": cargo_identity, "cargo_messages": logs,
         "artifacts": artifacts, "manifest_sha256": package["manifest_sha256"], "producer_abi": producer_abi,
@@ -254,9 +268,10 @@ def gate(args, report):
     root = Path(args.package).absolute()
     manifest = PKG.verify(root, args.target)
     receipt = receipt_check(Path(args.build_receipt), manifest)
-    _, inputs = source_inputs(Path(args.source).resolve(strict=True))
+    commit, inputs = source_inputs(Path(args.source).resolve(strict=True))
     if receipt["source_inputs"] != inputs:
         raise ValueError("Release package source inputs differ from current versioned production sources")
+    verify_probes(manifest, commit, inputs)
     if identity != manifest["rustc"]:
         raise ValueError("Actual Rustc differs from release package")
     inspector = lambda p, t: abi(p, t, readelf, report["commands"])

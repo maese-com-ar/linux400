@@ -21,7 +21,7 @@ pub struct CommandMetadata {
     pub parameters: &'static [CommandParameter],
 }
 
-pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 124;
+pub const COMMAND_METADATA_SCHEMA_VERSION: u32 = 125;
 
 /// Application commands are always qualified, including when their
 /// short name is also a shared command. QSYS remains the compiled catalog.
@@ -1067,21 +1067,21 @@ const RPGPGM_PARAMS: &[CommandParameter] = &[
         name: "SRCFMT",
         type_: "CHAR",
         required: false,
-        values: "*FREE,*COLUMN (Linux/400 subset, not traditional fixed RPG)",
+        values: "*FREE or *COLUMN (standalone D, fixed C and column-limited free statements)",
         default: "*FREE",
     },
     CommandParameter {
         name: "PARMVAR",
         type_: "CHAR",
         required: false,
-        values: "*NONE or1..64 ordered distinct global/qualified field names for text arguments",
+        values: "*NONE or 1..64 ordered distinct global/qualified field names for text arguments",
         default: "*NONE",
     },
     CommandParameter {
         name: "RESULTVAR",
         type_: "CHAR",
         required: false,
-        values: "*NONE or1..64 ordered distinct global/qualified field names for text result messages",
+        values: "*NONE or 1..64 ordered distinct global/qualified field names for text result messages",
         default: "*NONE",
     },
     CommandParameter {
