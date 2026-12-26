@@ -809,6 +809,7 @@ impl Screen for WorkManagement {
                 self.refresh();
                 ScreenResult::none()
             }
+            KeyCode::F(9) if self.authenticated() => ScreenResult::goto(ScreenId::InteractiveJobs),
             KeyCode::F(6) => {
                 self.cycle_subsystem_filter();
                 ScreenResult::none()
@@ -893,7 +894,7 @@ impl WorkManagement {
             4,
             1,
             if self.authenticated() {
-                "Type options, press Enter. F4=Prompt query"
+                "Type options, press Enter. F4=Prompt query   F9=Interactive jobs"
             } else {
                 "Type options, press Enter."
             },

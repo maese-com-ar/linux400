@@ -86,8 +86,9 @@ ssh -tt -p 2222 alice@127.0.0.1
 ```
 
 Compare the fingerprint on the trusted host with the first connection prompt.
-The session opens the main menu directly. Try `WRKACTJOB`, return with F12
-and use `SIGNOFF` to close the connection. Passwords, root, forwarding, file
+The session opens the main menu directly. Try `WRKACTJOB`, press F9 to see
+your connections, then 5 for details or 10 for a job log. F12 returns to
+the previous screen. Use `SIGNOFF` to close the connection. Passwords, root, forwarding, file
 transfer and noninteractive commands are disabled. The default port is bound
 to loopback. Set `L400_SSH_PORT` to change the host port or `L400_PUBLIC_KEYS`
 to select another enrollment directory. Keep the same Compose project name.

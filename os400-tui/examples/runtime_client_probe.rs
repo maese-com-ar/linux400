@@ -1,4 +1,6 @@
 //! Integration probe run by test_runtime_database.py against the real service.
+#[path = "runtime_client_probe/interactive.rs"]
+mod interactive;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use l400::scheduler::JobState;
 use os400_tui::SessionContext;
@@ -777,6 +779,10 @@ fn main() {
     let socket = std::env::args().nth(1).expect("runtime socket");
     let session = SessionContext::with_runtime(std::process::id() as u64, socket.into());
     let authenticated = session.execute_runtime("SESSION", &[]).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--interactive-jobs") {
+        interactive::review(&session);
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--rpg-debug") {
         debug_invoice(&session);
         return;

@@ -554,6 +554,11 @@ impl App {
                 data.as_deref(),
                 self.session.clone(),
             )),
+            ScreenId::InteractiveJobs => Box::new(crate::screens::interactive_jobs::Jobs::new(
+                self.session.clone(),
+                data.as_deref()
+                    .unwrap_or(crate::screens::interactive_jobs::LIST),
+            )),
             ScreenId::WrkJob => Box::new(WrkJob::selected(
                 data.as_deref().unwrap_or_default(),
                 self.session.clone(),

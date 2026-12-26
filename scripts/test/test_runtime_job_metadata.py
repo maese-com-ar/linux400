@@ -32,7 +32,7 @@ def main():
         with PrivateRuntime(binaries) as runtime:
             call = runtime.call
             prompt = runtime.prompted
-            expected = {"WRKACTJOB": ["SBS", "USER", "JOB", "SEQ", "OBJID"], "WRKUSRJOB": ["USER"], "WRKJOB": ["JOB"], "HLDJOB": ["JOB"], "RLSJOB": ["JOB"], "ENDJOB": ["JOB", "OPTION"], "WRKJOBQ": ["JOBQ"], "HLDJOBQ": ["JOBQ", "OBJID"], "RLSJOBQ": ["JOBQ", "OBJID"], "CHGJOBQ": ["JOBQ", "MAXACT", "OBJID"], "STRSBS": ["SBS"], "ENDSBS": ["SBS"], "CHGSBSD": ["SBS", "MAXACT"], "RCVJOB": ["JOB", "CONFIRM"], "DSPJOBLOG": ["JOB", "FROM", "MAXENT"]}
+            expected = {"WRKACTJOB": ["SBS", "USER", "JOB", "SEQ", "OBJID", "TYPE"], "WRKUSRJOB": ["USER"], "WRKJOB": ["JOB", "TYPE", "SESSION"], "HLDJOB": ["JOB"], "RLSJOB": ["JOB"], "ENDJOB": ["JOB", "OPTION"], "WRKJOBQ": ["JOBQ"], "HLDJOBQ": ["JOBQ", "OBJID"], "RLSJOBQ": ["JOBQ", "OBJID"], "CHGJOBQ": ["JOBQ", "MAXACT", "OBJID"], "STRSBS": ["SBS"], "ENDSBS": ["SBS"], "CHGSBSD": ["SBS", "MAXACT"], "RCVJOB": ["JOB", "CONFIRM"], "DSPJOBLOG": ["JOB", "FROM", "MAXENT", "TYPE", "SESSION"]}
             for command, keys in expected.items():
                 rows = runtime.metadata(command)
                 check(command + " prompt matches actual durable parser fields and current catalog", [row["PARAMETER"] for row in rows] == keys and os.getxattr(runtime.root / "QSYS" / command, "user.l400.cmd.schema") == command_schema())
@@ -40,6 +40,8 @@ def main():
                     check(command + " defaults to QBATCH and keeps the reviewed ID optional",
                           rows[0]["DEFAULT"] == "QBATCH" and rows[-1]["REQUIRED"] == "false"
                           and rows[-1]["DEFAULT"] == "" and rows[-1]["TYPE"] == "CHAR")
+            from runtime_interactive_jobs import exercise
+            ended = exercise(runtime, check)
             active = prompt("WRKACTJOB")
             check("active job prompt supplies supported filters and no process id",
                   active == ["SBS(*ALL)", "USER(*ALL)", "JOB(*ALL)", "SEQ(*JOBNBR)"]
@@ -110,6 +112,9 @@ def main():
                 check("legacy-only or invalid fields are rejected without effects: " + command + " " + " ".join(arguments), call(command, *arguments, success=False)["code"] != "CPF0000" and runtime.state() == before)
             runtime.stop()
             runtime.start()
+            check("restart never adopts old interactive histories as live jobs",
+                  len(call("WRKACTJOB", "TYPE(*INTERACT)")["tables"][0]["rows"]) == 1 and
+                  not call("WRKJOB", *ended, success=False).get("tables"))
             check("restart preserves queue choice priority terminal outcome and next number", runtime.state()["next_number"] == before["next_number"] and runtime.state()["jobs"][inherited] == before["jobs"][inherited])
             report["not_executed"] = [{"test": "Native positive RCVJOB of interrupted attempt", "status": "NOT_EXECUTED", "reason": "This metadata fixture tests explicit refusal for queued attempts; no synthetic kernel/process recovery claim"}]
         report["result"] = "PASS"

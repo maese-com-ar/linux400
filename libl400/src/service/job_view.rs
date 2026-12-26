@@ -6,6 +6,8 @@ use std::io;
 
 mod active;
 pub use active::ActiveJobQuery;
+mod interactive;
+pub use interactive::{InteractiveJob, InteractiveQuery};
 mod lifecycle;
 mod selector;
 pub use selector::JobSelector;

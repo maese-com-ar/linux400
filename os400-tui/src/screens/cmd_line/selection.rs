@@ -11,6 +11,15 @@ pub(in crate::screens) fn selection_route(
         return Ok(None);
     };
     let route = match action.to_ascii_uppercase().as_str() {
+        verb @ ("WRKACTJOB" | "WRKJOB" | "DSPJOBLOG") if session.uses_runtime() => {
+            if l400::service::InteractiveQuery::parse(verb, args)
+                .map_err(|e| format!("CPF0006 {e}"))?
+                .is_none()
+            {
+                return Ok(None);
+            }
+            ScreenResult::with_data(ScreenId::InteractiveJobs, command)
+        }
         "WRKLIB" => {
             let lib = cl::library_selector(args).map_err(|e| e.to_string())?;
             if lib == "*ALL" {

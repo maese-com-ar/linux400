@@ -55,6 +55,16 @@ from stale or unavailable values. Review history in authorized pages and
 use the returned continuation cursor. Do not infer hidden jobs from page
 counts. A job log and the completed catalog audit cover different events.
 
+The [connection directory](../../libl400/src/service/interactive_log/live.rs)
+tracks server-owned connections in memory. It drops the entry on disconnect
+or sign-off. On restart an open history alone never creates a live job.
+The six-digit number is unique among live connections in this service.
+The virtual device label and number are display selectors. The console
+keeps the full session ID through every detail and log request. Only the
+same UID and profile can see a connection. Interactive log access checks
+both the job log and session log commands. Each review has a finite endpoint
+because reading the current job log also records observations.
+
 ## Ending and failure handling
 
 Refresh the captured identity and state immediately before an `ENDJOB`

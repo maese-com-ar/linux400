@@ -39,12 +39,43 @@ fn bad(message: &str) -> io::Error {
 }
 
 impl ActiveJobQuery {
+    pub(in crate::service) fn interactive(fields: &BTreeMap<String, String>) -> io::Result<Self> {
+        let query = Self::parse(fields)?;
+        if query.subsystem.is_some()
+            || matches!(
+                query.sequence,
+                Sequence::Subsystem | Sequence::Cpu | Sequence::Memory
+            )
+        {
+            return Err(bad(
+                "Interactive sessions support SBS(*ALL) and SEQ(*JOBNBR *JOB *USER *STATUS)",
+            ));
+        }
+        Ok(query)
+    }
+
+    pub(in crate::service) fn accepts_interactive(&self, row: &super::InteractiveJob) -> bool {
+        self.accepts_job(row.number, &row.profile, &row.name)
+            && match &self.user {
+                JobUserFilter::All | JobUserFilter::Current => true,
+                JobUserFilter::Profile(name) => row.profile.eq_ignore_ascii_case(name),
+            }
+    }
+
     pub fn parse(fields: &BTreeMap<String, String>) -> io::Result<Self> {
         if fields
-            .keys()
-            .any(|k| !matches!(k.as_str(), "SBS" | "USER" | "JOB" | "SEQ" | "OBJID"))
+            .get("TYPE")
+            .is_some_and(|kind| !kind.eq_ignore_ascii_case("*BATCH"))
+            || fields.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "TYPE" | "SBS" | "USER" | "JOB" | "SEQ" | "OBJID"
+                )
+            })
         {
-            return Err(bad("Use SBS, USER, JOB, SEQ and optional subsystem OBJID"));
+            return Err(bad(
+                "Use TYPE(*BATCH), SBS, USER, JOB, SEQ and optional subsystem OBJID",
+            ));
         }
         let value = |key: &str| fields.get(key).map_or("*ALL", String::as_str);
         let subsystem = match value("SBS") {

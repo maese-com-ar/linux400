@@ -37,7 +37,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 
 <!-- generated from cmd.rs -->
 
-## Schema 129
+## Schema 130
 
 199 commands. L2 (171), L3 (28).
 
@@ -112,7 +112,7 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `DSPDTAQ` | L2 | - | DTAQ | LIB KEYHEX KEYORDER |
 | `DSPFD` | L2 | - | FILE | TYPE OUTPUT |
 | `DSPFFD` | L2 | - | FILE | - |
-| `DSPJOBLOG` | L2 | - | JOB | FROM MAXENT |
+| `DSPJOBLOG` | L2 | Job | - | JOB FROM MAXENT TYPE SESSION |
 | `DSPLIB` | L3 | Job | - | LIB |
 | `DSPLIBL` | L3 | - | - | - |
 | `DSPLOG` | L3 | Job | - | - |
@@ -224,9 +224,9 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `STRSBS` | L2 | - | SBS | - |
 | `STRSEU` | L2 | Job | FILE MBR | - |
 | `STRSQL` | L2 | - | - | STMT |
-| `WRKACTJOB` | L3 | Job | - | SBS USER JOB SEQ OBJID |
+| `WRKACTJOB` | L3 | Job | - | SBS USER JOB SEQ OBJID TYPE |
 | `WRKCMD` | L3 | - | - | CMD AUTH STATUS |
-| `WRKJOB` | L3 | Job | JOB | - |
+| `WRKJOB` | L3 | Job | - | JOB TYPE SESSION |
 | `WRKJOBQ` | L3 | Job | - | JOBQ |
 | `WRKLIB` | L3 | Job | - | LIB |
 | `WRKMBRPDM` | L2 | Job | FILE | MBR |

@@ -17,6 +17,7 @@ from terminal_client import Screen
 from container_receipt import Exercise
 
 F1, F4, F10, F11, F12 = b'\x1bOP', b'\x1bOS', b'\x1b[21~', b'\x1b[23~', b'\x1b[24~'
+F9 = b'\x1b[20~'
 F5, F6 = b'\x1b[15~', b'\x1b[17~'
 MAIN = 'Linux/400 Main Menu'
 
@@ -52,7 +53,7 @@ def terminal(command, user, columns, rows, title=MAIN):
         os.close(slave)
 
 
-def navigation(screen):
+def navigation(screen, user, short):
     """Observe the rendered frame, including text reused across SSH writes."""
     def press(keys, *required):
         screen.send(keys)
@@ -84,6 +85,25 @@ def navigation(screen):
     press(F12, MAIN, 'RTVDTAARA')
     screen.send(F12)
     screen.see('clear request', lambda text: MAIN in text and 'RTVDTAARA' not in text)
+    press(b'WRKACTJOB\r', 'Work with Active Jobs', 'F9=Interactive jobs')
+    connected = press(F9, 'Work with Interactive Jobs', 'QPADEV', '10=Job log',
+                      '1 job(s) for your UID', '/' + user.upper() + '/')
+    other = 'BOB' if user == 'alice' else 'ALICE'
+    if re.search(r'\b' + other + r'\b', connected):
+        raise AssertionError('Cross-profile job disclosure')
+    detail = press(b'5\r', 'Display Interactive Job', 'Authenticated UID', 'Session',
+                   '/' + user.upper() + '/', '*YES')
+    if not re.search(r'\b' + short.lower() + r'[0-9a-f]{24}\b', detail.lower()):
+        screen.see('current SSH job identity',
+                   lambda s: 'Display Interactive Job' in s and re.search(
+                       r'\b' + short.lower() + r'[0-9a-f]{24}\b', s.lower()))
+    press(F10, 'Interactive Job Log', 'Session', '*INFO')
+    press(F12, 'Display Interactive Job')
+    press(F12, 'Work with Interactive Jobs')
+    press(F12, 'Work with Active Jobs')
+    press(F12, MAIN)
+    press(b'WRKJOB JOB(*)\r', 'Display Interactive Job', 'WRKJOB', '*YES')
+    press(F12, MAIN)
     for command, title, action in [
         ('GO OPERATOR', 'System Operator Tasks', 'Work with pending inquiries'),
         ('GO BACKUP', 'Save and Restore', 'Work with save files'),
@@ -278,7 +298,7 @@ class ContainerSSH(unittest.TestCase):
                             view.send(F12)
                             view.see('close help without reopening the revoked menu',
                                      lambda s: MAIN in s and 'CPF9802' in s and title not in s)
-                        navigation(view)
+                        navigation(view, user, short)
                         if not restored:
                             selections(view, admin, user)
                             debug_invoice(view, admin, user)

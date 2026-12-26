@@ -528,6 +528,10 @@ def main():
                                 "--library-commands", env=client_env)
                 check("TUI reviewed library deletion and record F4 dispatch at both widths",
                       "PASS TUI reviewed library deletion and prompt dispatch" in libraries.stdout)
+                active_jobs = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket),
+                                  "--interactive-jobs", env=client_env)
+                check("interactive details and bounded job history work at both widths",
+                      all(f"PASS {size} live jobs" in active_jobs.stdout for size in ("80x24", "132x27")))
                 menus = run(str(binaries / "examples/runtime_client_probe"), str(runtime_socket), "--menus", env=client_env)
                 check("TUI verifies the profile menu, prompts before calls and refuses replacements at both widths",
                       "PASS TUI menus" in menus.stdout)

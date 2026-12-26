@@ -303,6 +303,8 @@ def main():
         check("removing a command exclusion restores use on the same job",
               "43" in survivor.call("STRSQL", "SELECT 43")["message"])
         editor_job = NativeSession(65534)
+        from runtime_interactive_jobs import revoked
+        revoked(bootstrap_admin, survivor, editor_job, exiting, check)
         source_file = "FILE(QTEMP/EDITOR)"
         source_member = "MBR(START)"
         editor_job.call("CRTSRCPF", source_file)

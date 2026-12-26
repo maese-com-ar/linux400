@@ -217,6 +217,27 @@ before confirming a recovery.
 
 ## Jobs and scheduling
 
+### Inspect connected jobs
+
+Use `WRKACTJOB TYPE(*INTERACT)`, option 5 on the User Tasks menu or F9
+from the batch list. This read-only view is limited to the same authenticated
+UID and profile. `ACTIVE` covers a request and its delivery. `WAIT` means
+the connection is waiting for input. The function column shows a catalog
+command name or `OTHER`. Use `JOB` and `USER` to filter. Sort by
+`SEQ(*JOBNBR)`, `*JOB`, `*USER` or `*STATUS`.
+
+Enter 5 for details or 10 for the job log. F10 also opens the log from
+detail. A drill-down checks the session ID again, even if the number
+has been reused. Use `WRKJOB JOB(*)` or `DSPJOBLOG JOB(*)` for your current
+connection. Supply `TYPE(*INTERACT)` with a numbered interactive job.
+An unqualified number selects a batch job by default.
+
+The interactive log contains command observations without arguments.
+`FROM` starts at an event sequence. `MAXENT` limits each page to at most
+128 events. Page Up and Page Down scroll within a page. F7 and F8
+move between pages up to the original review endpoint. F5 starts a new
+review. Use `L400DSPSESSIONLOG SESSION(*ALL)` for retained histories.
+
 ### Submit and inspect
 
 The `SBMJOB` form takes `CMD(CALL PGM(...))`, `JOB` and `JOBQ`. The

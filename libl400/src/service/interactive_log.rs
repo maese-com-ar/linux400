@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Mutex;
 mod append;
+mod live;
 mod pages;
 use pages::PageRef;
 const MAX_EVENTS: usize = 1024;
@@ -83,6 +84,7 @@ pub(super) struct Manager {
     device: u64,
     inode: u64,
     _lease: File,
+    live: live::Directory,
     state: Mutex<State>,
 }
 impl Manager {
@@ -97,6 +99,7 @@ impl Manager {
             mount_device: metadata.dev(),
             inode: metadata.ino(),
             _lease: lease,
+            live: live::Directory::default(),
             state: Mutex::new(State {
                 recent: append::Recent::default(),
                 count: 0,
@@ -502,6 +505,15 @@ impl Manager {
         })
     }
     pub(super) fn query(&self, session: &Session, raw: &str) -> io::Result<Response> {
+        self.query_limited(session, raw, None)
+    }
+    fn query_limited(
+        &self,
+        session: &Session,
+        raw: &str,
+        limit: Option<usize>,
+    ) -> io::Result<Response> {
+        let page_size = limit.unwrap_or(QUERY_ROWS).clamp(1, QUERY_ROWS);
         let fields = crate::cl::parse_fields(raw).map_err(invalid)?;
         if fields
             .keys()
@@ -523,9 +535,7 @@ impl Manager {
         }
         let class = fields.get("CLASS").map_or("*ALL", String::as_str);
         if !["*ALL", "*INFO", "*ERROR", "*PENDING", "*INTENT"].contains(&class) {
-            return Err(invalid(
-                "CLASS is result classification, not IBM numeric severity",
-            ));
+            return Err(invalid("CLASS requires a session result classification"));
         }
         let identity = crate::identity::account_identity(session.peer.uid, session.peer.gid)?;
         if identity.uid != session.context.identity.uid
@@ -577,10 +587,10 @@ impl Manager {
                     e.reference.map(|n| n.to_string()),
                 ])
             })
-            .take(QUERY_ROWS + 1)
+            .take(page_size + 1)
             .collect();
-        let more = rows.len() > QUERY_ROWS;
-        rows.truncate(QUERY_ROWS);
+        let more = rows.len() > page_size;
+        rows.truncate(page_size);
         let next = if more {
             rows.last()
                 .and_then(|row| row[0].as_deref()?.parse::<u64>().ok())
@@ -590,26 +600,38 @@ impl Manager {
             String::new()
         };
         let returned = rows.len();
+        let mut tables = vec![ResultTable {
+            columns: [
+                "SEQUENCE",
+                "REQUEST",
+                "COMMAND",
+                "DEPTH",
+                "CODE",
+                "CLASS",
+                "REFERENCE",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+            rows,
+        }];
+        if limit.is_some() {
+            // Reading the current job log adds two observations to that very
+            // log. Give readers an explicit endpoint for a finite review.
+            tables.push(ResultTable {
+                columns: vec!["SESSION_ID".into(), "THROUGH".into()],
+                rows: vec![vec![
+                    Some(h.session.as_str().into()),
+                    Some(h.events.len().to_string()),
+                ]],
+            });
+        }
         Ok(Response {
-            tables: vec![ResultTable {
-                columns: [
-                    "SEQUENCE",
-                    "REQUEST",
-                    "COMMAND",
-                    "DEPTH",
-                    "CODE",
-                    "CLASS",
-                    "REFERENCE",
-                ]
-                .into_iter()
-                .map(str::to_string)
-                .collect(),
-                rows,
-            }],
+            tables,
             ..Response::status(
                 "CPF0000",
                 format!(
-                    "Interactive session {} uid={} profile={} closure={} (OPEN does not prove liveness); command observations without payload; returned {returned}, page limit {QUERY_ROWS}{next}",
+                    "Interactive session {} uid={} profile={} closure={} (OPEN does not prove liveness); command observations without payload; returned {returned}, page limit {page_size}{next}",
                     h.session.as_str(),
                     h.uid,
                     h.profile,

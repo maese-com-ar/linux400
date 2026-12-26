@@ -692,16 +692,27 @@ impl CommandLine {
             "WRKACTJOB" | "WRKUSRJOB" => {
                 Some(ScreenResult::with_data(ScreenId::WorkManagement, command))
             }
-            "WRKJOB" if self.session.uses_runtime() && tokens.len() == 2 => {
-                // Route only the exact service query. Keep other forms on
-                // the command path so no extra parameter can be discarded.
-                let fields = l400::cl::parse_fields(&tokens[1]).ok()?;
+            "WRKJOB" if self.session.uses_runtime() && (2..=3).contains(&tokens.len()) => {
+                // Interactive requests were handled by selection_route. Keep
+                // numbered batch details on their established command stack.
+                let fields = l400::cl::parse_fields(&tokens[1..].join(" ")).ok()?;
+                if fields
+                    .keys()
+                    .any(|key| !matches!(key.as_str(), "JOB" | "TYPE"))
+                    || fields
+                        .get("TYPE")
+                        .is_some_and(|value| !value.eq_ignore_ascii_case("*BATCH"))
+                {
+                    return None;
+                }
                 let selector = fields
                     .get("JOB")?
                     .parse::<l400::service::JobSelector>()
                     .ok()?;
-                (fields.len() == 1)
-                    .then(|| ScreenResult::with_data(ScreenId::WrkJob, selector.to_string()))
+                Some(ScreenResult::with_data(
+                    ScreenId::WrkJob,
+                    selector.to_string(),
+                ))
             }
             "WRKSAVF" if tokens.len() == 1 && self.session.uses_runtime() => {
                 Some(ScreenResult::goto(ScreenId::SaveFiles))
@@ -1852,12 +1863,16 @@ mod tests {
     }
 
     #[test]
-    fn only_one_exact_authenticated_job_number_opens_the_detail() {
+    fn job_queries_keep_batch_and_interactive_details_separate() {
         let root = tempfile::tempdir().unwrap();
         let session =
             SessionContext::with_runtime(700100, root.path().join("never-connected.sock"));
         let mut screen = CommandLine::with_session(session);
-        for command in ["WRKJOB JOB(77)", "wrkjob job(77)"] {
+        for command in [
+            "WRKJOB JOB(77)",
+            "wrkjob job(77)",
+            "WRKJOB TYPE(*BATCH) JOB(77)",
+        ] {
             screen.command = command.into();
             let route = screen.execute_command();
             assert_eq!(route.next, Some(ScreenId::WrkJob));
@@ -1865,15 +1880,29 @@ mod tests {
         }
         for command in [
             "WRKJOB",
+            "WRKJOB JOB(*)",
+            "WRKJOB TYPE(*INTERACT) JOB(77)",
+            "DSPJOBLOG JOB(*)",
+            "WRKACTJOB TYPE(*INTERACT)",
+        ] {
+            let route = screen.route_interactive_command(command).unwrap();
+            assert_eq!(route.next, Some(ScreenId::InteractiveJobs));
+            assert_eq!(route.data.as_deref(), Some(command));
+        }
+        for command in [
             "WRKJOB JOB(0)",
             "WRKJOB 77",
+            "WRKJOB TYPE(*BATCH) JOB(*)",
+            "WRKJOB JOB(1) SESSION(bad)",
             "WRKJOB JOB(*ALL)",
             "WRKJOB JOB(18446744073709551616)",
             "WRKJOB JOB(7) JOB(77)",
             "WRKJOB JOB(77) USER(*ALL)",
         ] {
             assert!(
-                screen.route_interactive_command(command).is_none(),
+                screen
+                    .route_interactive_command(command)
+                    .is_none_or(|route| route.next.is_none()),
                 "{command}"
             );
         }
@@ -1942,7 +1971,7 @@ mod tests {
                 .iter()
                 .map(|p| p.name)
                 .collect::<Vec<_>>(),
-            ["SBS", "USER", "JOB", "SEQ", "OBJID"]
+            ["SBS", "USER", "JOB", "SEQ", "OBJID", "TYPE"]
         );
         assert!(command.finish_prompt());
         assert_eq!(

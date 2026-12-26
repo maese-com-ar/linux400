@@ -119,12 +119,25 @@ impl MainMenu {
                 ("11", "Linux/400 tasks", "GO L400"),
                 ("90", "Sign off", "SIGNOFF"),
             ],
-            "USER" => vec![
-                ("1", "Work with jobs", "WRKACTJOB"),
-                ("2", "Work with spooled files", "WRKSPLF"),
-                ("3", "Command entry", "CMD"),
-                ("4", "Work with orders", "GO ORDAPP"),
-            ],
+            "USER" => {
+                let mut items = vec![
+                    ("1", "Work with jobs", "WRKACTJOB"),
+                    ("2", "Work with spooled files", "WRKSPLF"),
+                    ("3", "Command entry", "CMD"),
+                    ("4", "Work with orders", "GO ORDAPP"),
+                ];
+                if self.session.uses_runtime() {
+                    items.extend([
+                        (
+                            "5",
+                            "Work with my interactive jobs",
+                            "WRKACTJOB TYPE(*INTERACT)",
+                        ),
+                        ("6", "Display my job log", "DSPJOBLOG JOB(*)"),
+                    ]);
+                }
+                items
+            }
             "ORDAPP" => {
                 let mut items = vec![
                     ("1", "Enter a new order", ""),

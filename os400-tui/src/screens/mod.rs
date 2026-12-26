@@ -8,6 +8,7 @@ pub mod dsp_policy;
 pub mod dtaq_viewer;
 pub mod install_summary;
 pub mod installed_profiles;
+pub mod interactive_jobs;
 #[cfg(test)]
 pub(crate) mod job_test_support;
 pub mod journal_receivers;
@@ -71,6 +72,7 @@ pub enum ScreenId {
     CommandMenu,
     PowerDown,
     WorkManagement,
+    InteractiveJobs,
     WrkJob,
     WrkJobQueue,
     SaveFiles,

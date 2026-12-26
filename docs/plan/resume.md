@@ -127,6 +127,16 @@ A separate job kept its own copies. Changing the module, adding a hard link,
 replacing its inode or removing its manifest retained the entire job,
 including the database file, for review.
 
+Schema 130 retains 199 commands and adds connected jobs to `WRKACTJOB`,
+`WRKJOB` and `DSPJOBLOG`. The [job exercise](../../scripts/test/test_runtime_job_metadata.py)
+passed 79 checks including disconnect, sign-off and restart. Four Linux
+identities passed 135 authority checks, including denial across profiles
+and live revocation of both log commands. The terminal passed 480 checks
+in the default build and 484 in the optional terminal build. The live
+session probe navigated both screen sizes through the current job,
+details, a bounded log review and refresh. The application upgrade from
+RC18 passed 40 checks against the new command fingerprint.
+
 ### Local terminal interoperability
 
 The [client exercise](../../scripts/test/test_tn5250_local.py) passed 20
@@ -151,6 +161,8 @@ native library and terminal probes. Prepare a new `QA` directory and the
 umask 077
 python3 -B scripts/test/test_command_surface.py --bin-dir "$BIN" \
   --evidence "$QA/commands.json"
+python3 -B scripts/test/test_runtime_job_metadata.py --bin-dir "$BIN" \
+  --evidence "$QA/job-details.json"
 python3 -B scripts/test/test_runtime_authority_domain.py --bin-dir "$BIN" \
   --journal --journal-receivers --postgres-backup --evidence "$QA/authority.json"
 python3 -B scripts/test/test_runtime_database.py --bin-dir "$BIN" --catalog \

@@ -13,7 +13,8 @@ using the [version helper](../scripts/build/release_version.py).
 The current [matrix](COMMAND_MATRIX.md) has 199 definitions. The console
 supports field editing, additional prompt parameters, keyword labels,
 diagnostic help on visible CPF messages, per-profile menus,
-qualified job names, queue selection, operator inquiries and local save
+qualified job names, [live connections](CONSOLE.md#inspect-connected-jobs),
+queue selection, operator inquiries and local save
 file review. The record editor detects a changed database row before
 replacing it. The runtime can distinguish a program from a database file of
 the same name and restore supported application libraries. Operators

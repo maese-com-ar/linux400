@@ -69,12 +69,13 @@ fn command_parameters(command: &str) -> &'static [&'static str] {
         "CHGJOBQ" => &["JOBQ", "MAXACT", "OBJID"],
         "STRSBS" | "ENDSBS" => &["SBS"],
         "CHGSBSD" => &["SBS", "MAXACT"],
-        "WRKACTJOB" => &["SBS", "USER", "JOB", "SEQ", "OBJID"],
+        "WRKACTJOB" => &["SBS", "USER", "JOB", "SEQ", "OBJID", "TYPE"],
+        "WRKJOB" => &["JOB", "TYPE", "SESSION"],
         "WRKUSRJOB" => &["USER"],
         "ENDJOB" => &["JOB", "OPTION"],
         "CHGJOB" => &["JOB", "JOBPTY"],
         "RCVJOB" => &["JOB", "CONFIRM"],
-        "DSPJOBLOG" => &["JOB", "FROM", "MAXENT"],
+        "DSPJOBLOG" => &["JOB", "FROM", "MAXENT", "TYPE", "SESSION"],
         _ => &["JOB"],
     }
 }
@@ -1239,6 +1240,15 @@ impl Manager {
         ) {
             super::command_catalog::authorize_compiled(session, &command)?;
         }
+        if let Some(query) = super::InteractiveQuery::parse(&command, &request.arguments)? {
+            return session
+                .interactive_log
+                .as_ref()
+                .ok_or_else(|| {
+                    invalid("Interactive job observation requires a live service connection")
+                })?
+                .jobs(session, &query);
+        }
         let fields = crate::cl::parse_fields(&request.arguments.join(" ")).map_err(invalid)?;
         if matches!(
             command.as_str(),
@@ -1261,11 +1271,6 @@ impl Manager {
             return Err(invalid("Invalid ENDJOB OPTION"));
         }
         let active = if command == "WRKACTJOB" {
-            for arg in &request.arguments {
-                if crate::cl::named_argument(arg).map_err(invalid)?.is_none() {
-                    return Err(invalid("Use keyword parameters for WRKACTJOB"));
-                }
-            }
             Some(super::ActiveJobQuery::parse(&fields)?)
         } else {
             None

@@ -1,6 +1,29 @@
 //! Authenticated scheduler projections; direct legacy definitions stay intact.
 use super::{CommandMetadata, CommandParameter, SUBMIT_JOB_PARAMS, command_metadata};
 
+const JOB_TYPE: CommandParameter = CommandParameter {
+    name: "TYPE",
+    type_: "CHAR",
+    required: false,
+    default: "",
+    values: "*BATCH or *INTERACT. Blank selects batch except JOB(*)",
+};
+const SESSION: CommandParameter = CommandParameter {
+    name: "SESSION",
+    type_: "CHAR",
+    required: false,
+    default: "",
+    values: "optional quoted live interactive session ID",
+};
+const INSPECT: CommandParameter = CommandParameter {
+    name: "JOB",
+    type_: "CHAR",
+    required: false,
+    default: "*",
+    values: "* for this connection, number or number/user/name",
+};
+const DETAIL: &[CommandParameter] = &[INSPECT, JOB_TYPE, SESSION];
+
 const ACTIVE: &[CommandParameter] = &[
     CommandParameter {
         name: "SBS",
@@ -37,6 +60,7 @@ const ACTIVE: &[CommandParameter] = &[
         default: "",
         values: "optional exact identity of the selected subsystem",
     },
+    JOB_TYPE,
 ];
 const NUMBER: CommandParameter = CommandParameter {
     name: "JOB",
@@ -57,7 +81,7 @@ const CHANGE_PRIORITY: &[CommandParameter] = &[
     },
 ];
 const JOB_LOG: &[CommandParameter] = &[
-    NUMBER,
+    INSPECT,
     CommandParameter {
         name: "FROM",
         type_: "DEC",
@@ -69,9 +93,11 @@ const JOB_LOG: &[CommandParameter] = &[
         name: "MAXENT",
         type_: "DEC",
         required: false,
-        values: "1..1024 events per response",
+        values: "1..1024 events per response. Interactive pages hold up to 128",
         default: "1024",
     },
+    JOB_TYPE,
+    SESSION,
 ];
 const QUEUE: CommandParameter = CommandParameter {
     name: "JOBQ",
@@ -209,13 +235,22 @@ pub fn runtime_command_metadata(name: &str) -> Option<CommandMetadata> {
             metadata.authority = "current CMD USE; current queue/subsystem pins and USE; own UID/profile or queue ALL";
         }
         "WRKACTJOB" => {
-            metadata.text = "Work with active jobs by subsystem, user, job and sequence";
-            metadata.authority = "own job or current JOBQ *ALL and selected subsystem *USE";
+            metadata.text = "Work with active batch jobs or live interactive connections";
+            metadata.authority = "own UID/profile for interactive jobs. Batch requires own job or JOBQ *ALL and selected subsystem *USE";
             metadata.parameters = ACTIVE;
         }
-        "WRKJOB" | "HLDJOB" | "RLSJOB" => {
+        "WRKJOB" => {
+            metadata.text = "Display the current interactive job or one selected job";
+            metadata.authority =
+                "own UID/profile for interactive jobs. Batch requires own job or current JOBQ *ALL";
+            metadata.parameters = DETAIL;
+        }
+        "DSPJOBLOG" => {
+            metadata.text = "Display batch output and history or interactive command observations";
+            metadata.authority = "own UID/profile and L400DSPSESSIONLOG *USE for interactive jobs. Batch requires own job or current JOBQ *ALL";
+        }
+        "HLDJOB" | "RLSJOB" => {
             metadata.text = match metadata.name {
-                "WRKJOB" => "Display one authorized durable job by number",
                 "HLDJOB" => "Hold an authorized durable job by number",
                 _ => "Release an authorized durable job by number",
             };
@@ -248,8 +283,9 @@ pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
         "WRKACTJOB" => &[
             "WRKACTJOB",
             "WRKACTJOB SBS(QBATCHSBS) USER(*CURRENT) SEQ(*CPU)",
+            "WRKACTJOB TYPE(*INTERACT) USER(*CURRENT) SEQ(*STATUS)",
         ],
-        "WRKJOB" => &["WRKJOB JOB(1)"],
+        "WRKJOB" => &["WRKJOB JOB(1)", "WRKJOB JOB(*)"],
         "HLDJOB" => &["HLDJOB JOB(1)"],
         "RLSJOB" => &["RLSJOB JOB(1)"],
         "ENDJOB" => &["ENDJOB JOB(1) OPTION(*CNTRLD)"],
@@ -268,6 +304,7 @@ pub fn runtime_command_examples(name: &str) -> &'static [&'static str] {
         ],
         "DSPJOBLOG" => &[
             "DSPJOBLOG JOB(1)",
+            "DSPJOBLOG JOB(*) FROM(1) MAXENT(32)",
             "DSPJOBLOG JOB(1) FROM(1025) MAXENT(128)",
         ],
         "SBMJOB" => &["SBMJOB CMD(CALL PGM(QGPL/MYPGM)) JOB(MYJOB)"],
@@ -340,7 +377,7 @@ mod tests {
             runtime_command_metadata("WRKACTJOB")
                 .unwrap()
                 .parameter_names(),
-            ["SBS", "USER", "JOB", "SEQ", "OBJID"]
+            ["SBS", "USER", "JOB", "SEQ", "OBJID", "TYPE"]
         );
         assert!(
             command_metadata("ENDJOB")

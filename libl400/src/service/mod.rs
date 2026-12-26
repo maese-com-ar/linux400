@@ -49,7 +49,10 @@ pub use job_queue_budget_view::JobQueueBudgetView;
 mod job_view;
 pub use job_queue_view::JobQueueView;
 mod message_file;
-pub use job_view::{ActiveJobQuery, JobPriorityView, JobSelector, JobUserFilter, JobView};
+pub use job_view::{
+    ActiveJobQuery, InteractiveJob, InteractiveQuery, JobPriorityView, JobSelector, JobUserFilter,
+    JobView,
+};
 mod job_wait_view;
 pub use job_wait_view::JobWaitView;
 mod binding_directory;
@@ -1955,6 +1958,7 @@ fn serve_connection(
         let _ = write_frame(&mut stream, &Response::status("CPF9898", &error));
         return Err(error);
     }
+    let connected = managers.interactive_log.connect(&session)?;
     session.interactive_log = Some(managers.interactive_log);
     session.writer_channel = Some(stream.try_clone()?);
     session.writer_catalog = Some(catalog_lock.clone());
@@ -1991,6 +1995,7 @@ fn serve_connection(
                 ));
             }
             let signoff = request.command.trim().eq_ignore_ascii_case("SIGNOFF");
+            connected.begin(&request.command)?;
             let mut response = execute_request_with_resources(
                 &mut session,
                 request,
@@ -2020,8 +2025,10 @@ fn serve_connection(
                 &response,
                 delivery_deadline,
             )?;
+            connected.waiting()?;
         }
     })();
+    drop(connected);
     let teardown = resource_job.finish();
     let result = match teardown {
         Some(c) if !c.teardown.succeeded() => Err(invalid(format!(
