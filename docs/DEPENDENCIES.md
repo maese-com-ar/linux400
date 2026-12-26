@@ -35,10 +35,10 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
-On 2026-12-26 at 03:12 UTC the complete audit covered 61 inputs, 31 direct
+On 2026-12-26 at 04:48 UTC the complete audit covered 61 inputs, 31 direct
 dependencies, 13 Cargo lockfiles and 231 registry versions. No compatible
 lock changes or unresolved lookups remained. The audit SHA-256 was
-`d784b5bf66ae8a844b93b190092d2a70624d57e0251b288d39876ec90f506cf0`.
+`5ae97864c2c4d21b9cf8f0676cab62f9c184f16357b2bed22c5a2622e139638a`.
 
 | Component | Version checked | Source of truth |
 | --- | --- | --- |
@@ -99,6 +99,10 @@ and repeat the audit. Do not override a version range to silence the check.
 
 ## Reproducing prior results
 
+- The 2026-12-26 preview updated `proc-macro2` from 1.0.108 to
+  1.0.109 in nine lockfiles. The registry archive and the private build
+  cache both matched the Cargo checksum
+  `34611df00ec4384840ce3db3961b9140195898b223594a99760834a95c39a2b0`.
 - The 2026-12-25 maintenance change updated `proc-macro2` from 1.0.107 to
   1.0.108 in nine lockfiles. The 23:51 UTC audit SHA-256 was
   `fee05409dbf6e4e5a57954c8a2b124a0a30fb17b699529fdb8317194123918cf`.
