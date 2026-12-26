@@ -70,6 +70,18 @@ class InstallationProtocolTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 install_selection(menu)
 
+    def test_event_panel_uses_the_command_of_the_selected_revision(self):
+        from installed_services_probe import RC18, labels, match
+        parts = ('STARTSSH COMPLETED', 'ENDSSH COMPLETED')
+        current = 'Command: DSPLOG\nCPF0000 DSPLOG\nSTARTSSH COMPLETED\nENDSSH COMPLETED'
+        old = current.replace('DSPLOG', 'L400OPS OP(EVENTS)')
+        for commit, valid, other in [(RC18, old, current), ('a' * 40, current, old)]:
+            expected = labels('DSPLOG', parts, commit)
+            self.assertTrue(match(valid, expected))
+            self.assertFalse(match(other, expected))
+            self.assertFalse(match(valid.replace('CPF0000', 'CPF0001'), expected))
+            self.assertFalse(match(valid.replace('ENDSSH COMPLETED', 'ENDSSH FAILED'), expected))
+
     def test_service_history_rejects_a_failed_trial_or_missing_acceptance(self):
         from installed_services_probe import FILES, MENU, labels, profile_steps, steps, verify
         controls = {}

@@ -58,8 +58,8 @@ preview with command schema 127 and SQL catalog 8. The
 [command contract test](../../scripts/test/test_command_surface.py)
 verified 199 definitions and denied altered definitions. The
 [authority fixture](../../scripts/test/test_runtime_authority_domain.py)
-passed 128 checks across four kernel identities, including live SQL and
-editor revocation. The [database matrix](../../scripts/test/test_runtime_database.py)
+passed 129 checks across four kernel identities, including live SQL,
+editor revocation and power review. The [database matrix](../../scripts/test/test_runtime_database.py)
 passed 514 checks covering the catalog, clients, native calls, records,
 formats, journals, receivers and batch jobs. These are local service
 results. The installed qualification in progress still measures RC18.
@@ -86,6 +86,15 @@ and kept the original database connection. The terminal probe repeated the
 prompt, help, step and cancellation path with both screen dimensions.
 The [installed checks](../../scripts/test/fixtures/installed_checks.json)
 must be repeated using the corresponding media before qualifying this build.
+
+The earlier `92694fad` Full installation exposed two issues. Its event
+panel labels the authorized `DSPLOG` command directly. The install verifier
+now checks the older event label only for the recorded RC18 source.
+The console then refused a power review after an order and a read-only SQL
+query. A private PostgreSQL job reproduced the refusal even after rollback.
+Power review now requires idle SQL, the original authorized console job
+and a matching power option. Repeat the order and shutdown drill on fresh
+media. Treat both earlier attempts as failed installations for qualification.
 
 ### Reproduce the service review
 

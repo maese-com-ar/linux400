@@ -291,7 +291,13 @@ def main():
         survivor.call("STRCMTCTL")
         check("commitment control runs SQL in the live authorized job",
               "44" in survivor.call("RUNSQL", "SQL('SELECT 44')")["message"])
+        power = ["PWRDWNSYS", "OPTION(*RESTART)", "CONFIRM(*YES)"]
+        pending = survivor.call(*power, succeeds=False)
         survivor.call("ROLLBACK")
+        idle = survivor.call(*power, succeeds=False)
+        check("power review requires both idle SQL and an authorized console on the same job",
+              "idle SQL job" in pending["message"] and "authorized QSECOFR console" in idle["message"]
+              and not pending.get("tables") and not idle.get("tables"))
         survivor.call("STRCMTCTL")
         survivor.call("COMMIT")
         check("removing a command exclusion restores use on the same job",

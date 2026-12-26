@@ -74,7 +74,10 @@ pub(super) fn classify(command: &str, args: &[String], source_addpfm: bool) -> O
         "L400OPS" if super::operations::inspect(args) => Inspect,
         "WRKUSRPRF" if super::operations::profiles::inspect(args) => Inspect,
         "DSPUSRPRF" => Inspect,
-        "L400OPS" | "WRKUSRPRF" | "CRTUSRPRF" | "CHGUSRPRF" | "DLTUSRPRF" => Operator,
+        // The installed console uses this review immediately before the
+        // local power action. A completed query may leave SQL parked, but
+        // an open or failed transaction must never authorize shutdown.
+        "PWRDWNSYS" | "L400OPS" | "WRKUSRPRF" | "CRTUSRPRF" | "CHGUSRPRF" | "DLTUSRPRF" => Operator,
         "CRTSRCPF" | "CPYMBR" | "CPYSRCF" | "CHGMBRD" | "CHGPFM" | "DLTMBR" | "RMVM" | "CRTPGM"
         | "CRTCMOD" | "CRTCLMOD" | "CRTCBLMOD" | "CRTCLPGM" | "CRTCBLPGM" | "CRTRPGPGM" => Publish,
         _ => return None,
@@ -160,6 +163,10 @@ mod tests {
     fn classify_exact_operations_not_general_catalog_or_job_mutation() {
         for name in ["WRKMBRPDM", "WRKJOB", "DSPJOBLOG", "DSPCMD"] {
             assert_eq!(classify(name, &[], false), Some(Inspect));
+        }
+        for mode in ["*CNTRLD", "*RESTART"] {
+            let args = [format!("OPTION({mode})"), "CONFIRM(*YES)".to_owned()];
+            assert_eq!(classify("PWRDWNSYS", &args, false), Some(Operator));
         }
         for name in ["CRTSRCPF", "CRTRPGPGM", "CRTCLPGM", "CHGMBRD"] {
             assert_eq!(classify(name, &[], false), Some(Publish));

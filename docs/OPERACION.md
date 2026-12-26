@@ -284,6 +284,8 @@ network addresses, keys and free-form errors. Check `WRKPTF` for active
 software and [PTF maintenance](PTF_FORMAT.md) for the rescue procedure.
 
 Coordinate job completion and review pending messages before shutdown.
+After SQL, finish any pending transaction with `COMMIT` or `ROLLBACK`.
+The same job can request shutdown once the transaction ends.
 Enter `PWRDWNSYS`, check the destination and press Enter to confirm or F12
 to cancel. The terminal rechecks the job, QSECOFR profile and command
 authority. Use `PWRDWNSYS OPTION(*RESTART)` for an orderly restart.

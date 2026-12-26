@@ -9,24 +9,26 @@ use std::{fs, process::Command};
 
 // A session display can outlive its connection. Recheck the original job,
 // current catalog authority and installed supervisor at confirmation time.
-fn authorized(reply: &Response, job: &str) -> bool {
+fn authorized(reply: &Response, job: &str, option: &str) -> bool {
     let [table] = reply.tables.as_slice() else {
         return false;
     };
     let same_job = reply.session.as_ref().is_some_and(|info| {
         info.uid == 0 && info.profile == "QSECOFR" && info.job_id == job && !job.is_empty()
     });
-    let mut rows = table
-        .rows
-        .iter()
-        .filter(|row| row.first().and_then(Option::as_deref) == Some("PWRDWNSYS"));
-    let allowed =
-        matches!(rows.next().map(Vec::as_slice), Some([_, Some(value)]) if value == "*YES");
+    let exactly_one = |name: &str, expected: &str| {
+        let mut rows = table
+            .rows
+            .iter()
+            .filter(|row| row.first().and_then(Option::as_deref) == Some(name));
+        matches!(rows.next().map(Vec::as_slice), Some([_, Some(value)]) if value == expected)
+            && rows.next().is_none()
+    };
     reply.succeeded()
         && same_job
         && table.columns == ["ITEM", "VALUE"]
-        && allowed
-        && rows.next().is_none()
+        && exactly_one("PWRDWNSYS", "*YES")
+        && exactly_one("OPTION", option)
 }
 
 fn power_command(option: &str) -> Option<&'static str> {
@@ -69,28 +71,33 @@ impl PowerDownSystem {
         Self::with_option(session, "*CNTRLD".into(), "*NO".into())
     }
 
-    fn check_shutdown(&self, previous: Option<&str>) -> bool {
-        let Some(job) = previous else {
-            return false;
-        };
+    fn check_shutdown(&self, previous: Option<&str>) -> Result<(), &'static str> {
+        const DENIED: &str = "CPF2204 Verify the installed QSECOFR job and PWRDWNSYS authority.";
+        let job = previous.ok_or(DENIED)?;
         if !self.session.uses_runtime()
             || unsafe { libc::getuid() != 0 || libc::geteuid() != 0 }
             || !fs::read("/etc/l400/installed").is_ok_and(|v| v == b"installed-pg19\n")
             || !fs::read("/run/l400/boot-mode").is_ok_and(|v| v == b"installed\n")
         {
-            return false;
+            return Err(DENIED);
         }
         let option = if self.option == "POWEROFF" {
             "*CNTRLD"
         } else {
             &self.option
         };
-        self.session
-            .execute_runtime(
-                "PWRDWNSYS",
-                &[format!("OPTION({option})"), "CONFIRM(*YES)".into()],
-            )
-            .is_ok_and(|response| authorized(&response, job))
+        match self.session.execute_runtime(
+            "PWRDWNSYS",
+            &[format!("OPTION({option})"), "CONFIRM(*YES)".into()],
+        ) {
+            Ok(response) if authorized(&response, job, option) => Ok(()),
+            Err(reason)
+                if reason.starts_with("CPF0001 Operator changes require an idle SQL job.") =>
+            {
+                Err("CPF0001 Review COMMIT or ROLLBACK before repeating PWRDWNSYS.")
+            }
+            _ => Err(DENIED),
+        }
     }
 
     fn execute(&mut self) -> ScreenResult {
@@ -113,9 +120,8 @@ impl PowerDownSystem {
             self.session.set_last_message(&self.message);
             return ScreenResult::none();
         };
-        if !self.check_shutdown(state.runtime_job_id.as_deref()) {
-            self.message =
-                "CPF2204 Verify the installed QSECOFR job and PWRDWNSYS authority.".to_string();
+        if let Err(reason) = self.check_shutdown(state.runtime_job_id.as_deref()) {
+            self.message = reason.to_string();
             self.session.set_last_message(&self.message);
             return ScreenResult::none();
         }
@@ -249,7 +255,11 @@ mod tests {
         for option in ["", "reboot", "*IMMED", "*BAD"] {
             assert_eq!(power_command(option), None);
         }
-        assert!(!PowerDownSystem::new(SessionContext::new(923)).check_shutdown(None));
+        assert!(
+            PowerDownSystem::new(SessionContext::new(923))
+                .check_shutdown(None)
+                .is_err()
+        );
     }
 
     #[test]
@@ -268,22 +278,29 @@ mod tests {
             columns: vec!["ITEM".into(), "VALUE".into()],
             rows: vec![row.clone()],
         }];
-        assert!(authorized(&reply, "THISJOB"));
-        assert!(!authorized(&reply, "OTHERJOB"));
+        assert!(!authorized(&reply, "THISJOB", "*CNTRLD"));
+        let option = vec![Some("OPTION".into()), Some("*CNTRLD".into())];
+        reply.tables[0].rows.push(option.clone());
+        assert!(!authorized(&reply, "THISJOB", "*RESTART"));
+        assert!(authorized(&reply, "THISJOB", "*CNTRLD"));
+        reply.tables[0].rows.push(option);
+        assert!(!authorized(&reply, "THISJOB", "*CNTRLD"));
+        reply.tables[0].rows.pop();
+        assert!(!authorized(&reply, "OTHERJOB", "*CNTRLD"));
         reply.session.as_mut().unwrap().uid = 1001;
-        assert!(!authorized(&reply, "THISJOB"));
+        assert!(!authorized(&reply, "THISJOB", "*CNTRLD"));
         reply.session.as_mut().unwrap().uid = 0;
         reply.session.as_mut().unwrap().profile = "OPERONE".into();
-        assert!(!authorized(&reply, "THISJOB"));
+        assert!(!authorized(&reply, "THISJOB", "*CNTRLD"));
         reply.session.as_mut().unwrap().profile = "QSECOFR".into();
         reply.tables[0].rows.push(row);
-        assert!(!authorized(&reply, "THISJOB"));
+        assert!(!authorized(&reply, "THISJOB", "*CNTRLD"));
         reply.tables[0].rows.pop();
         reply.tables[0].rows[0][1] = Some("*NO".into());
-        assert!(!authorized(&reply, "THISJOB"));
+        assert!(!authorized(&reply, "THISJOB", "*CNTRLD"));
         reply.tables[0].rows[0][1] = Some("*YES".into());
         reply.code = "CPF0001".into();
-        assert!(!authorized(&reply, "THISJOB"));
+        assert!(!authorized(&reply, "THISJOB", "*CNTRLD"));
     }
 
     #[test]

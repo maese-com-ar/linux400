@@ -6,6 +6,7 @@ from test_ci_iso_boot import stage_visible, visible_text
 F12 = b'\x1b[24~'
 MENU = ('Linux/400 Main Menu', 'Selection or command')
 FILES = {'create': 'installed-boot.log', 'retrieve': 'installed-reopen.log'}
+RC18 = '0be8d35fa85ec0d3b7a2bfa0f52511b8db216c21'
 
 
 def steps(stage, after):
@@ -32,11 +33,14 @@ def steps(stage, after):
     return after_ssh if after else before_ssh
 
 
-def labels(request, parts):
+def labels(request, parts, source_commit=None):
     if request in ('L400OPS', 'L400OPS OP(SUPPORT)'):
         return ('Command: ' + request, 'CPF0000 ' + request, *parts)
     if request == 'DSPLOG':
-        return ('Command: L400OPS OP(EVENTS)', 'CPF0000 L400OPS OP(EVENTS)', *parts)
+        # RC18 routed this screen through the operator command. Newer media
+        # authorize DSPLOG as its own catalog command and show that identity.
+        name = 'L400OPS OP(EVENTS)' if source_commit == RC18 else 'DSPLOG'
+        return ('Command: ' + name, 'CPF0000 ' + name, *parts)
     return ('Command Entry', 'CMD: '+request[:37], 'CPF0000 RESULT', *parts)
 
 
@@ -99,7 +103,7 @@ def exercise(guest, report, stage, after=False):
             guest.see('installed operator profiles', lambda s: match(visible_text(s), expected), 75)
             positions.append(len(guest.serial))
     for request, *parts in steps(stage, after):
-        expected = labels(request, parts)
+        expected = labels(request, parts, report.get('source_commit'))
         guest.send((request+'\r').encode('ascii'))
         guest.see('service control '+request.split()[0], lambda serial: match(visible_text(serial), expected), 75)
         positions.append(len(guest.serial))
@@ -116,7 +120,7 @@ def verify(work, report):
         raw = (work / name).read_bytes().decode()
         expected = [screen for _, screen in profile_steps(stage)]
         for request, *parts in steps(stage, False) + steps(stage, True):
-            expected.extend((labels(request, parts), MENU))
+            expected.extend((labels(request, parts, report.get('source_commit')), MENU))
         previous = 0
         for end, wanted in zip(controls[stage], expected, strict=True):
             if (type(end) is not int or not previous < end <= len(raw)
