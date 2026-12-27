@@ -665,6 +665,18 @@ impl Service {
         Ok(self)
     }
 
+    /// Read a single bounded connection configuration from a supervisor's private pipe.
+    pub fn with_database_pipe(mut self, pipe: File) -> io::Result<Self> {
+        self.database = Some(
+            crate::postgres::Database::from_config_pipe_with_lifetime(
+                pipe,
+                self.lifetime_owner.lease()?,
+            )
+            .map_err(io::Error::other)?,
+        );
+        Ok(self)
+    }
+
     pub fn with_toolchain(mut self, config: &Path) -> io::Result<Self> {
         self.toolchain = Some(Arc::new(compile::Toolchain::load(
             config,
