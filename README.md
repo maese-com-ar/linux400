@@ -9,7 +9,7 @@ Linux/400 is the internal engineering project. The published
 0.3.0-alpha.1 images predate this branding.
 See the [branding and compatibility policy](branding/README.md).
 
-**0.3.0-alpha.2** is experimental. Check [public releases](https://github.com/maese-com-ar/linux400-releases/releases)
+**0.3.0-alpha.3** is experimental. Check [public releases](https://github.com/maese-com-ar/linux400-releases/releases)
 for the Full and Degraded ISO images and [Docker Hub](https://hub.docker.com/r/acastiglia/linux400)
 for the SSH container. Review the [verified scope](docs/PROJECT.md) before installing.
 

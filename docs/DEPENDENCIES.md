@@ -37,14 +37,15 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
-The 2026-12-27 00:23 UTC audit included Berkeley DB, both Alpine
+The 2026-12-27 17:21 UTC audit for alpha.3 included Berkeley DB, both Alpine
 indexes, the media tools and the native inputs. All 64 input hashes
 matched the tree. The 13 lockfiles cover 31 direct dependencies and 231
 registry versions. The audit reported no unresolved lookups. The same
 29 transitive constraints remain open under N08. Report SHA-256
-`17cd23ff445b7ba97ac07641c1cd791dd07fb3983913cc0cd69b19eae4f1db9a`.
-The offline ARM64 vendor tree uses Cargo.lock
-`e58d9c44c385ac0b72e886541f26dd1d0d37f049a90c7f85215482e8cead964b`.
+`919a805d761faf2a438bd11fffdd120291385a62a1302d8887912fbe0e0029af`.
+Cargo updated `syn` from 3.0.10 to 3.0.11 in nine lockfiles. The offline
+ARM64 vendor tree contains all 231 registry versions and uses Cargo.lock
+`fcb905b10a258ab876d885e5b80d283f413623fcf04944fcae94164b22d1525f`.
 
 - The two ISO tools use [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0),
   [Go 1.27.5](https://go.dev/doc/devel/release) and
@@ -234,7 +235,7 @@ and repeat the audit. Do not override a version range to silence the check.
 | `signal-hook` | 0.3.18 | 0.4.6 | `crossterm ^0.3.17` |
 | `signal-hook-mio` | 0.2.5 | 0.3.0 | `crossterm ^0.2.4` |
 | `smallvec` | 1.16.7 | 2.0.0 | `parking_lot_core ^1.6.1` |
-| `syn` | 2.0.119 | 3.0.10 | `derive_more-impl ^2.0.45, palette_derive ^2.0.13` |
+| `syn` | 2.0.119 | 3.0.11 | `derive_more-impl ^2.0.45, palette_derive ^2.0.13` |
 | `unicode-truncate` | 2.0.1 | 3.0.0 | `ratatui-core ^2` |
 | `wasi` | 0.11.1+wasi-snapshot-preview1 | 0.14.7+wasi-0.2.4 | `mio ^0.11.0` |
 | `wasip2` | 1.0.4+wasi-0.2.12 | 2.0.2+wasi-0.2.12 | `wasi ^1.0.1` |
