@@ -20,7 +20,7 @@ import l400_upgrade_catalog as catalog
 
 
 def documented():
-    matrix = (ROOT / 'docs/COMMAND_MATRIX.md').read_text()
+    matrix = (ROOT / 'wiki/COMMAND_MATRIX.md').read_text()
     rows = re.findall(r'^\| `([A-Z][A-Z0-9_]+)` \| (L[0-5]) \| (?:-|Job) \| ([A-Z0-9_ -]+) \| ([A-Z0-9_ -]+) \|$', matrix, re.M)
     if len({row[0] for row in rows}) != len(rows) or not rows:
         raise ValueError('Missing or duplicate command definitions')

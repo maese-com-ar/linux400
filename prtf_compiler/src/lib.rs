@@ -1,7 +1,7 @@
 //! An explicit DDS/PRTF subset and a pure Linux/400 text report planner.
 //!
 //! This crate performs no I/O and does not create catalog objects or spool files.
-//! See docs/architecture/D07AL-prtf-layout.md for the supported source and limits.
+//! See wiki/architecture/D07AL-prtf-layout.md for the supported source and limits.
 
 mod decimal;
 mod logical;

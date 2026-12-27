@@ -77,7 +77,7 @@ establish 24-hour stability.
   lists 136 and 31 respectively.
 
 The offline rehearsal did not sign or authorize a public distribution.
-See [qualification](gates/qualification.md) for the procedure and
+See [qualification](gates/System-qualification.md) for the procedure and
 [checkpoint](resume.md) for the next review.
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

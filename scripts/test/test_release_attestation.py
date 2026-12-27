@@ -17,9 +17,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
 import release_attestation as release
 
 
-def manuals(root, commit, *, link=False, omit=None):
+def manuals(root, commit, *, link=False, omit=None, base="wiki", extra=()):
+    guides = [f"{base}/{name}" for name in release.GUIDES]
+    index = "Architecture.md" if base == "wiki" else "README.md"
     with tarfile.open(root / release.HANDOVER, "x:", pax_headers={"comment": commit}) as archive:
-        for name in release.CORE:
+        for name in (*release.CORE, *guides, f"{base}/architecture/{index}", *extra):
             if name == omit:
                 continue
             entry = tarfile.TarInfo(name)
@@ -127,6 +129,26 @@ class Handover(unittest.TestCase):
         result = subprocess.run([*command, "prepare"], cwd=self.root, capture_output=True, timeout=30)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"invalid choice", result.stderr)
+
+    def test_signed_legacy_handover_verifies_without_a_checkout(self):
+        with patch.object(release, "manuals", lambda root, commit: manuals(root, commit, base="docs")):
+            self.sign_test_fixture()
+        with patch.object(release.inventory, "ROOT", self.root / "missing"):
+            self.assertEqual(release.verify(self.args)["signature"], "VERIFIED")
+
+    def test_manual_roots_cannot_be_mixed_or_missing_required_files(self):
+        path = self.root / release.HANDOVER
+        for base, other in (("docs", "wiki"), ("wiki", "docs")):
+            guide = f"{base}/plan/requirements.md"
+            for options in (dict(omit=guide),
+                            dict(omit=guide, extra=(f"{other}/plan/requirements.md",)),
+                            dict(extra=(f"{other}/architecture/extra.md",)),
+                            dict(extra=(f"{base}/plan/internal.md",))):
+                with self.subTest(base=base, options=options):
+                    manuals(self.root, COMMIT, base=base, **options)
+                    with self.assertRaises(ValueError):
+                        release.inspect_manuals(path, COMMIT)
+                    path.unlink()
 
     def test_external_trust_policy_has_a_separate_domain_and_key_revocation(self):
         self.sign_test_fixture()

@@ -15,6 +15,6 @@ cargo +nightly build --locked -Z build-std=core -p l400-ebpf --target bpfel-unkn
 ```
 
 Building the program does not attach it. See the [loader](../l400-loader/)
-and [kernel requirements](../docs/KERNEL.md).
+and [kernel requirements](../wiki/KERNEL.md).
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

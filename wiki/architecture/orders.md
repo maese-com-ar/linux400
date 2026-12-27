@@ -108,7 +108,7 @@ For historical comparison, the PostgreSQL 19 run on business sources
 the same 40 outcomes across four service processes. The controller reports
 were `d6e68da26a971198adf48fdabc4b8491d2610786bfbf50e650f7d03088736456`
 for entry and `c92aa2540dc02f7b42b1930f51f43cdfc3eaaadf8304038a5c6a705e32a29031`
-for close. See the [archive reference](README.md) for the individual receipts.
+for close. See the [archive reference](Architecture.md) for the individual receipts.
 
 The same-UID concurrency run cannot establish cross-profile authority or
 installed usability. Repeat the console and failure paths on the exact

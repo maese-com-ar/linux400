@@ -54,7 +54,7 @@ Both profiles accepted independent SSH clients at both terminal sizes.
 
 The last two columns show the largest observed p95 across both boots and
 screen sizes. The suites overlap. Reference capacity and latency require
-the separate [workload](gates/qualification.md#capacity-and-latency).
+the separate [workload](gates/System-qualification.md#capacity-and-latency).
 Full verified ZFS with `xattr=sa`, 25 LSM hooks, BTF and cgroups v2.
 Degraded retained its visible restrictions after reboot.
 
@@ -119,7 +119,7 @@ account. Remote login on the media and container uses SSH.
 
 ## Open decisions
 
-The [candidate review](gates/qualification.md#generate-the-review) returned
+The [candidate review](gates/System-qualification.md#generate-the-review) returned
 exit 1 with the following outstanding checks. Its JSON SHA-256 was
 `77c04a75a25fbb0b72d19e7788b5af1eba132acc7f04d5540d28391643273eef`.
 The unsigned offline rehearsal compared all 48 packaged files with Git

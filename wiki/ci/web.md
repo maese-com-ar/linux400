@@ -2,6 +2,10 @@
 
 **Waimanu Linux® distribution**
 
+Automatic publishing requires a private repository event. The current public
+repository skips that job. A successful offline test produces a reviewed
+archive without publishing it.
+
 The [public library](https://waimanu.maese.com.ar/) has ten operating
 manuals and an alphabetical reference. Only reviewed user documentation
 and the catalog fields extracted by the [Rust probe](../../web/catalog.rs)

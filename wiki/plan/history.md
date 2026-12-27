@@ -22,7 +22,7 @@ git ls-tree -r "$revision" -- docs/plan docs/architecture
 git show "$revision:docs/plan/resume.md"
 ```
 
-The [evidence index](history.tsv) records the Git object ID and SHA-256 of
+The [evidence index](../../scripts/dev/documentation-history.tsv) records the Git object ID and SHA-256 of
 each of the 89 JSON reports and two tabular inventories from the earlier
 plan. Topic labels describe the experiments. To check a record, copy its
 `git_blob` value to `BLOB`, run `git cat-file blob "$BLOB" | sha256sum` and
@@ -34,10 +34,10 @@ revision or a [verified bundle](../BRANCHES.md) for this operation.
 | Earlier material | Current reference |
 | --- | --- |
 | Baseline, integration cuts, work packages, issue lists and progress logs | [Milestones](implementation_plan.md), [checkpoint](resume.md) and [verification](verification_matrix.md) |
-| Object, lifecycle, compiler, storage, scheduler and application decisions | [Architecture by subsystem](../architecture/README.md) |
-| Release rehearsals, recovery measurements and user exercises | [RC18 report](rc18-qualification.md) and [acceptance procedure](gates/README.md) |
+| Object, lifecycle, compiler, storage, scheduler and application decisions | [Architecture by subsystem](../architecture/Architecture.md) |
+| Release rehearsals, recovery measurements and user exercises | [RC18 report](rc18-qualification.md) and [acceptance procedure](gates/Acceptance.md) |
 | Package audits, optional backends, native SDKs and media inputs | [Dependency record](../DEPENDENCIES.md) and [build guide](../DEVELOPMENT.md) |
-| CI experiments and runner controls | [CI qualification](../ci/qualification.md) |
+| CI experiments and runner controls | [CI qualification](../ci/Runner-qualification.md) |
 | Client inventories and compatibility research | [Deferred features](implementation_plan.md#deferred-clients) |
 
 Preserve original logs and signatures with their source and media identifiers.

@@ -2,7 +2,7 @@
 
 **Waimanu Linux® distribution**
 
-Follow AGENTS.md and docs/KERNEL.md for platform requirements. Keep development
+Follow AGENTS.md and wiki/KERNEL.md for platform requirements. Keep development
 checks separate from installed system qualification.
 
 - Preserve the authenticated service, object type attributes and authority checks.

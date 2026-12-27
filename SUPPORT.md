@@ -4,12 +4,12 @@
 
 Start with the [operating guide and command index](https://waimanu.maese.com.ar/).
 On the console, press F1 for help or F4 to prompt for command parameters.
-Check the [console guide](docs/CONSOLE.md) if your terminal intercepts a key.
+Check the [console guide](wiki/CONSOLE.md) if your terminal intercepts a key.
 
 | Topic | Where to go |
 | --- | --- |
-| Install or recover a system | [Operations](docs/OPERATIONS.md) |
-| Sign in over SSH or preserve Docker volumes | [Container guide](docs/CONTAINER.md) |
+| Install or recover a system | [Operations](wiki/OPERATIONS.md) |
+| Sign in over SSH or preserve Docker volumes | [Container guide](wiki/CONTAINER.md) |
 | Find an ISO, Compose file or checksum | [Release downloads](https://github.com/maese-com-ar/linux400-releases/releases) |
 | Report a keyboard, display or reading barrier | [Accessibility](ACCESSIBILITY.md) |
 | Report a possible security vulnerability | [Private reporting](SECURITY.md) |

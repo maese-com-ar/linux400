@@ -70,7 +70,7 @@ Each operator creates `QTEMP/LOCAL` with a different value, opens
 their values and sign off in reverse order. The test checks the remaining
 job directories after every sign-off and removes the test volumes on exit.
 This short exercise measures isolation at the enrollment limit. Use the
-[installed workload](plan/gates/qualification.md#capacity-and-latency)
+[installed workload](plan/gates/System-qualification.md#capacity-and-latency)
 for capacity, latency and stability.
 
 ### Verify all command prompts

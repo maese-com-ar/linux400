@@ -62,7 +62,7 @@ A changed commit or ISO creates a different candidate. Retain older results
 under their own identifiers. A change to the verifier also requires a new
 review identifying that verifier. Do not transfer results across profiles,
 substitute a short run for a long one, or treat a blank worksheet as approval.
-Follow the [qualification procedure](gates/qualification.md) for repeatable
+Follow the [qualification procedure](gates/System-qualification.md) for repeatable
 commands and [branch policy](../BRANCHES.md) for publication authority.
 
 ## Deferred clients

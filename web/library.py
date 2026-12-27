@@ -25,7 +25,7 @@ SERIES = {
     9000: ('Backup, Recovery & PTF Management', 'Save and restore application libraries, recover a disk with SAVSYS and RSTSYS and verify signed maintenance packages.'),
     10000: ('Diagnostics & Error Messages', 'Interpret CPF and SQLSTATE diagnostics, investigate interrupted jobs, gather a support summary and shut down safely.'),
 }
-SOURCES = dict(ops='OPERATIONS', console='CONSOLE', container='CONTAINER', quick='cheetsheet',
+SOURCES = dict(ops='OPERATIONS', console='CONSOLE', container='CONTAINER', quick='Quick-reference',
                backup='BACKUP_RESTORE', languages='architecture/languages',
                data='architecture/data', ptf='PTF_FORMAT')
 LINKS = {
@@ -99,7 +99,7 @@ def catalog():
 
 def excerpt(match):
     source, start, end = match.groups()
-    text = (ROOT / 'docs' / (SOURCES[source] + '.md')).read_text()
+    text = (ROOT / 'wiki' / (SOURCES[source] + '.md')).read_text()
     def heading(title):
         positions = list(re.finditer(r'^#{2,4} ' + re.escape(title) + '$', text, re.M))
         require(len(positions) == 1, f'Review {source}: {title}')
