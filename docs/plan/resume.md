@@ -6,9 +6,11 @@ Recorded on 2026-12-27 UTC. The [project status](../PROJECT.md) distinguishes
 the installed candidate from subsequent changes. Verify live jobs before
 allocating a VM. A log entry showing a start is insufficient to claim a pass.
 
-## Alpha 2 preparation
+## Alpha 3 preparation
 
-The source label is `0.3.0-alpha.2`. Keep the first alpha and its hashes.
+The source label is `0.3.0-alpha.3`. Keep all previous release files and checksums intact.
+This revision brings English console, installation, recovery and maintenance
+prompts to the boot media and SSH image. The numeric PTF base remains `0.3.0`.
 The [media procedure](../DEVELOPMENT.md#build-a-candidate) rebuilds the
 ISO-only recovery tools from pinned modules. The [SSH image](../CONTAINER.md)
 excludes them before the first layer. The earlier image had nine Go findings.
@@ -16,7 +18,7 @@ The current release requires new Scout, installation, recovery and SSH evidence
 from the final main revision. The 24-hour capacity runs remain excluded.
 The [library](../ci/web.md) is published separately on approved main merges.
 
-Local checks covered 2,727 passing workspace tests including 25 sealed
+Preceding development checks covered 2,727 passing workspace tests including 25 sealed
 execution cases, 62 ignored cases, 163 media and packaging tests, nine
 backup transfer checks and a 213-page site. Both profiles restored test
 data encrypted by the earlier recovery program and rejected corrupted

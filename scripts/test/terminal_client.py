@@ -23,6 +23,11 @@ SSH = ['/usr/bin/ssh', '-F', '/dev/null', '-o', 'BatchMode=yes', '-o', 'Identiti
        '-o', f'UserKnownHostsFile={BASE}/known_hosts', '-o', 'ConnectTimeout=8']
 
 
+def invoice_debug_value(lines):
+    """Match the complete RPG variable, type and value on one display row."""
+    return any(line.split() == ['WORK.NET', 'PACKED(24,2)', '37.50'] for line in lines)
+
+
 def command(name, key):
     return [*SSH, '-i', str(BASE / key), '-l', name, TARGET]
 

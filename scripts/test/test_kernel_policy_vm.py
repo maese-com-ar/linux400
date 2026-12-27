@@ -50,6 +50,12 @@ def archive(root, destination):
                 name = (str(path.relative_to(root)) + "\0").encode()
                 info = path.lstat()
                 mode = info.st_mode
+                # Reproduce guest modes in the archive even under a private host
+                # umask. Test users must reach /run and the ELF interpreter.
+                if stat.S_ISDIR(mode):
+                    mode = stat.S_IFDIR | 0o755
+                elif path in (root / "etc/passwd", root / "etc/group"):
+                    mode = stat.S_IFREG | 0o644
                 data = (os.readlink(path).encode() if stat.S_ISLNK(mode)
                         else path.read_bytes() if stat.S_ISREG(mode) else b"")
             fields = [ino, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name), 0]

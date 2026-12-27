@@ -13,7 +13,7 @@ operator acceptance remain separate objectives.
 
 ## Preview scope
 
-The distribution label is `0.3.0-alpha.2`. Its numeric maintenance level
+The distribution label is `0.3.0-alpha.3`. Its numeric maintenance level
 is `0.3.0`. Read both values from the [manifest](../libl400/Cargo.toml)
 using the [version helper](../scripts/build/release_version.py).
 The current [matrix](COMMAND_MATRIX.md) has 199 definitions. The console

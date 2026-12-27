@@ -15,6 +15,12 @@ import release_version
 
 
 class VersionTests(unittest.TestCase):
+    def test_compose_defaults_to_the_distribution_release(self):
+        _, release = release_version.versions(ROOT)
+        images = [line.strip() for line in (ROOT / 'compose.yaml').read_text().splitlines()
+                  if line.strip().startswith('image:')]
+        self.assertEqual(images, ['image: ${L400_IMAGE:-acastiglia/linux400:' + release + '}'])
+
     def test_local_packaging_preserves_the_public_label(self):
         with TemporaryDirectory() as directory:
             manifest = Path(directory) / 'libl400/Cargo.toml'

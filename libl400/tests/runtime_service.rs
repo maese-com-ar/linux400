@@ -1690,18 +1690,30 @@ fn menu_rejects_malformed_or_unsafe_navigation_and_mixed_profile_changes() {
         assert!(!call(&mut client, &cmd).succeeded(), "{cmd}");
         assert!(!runtime.root.join("QGPL/INVALID").exists());
     }
-    for command in [
-        format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(USER)"),
-        format!(
-            "CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(USER) CONFIRM(*YES) STATUS(*DISABLED)"
+    for (case, command) in [
+        (
+            "missing confirmation",
+            format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(USER)"),
         ),
-        format!(
-            "CHGUSRPRF USRPRF(*CURRENT) UID({}) INLMNU(USER) CONFIRM(*YES)",
-            uid.wrapping_add(1)
+        (
+            "mixed profile changes",
+            format!(
+                "CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(USER) CONFIRM(*YES) STATUS(*DISABLED)"
+            ),
         ),
-        format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(NOSUCHMENU) CONFIRM(*YES)"),
+        (
+            "mismatched identity",
+            format!(
+                "CHGUSRPRF USRPRF(*CURRENT) UID({}) INLMNU(USER) CONFIRM(*YES)",
+                uid.wrapping_add(1)
+            ),
+        ),
+        (
+            "unknown menu",
+            format!("CHGUSRPRF USRPRF(*CURRENT) UID({uid}) INLMNU(NOSUCHMENU) CONFIRM(*YES)"),
+        ),
     ] {
-        assert!(!call(&mut client, &command).succeeded(), "{command}");
+        assert!(!call(&mut client, &command).succeeded(), "Accepted {case}");
     }
     assert!(
         !runtime

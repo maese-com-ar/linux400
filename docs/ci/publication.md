@@ -7,9 +7,10 @@ and promotion. Record the merged `main` SHA and use a clean checkout of
 that exact revision for the x86_64 builds. Follow the
 [branch policy](../BRANCHES.md) for remote changes.
 
-Keep `0.3.0-alpha.1` available for reproducibility with a security warning
-in its release description. Preserve all original assets, checksums, the
-tag and versioned Docker digest. Only `preview` moves to the new release.
+Preserve all previous release assets, checksums, tags, advisories and
+versioned Docker digests, including those for `0.3.0-alpha.2`. Only
+`preview` moves to the new release. Retain the security warning for
+`0.3.0-alpha.1` wherever that version is distributed.
 Check the [technical library](web.md) on the approved main revision.
 
 ## Prepare the release
@@ -19,8 +20,8 @@ Check the [technical library](web.md) on the approved main revision.
    and verify its `SHA256SUMS` against the saved digest. Retain the original
    records outside the publication area.
 2. Review both archives from the [notice builder](../../scripts/build/distribution_notices.py).
-   Keep only `linux400-0.3.0-alpha.2-notices.zip` and
-   `linux400-0.3.0-alpha.2-sources.zip` under `NOTICES`. Check their digests
+   Keep only `linux400-0.3.0-alpha.3-notices.zip` and
+   `linux400-0.3.0-alpha.3-sources.zip` under `NOTICES`. Check their digests
    independently and review redistributable contents before upload.
 3. Set `TOOLS` to the matching Degraded user-space binary directory.
    The station needs Python 3.11 or newer, `xorriso` and `unsquashfs`.
@@ -31,7 +32,7 @@ Check the [technical library](web.md) on the approved main revision.
    checks Go and recovery package findings and rejects any such vulnerability.
    The preview gate inspects every exported layer, including the package database.
    Assess any unrelated findings separately. Publish only
-   `acastiglia/linux400:0.3.0-alpha.2` and `acastiglia/linux400:preview`
+   `acastiglia/linux400:0.3.0-alpha.3` and `acastiglia/linux400:preview`
    when authorized. Verify both registry tags resolve to the same
    manifest digest. Pull by digest and check the image ID and SSH
    login. Supply the registry digest as `DOCKER_DIGEST`.
@@ -70,7 +71,7 @@ Review the two output directories independently.
 
 Commit only the contents of `repository` to the public
 [distribution repository](https://github.com/maese-com-ar/linux400-releases).
-Use that public commit for the tag `release/0.3.0-alpha.2`. Create one
+Use that public commit for the tag `release/0.3.0-alpha.3`. Create one
 draft prerelease and upload exactly the contents of `assets`. Refuse
 conflicting tags and unexpected files. Compare downloaded bytes with
 the reviewed manifest before publishing. Check the public release,
