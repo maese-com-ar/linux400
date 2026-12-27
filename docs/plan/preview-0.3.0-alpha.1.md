@@ -23,7 +23,7 @@ base is `0.3.0`. The [command catalog](../COMMAND_MATRIX.md) is at level
 The private preview manifest `SHA256SUMS` has digest
 `9fddf0c3d08a78f9ed7add01a0a63a922d047342e60945850bffc3386e43422a`.
 Check this value against a trusted copy before running `sha256sum -c SHA256SUMS`.
-The [preview procedure](../ENTREGA.md#private-evaluation) checks both
+The [preview procedure](../HANDOVER.md#private-evaluation) checks both
 release records, the original upgrade media and the container archive.
 Run that procedure from the exact source above. The SSH test receipts
 include the hashes of their original verification scripts.
@@ -65,7 +65,7 @@ The recovered application survived an interruption during a signed patch,
 its completion and its removal. The [10 GiB recovery drill](../BACKUP_RESTORE.md#10-gib-media-loss-drill)
 remains due for this pair.
 
-Both [RC18](calificacion-rc18.md) installations upgraded to command level
+Both [RC18](rc18-qualification.md) installations upgraded to command level
 130 and reached `CONFIRMED` after starting from level 116. Independent
 rollback disks returned to 116. SQL remained at level 8. The application
 digest matched across preparation, upgrade and rollback within each profile.

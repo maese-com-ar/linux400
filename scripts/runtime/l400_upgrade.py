@@ -33,14 +33,14 @@ TOOLS = (*ADDITIONS, 'usr/include/l400_runtime.h', 'usr/include/l400-runtime.cpy
          *(f'usr/local/bin/{name}' for name in (
              'l400-live-demo', 'l400-session', 'l400-console-autologin', 'l400-installer',
              'l400-support-report', 'l400-upgrade-check', 'l400-migrate')))
-RECOVER = 'Mantenga desconectado el destino. Restaure SAVSYS en otro disco vacío.'
+RECOVER = 'Keep the target disconnected. Restore SAVSYS to a different empty disk.'
 
 
 def trusted(path):
     item = path.lstat()
     require(stat.S_ISREG(item.st_mode) and item.st_uid == os.geteuid()
             and not item.st_mode & 0o7022 and item.st_nlink == 1,
-            'Archivo de distribución inseguro.')
+            'Unsafe distribution file.')
     return item
 
 
@@ -52,7 +52,7 @@ def file_digest(path):
 
 def directory(root, relative):
     path = root / relative
-    require(path.resolve(strict=True) == path, 'Enlace en la ruta de instalación.')
+    require(path.resolve(strict=True) == path, 'Link in the installation path.')
     maintenance.directory(path)
     return path
 
@@ -69,7 +69,7 @@ def manifest(root):
             if path.is_symlink():
                 link = os.readlink(path)
                 require(path.parent == root / 'opt/l400/bin' and link == '/opt/l400/bin/l400cmd',
-                        'Enlace ajeno a la distribución.')
+                        'Link outside the distribution.')
                 items[relative] = link
             elif path.is_dir():
                 maintenance.directory(path)
@@ -81,7 +81,7 @@ def manifest(root):
         items[relative] = [stat.S_IMODE(trusted(path).st_mode), file_digest(path)]
     require(all(p in items for p in ('opt/l400/bin/l400-runtime', 'opt/l400/bin/l400-bootstrap',
                                      'opt/l400/bin/os400-tui', 'opt/l400/rpg/bin/rpg400c',
-                                     'lib/l400/libl400.a')), 'Distribución incompleta.')
+                                     'lib/l400/libl400.a')), 'Incomplete distribution.')
     return sha(canonical(items))
 
 
@@ -89,7 +89,7 @@ def toolchain(root):
     tools = json.loads(regular(root / 'opt/l400/live-demo-toolchain.json', 65536, 0o600))
     fragment = json.loads(regular(root / 'opt/l400/rpg-toolchain.candidate.json', 65536, 0o644))
     require(set(fragment) == {'rpg'} and set(tools) == {'c', 'cl', 'cobol', 'library_directory'},
-            'Configuración de compiladores incompatible.')
+            'Incompatible compiler configuration.')
     return (json.dumps(tools | fragment, sort_keys=True) + '\n').encode()
 
 
@@ -101,21 +101,21 @@ def source_check(session, media, source_schema):
             and source_schema in (commands.PREVIOUS[0], commands.RC18[0])
             and regular(root / 'opt/l400/base-version', 32, 0o644) == (BASE + '\n').encode()
             and regular(media / 'opt/l400/base-version', 32, 0o644) == (TARGET + '\n').encode(),
-            'Nivel o perfil de distribución incorrecto.')
+            'Incorrect distribution level or profile.')
     require(not any(session.state[k] for k in ('active', 'loaded', 'scheduled', 'transition'))
-            and not os.path.lexists(root / HISTORY), 'Se requiere el nivel inicial sin PTF pendientes o activos.')
+            and not os.path.lexists(root / HISTORY), 'The initial level with no pending or active PTFs is required.')
     session.verify()
     directory(root, 'etc/l400')
     require(regular(root / 'etc/l400/toolchain.json', 65536, 0o600) == toolchain(root),
-            'Los compiladores tienen configuración local. Revise la instalación.')
+            'The compilers have local settings. Review the installation.')
     for name in session.allowed:
         data = regular(media / name[1:], mode=session.allowed[name])
         require(read_elf(data, name == HOOKS) == (247 if name == HOOKS else session.state['machine']),
-                'Arquitectura de la distribución incorrecta.')
+                'Incorrect distribution architecture.')
     for path in TOOLS:
         directory(root, Path(path).parent)
         if path in ADDITIONS and source_schema == commands.PREVIOUS[0]:
-            require(not os.path.lexists(root / path), 'La cabecera nueva ya existe en el destino.')
+            require(not os.path.lexists(root / path), 'The new header already exists on the target.')
         elif path in ADDITIONS:
             require(sha(regular(root / path, 65536, 0o644)) == RC18_HEADER,
                     'The installed service header was modified.')
@@ -133,7 +133,7 @@ def catalog(root, metadata):
     import l400_installed_storage as zfs
     device, partition = zfs.target_disk(root)
     pool, guid, saved = zfs.read_record(root / zfs.POOL_RECORD)
-    require(partition == saved and guid == metadata['pool_guid'], 'El catálogo no pertenece a este disco.')
+    require(partition == saved and guid == metadata['pool_guid'], 'The catalog does not belong to this disk.')
     zfs.run('zpool', 'import', '-N', '-d', device, '-o', 'cachefile=none', guid)
     try:
         zfs.mount_catalog(root, pool, guid, device)
@@ -156,7 +156,7 @@ def stage_software(media, stage):
         destination = stage / relative
         destination.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         shutil.copy2(media / relative, destination)
-    require(manifest(stage) == digest, 'Falló la verificación de archivos antes de actualizar.')
+    require(manifest(stage) == digest, 'Pre-upgrade file verification failed.')
     return digest
 
 
@@ -176,7 +176,7 @@ def install(session, media, spare_catalog, metadata, pin, template):
     old = sha(canonical(session.state))
     size = sum(p.lstat().st_size for tree in TREES for p in (media / tree).rglob('*'))
     require(shutil.disk_usage(root).free > size + 256 * 1024**2,
-            'Falta espacio para preparar la distribución. El original permanece intacto.')
+            'Insufficient space to stage the distribution. The original remains intact.')
     state = dict(version=2, phase='STAGING', authorities=None, previous=old, source=check_hash(pin),
                  before=plan.source_schema, after=commands.CURRENT[0], profile=session.profile,
                  postgres=metadata['postgres_id'], disk=metadata['disk_guid'])
@@ -191,7 +191,7 @@ def install(session, media, spare_catalog, metadata, pin, template):
         marker = root / 'etc/l400/installed'
         trusted(marker)
         require(regular(marker, 128) == b'installed-pg19\n',
-                'El sistema de destino no está listo para actualizar.')
+                'The target system is not ready for an upgrade.')
         maintenance.atomic(marker, b'upgrade-incomplete\n', 0o644)
         receipt(root, state)
         for name in TREES:
@@ -215,7 +215,7 @@ def install(session, media, spare_catalog, metadata, pin, template):
         session.state['files'] = {name: sha(session.binary(name)) for name in session.allowed}
         session.record('UPDSYS', f'CMD{commands.CURRENT[0]}')
         session.verify()
-        require(manifest(root) == state['software'], 'No coincide el software instalado.')
+        require(manifest(root) == state['software'], 'Installed software mismatch.')
     os.sync()
     state['phase'] = 'PENDING'
     receipt(root, state)
@@ -229,7 +229,7 @@ def migrate(disk, medium, pin, identity, confirm):
 
     def approved(items, destination):
         require(items['profile'] == profile and profile in ('full', 'degraded'),
-                'Use el medio de actualización del mismo perfil.')
+                'Use upgrade media with the same profile.')
         return confirm and confirm(items, destination)
 
     metadata = rescue.recover(disk, medium, pin, identity, approved)
@@ -243,7 +243,7 @@ def migrate(disk, medium, pin, identity, confirm):
             with rescue.mounted(partition, True) as root, maintenance.opened(root) as session, \
                     catalog(root, metadata) as spare_catalog:
                 install(session, media, spare_catalog, metadata, pin, template)
-        require(rescue.inventory(disk) == metadata, 'Cambió la identidad de la instalación.')
+        require(rescue.inventory(disk) == metadata, 'The installation identity changed.')
     except Exception as exc:
         raise ValueError(f'{exc} {RECOVER}') from exc
     return metadata

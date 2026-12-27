@@ -21,17 +21,17 @@ TIMEOUT = 120
 
 def publish_exclusive(source, output):
     rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
-    require(rename is not None, "Se requiere renameat2 de Linux.")
+    require(rename is not None, "Linux renameat2 is required.")
     # AT_FDCWD, RENAME_NOREPLACE. A non-atomic fallback could lose a prior package.
     if rename(-100, os.fsencode(source), -100, os.fsencode(output), 1):
-        raise OSError(ctypes.get_errno(), "No se publicó la entrega")
+        raise OSError(ctypes.get_errno(), "Delivery was not published")
 
 
 def credentials(path, private=False):
     with signature.regular_input(path, 65536, private=private) as stream:
         meta = os.fstat(stream.fileno())
         require(meta.st_uid in (os.geteuid(), 0) and not meta.st_mode & 0o022,
-                "Se necesitan credenciales protegidas.")
+                "Protected credentials are required.")
         return stream.read(65537)
 
 
@@ -58,17 +58,17 @@ def context(args, protocol):
 def peer(stream, fingerprint, protocol):
     require(stream.selected_alpn_protocol() == protocol
             and hashlib.sha256(stream.getpeercert(binary_form=True)).hexdigest() == fingerprint,
-            "Identidad TLS o protocolo SERVICE incorrectos.")
+            "Incorrect TLS identity or SERVICE protocol.")
 
 
 def exact(stream, length, deadline):
     result = bytearray()
     while len(result) < length:
         left = deadline - time.monotonic()
-        require(left > 0, "Tiempo de transferencia agotado.")
+        require(left > 0, "Transfer timed out.")
         stream.settimeout(left)
         block = stream.recv(min(length - len(result), 1024 * 1024))
-        require(block, "Transferencia incompleta.")
+        require(block, "Incomplete transfer.")
         result.extend(block)
     return bytes(result)
 
@@ -78,7 +78,7 @@ def channel(args, protocol):
     ctx = context(args, protocol)
     addr = ipaddress.ip_address(args.address)
     require(not addr.is_unspecified and not addr.is_multicast and 1024 <= args.port <= 65535,
-            "Dirección o puerto SERVICE inválidos.")
+            "Invalid SERVICE address or port.")
     endpoint = (str(addr), args.port)
     server = args.action == "serve"
     if server:

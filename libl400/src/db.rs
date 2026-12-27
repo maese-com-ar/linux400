@@ -631,10 +631,10 @@ fn dependent_lfs_for_pf(pf_path: &Path) -> Result<Vec<std::path::PathBuf>, DbErr
 
 // ─── Logical File (*FILE LF) ──────────────────────────────────────────────────
 //
-// Un Archivo Lógico (LF) es un índice secundario sobre un Physical File (PF).
-// En OS/400, el LF reordena o filtra los registros del PF por un campo clave
-// diferente. Aquí lo emulamos como:
-//   key = campo_clave_secundario  →  value = clave_primaria_del_PF
+// A logical file (LF) is a secondary index on a physical file (PF).
+// An LF can reorder or filter PF records using another key field.
+// The index maps secondary keys to primary keys.
+//   key = secondary_key_field  →  value = PF_primary_key
 
 pub struct LogicalFile {
     pub name: String,
@@ -1802,26 +1802,26 @@ mod tests {
     static ENV_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
     fn tmp_lib() -> TempDir {
-        tempfile::tempdir().expect("No se pudo crear directorio temporal")
+        tempfile::tempdir().expect("Could not create temporary directory")
     }
 
     fn l400_library(root: &TempDir, name: &str) -> std::path::PathBuf {
-        create_library(root.path(), name).expect("No se pudo crear biblioteca L400")
+        create_library(root.path(), name).expect("Could not create L400 library")
     }
 
     #[test]
     fn test_create_pf_and_round_trip() {
         let lib = tmp_lib();
         let lib_path = l400_library(&lib, "QGPL");
-        let pf = create_pf(&lib_path, "CLIENTES", 100).expect("create_pf falló");
+        let pf = create_pf(&lib_path, "CUSTOMERS", 100).expect("create_pf failed");
 
-        let key = b"CLIENTE001";
-        let valor = b"Juan Perez,Buenos Aires,2000";
+        let key = b"CUSTOMER01";
+        let value = b"Juan Perez,Buenos Aires,2000";
 
-        pf.write_rcd(key, valor).expect("write_rcd falló");
-        let leido = pf.chain_rcd(key).expect("chain_rcd falló");
+        pf.write_rcd(key, value).expect("write_rcd failed");
+        let retrieved = pf.chain_rcd(key).expect("chain_rcd failed");
 
-        assert_eq!(leido, valor, "Round-trip de datos fallido");
+        assert_eq!(retrieved, value, "Data round trip failed");
     }
 
     #[test]
@@ -1845,8 +1845,8 @@ mod tests {
     fn test_pf_not_found() {
         let lib = tmp_lib();
         let lib_path = l400_library(&lib, "QGPL");
-        let pf = create_pf(&lib_path, "PEDIDOS", 50).expect("create_pf falló");
-        let result = pf.chain_rcd(b"INEXISTENTE");
+        let pf = create_pf(&lib_path, "ORDERS", 50).expect("create_pf failed");
+        let result = pf.chain_rcd(b"NONEXISTENT");
         assert!(matches!(result, Err(DbError::CpfNoRecords(_))));
     }
 
@@ -1854,9 +1854,9 @@ mod tests {
     fn test_pf_delete_rcd() {
         let lib = tmp_lib();
         let lib_path = l400_library(&lib, "QGPL");
-        let pf = create_pf(&lib_path, "VENTAS", 50).expect("create_pf falló");
-        pf.write_rcd(b"V001", b"100.00").expect("write_rcd falló");
-        pf.delete_rcd(b"V001").expect("delete_rcd falló");
+        let pf = create_pf(&lib_path, "SALES", 50).expect("create_pf failed");
+        pf.write_rcd(b"V001", b"100.00").expect("write_rcd failed");
+        pf.delete_rcd(b"V001").expect("delete_rcd failed");
         assert!(matches!(
             pf.chain_rcd(b"V001"),
             Err(DbError::CpfNoRecords(_))
@@ -1867,27 +1867,25 @@ mod tests {
     fn test_create_lf_and_setll() {
         let lib = tmp_lib();
         let lib_path = l400_library(&lib, "QGPL");
-        let pf = create_pf(&lib_path, "CLXPF", 100).expect("create_pf falló");
+        let pf = create_pf(&lib_path, "CLXPF", 100).expect("create_pf failed");
 
         pf.write_rcd(b"C001", b"Ana,CABA").unwrap();
         pf.write_rcd(b"C002", b"Luis,Rosario").unwrap();
 
-        let lf = create_lf(&lib_path, "CLXLF", &pf).expect("create_lf falló");
+        let lf = create_lf(&lib_path, "CLXLF", &pf).expect("create_lf failed");
         lf.insert_idx(b"Ana", b"C001").unwrap();
         lf.insert_idx(b"Luis", b"C002").unwrap();
 
-        let pk = lf.setll(b"Ana").expect("setll falló");
-        let registro = pf
-            .chain_rcd(&pk)
-            .expect("chain_rcd sobre primary key falló");
-        assert_eq!(registro, b"Ana,CABA");
+        let pk = lf.setll(b"Ana").expect("setll failed");
+        let record = pf.chain_rcd(&pk).expect("chain_rcd on primary key failed");
+        assert_eq!(record, b"Ana,CABA");
     }
 
     #[test]
     fn test_pf_schema_members_and_auto_lf_update() {
         let lib = tmp_lib();
         let lib_path = l400_library(&lib, "QGPL");
-        let pf = create_pf(&lib_path, "CUSTOMERS", 64).expect("create_pf falló");
+        let pf = create_pf(&lib_path, "CUSTOMERS", 64).expect("create_pf failed");
         let schema = PfSchema {
             record_len: 64,
             fields: vec![
@@ -1906,15 +1904,15 @@ mod tests {
             ],
             key_fields: vec!["ID".to_string()],
         };
-        write_pf_schema(&pf.path, &schema).expect("write_pf_schema falló");
+        write_pf_schema(&pf.path, &schema).expect("write_pf_schema failed");
         assert_eq!(
-            read_pf_schema(&pf.path).expect("read_pf_schema falló"),
+            read_pf_schema(&pf.path).expect("read_pf_schema failed"),
             schema
         );
 
         match pf.backend {
             StorageBackend::Sled => {
-                add_pf_member(&pf.path, "JAN2026").expect("add_pf_member falló");
+                add_pf_member(&pf.path, "JAN2026").expect("add_pf_member failed");
                 assert!(
                     list_pf_members(&pf.path)
                         .unwrap()
@@ -1937,11 +1935,11 @@ mod tests {
             }
         }
 
-        let lf = create_lf(&lib_path, "CUSTBYNAME", &pf).expect("create_lf falló");
-        pf.write_rcd(b"C001", b"ALICE").expect("write_rcd falló");
-        assert_eq!(lf.setll(b"ALICE").expect("LF auto update falló"), b"C001");
+        let lf = create_lf(&lib_path, "CUSTBYNAME", &pf).expect("create_lf failed");
+        pf.write_rcd(b"C001", b"ALICE").expect("write_rcd failed");
+        assert_eq!(lf.setll(b"ALICE").expect("LF auto update failed"), b"C001");
 
-        let rrn = pf.append_rcd(b"BOB").expect("append_rcd falló");
+        let rrn = pf.append_rcd(b"BOB").expect("append_rcd failed");
         assert!(rrn > 0);
     }
 
@@ -1959,7 +1957,7 @@ mod tests {
             lf.insert_idx(b"S1", b"K1").unwrap();
         }
 
-        let lf_opened = LogicalFile::open(&lf_path).expect("LogicalFile::open falló");
+        let lf_opened = LogicalFile::open(&lf_path).expect("LogicalFile::open failed");
         let pk = lf_opened.setll(b"S1").unwrap();
         assert_eq!(pk, b"K1");
     }
@@ -1968,18 +1966,18 @@ mod tests {
     fn test_lf_read_all_idx_ordered() {
         let lib = tmp_lib();
         let lib_path = l400_library(&lib, "QGPL");
-        let pf = create_pf(&lib_path, "ARTPF", 50).expect("create_pf falló");
-        pf.write_rcd(b"P001", b"Teclado").unwrap();
+        let pf = create_pf(&lib_path, "ARTPF", 50).expect("create_pf failed");
+        pf.write_rcd(b"P001", b"Wireless keyboard").unwrap();
         pf.write_rcd(b"P002", b"Monitor").unwrap();
 
-        let lf = create_lf(&lib_path, "ARTLF", &pf).expect("create_lf falló");
+        let lf = create_lf(&lib_path, "ARTLF", &pf).expect("create_lf failed");
         lf.insert_idx(b"Monitor", b"P002").unwrap();
-        lf.insert_idx(b"Teclado", b"P001").unwrap();
+        lf.insert_idx(b"Wireless keyboard", b"P001").unwrap();
 
-        let all = lf.read_all_idx().expect("read_all_idx falló");
+        let all = lf.read_all_idx().expect("read_all_idx failed");
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].0, b"Monitor");
-        assert_eq!(all[1].0, b"Teclado");
+        assert_eq!(all[1].0, b"Wireless keyboard");
     }
 
     #[test]
@@ -1989,12 +1987,12 @@ mod tests {
         assert_eq!(
             aligned.as_ptr() as usize % 4096,
             0,
-            "AlignedBuffer debe estar alineado a 4096 bytes"
+            "AlignedBuffer must be aligned to 4096 bytes"
         );
         assert_eq!(
             aligned.len() % 512,
             0,
-            "El tamaño del buffer debe ser múltiplo de 512"
+            "Buffer size must be a multiple of 512"
         );
     }
 
@@ -2002,21 +2000,11 @@ mod tests {
     fn test_odirect_buffer_size_is_multiple_of_512() {
         let bad_sizes = [1, 100, 511, 1023];
         for sz in bad_sizes {
-            assert_ne!(
-                sz % 512,
-                0,
-                "Tamaño {} no debe ser válido para O_DIRECT",
-                sz
-            );
+            assert_ne!(sz % 512, 0, "Size {} must be invalid for O_DIRECT", sz);
         }
         let good_sizes = [512, 1024, 4096, 8192, 65536];
         for sz in good_sizes {
-            assert_eq!(
-                sz % 512,
-                0,
-                "Tamaño {} sí debe ser válido para O_DIRECT",
-                sz
-            );
+            assert_eq!(sz % 512, 0, "Size {} must be valid for O_DIRECT", sz);
         }
     }
 
@@ -2034,17 +2022,17 @@ mod tests {
         }
         let _ = std::fs::remove_dir(pool_path.join(".l400_test_probe"));
 
-        let test_dir = pool_path.join("test_fase3_debt");
+        let test_dir = pool_path.join("test_phase3_debt");
         std::fs::create_dir_all(&test_dir).ok();
-        let lib_path = create_library(&test_dir, "TESTLIB").expect("Fallo crear biblioteca L400");
+        let lib_path = create_library(&test_dir, "TESTLIB").expect("Failed to create L400 library");
 
         let pf_name = "E2EPF";
         let lf_name = "E2ELF";
 
-        let pf = create_pf(&lib_path, pf_name, 100).expect("Fallo crear PF en ZFS");
+        let pf = create_pf(&lib_path, pf_name, 100).expect("Failed to create PF on ZFS");
         pf.write_rcd(b"KEY1", b"ZFS DATA").unwrap();
 
-        let lf = create_lf(&lib_path, lf_name, &pf).expect("Fallo crear LF en ZFS");
+        let lf = create_lf(&lib_path, lf_name, &pf).expect("Failed to create LF on ZFS");
         lf.insert_idx(b"IDX1", b"KEY1").unwrap();
 
         use crate::zfs::get_objtype;
@@ -2063,9 +2051,9 @@ mod tests {
             .expect("env test lock poisoned");
         let lib = tmp_lib();
         let lib_path = l400_library(&lib, "QGPL");
-        let pf = create_pf(&lib_path, "CLIENTES", 100).expect("create_pf falló");
-        pf.write_rcd(b"C001", b"Ana").expect("write_rcd falló");
-        pf.write_rcd(b"C002", b"Luis").expect("write_rcd falló");
+        let pf = create_pf(&lib_path, "CUSTOMERS", 100).expect("create_pf failed");
+        pf.write_rcd(b"C001", b"Ana").expect("write_rcd failed");
+        pf.write_rcd(b"C002", b"Luis").expect("write_rcd failed");
         drop(pf);
 
         let original = std::env::var_os("L400_ROOT");
@@ -2073,8 +2061,8 @@ mod tests {
             std::env::set_var("L400_ROOT", lib.path());
         }
 
-        let result = run_select_query("SELECT * FROM CLIENTES WHERE KEY='C002'", Some("QGPL"))
-            .expect("run_select_query falló");
+        let result = run_select_query("SELECT * FROM CUSTOMERS WHERE KEY='C002'", Some("QGPL"))
+            .expect("run_select_query failed");
 
         match original {
             Some(value) => unsafe {
@@ -2100,8 +2088,8 @@ mod tests {
             .expect("env test lock poisoned");
         let lib = tmp_lib();
         let lib_path = l400_library(&lib, "QGPL");
-        let pf = create_pf(&lib_path, "CLIENTES", 100).expect("create_pf falló");
-        pf.write_rcd(b"C001", b"Ana").expect("write_rcd falló");
+        let pf = create_pf(&lib_path, "CUSTOMERS", 100).expect("create_pf failed");
+        pf.write_rcd(b"C001", b"Ana").expect("write_rcd failed");
         drop(pf);
 
         let original = std::env::var_os("L400_ROOT");
@@ -2109,8 +2097,8 @@ mod tests {
             std::env::set_var("L400_ROOT", lib.path());
         }
 
-        let error = run_select_query("SELECT FOO FROM CLIENTES", Some("QGPL"))
-            .expect_err("run_select_query debía fallar");
+        let error = run_select_query("SELECT FOO FROM CUSTOMERS", Some("QGPL"))
+            .expect_err("run_select_query should have failed");
 
         match original {
             Some(value) => unsafe {
@@ -2142,22 +2130,22 @@ mod tests {
             "CREATE TABLE QGPL/CUSTOMERS (KEY CHAR(10), DATA CHAR(30))",
             Some("QGPL"),
         )
-        .expect("CREATE TABLE falló");
+        .expect("CREATE TABLE failed");
         run_sql_statement(
             "INSERT INTO CUSTOMERS (KEY, DATA) VALUES ('C002', 'Luis')",
             Some("QGPL"),
         )
-        .expect("INSERT C002 falló");
+        .expect("INSERT C002 failed");
         run_sql_statement(
             "INSERT INTO CUSTOMERS (KEY, DATA) VALUES ('C001', 'Ana')",
             Some("QGPL"),
         )
-        .expect("INSERT C001 falló");
+        .expect("INSERT C001 failed");
 
-        let pf = PhysicalFile::open(&lib_path.join("CUSTOMERS")).expect("open PF falló");
-        let lf = create_lf(&lib_path, "CUSTBYDATA", &pf).expect("create LF falló");
+        let pf = PhysicalFile::open(&lib_path.join("CUSTOMERS")).expect("open PF failed");
+        let lf = create_lf(&lib_path, "CUSTBYDATA", &pf).expect("create LF failed");
         assert_eq!(
-            lf.setll(b"Ana").expect("LF backfill falló"),
+            lf.setll(b"Ana").expect("LF backfill failed"),
             b"C001".to_vec()
         );
 
@@ -2165,10 +2153,10 @@ mod tests {
             "SELECT KEY, DATA FROM CUSTOMERS ORDER BY DATA DESC LIMIT 1",
             Some("QGPL"),
         )
-        .expect("SELECT ORDER BY LIMIT falló")
+        .expect("SELECT ORDER BY LIMIT failed")
         {
             SqlStatementResult::Query(result) => result,
-            other => panic!("resultado inesperado: {other:?}"),
+            other => panic!("Unexpected result: {other:?}"),
         };
         assert_eq!(
             result.rows,
@@ -2179,17 +2167,17 @@ mod tests {
             "UPDATE CUSTOMERS SET DATA='Carla' WHERE KEY='C001'",
             Some("QGPL"),
         )
-        .expect("UPDATE falló");
+        .expect("UPDATE failed");
         assert!(matches!(lf.setll(b"Ana"), Err(DbError::NotFound)));
         assert_eq!(
-            lf.setll(b"Carla").expect("LF update falló"),
+            lf.setll(b"Carla").expect("LF update failed"),
             b"C001".to_vec()
         );
 
         run_sql_statement("DELETE FROM CUSTOMERS WHERE KEY='C002'", Some("QGPL"))
-            .expect("DELETE falló");
+            .expect("DELETE failed");
         let result =
-            run_select_query("SELECT * FROM CUSTOMERS", Some("QGPL")).expect("SELECT final falló");
+            run_select_query("SELECT * FROM CUSTOMERS", Some("QGPL")).expect("SELECT final failed");
 
         match original {
             Some(value) => unsafe {

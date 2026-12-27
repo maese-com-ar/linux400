@@ -12,6 +12,7 @@ NOTICE = 'Linux® is the registered trademark of Linus Torvalds in the U.S. and 
 BASE = 'https://waimanu.maese.com.ar'
 DOWNLOADS = 'https://github.com/maese-com-ar/linux400-releases/releases'
 DOCKER = 'https://hub.docker.com/r/acastiglia/linux400'
+SPONSORS = 'https://github.com/sponsors/andrescastiglia'
 SERIES = {
     1000: ('System Overview & Getting Started', 'Choose a profile, start a terminal session, use function keys, set an initial menu and run a temporary database demonstration.'),
     2000: ('Installation, Docker & Migration', 'Check a download, install a UEFI disk, enroll SSH keys, preserve Docker volumes and prepare an upgrade with rollback.'),
@@ -24,13 +25,13 @@ SERIES = {
     9000: ('Backup, Recovery & PTF Management', 'Save and restore application libraries, recover a disk with SAVSYS and RSTSYS and verify signed maintenance packages.'),
     10000: ('Diagnostics & Error Messages', 'Interpret CPF and SQLSTATE diagnostics, investigate interrupted jobs, gather a support summary and shut down safely.'),
 }
-SOURCES = dict(ops='OPERACION', console='CONSOLE', container='CONTAINER', quick='cheetsheet',
+SOURCES = dict(ops='OPERATIONS', console='CONSOLE', container='CONTAINER', quick='cheetsheet',
                backup='BACKUP_RESTORE', languages='architecture/languages',
                data='architecture/data', ptf='PTF_FORMAT')
 LINKS = {
-    'OPERACION.md': '/manuals/wl-8000/',
-    'OPERACION.md#interrupted-jobs': '/manuals/wl-10000/#interrupted-jobs',
-    'OPERACION.md#system-values': '/manuals/wl-8000/#system-values',
+    'OPERATIONS.md': '/manuals/wl-8000/',
+    'OPERATIONS.md#interrupted-jobs': '/manuals/wl-10000/#interrupted-jobs',
+    'OPERATIONS.md#system-values': '/manuals/wl-8000/#system-values',
     'CONSOLE.md': '/manuals/wl-1000/#navigation',
     'CONSOLE.md#isolated-live-postgresql-demo': '/manuals/wl-1000/#isolated-live-postgresql-demo',
     'CONSOLE.md#retiring-an-application-file': '/manuals/wl-4000/#retiring-an-application-file',

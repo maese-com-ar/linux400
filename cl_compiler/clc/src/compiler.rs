@@ -343,7 +343,7 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
             let Some(crate::ast::Value::Variable(var)) = named_param(command, "VAR")
                 .filter(|value| matches!(value,Value::Variable(name) if !name.is_empty()))
             else {
-                return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"[clc] DCL requiere VAR(&NOMBRE)\");".to_string();
+                return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"[clc] DCL requires VAR(&NAME)\");".to_string();
             };
             let initializer = named_param(command, "VALUE")
                 .map(|value| generate_assignment(var, value))
@@ -370,7 +370,7 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
             let Some(crate::ast::Value::Variable(var)) = named_param(command, "VAR")
                 .filter(|value| matches!(value,Value::Variable(name) if !name.is_empty()))
             else {
-                return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"[clc] CHGVAR requiere VAR(&NOMBRE)\");".to_string();
+                return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"[clc] CHGVAR requires VAR(&NAME)\");".to_string();
             };
             let value = named_param(command, "VALUE")
                 .or_else(|| named_param(command, "VAL"))
@@ -455,11 +455,11 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
             if !supported {
                 return "l400_set_status_cpf(\"CPF0006\"); l400_sndpgmmsg(\"SNDPGMMSG supports MSG and literal MSGTYPE(*INFO); inquiry/escape routing is not implemented\");".into();
             }
-            let msg = first_value(command, "MSG", "SNDPGMMSG sin mensaje");
+            let msg = first_value(command, "MSG", "SNDPGMMSG without a message");
             format!("l400_sndpgmmsg({});", value_to_c_expr(&msg))
         }
 
-        // --- Gestión de sistema ---
+        // --- System management ---
         "WRKSYSSTS" => "l400_wrksyssts();".to_string(),
         "WRKACTJOB" => "l400_wrkactjob();".to_string(),
         "WRKSYSVAL" => "l400_wrksysval();".to_string(),
@@ -491,7 +491,7 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
             format!("l400_pwrdwnsys({});", value_to_c_expr(&opt))
         }
 
-        // --- Objetos y bibliotecas ---
+        // --- Objects and libraries ---
         "WRKOBJ" => {
             let obj = first_value(command, "OBJ", "*ALL");
             format!("l400_wrkobj({});", value_to_c_expr(&obj))
@@ -522,7 +522,7 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
             )
         }
 
-        // --- Programación ---
+        // --- Programming ---
         "CRTPGM" => {
             let pgm = first_value(command, "PGM", "");
             format!("l400_crtpgm({});", value_to_c_expr(&pgm))
@@ -559,7 +559,7 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
             )
         }
 
-        // --- Navegación / sesión ---
+        // --- Navigation and sessions ---
         "GO" => {
             let target = first_value(command, "MENU", "MAIN");
             format!("l400_go({});", value_to_c_expr(&target))
@@ -593,7 +593,7 @@ fn generate_command_call(command: &crate::ast::Command) -> String {
 
         other => format!(
             "l400_set_status_cpf(\"CPF9898\"); l400_sndpgmmsg({});",
-            escape_c_string(&format!("[clc] Comando CL no soportado en v2: {other}"))
+            escape_c_string(&format!("[clc] Unsupported CL command in v2: {other}"))
         ),
     }
 }
@@ -1265,7 +1265,7 @@ fn generate_c_entry(source_path: &str, ast: &crate::ast::Program, entry: Option<
     let banner = format!(
         "l400_sndpgmmsg({});",
         escape_c_string(&format!(
-            "[clc] Ejecutando programa CL compilado desde {source_path}"
+            "[clc] Running compiled CL program from {source_path}"
         ))
     );
     if entry.is_none() {
@@ -1422,13 +1422,12 @@ fn generate_c_entry(source_path: &str, ast: &crate::ast::Program, entry: Option<
 
 impl Compiler {
     pub(crate) fn prepare_source(source_path: &str) -> Result<crate::ast::Program, String> {
-        // 1. Leer fuente CL
+        // 1. Read CL source
         let source_code = fs::read_to_string(source_path)
-            .map_err(|e| format!("Error leyendo el archivo fuente: {}", e))?;
+            .map_err(|e| format!("Error reading source file: {}", e))?;
 
-        // 2. Parsear código CL (Pest -> AST)
-        let ast =
-            parse_file(&source_code).map_err(|e| format!("Error de Análisis Sintáctico: {}", e))?;
+        // 2. Parse CL source (Pest -> AST)
+        let ast = parse_file(&source_code).map_err(|e| format!("Syntax error: {}", e))?;
 
         parameters::validate(&ast)?;
         data_area_destinations(&ast)?;
@@ -1450,11 +1449,11 @@ impl Compiler {
         output_path: &str,
     ) -> Result<(), String> {
         println!(
-            "AST procesado exitosamente: {} comandos",
+            "AST processed successfully: {} commands",
             ast.commands.len()
         );
 
-        // 3. Generar código objeto
+        // 3. Generate object code
         #[cfg(feature = "llvm-backend")]
         {
             let _ = source_path;
@@ -1556,8 +1555,8 @@ impl Compiler {
         output_path: &str,
         entry: Option<&str>,
     ) -> Result<(), String> {
-        // Sin backend LLVM: emitir código C nativo
-        println!(">> Emitiendo código nativo vía backend C.");
+        // Without LLVM, emit native C code
+        println!(">> Emitting native code using the C backend.");
         use std::io::Write;
         let c_code = match entry {
             Some(name) => generate_c_entry(source_path, ast, Some(name)),
@@ -1565,9 +1564,9 @@ impl Compiler {
         };
         let c_file = format!("{}.tmp.c", output_path);
         let mut f = fs::File::create(&c_file)
-            .map_err(|e| format!("Error creando archivo C temporal: {}", e))?;
+            .map_err(|e| format!("Could not create temporary C file: {}", e))?;
         f.write_all(c_code.as_bytes())
-            .map_err(|e| format!("Error escribiendo archivo C: {}", e))?;
+            .map_err(|e| format!("Could not write C file: {}", e))?;
 
         let c_compiler = if std::process::Command::new("clang")
             .arg("--version")
@@ -1588,12 +1587,12 @@ impl Compiler {
             .arg("-o")
             .arg(output_path)
             .status()
-            .map_err(|e| format!("Error ejecutando {}: {}", c_compiler, e))?;
+            .map_err(|e| format!("Could not run {}: {}", c_compiler, e))?;
 
         let _ = fs::remove_file(&c_file);
 
         if !status.success() {
-            return Err(format!("{c_compiler} falló al compilar el backend C"));
+            return Err(format!("{c_compiler} failed to compile the C backend"));
         }
         Ok(())
     }
@@ -1868,7 +1867,7 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
             Command {
                 name: "SNDPGMMSG".to_string(),
                 parameters: vec![Parameter::Positional(Value::StringLiteral(
-                    "Hola desde CL".to_string(),
+                    "Hello from CL".to_string(),
                 ))],
             },
             Command {
@@ -1878,8 +1877,8 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
         ]);
 
         let code = generate_c_backend("demo.clp", &program);
-        assert!(code.contains("Hola desde CL"));
-        assert!(code.contains("Ejecutando programa CL"));
+        assert!(code.contains("Hello from CL"));
+        assert!(code.contains("Running compiled CL program"));
         assert!(code.contains("l400_sndpgmmsg"));
     }
 
@@ -1891,7 +1890,7 @@ unsigned int l400_finish_program(void){if(code[0]){printf("RETURN:%s\n",code);re
         }]);
 
         let code = generate_c_backend("demo.clp", &program);
-        assert!(code.contains("no soportado en v2: DLTOBJ"));
+        assert!(code.contains("Unsupported CL command in v2: DLTOBJ"));
     }
 
     #[test]

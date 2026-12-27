@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-GUIDE = Path(__file__).resolve().parents[2] / "docs/plan/gates/entrega-operador.md"
+GUIDE = Path(__file__).resolve().parents[2] / "docs/plan/gates/operator-handover.md"
 
 
 def token(value, pattern):

@@ -138,7 +138,7 @@ fn persist_status(
         .and_then(|s| s.split_whitespace().nth(2).map(str::to_owned));
     status.cgroups_v2 = Some(Path::new("/sys/fs/cgroup/cgroup.controllers").exists());
     status.xattrs_supported = Some(probe_xattrs(catalog_root));
-    write_loader_status(&status).context("No se pudo persistir loader-status")
+    write_loader_status(&status).context("Could not persist loader-status")
 }
 fn lock_instance(root: &Path) -> Result<fs::File> {
     fs::create_dir_all(root)?;
@@ -151,7 +151,7 @@ fn lock_instance(root: &Path) -> Result<fs::File> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(root.join("loader.lock"))?;
     lock.try_lock()
-        .context("Otro loader mantiene esta instancia")?;
+        .context("Another loader holds this instance")?;
     Ok(lock)
 }
 
@@ -163,12 +163,12 @@ fn choose_bpf_path(
         if path.is_file() {
             return Ok(path);
         }
-        bail!("L400_BPF_PATH no identifica un archivo: {}", path.display());
+        bail!("L400_BPF_PATH does not identify a file: {}", path.display());
     }
     candidates
         .into_iter()
         .find(|p| p.is_file())
-        .context("Binario BPF no encontrado; configure L400_BPF_PATH")
+        .context("BPF binary not found. Set L400_BPF_PATH")
 }
 fn resolve_bpf_path() -> Result<PathBuf> {
     choose_bpf_path(
@@ -196,61 +196,61 @@ fn attach(
     };
     if unsafe { libc::setrlimit(libc::RLIMIT_MEMLOCK, &limits) } != 0 {
         info!(
-            "No se pudo ampliar memlock: {}",
+            "Could not raise memlock: {}",
             std::io::Error::last_os_error()
         );
     }
     let bpf_path = resolve_bpf_path()?;
-    let mut bytes = fs::read(&bpf_path).context("No se pudo leer el programa eBPF")?;
+    let mut bytes = fs::read(&bpf_path).context("Could not read the eBPF program")?;
     use std::fmt::Write as _;
     let mut bpf_sha256 = String::with_capacity(64);
     for byte in Sha256::digest(&bytes) {
         write!(bpf_sha256, "{byte:02x}")?;
     }
-    let btf_bytes = fs::read("/sys/kernel/btf/vmlinux").context("BTF del kernel no disponible")?;
+    let btf_bytes = fs::read("/sys/kernel/btf/vmlinux").context("Kernel BTF unavailable")?;
     let mut config = layout::policy_config(&btf_bytes, service_uid)?;
     let btf = aya::Btf::from_sys_fs()?;
     kfunc::resolve(&mut bytes, layout::xattr_kfunc_ids(&btf_bytes)?)?;
-    let mut bpf = Ebpf::load(&bytes).context("No se pudo cargar el bytecode eBPF")?;
+    let mut bpf = Ebpf::load(&bytes).context("Could not load eBPF bytecode")?;
     // A v1 artifact must never be reported as v2 by a newer loader.
     let mut policy: aya::maps::Array<_, [u32; l400_ebpf_common::POLICY_CONFIG_WORDS]> =
         aya::maps::Array::try_from(
             bpf.map_mut("L400_POLICY_V2")
-                .context("Artefacto sin contrato de política v2")?,
+                .context("Artifact missing the v2 policy contract")?,
         )?;
     let _catalog_guard = l400::service::lock_catalog_root(catalog_root)
-        .context("No se puede cargar la política con el runtime activo")?;
+        .context("Cannot load policy while the runtime is active")?;
     let root_metadata = fs::symlink_metadata(catalog_root)?;
     config[10] = catalog::dedicated_device(catalog_root, &root_metadata, service_uid)?;
     policy.set(0, &config, 0)?;
     let mut catalog_map: aya::maps::HashMap<_, [u64; 2], [u64; 2]> = aya::maps::HashMap::try_from(
         bpf.map_mut("L400_CATALOG")
-            .context("Artefacto sin registro de catálogo")?,
+            .context("Artifact missing catalog registration")?,
     )?;
     let count = catalog::scan(catalog_root, |key| {
         catalog_map
             .insert(&key, &[1, 0], 0)
-            .context("Registro de catálogo lleno o inaccesible")
+            .context("Catalog registry full or inaccessible")
     })?;
     let after = fs::symlink_metadata(catalog_root)?;
     anyhow::ensure!(
         after.ino() == root_metadata.ino()
             && after.dev() == root_metadata.dev()
             && catalog::dedicated_device(catalog_root, &after, service_uid)? == config[10],
-        "La raíz o el montaje del catálogo cambió durante la carga"
+        "Catalog root or mount changed during loading"
     );
-    info!("Catálogo kernel: {count} inodes registrados");
+    info!("Kernel catalog: {count} inodes registered");
     for hook in HOOKS.split(',') {
         let program: &mut Lsm = bpf
             .program_mut(hook)
-            .with_context(|| format!("Falta hook {hook}"))?
+            .with_context(|| format!("Missing hook {hook}"))?
             .try_into()?;
         program
             .load(hook, &btf)
-            .with_context(|| format!("Verificación de {hook}"))?;
+            .with_context(|| format!("Verifying {hook}"))?;
         program
             .attach()
-            .with_context(|| format!("Attachment de {hook}"))?;
+            .with_context(|| format!("Attaching {hook}"))?;
     }
     // Any earlier error drops all partially attached links before fallback/status.
     Ok(LoaderRuntime {
@@ -268,7 +268,7 @@ fn log_stats(runtime: &mut LoaderRuntime) -> Result<()> {
         return Ok(());
     };
     let stats: aya::maps::HashMap<_, u32, u64> =
-        aya::maps::HashMap::try_from(bpf.map_mut("L400_STATS").context("L400_STATS ausente")?)?;
+        aya::maps::HashMap::try_from(bpf.map_mut("L400_STATS").context("Missing L400_STATS")?)?;
     for (key, label) in [
         (l400_ebpf_common::STAT_OPEN_ALLOWED, "open.allowed"),
         (l400_ebpf_common::STAT_METADATA_DENIED, "metadata.denied"),
@@ -328,12 +328,12 @@ async fn main() -> Result<()> {
             if matches!(args.mode, LoaderMode::Full) {
                 return Err(err);
             }
-            warn!("{detail}; protección inactiva");
+            warn!("{detail}. Protection inactive");
             (bootstrap, Some(detail))
         }
     };
     info!(
-        "Modo del loader: {:?} (protección {})",
+        "Loader mode: {:?} (protection {})",
         runtime.mode,
         if runtime.bpf.is_some() {
             "active"
@@ -360,7 +360,7 @@ async fn main() -> Result<()> {
         loop {
             tokio::select! {
                 _=tokio::time::sleep(std::time::Duration::from_secs(5))=> {
-                    if let Err(err)=log_stats(&mut runtime) {warn!("Estadísticas no disponibles: {err:#}");}
+                    if let Err(err)=log_stats(&mut runtime) {warn!("Statistics unavailable: {err:#}");}
                 },
                 _=interrupt.recv()=>break,
                 _=terminate.recv()=>break,
@@ -368,7 +368,7 @@ async fn main() -> Result<()> {
         }
     }
     if let Err(err) = log_stats(&mut runtime) {
-        warn!("Estadísticas no disponibles: {err:#}");
+        warn!("Statistics unavailable: {err:#}");
     }
     runtime.stop();
     persist_status(&runtime, &args.catalog_root, "stopped", error.as_deref())

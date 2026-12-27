@@ -15,7 +15,7 @@ Check the [technical library](web.md) on the approved main revision.
 ## Prepare the release
 
 1. Build and verify Full and Degraded media plus the SSH container from
-   the same revision. Prepare the [evaluation directory](../ENTREGA.md#private-evaluation)
+   the same revision. Prepare the [evaluation directory](../HANDOVER.md#private-evaluation)
    and verify its `SHA256SUMS` against the saved digest. Retain the original
    records outside the publication area.
 2. Review both archives from the [notice builder](../../scripts/build/distribution_notices.py).

@@ -407,7 +407,7 @@ fn catalog_identity_or_content_change_blocks_spool_before_admission() {
                 &input
                     .file
                     .source()
-                    .replace("ORDAPP - INFORME", "CHANGED - INFORME"),
+                    .replace("ORDAPP - SAMPLE", "CHANGED - SAMPLE"),
             )
             .unwrap();
             std::fs::write(&path, changed.manifest()).unwrap();

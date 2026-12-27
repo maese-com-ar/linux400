@@ -63,9 +63,9 @@ Stop the queue's producers and consumers. Let waits finish or cancel them.
 The queue must be idle and healthy, with no attached authorization list.
 
 ```text
-SAVOBJ OBJ(PEDIDOS/ENTRADA) OBJTYPE(*DTAQ) SAVF(COLA1)
-DSPSAVF SAVF(COLA1) SHA256(DIGEST)
-RSTOBJ OBJ(PEDIDOS/ENTRADA) OBJTYPE(*DTAQ) SAVF(COLA1) SHA256(DIGEST) CONFIRM(*YES)
+SAVOBJ OBJ(ORDERS/INPUT) OBJTYPE(*DTAQ) SAVF(QUEUE1)
+DSPSAVF SAVF(QUEUE1) SHA256(DIGEST)
+RSTOBJ OBJ(ORDERS/INPUT) OBJTYPE(*DTAQ) SAVF(QUEUE1) SHA256(DIGEST) CONFIRM(*YES)
 ```
 
 The physical save requires the same platform and sled format. It preserves
@@ -279,7 +279,8 @@ separate.
    Check the disk and volume names and sizes. `SAVSYS` requires PostgreSQL
    stopped and, on full, the pool exported. It creates `linux400.savsys.age`
    without replacement. Record the displayed SHA-256 separately.
-3. Select `VERIFICAR`. Supply the digest and enter `AGE-SECRET-KEY-PQ-1…` at
+3. Select `VERIFY`. On the published alpha.2 image, type the option shown
+   between `SAVSYS` and `RSTSYS`. Supply the digest and enter `AGE-SECRET-KEY-PQ-1…` at
    the hidden prompt. This authenticates the entire backup without a target.
 4. Disconnect the source disk. Boot the same rescue media, attach the backup
    volume and select `RSTSYS`. Review the inventory before confirming. Use a
@@ -305,7 +306,7 @@ publishes the GPT tables last.
 
 ### Encrypted backup transfer
 
-Keep rescue offline. First run `VERIFICAR` and record the exact encrypted
+Keep rescue offline. First run `VERIFY` and record the exact encrypted
 file size and trusted `SAVSYS` digest separately. Transfer only
 `linux400.savsys.age`. Keep the recovery key off both stations and prevent
 writes to the source during transfer.
@@ -347,7 +348,7 @@ and digest check, and chunks up to 1 MiB. Keep both receipts. Require
 `SENT` on the sender and `COPIED` after readback and publication without
 replacement on the recipient. Inspect prior or partial copies and
 `.receiving-*` directories after interruption. Recovery status stays
-`UNVERIFIED` until you run `VERIFICAR` in isolated rescue before `RSTSYS`.
+`UNVERIFIED` until you run `VERIFY` in isolated rescue before `RSTSYS`.
 
 The loopback test encrypts, transfers, restores and compares a temporary image.
 

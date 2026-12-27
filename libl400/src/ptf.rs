@@ -90,7 +90,7 @@ const CHECK_UNAVAILABLE: &str = "PTF readiness unavailable: trusted signature, i
 pub fn apply_ptf(ptf_id: &str, confirm: bool) -> Result<String, String> {
     validate_ptf_id(ptf_id)?;
     if !confirm {
-        return Err("CONFIRM(*YES) requerido para aplicar PTF".into());
+        return Err("CONFIRM(*YES) required to apply a PTF".into());
     }
     Err(APPLY_UNAVAILABLE.into())
 }
@@ -99,7 +99,7 @@ pub fn apply_ptf(ptf_id: &str, confirm: bool) -> Result<String, String> {
 pub fn rollback_ptf(ptf_id: &str, confirm: bool) -> Result<String, String> {
     validate_ptf_id(ptf_id)?;
     if !confirm {
-        return Err("CONFIRM(*YES) requerido para rollback de PTF".into());
+        return Err("CONFIRM(*YES) required to roll back a PTF".into());
     }
     Err(ROLLBACK_UNAVAILABLE.into())
 }

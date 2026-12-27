@@ -67,7 +67,7 @@ def main():
             before = direct.read_bytes(); metadata = attributes(direct)
             for label, selected in [('artifact-only', env), ('standalone', direct_env)]:
                 result = compile(bad, direct, selected)
-                check(label + ' rejects existing usable output before compiler and preserves bytes metadata', result.returncode != 0 and 'Output already exists' in result.stderr and 'Resolviendo AST' not in result.stdout and direct.read_bytes() == before and attributes(direct) == metadata and run([direct]).returncode == 7)
+                check(label + ' rejects existing usable output before compiler and preserves bytes metadata', result.returncode != 0 and 'Output already exists' in result.stderr and 'Resolving the AST' not in result.stdout and direct.read_bytes() == before and attributes(direct) == metadata and run([direct]).returncode == 7)
             dangling = d / 'dangling'; dangling.symlink_to(d / 'absent-target')
             result = compile(good, dangling)
             check('preexisting dangling output symlink is rejected without creating its referent', result.returncode != 0 and dangling.is_symlink() and not (d / 'absent-target').exists())

@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(ds[1].source_sha256, crate::spool::digest(b"bad\n"));
         let cl = parse(
             "clp",
-            "✘ Falla al compilar: CPF0006 line=2 column=1: undefined",
+            "✘ Compilation failed: CPF0006 line=2 column=1: undefined",
             &sources,
         );
         assert_eq!(cl.len(), 1);

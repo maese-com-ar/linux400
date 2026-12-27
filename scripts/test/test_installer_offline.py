@@ -47,18 +47,18 @@ main /dev/TESTONLY
                 self.assertEqual(result.stderr, '')
                 expected = ['STORAGE'] if profile == 'full' else []
                 self.assertEqual(result.stdout.splitlines(), expected + [
-                    'ASK_PASSWORD', 'LOCAL_OPERATORS', '=== Waimanu Linux instalado ===',
-                    'Disco : /dev/TESTONLY', 'EFI   : /dev/TESTONLY1', 'Root  : /dev/TESTONLY2',
+                    'ASK_PASSWORD', 'LOCAL_OPERATORS', '=== Waimanu Linux installed ===',
+                    'Disk  : /dev/TESTONLY', 'EFI   : /dev/TESTONLY1', 'Root  : /dev/TESTONLY2',
                 ])
 
     def test_no_downloads_or_prompts_for_external_credentials(self):
-        self.assertNotRegex(SOURCE, r'Ingrese sus credenciales de |\b(?:pip3?|curl|wget)\b')
+        self.assertNotRegex(SOURCE, r'Enter your credentials for |\b(?:pip3?|curl|wget)\b')
 
     def test_unknown_profile_stops_before_password_or_partitioning(self):
         for profile in ('', 'full', 'artifact_profile=other'):
             result = self.run_main(profile)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('Perfil del medio desconocido', result.stderr)
+            self.assertIn('Unknown media profile', result.stderr)
             self.assertEqual(result.stdout, '')
 
 

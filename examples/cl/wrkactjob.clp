@@ -1,4 +1,4 @@
-/* wrkactjob.clp — Lista los trabajos activos del sistema */
+/* wrkactjob.clp — List active system jobs */
 PGM
     WRKACTJOB
 ENDPGM

@@ -444,7 +444,7 @@ mod tests {
             crate::message_parameters::expand(&catalog.definitions[0].text, 0, &[]).unwrap(),
             "literal {1} {{"
         );
-        let mut dynamic = definition("APP0002", "Pedido {1}");
+        let mut dynamic = definition("APP0002", "Order {1}");
         dynamic.parameters = 1;
         catalog.add(dynamic).unwrap();
         assert_eq!(catalog.version, 3);
@@ -470,7 +470,7 @@ mod tests {
     fn strict_codec_bounds_and_immutable_definitions() {
         let mut catalog = Catalog::empty();
         catalog
-            .add(definition("APP0001", "Información\ncontinued"))
+            .add(definition("APP0001", "Information\ncontinued"))
             .unwrap();
         assert_eq!(
             Catalog::decode(&catalog.encode().unwrap()).unwrap(),

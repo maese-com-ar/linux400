@@ -106,7 +106,7 @@ def note(operation, result):
     try:
         record(operation, result)
     except PROBLEMS:
-        print('Historial del operador no disponible. Revise el almacenamiento.', flush=True)
+        print('Operator history unavailable. Check storage.', flush=True)
 
 
 def resources():
@@ -177,7 +177,7 @@ class Operations:
             if old != current:
                 note('TRIAL' if current['trial'] else 'ROLLBACK', 'COMPLETED' if self.available else 'FAILED')
         except PROBLEMS:
-            print('Red no disponible. Revise el perfil desde la consola local.', flush=True)
+            print('Network unavailable. Check the profile at the local console.', flush=True)
         note('IPL', 'COMPLETED' if self.available else 'UNAVAILABLE')
 
     def check(self):

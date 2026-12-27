@@ -1,5 +1,5 @@
 #!/bin/sh
-# l400-session.sh - Lanza la TUI por defecto para sesiones interactivas del usuario qsecofr
+# l400-session.sh - Start the TUI by default for interactive qsecofr sessions
 
 set -eu
 
@@ -20,7 +20,7 @@ export LD_LIBRARY_PATH="/lib/l400${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 installed=0
 if [ -f /etc/l400/installed ] || [ "$(cat /run/l400/boot-mode 2>/dev/null || true)" = installed ]; then
     if [ ! -f /etc/l400/installed ] || [ "$(cat /run/l400/boot-mode)" != installed ]; then
-        echo 'Waimanu Linux: instalación o montaje incompleto.' >&2
+        echo 'Waimanu Linux: incomplete installation or mount.' >&2
         exit 1
     fi
     installed=1
@@ -38,22 +38,22 @@ if [ "$installed" = 1 ] || [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINA
         shift 2
     fi
     if [ "$#" -ne 0 ] || [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
-        echo "Waimanu Linux: esta conexión sólo admite la terminal del producto." >&2
+        echo "Waimanu Linux: this connection only supports the product terminal." >&2
         exit 1
     fi
     if [ ! -t 0 ] || [ ! -t 1 ]; then
-        echo "Waimanu Linux: solicite una terminal interactiva para esta conexión." >&2
+        echo "Waimanu Linux: request an interactive terminal for this connection." >&2
         exit 1
     fi
     if [ -n "${L400_TUI_ACTIVE:-}" ]; then
-        echo "Waimanu Linux: la sesión del producto ya está activa." >&2
+        echo "Waimanu Linux: the product session is already active." >&2
         exit 1
     fi
     if [ ! -x "${os400_tui_bin}" ] && [ -x /opt/l400/bin/os400-tui ]; then
         os400_tui_bin="/opt/l400/bin/os400-tui"
     fi
     if [ ! -x "${os400_tui_bin}" ]; then
-        echo "Waimanu Linux: no se pudo iniciar la terminal del producto." >&2
+        echo "Waimanu Linux: could not start the product terminal." >&2
         exit 1
     fi
     if [ "$installed" = 1 ]; then
@@ -62,7 +62,7 @@ if [ "$installed" = 1 ] || [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINA
         attempts=0
         while [ ! -S "$L400_RUNTIME_SOCKET" ] || [ -L "$L400_RUNTIME_SOCKET" ]; do
             if [ "$attempts" -ge 30 ]; then
-                echo 'Waimanu Linux: servicio autenticado no disponible.' >&2
+                echo 'Waimanu Linux: authenticated service unavailable.' >&2
                 exit 1
             fi
             sleep 1
@@ -87,7 +87,7 @@ if [ "$installed" = 1 ] || [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_ORIGINA
 fi
 
 if [ -f /etc/profile.d/l400-env.sh ]; then
-    # Carga el entorno Linux/400 incluso cuando busybox login invoca este script como shell.
+    # Load the Linux/400 environment even when BusyBox login uses this script as the shell.
     . /etc/profile.d/l400-env.sh
 fi
 
@@ -115,72 +115,72 @@ if [ -z "${L400_SKIP_BOOTSTRAP:-}" ]; then
     fi
     if [ -x "${bootstrap_bin}" ]; then
         "${bootstrap_bin}" --quiet >/dev/null 2>&1 || \
-            echo "Waimanu Linux: no se pudo inicializar el catalogo base." >&2
+            echo "Waimanu Linux: could not initialize the base catalog." >&2
     fi
 fi
 
 case "${boot_mode}" in
     rescue)
         echo "=== Waimanu Linux Rescue Mode ==="
-        echo "Opciones:"
-        echo "  1) Montar /l400"
+        echo "Options:"
+        echo "  1) Mount /l400"
         echo "  2) Support report"
         echo "  3) Upgrade check"
-        echo "  4) Guardar, verificar, restaurar o actualizar el sistema"
+        echo "  4) Save, verify, restore or upgrade the system"
         echo "  5) Shell"
-        echo "  6) Mantenimiento PTF firmado"
+        echo "  6) Signed PTF maintenance"
         echo ""
-        printf "Seleccione una opción [1-6]: "
+        printf "Select an option [1-6]: "
         read -r rescue_option
 
         case "${rescue_option}" in
             1)
-                echo "Montando /l400..."
+                echo "Mounting /l400..."
                 if [ -x /usr/local/bin/l400-mount-l400 ]; then
                     /usr/local/bin/l400-mount-l400
                 else
                     mount /l400 2>/dev/null || mount -a 2>/dev/null || true
                 fi
-                echo "Presione Enter para continuar..."
+                echo "Press Enter to continue..."
                 read -r
                 exec "${fallback_shell}"
                 ;;
             2)
-                echo "Generando support report..."
+                echo "Generating support report..."
                 if [ -x /usr/local/bin/l400-support-report ]; then
                     /usr/local/bin/l400-support-report
                 else
-                    echo "l400-support-report no disponible."
-                    echo "Mostrando información básica:"
+                    echo "l400-support-report unavailable."
+                    echo "Showing basic information:"
                     echo "Boot mode: ${boot_mode}"
                     cat /run/l400/boot-mode 2>/dev/null || echo "No boot-mode file"
                     echo "L400_ROOT: ${L400_ROOT:-/l400}"
-                    ls -la /l400 2>/dev/null || echo "/l400 no existe o no está montado"
+                    ls -la /l400 2>/dev/null || echo "/l400 is missing or not mounted"
                 fi
-                echo "Presione Enter para continuar..."
+                echo "Press Enter to continue..."
                 read -r
                 exec "${fallback_shell}"
                 ;;
             3)
-                echo "Ejecutando upgrade check..."
+                echo "Running upgrade check..."
                 if [ -x /usr/local/bin/l400-upgrade-check ]; then
                     /usr/local/bin/l400-upgrade-check
                 else
-                    echo "l400-upgrade-check no disponible."
+                    echo "l400-upgrade-check unavailable."
                 fi
-                echo "Presione Enter para continuar..."
+                echo "Press Enter to continue..."
                 read -r
                 exec "${fallback_shell}"
                 ;;
             4)
                 /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_recovery.py || true
-                echo "Presione Enter para continuar..."
+                echo "Press Enter to continue..."
                 read -r
                 exec /usr/local/bin/l400-session
                 ;;
             6)
                 /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_service_ptf.py || true
-                echo "Presione Enter para continuar..."
+                echo "Press Enter to continue..."
                 read -r
                 exec /usr/local/bin/l400-session
                 ;;
@@ -243,7 +243,7 @@ while true; do
     stty sane 2>/dev/null || true
 
     if [ ! -x "${os400_tui_bin}" ]; then
-        echo "Waimanu Linux: os400-tui no está disponible; reiniciando sesión Waimanu Linux." >&2
+        echo "Waimanu Linux: os400-tui unavailable. Restarting the Waimanu Linux session." >&2
         sleep 1
         continue
     fi
@@ -258,6 +258,6 @@ while true; do
 
     unset L400_TUI_ACTIVE
     stty sane 2>/dev/null || true
-    echo "Waimanu Linux: os400-tui terminó inesperadamente; reiniciando sesión Waimanu Linux." >&2
+    echo "Waimanu Linux: os400-tui exited unexpectedly. Restarting the Waimanu Linux session." >&2
     sleep 1
 done

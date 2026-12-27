@@ -1,5 +1,5 @@
 #!/bin/bash
-# build_initramfs.sh - Crea un initramfs live/install con switch_root para Linux/400
+# build_initramfs.sh - Create a Linux/400 live and installation initramfs with switch_root
 
 set -euo pipefail
 
@@ -65,7 +65,7 @@ prepare_tree() {
 }
 
 copy_modules() {
-    echo ">> Copiando módulos del kernel..."
+    echo ">> Copying kernel modules..."
     mkdir -p "${INITRAMFS_DIR}/lib/modules"
 
     # Finite disk/filesystem/console/network boot set, not the complete host
@@ -127,12 +127,12 @@ copy_modules() {
         echo "ERROR: missing kernel tree $module_dir." >&2
         return 1
     else
-        echo "WARNING: no se encontró /lib/modules/${KERNEL_VERSION}; se dependerá de módulos built-in."
+        echo "WARNING: /lib/modules/${KERNEL_VERSION} missing. Using built-in modules."
     fi
 }
 
 copy_payloads() {
-    echo ">> Copiando busybox y payloads..."
+    echo ">> Copying BusyBox and payloads..."
     cp "${L400_BUSYBOX}" "${INITRAMFS_DIR}/bin/busybox"
     # Ubuntu's busybox may be dynamically linked. /init runs BEFORE switch_root,
     # so the Alpine rootfs cannot supply its ELF interpreter or shared objects.
@@ -172,7 +172,7 @@ copy_elf_runtime() {
 
 embed_live_rootfs() {
     if [ "${EMBED_LIVE_ROOTFS}" != "1" ]; then
-        echo ">> Omitiendo rootfs.squashfs embebido (EMBED_LIVE_ROOTFS=${EMBED_LIVE_ROOTFS})..."
+        echo ">> Skipping embedded rootfs.squashfs (EMBED_LIVE_ROOTFS=${EMBED_LIVE_ROOTFS})..."
         return 0
     fi
 
@@ -181,16 +181,16 @@ embed_live_rootfs() {
     fi
 
     if ! command -v mksquashfs >/dev/null 2>&1; then
-        echo "WARNING: mksquashfs no disponible; initramfs se construirá sin rootfs embebido."
+        echo "WARNING: mksquashfs unavailable. Building initramfs without an embedded root file system."
         return 0
     fi
 
-    echo ">> Embebiendo rootfs.squashfs en initramfs..."
+    echo ">> Embedding rootfs.squashfs in initramfs..."
     mksquashfs "${ROOTFS_DIR}" "${INITRAMFS_DIR}/live/rootfs.squashfs" -noappend -comp xz -all-root >/dev/null
 }
 
 create_devices() {
-    echo ">> Configurando dispositivos mínimos..."
+    echo ">> Configuring essential devices..."
     mknod "${INITRAMFS_DIR}/dev/console" c 5 1 2>/dev/null || true
     mknod "${INITRAMFS_DIR}/dev/null" c 1 3 2>/dev/null || true
     mknod "${INITRAMFS_DIR}/dev/tty" c 5 0 2>/dev/null || true
@@ -356,10 +356,10 @@ mount_installed_root() {
             ;;
     esac
 
-    [ -n "${root_dev}" ] || panic_shell "No se pudo resolver root=${root_spec}."
-    [ -b "${root_dev}" ] || panic_shell "El dispositivo raíz no existe: ${root_dev}"
+    [ -n "${root_dev}" ] || panic_shell "Could not resolve root=${root_spec}."
+    [ -b "${root_dev}" ] || panic_shell "Root device does not exist: ${root_dev}"
 
-    mount "${root_dev}" /mnt/newroot || panic_shell "No se pudo montar la raíz instalada ${root_dev}."
+    mount "${root_dev}" /mnt/newroot || panic_shell "Could not mount installed root ${root_dev}."
 
     mkdir -p /mnt/newroot/proc /mnt/newroot/sys /mnt/newroot/dev /mnt/newroot/run /mnt/newroot/home/qsecofr /mnt/newroot/l400
     efi_spec="$(get_cmdline_arg l400.efi || true)"
@@ -398,16 +398,16 @@ mount_live_root() {
     local attempt
 
     if [ -f /live/rootfs.squashfs ]; then
-        log "Usando rootfs live embebido en initramfs."
+        log "Using the live root file system embedded in initramfs."
         mount -t squashfs -o loop /live/rootfs.squashfs /mnt/root-ro || \
-            panic_shell "No se pudo montar el rootfs embebido."
+            panic_shell "Could not mount the embedded root file system."
 
         media_dev="$(find_live_media || true)"
         if [ -n "${media_dev}" ]; then
-            log "Medio ISO detectado adicionalmente: ${media_dev}"
+            log "Additional ISO medium detected: ${media_dev}"
             mount --move /mnt/media /run/l400/media
         else
-            log "No se pudo montar el medio ISO; el instalador dependerá de assets locales."
+            log "Could not mount ISO media. The installer will use local assets."
         fi
     else
         for attempt in 1 2 3 4 5 6 7 8 9 10; do
@@ -419,11 +419,11 @@ mount_live_root() {
             /bin/mdev -s
         done
 
-        [ -n "${media_dev}" ] || panic_shell "No se encontró el medio live con /live/rootfs.squashfs."
-        log "Medio live detectado: ${media_dev}"
+        [ -n "${media_dev}" ] || panic_shell "Live media with /live/rootfs.squashfs not found."
+        log "Live medium detected: ${media_dev}"
 
         mount -t squashfs -o loop /mnt/media/live/rootfs.squashfs /mnt/root-ro || \
-            panic_shell "No se pudo montar rootfs.squashfs."
+            panic_shell "Could not mount rootfs.squashfs."
 
         mount --move /mnt/media /run/l400/media
     fi
@@ -434,8 +434,8 @@ mount_live_root() {
     if ! mount -t overlay overlay \
         -o lowerdir=/mnt/root-ro,upperdir=/mnt/root-rw/upper,workdir=/mnt/root-rw/work \
         /mnt/newroot; then
-        log "Overlay no disponible; continuando con rootfs live en modo solo lectura."
-        mount --bind /mnt/root-ro /mnt/newroot || panic_shell "No se pudo preparar el rootfs live sin overlay."
+        log "Overlay unavailable. Continuing with a read-only live root file system."
+        mount --bind /mnt/root-ro /mnt/newroot || panic_shell "Could not prepare the live root file system without an overlay."
     fi
 
     mkdir -p /mnt/newroot/proc /mnt/newroot/sys /mnt/newroot/dev /mnt/newroot/run /mnt/newroot/home/qsecofr /mnt/newroot/l400
@@ -476,7 +476,7 @@ EOF
 }
 
 pack_initramfs() {
-    echo ">> Empaquetando initramfs..."
+    echo ">> Packing initramfs..."
     (
         cd "${INITRAMFS_DIR}"
         find . -print0 | cpio --null -ov --owner=0:0 --format=newc > "${OUTPUT_DIR}/initramfs.cpio"
@@ -487,7 +487,7 @@ pack_initramfs() {
 }
 
 main() {
-    echo "=== Construyendo initramfs Linux/400 ==="
+    echo "=== Building the Linux/400 initramfs ==="
     ensure_userspace
     prepare_tree
     copy_modules
@@ -497,8 +497,8 @@ main() {
     write_init
     pack_initramfs
 
-    echo "=== Initramfs listo ==="
-    echo "Ubicación: ${INITRAMFS_OUTPUT}"
+    echo "=== Initramfs ready ==="
+    echo "Location: ${INITRAMFS_OUTPUT}"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then

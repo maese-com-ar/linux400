@@ -40,7 +40,7 @@ viewer for subsequent pages. A held queue stops new dispatches.
 ## Administration
 
 Use `WRKUSRPRF` to review profiles and `DSPAUD` for authorized audit
-inspection. Check the [operations guide](OPERACION.md) before changing
+inspection. Check the [operations guide](OPERATIONS.md) before changing
 authority, network configuration or power state. Use `WRKPTF` to view
 maintenance status. Follow [backup and recovery](BACKUP_RESTORE.md) and
 [signed maintenance](PTF_FORMAT.md) for changes that affect persistent data.

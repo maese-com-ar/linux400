@@ -587,7 +587,7 @@ fn dispatch(command: &str, args: &[String]) -> ExitCode {
             ffi_commands::l400_dspdtaq,
         ),
         _ => {
-            eprintln!("ERROR: comando Linux/400 no reconocido: {command}");
+            eprintln!("ERROR: Unknown Linux/400 command: {command}");
             print_usage(Some(command));
             ExitCode::from(2)
         }
@@ -623,7 +623,7 @@ fn validate_named_args(command: &str, args: &[String], keys: &[&str]) -> Option<
         let in_metadata = metadata_keys.iter().any(|allowed| *allowed == key);
         let in_dispatch_aliases = keys.iter().any(|allowed| *allowed == key);
         if !in_metadata && !in_dispatch_aliases {
-            return Some(format!("parametro {} no valido", key));
+            return Some(format!("invalid parameter {}", key));
         }
     }
     None
@@ -640,8 +640,8 @@ fn dispatch_sbmjob(args: &[String]) -> ExitCode {
             .cloned()
     });
     let Some(cmd) = cmd else {
-        eprintln!("ERROR: SBMJOB requiere CMD(...).");
-        eprintln!("Uso: SBMJOB CMD(WRKSYSSTS) JOB(MYJOB) JOBQ(QBATCH)");
+        eprintln!("ERROR: SBMJOB requires CMD(...).");
+        eprintln!("Usage: SBMJOB CMD(WRKSYSSTS) JOB(MYJOB) JOBQ(QBATCH)");
         return ExitCode::from(2);
     };
     let job = extract_named_arg(args, &["JOB"]).unwrap_or_else(|| "QBATCH".to_string());
@@ -657,7 +657,7 @@ fn dispatch_sbmjob(args: &[String]) -> ExitCode {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
         Err(error) => {
-            eprintln!("ERROR: no se pudo ejecutar sbmjob: {error}");
+            eprintln!("ERROR: Could not run sbmjob: {error}");
             ExitCode::from(1)
         }
     }
@@ -679,8 +679,8 @@ fn dispatch_unary_required(
     match value {
         Some(value) => call_with_cstring(&value, callback),
         None => {
-            eprintln!("ERROR: faltan parámetros para {command}.");
-            eprintln!("Uso: {usage}");
+            eprintln!("ERROR: Missing parameters for {command}.");
+            eprintln!("Usage: {usage}");
             ExitCode::from(2)
         }
     }
@@ -692,8 +692,8 @@ fn dispatch_rnmobj(args: &[String]) -> ExitCode {
     let current = extract_named_arg(args, &["OBJ"]).or_else(|| positional.first().cloned());
     let new_name = extract_named_arg(args, &["NEWNAME"]).or_else(|| positional.get(1).cloned());
     let (Some(current), Some(new_name)) = (current, new_name) else {
-        eprintln!("ERROR: RNMOBJ requiere el nombre actual y el nuevo nombre.");
-        eprintln!("Uso: RNMOBJ OBJ(OLDPGM) NEWNAME(NEWPGM)");
+        eprintln!("ERROR: RNMOBJ requires the current and new names.");
+        eprintln!("Usage: RNMOBJ OBJ(OLDPGM) NEWNAME(NEWPGM)");
         return ExitCode::from(2);
     };
 
@@ -711,8 +711,8 @@ fn dispatch_crtclpgm(args: &[String]) -> ExitCode {
         .or_else(|| positional.get(2).cloned())
         .unwrap_or_else(|| "MAIN.CLP".to_string());
     let Some(pgm) = pgm else {
-        eprintln!("ERROR: CRTCLPGM requiere PGM.");
-        eprintln!("Uso: CRTCLPGM PGM(QGPL/HELLO) SRCFILE(QGPL/QCLSRC) SRCMBR(HELLO.CLP)");
+        eprintln!("ERROR: CRTCLPGM requires PGM.");
+        eprintln!("Usage: CRTCLPGM PGM(QGPL/HELLO) SRCFILE(QGPL/QCLSRC) SRCMBR(HELLO.CLP)");
         return ExitCode::from(2);
     };
 
@@ -725,8 +725,8 @@ fn dispatch_strseu(args: &[String]) -> ExitCode {
     let file = extract_named_arg(args, &["FILE"]).or_else(|| positional.first().cloned());
     let member = extract_named_arg(args, &["MBR"]).or_else(|| positional.get(1).cloned());
     let (Some(file), Some(member)) = (file, member) else {
-        eprintln!("ERROR: STRSEU requiere FILE y MBR.");
-        eprintln!("Uso: STRSEU FILE(QGPL/QCLSRC) MBR(HELLO.CLP)");
+        eprintln!("ERROR: STRSEU requires FILE and MBR.");
+        eprintln!("Usage: STRSEU FILE(QGPL/QCLSRC) MBR(HELLO.CLP)");
         return ExitCode::from(2);
     };
 
@@ -780,7 +780,7 @@ fn print_query_result(result: l400::QueryResult) {
         .collect::<Vec<_>>();
     print_row(&result.columns, &widths);
     if result.rows.is_empty() {
-        println!("(sin filas)");
+        println!("(no rows)");
         return;
     }
     for (index, row) in result.rows.iter().enumerate() {
@@ -812,8 +812,8 @@ fn dispatch_go(command: &str, args: &[String]) -> ExitCode {
     let target = extract_named_arg(args, &["MENU"])
         .or_else(|| positional_args(args, &["MENU"]).first().cloned());
     let Some(target) = target else {
-        eprintln!("ERROR: faltan parámetros para {command}.");
-        eprintln!("Uso: GO MAIN");
+        eprintln!("ERROR: Missing parameters for {command}.");
+        eprintln!("Usage: GO MAIN");
         return ExitCode::from(2);
     };
 
@@ -833,7 +833,7 @@ fn launch_main_menu() -> ExitCode {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
         Err(error) => {
-            eprintln!("ERROR: no se pudo lanzar os400-tui: {error}");
+            eprintln!("ERROR: Could not start os400-tui: {error}");
             ExitCode::from(1)
         }
     }
@@ -851,7 +851,7 @@ fn dispatch_signoff() -> ExitCode {
                 parent_name.as_str(),
                 "sh" | "ash" | "bash" | "dash" | "busybox"
             ) {
-                println!("[SIGNOFF] Cerrando sesión Linux/400.");
+                println!("[SIGNOFF] Ending Linux/400 session.");
                 let result = unsafe { libc::kill(parent_pid, libc::SIGHUP) };
                 if result == 0 {
                     return ExitCode::SUCCESS;
@@ -871,7 +871,7 @@ fn call_with_cstring(value: &str, callback: extern "C" fn(*const c_char)) -> Exi
             ExitCode::SUCCESS
         }
         Err(_) => {
-            eprintln!("ERROR: los parámetros no pueden contener bytes NUL.");
+            eprintln!("ERROR: Parameters cannot contain NUL bytes.");
             ExitCode::from(2)
         }
     }
@@ -885,14 +885,14 @@ fn call_with_two_cstrings(
     let first = match CString::new(first) {
         Ok(value) => value,
         Err(_) => {
-            eprintln!("ERROR: los parámetros no pueden contener bytes NUL.");
+            eprintln!("ERROR: Parameters cannot contain NUL bytes.");
             return ExitCode::from(2);
         }
     };
     let second = match CString::new(second) {
         Ok(value) => value,
         Err(_) => {
-            eprintln!("ERROR: los parámetros no pueden contener bytes NUL.");
+            eprintln!("ERROR: Parameters cannot contain NUL bytes.");
             return ExitCode::from(2);
         }
     };
@@ -910,21 +910,21 @@ fn call_with_three_cstrings(
     let first = match CString::new(first) {
         Ok(value) => value,
         Err(_) => {
-            eprintln!("ERROR: los parámetros no pueden contener bytes NUL.");
+            eprintln!("ERROR: Parameters cannot contain NUL bytes.");
             return ExitCode::from(2);
         }
     };
     let second = match CString::new(second) {
         Ok(value) => value,
         Err(_) => {
-            eprintln!("ERROR: los parámetros no pueden contener bytes NUL.");
+            eprintln!("ERROR: Parameters cannot contain NUL bytes.");
             return ExitCode::from(2);
         }
     };
     let third = match CString::new(third) {
         Ok(value) => value,
         Err(_) => {
-            eprintln!("ERROR: los parámetros no pueden contener bytes NUL.");
+            eprintln!("ERROR: Parameters cannot contain NUL bytes.");
             return ExitCode::from(2);
         }
     };
@@ -1017,18 +1017,18 @@ fn positional_args(args: &[String], keys: &[&str]) -> Vec<String> {
 
 fn print_usage(bad_command: Option<&str>) {
     if let Some(command) = bad_command {
-        eprintln!("Comando no soportado: {command}");
+        eprintln!("Unsupported command: {command}");
     }
-    eprintln!("Uso:");
-    eprintln!("  l400cmd <CMD> [parámetros]");
-    eprintln!("  <CMD> [parámetros]");
-    eprintln!("Comandos disponibles:");
+    eprintln!("Usage:");
+    eprintln!("  l400cmd <CMD> [parameters]");
+    eprintln!("  <CMD> [parameters]");
+    eprintln!("Available commands:");
     for command in COMMAND_BINARIES {
         eprintln!("  {command}");
     }
-    eprintln!("Notas:");
-    eprintln!("  - Acepta FILE(QGPL/QCLSRC), FILE=QGPL/QCLSRC o argumentos posicionales.");
-    eprintln!("  - STRSQL acepta stdin o una sentencia SQL entre comillas.");
+    eprintln!("Notes:");
+    eprintln!("  - Accepts FILE(QGPL/QCLSRC), FILE=QGPL/QCLSRC or positional arguments.");
+    eprintln!("  - STRSQL accepts stdin or a quoted SQL statement.");
 }
 
 #[cfg(test)]
@@ -1202,7 +1202,7 @@ mod tests {
 
         assert_eq!(
             validate_named_args("WRKOBJ", &args, &["OBJ", "FILTER", "OBJTYPE", "LIB"]),
-            Some("parametro BOGUS no valido".to_string())
+            Some("invalid parameter BOGUS".to_string())
         );
     }
 }

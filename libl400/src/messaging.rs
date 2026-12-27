@@ -1597,17 +1597,17 @@ mod tests {
     fn send_retry_across_sessions_and_restart_preserves_original_identity() {
         let (root, mut store) = fixture();
         let message = store
-            .send("queue-A", actor(1001, "job-A"), "request-A", "¿Continuar?")
+            .send("queue-A", actor(1001, "job-A"), "request-A", "Continue?")
             .unwrap();
         let retried = store
-            .send("queue-A", actor(1001, "job-B"), "request-A", "¿Continuar?")
+            .send("queue-A", actor(1001, "job-B"), "request-A", "Continue?")
             .unwrap();
         assert_eq!(message, retried);
         drop(store);
         let mut reopened = Store::open(&root.path().join("messages")).unwrap();
         assert_eq!(
             reopened
-                .send("queue-A", actor(1001, "job-C"), "request-A", "¿Continuar?")
+                .send("queue-A", actor(1001, "job-C"), "request-A", "Continue?")
                 .unwrap(),
             message
         );

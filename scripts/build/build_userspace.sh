@@ -1,5 +1,5 @@
 #!/bin/bash
-# build_userspace.sh - Compila y empaqueta el userspace Linux/400 para live/install
+# build_userspace.sh - Build and package Linux/400 userspace for live and installation media
 
 set -euo pipefail
 
@@ -18,11 +18,11 @@ ARTIFACT_PROFILE="${ARTIFACT_PROFILE:-degraded}"
 
 case "${PROFILE}" in
     debug|release) ;;
-    *) echo "ERROR: PROFILE debe ser debug o release." >&2; exit 2 ;;
+    *) echo "ERROR: PROFILE must be debug or release." >&2; exit 2 ;;
 esac
 case "${ARTIFACT_PROFILE}" in
     dev|degraded|full) ;;
-    *) echo "ERROR: ARTIFACT_PROFILE debe ser dev, degraded o full." >&2; exit 2 ;;
+    *) echo "ERROR: ARTIFACT_PROFILE must be dev, degraded or full." >&2; exit 2 ;;
 esac
 
 mkdir -p "${BIN_DIR}" "${LIB_DIR}" "${INCLUDE_DIR}" "${HOOKS_DIR}" "${LOG_DIR}"
@@ -155,14 +155,14 @@ COMMAND_BINARIES=(
     DSPDTAQ
 )
 
-echo "=== Compilando userspace Linux/400 ==="
+echo "=== Compiling Linux/400 userspace ==="
 echo "Target : ${TARGET_TRIPLE}"
-echo "Perfil : ${PROFILE}"
-echo "Modo   : ${ARTIFACT_PROFILE}"
+echo "Profile: ${PROFILE}"
+echo "Mode   : ${ARTIFACT_PROFILE}"
 
 if ! rustc -vV | grep -Fxq "host: ${TARGET_TRIPLE}" &&
    ! rustup target list --installed | grep -Fxq "${TARGET_TRIPLE}"; then
-    echo ">> Instalando target Rust ${TARGET_TRIPLE}..."
+    echo ">> Installing Rust target ${TARGET_TRIPLE}..."
     rustup target add "${TARGET_TRIPLE}"
 fi
 
@@ -191,7 +191,7 @@ copy_required() {
     local dst="$2"
 
     if [ ! -f "${src}" ]; then
-        echo "ERROR: artefacto requerido no encontrado: ${src}" >&2
+        echo "ERROR: Required artifact not found: ${src}" >&2
         exit 1
     fi
 
@@ -205,7 +205,7 @@ copy_optional() {
     if [ -f "${src}" ]; then
         cp "${src}" "${dst}"
     else
-        echo "WARNING: artefacto opcional no encontrado: ${src}"
+        echo "WARNING: Optional artifact not found: ${src}"
     fi
 }
 
@@ -288,7 +288,7 @@ if [ "${ARTIFACT_PROFILE}" = "full" ]; then
 fi
 rm -f "${HOOKS_DIR}/l400-ebpf"
 if [ "${BUILD_EBPF}" = "1" ]; then
-    echo ">> Compilando bytecode eBPF..."
+    echo ">> Compiling eBPF bytecode..."
     BPF_TOOLCHAIN="${BPF_TOOLCHAIN:-nightly}"
     EBPF_LOG="${LOG_DIR}/l400-ebpf.log"
     if run_ebpf_build "${EBPF_LOG}" \
@@ -299,11 +299,11 @@ if [ "${BUILD_EBPF}" = "1" ]; then
             "${TARGET_BASE}/bpfel-unknown-none/release/l400-ebpf" \
             "${HOOKS_DIR}/l400-ebpf"
     else
-        echo "ERROR: no se pudo compilar eBPF. Ver ${EBPF_LOG}." >&2
+        echo "ERROR: Could not compile eBPF. See ${EBPF_LOG}." >&2
         exit 1
     fi
 fi
 
 printf 'artifact_profile=%s\n' "${ARTIFACT_PROFILE}" > "${USERSPACE_DIR}/profile"
-echo "=== Userspace listo ==="
+echo "=== Userspace ready ==="
 find "${USERSPACE_DIR}" -maxdepth 2 -type f | sort

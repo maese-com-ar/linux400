@@ -105,7 +105,7 @@ class ColdImageTests(unittest.TestCase):
         with self.fixture() as (source, disk, pin), image.verified(source, pin, 'fixture', self.geometry) as (_, restore):
             disk.seek(-1, 2)
             disk.write(b'Q')
-            with self.assertRaisesRegex(ValueError, 'contiene datos'):
+            with self.assertRaisesRegex(ValueError, 'contains data'):
                 restore(disk)
             disk.seek(0)
             self.assertEqual(disk.read(), bytes(len(self.raw) - 1) + b'Q')
@@ -119,7 +119,7 @@ class ColdImageTests(unittest.TestCase):
             disk.seek(0)
             self.assertEqual(disk.read(), bytes(len(self.raw)))
             source.chmod(0o644)
-            with self.assertRaisesRegex(ValueError, 'privado'), image.verified(source, pin, 'fixture'):
+            with self.assertRaisesRegex(ValueError, 'private'), image.verified(source, pin, 'fixture'):
                 self.fail('accepted public image')
 
     def test_failed_readback_keeps_both_gpt_headers_absent(self):
@@ -129,7 +129,7 @@ class ColdImageTests(unittest.TestCase):
                 disk.seek(image.BLOCK + 1)
                 disk.write(b'x')
 
-            with patch.object(image.os, 'fsync', side_effect=alter), self.assertRaisesRegex(ValueError, 'control'):
+            with patch.object(image.os, 'fsync', side_effect=alter), self.assertRaisesRegex(ValueError, 'readback'):
                 restore(disk)
             disk.seek(0)
             self.assertEqual(disk.read(image.BLOCK), image.ZERO)

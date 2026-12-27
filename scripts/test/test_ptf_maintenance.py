@@ -269,11 +269,11 @@ class PtfLifecycle(InstalledFixture):
             with self.assertRaises(BlockingIOError), self.open():
                 self.fail('overlapping maintenance lock')
             with patch.object(shutil, 'disk_usage', return_value=type('Volume', (), {'free': 0})), \
-                    self.assertRaisesRegex(ValueError, 'espacio'):
+                    self.assertRaisesRegex(ValueError, 'space'):
                 state.change('APYPTF', 'PTF001')
             store = state.store / state.state['loaded']['package']['signature']
             store.write_bytes(bytes(64))
-            with self.assertRaisesRegex(ValueError, 'dañada'):
+            with self.assertRaisesRegex(ValueError, 'Damaged'):
                 state.change('APYPTF', 'PTF001')
             state.verify()
         self.statefile.write_bytes(self.statefile.read_bytes().replace(b'0.2.0', b'0.2.3'))

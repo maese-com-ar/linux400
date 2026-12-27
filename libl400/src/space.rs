@@ -137,33 +137,33 @@ mod tests {
         )
         .unwrap();
 
-        // Escribir algo inicial
+        // Write initial data
         {
             let mut file = std::fs::File::create(&obj_path).unwrap();
             file.write_all(b"Hello World!").unwrap();
         }
 
-        // Mapear
+        // Map the data
         let mut mapping = map_object(&obj_path).unwrap();
 
         assert!(!mapping.ptr.is_null());
         assert_eq!(mapping.size, 12);
 
-        // Verificar el Tag (bits 48-63)
+        // Check the tag (bits 48-63)
         let tag = get_space_bits(mapping.ptr).unwrap();
         assert_eq!(objtype_from_tag(tag), "*FILE");
 
-        // Leer del slice (de-tagging automático)
+        // Read from the slice with automatic tag removal
         let slice = mapping.as_mut_slice();
         assert_eq!(slice, b"Hello World!");
 
-        // Modificar
+        // Modify the data
         slice[0] = b'h';
 
         // msync and munmap
         mapping.unmap().unwrap();
 
-        // Verificar que persistió
+        // Verify persistence
         let content = std::fs::read_to_string(&obj_path).unwrap();
         assert_eq!(content, "hello World!");
     }

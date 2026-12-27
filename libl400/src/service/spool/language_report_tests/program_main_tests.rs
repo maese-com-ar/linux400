@@ -187,7 +187,7 @@ fn changed_definition_or_refused_source_stops_before_native_body() {
         &input
             .file
             .source()
-            .replace("ORDAPP - INFORME", "CHANGED - INFORME"),
+            .replace("ORDAPP - SAMPLE", "CHANGED - SAMPLE"),
     )
     .unwrap();
     std::fs::write(&path, changed.manifest()).unwrap();

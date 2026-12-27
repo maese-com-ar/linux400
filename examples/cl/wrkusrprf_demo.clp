@@ -1,4 +1,4 @@
-/* wrkusrprf_demo.clp — Lista todos los perfiles de usuario */
+/* wrkusrprf_demo.clp — List all user profiles */
 PGM
     WRKUSRPRF USRPRF(*ALL)
 ENDPGM

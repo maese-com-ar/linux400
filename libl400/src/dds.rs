@@ -341,12 +341,12 @@ mod tests {
             + &line('R', "ORDERS", "", ' ', "", "TEXT('Orders')")
             + &line(' ', "ID", "10", 'A', "", "TEXT('Customer''s ID')")
             + &line(' ', "TOTAL", "17", 'P', "2", "ALWNULL")
-            + &line(' ', "", "", ' ', "", "TEXT('Importe á')")
+            + &line(' ', "", "", ' ', "", "TEXT('Amount á')")
             + &line('K', "ID", "", ' ', "", "");
         let d = parse(&source).unwrap();
         assert!(d.unique && d.fields[1].nullable);
         assert_eq!(d.field_text["ID"], "Customer's ID");
-        assert_eq!(d.field_text["TOTAL"], "Importe á");
+        assert_eq!(d.field_text["TOTAL"], "Amount á");
         assert_eq!(
             d.fields[1].kind,
             FieldType::Decimal {

@@ -43,7 +43,7 @@ Inspect [kernel policy](architecture/kernel-policy.md) for enforcement
 boundaries. The [installed kernel test](../scripts/test/test_installed_kernel.py)
 uses a qualified Full installation. Test shutdown, reboot, denied direct
 access, lost protection and restoration on disposable machines. Keep
-[installed results](plan/calificacion-rc18.md) separate from development
+[installed results](plan/rc18-qualification.md) separate from development
 checks. The current reference environment covers x86_64 UEFI under KVM.
 Physical disk portability and other architectures require separate evidence.
 

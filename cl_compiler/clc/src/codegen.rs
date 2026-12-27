@@ -1,5 +1,5 @@
-// Codegen de CL utilizando Inkwell (binding LLVM de Rust)
-// Solo disponible con el feature `llvm-backend`.
+// CL code generation using Inkwell (Rust bindings for LLVM)
+// Available only with the llvm-backend feature.
 
 #[cfg(feature = "llvm-backend")]
 mod closed_char;
@@ -157,7 +157,7 @@ impl<'ctx> CodeGenerator<'ctx> {
         Ok(())
     }
 
-    // Guardar LLVM en un obj nativo .o
+    // Write LLVM output to a native object file
     pub fn emit_object_file(&self, path: &str) -> Result<(), String> {
         self.module.verify().map_err(|error| error.to_string())?;
         use inkwell::OptimizationLevel;
@@ -176,7 +176,7 @@ impl<'ctx> CodeGenerator<'ctx> {
                 RelocMode::PIC,
                 CodeModel::Default,
             )
-            .ok_or("No se pudo crear el TargetMachine")?;
+            .ok_or("Could not create TargetMachine")?;
 
         let o_path = Path::new(path);
         target_machine

@@ -115,8 +115,8 @@ def main():
     for label, user, key, args, expected in [
         ('different-key', 'opertwo', 'operone', [], 'Permission denied'),
         ('admin', 'qsecofr', 'operone', [], 'Permission denied'),
-        ('no-pty', 'operone', 'operone', [], 'terminal interactiva'),
-        ('exec', 'operone', 'operone', ['id'], 'terminal del producto'),
+        ('no-pty', 'operone', 'operone', [], 'interactive terminal'),
+        ('exec', 'operone', 'operone', ['id'], 'product terminal'),
     ]:
         result = subprocess.run([*command(user, key), *args], stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=18)

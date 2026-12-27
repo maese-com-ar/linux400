@@ -230,7 +230,7 @@ fn power_down_dry_run_enabled() -> bool {
 #[allow(dead_code)]
 fn run_power_down_action(action: PowerDownAction) -> std::io::Result<()> {
     if power_down_dry_run_enabled() {
-        println!("[PWRDWNSYS] Dry-run activo; no se ejecuta apagado real.");
+        println!("[PWRDWNSYS] Dry run. The system will remain on.");
         return Ok(());
     }
 
@@ -251,9 +251,9 @@ fn run_power_down_action(action: PowerDownAction) -> std::io::Result<()> {
     Err(last_error.unwrap_or_else(|| std::io::Error::other("no power command available")))
 }
 
-// l400_sndpgmmsg está definida en ffi.rs — no se duplica aquí.
+// l400_sndpgmmsg is defined in ffi.rs.
 
-// Gestión de sistema
+// System management
 // ---------------------------------------------------------------------------
 
 /// WRKSYSSTS displays CPU, job and memory status.
@@ -267,14 +267,14 @@ pub extern "C" fn l400_wrksyssts() {
         crate::ffi_result::print_message();
         return;
     }
-    println!("=== WRKSYSSTS - Estado del Sistema Linux/400 ===");
+    println!("=== WRKSYSSTS - Linux/400 System Status ===");
 
     // CPU load via /proc/loadavg
     if let Ok(loadavg) = std::fs::read_to_string("/proc/loadavg") {
         let parts: Vec<&str> = loadavg.split_whitespace().collect();
         if parts.len() >= 3 {
             println!(
-                "  Carga CPU (1m/5m/15m): {} {} {}",
+                "  CPU load (1m/5m/15m): {} {} {}",
                 parts[0], parts[1], parts[2]
             );
         }
@@ -303,7 +303,7 @@ pub extern "C" fn l400_wrksyssts() {
     }
 
     if let Ok(jobs) = crate::cgroup::list_jobs() {
-        println!("  Jobs registrados: {}", jobs.len());
+        println!("  Registered jobs: {}", jobs.len());
     }
     println!("  Subsistemas:");
     for (name, text) in crate::cgroup::subsystem_descriptions() {
@@ -314,14 +314,14 @@ pub extern "C" fn l400_wrksyssts() {
             "  QINTER cgroup: cpu.weight={} memory.max={} pids.max={}",
             params.cpu_weight, params.memory_max, params.pids_max
         ),
-        Err(_) => println!("  QINTER cgroup: modo degradado/no disponible"),
+        Err(_) => println!("  QINTER cgroup: degraded or unavailable"),
     }
     match crate::cgroup::get_workload_params(crate::WorkloadType::Batch) {
         Ok(params) => println!(
             "  QBATCH cgroup: cpu.weight={} memory.max={} pids.max={}",
             params.cpu_weight, params.memory_max, params.pids_max
         ),
-        Err(_) => println!("  QBATCH cgroup: modo degradado/no disponible"),
+        Err(_) => println!("  QBATCH cgroup: degraded or unavailable"),
     }
 
     println!("================================================");
@@ -416,9 +416,9 @@ pub extern "C" fn l400_wrkactjob_spec(spec: *const c_char) {
         .and_then(|value| value.parse::<u64>().ok());
     let target_job = fields.get("JOB").map(|value| value.to_uppercase());
 
-    println!("=== WRKACTJOB - Trabajos Activos ===");
+    println!("=== WRKACTJOB - Active Jobs ===");
     match crate::cgroup::list_jobs() {
-        Ok(jobs) if jobs.is_empty() => println!("  No hay trabajos activos."),
+        Ok(jobs) if jobs.is_empty() => println!("  No active jobs."),
         Ok(jobs) => {
             let jobs = jobs
                 .into_iter()
@@ -446,10 +446,10 @@ pub extern "C" fn l400_wrkactjob_spec(spec: *const c_char) {
             if option == "*END" || option == "END" {
                 match jobs.first() {
                     Some(job) => match crate::cgroup::end_job(job.pid) {
-                        Ok(_) => println!("  Job {} PID={} terminado.", job.name, job.pid),
-                        Err(error) => println!("  Error terminando job: {}", error),
+                        Ok(_) => println!("  Job {} PID={} ended.", job.name, job.pid),
+                        Err(error) => println!("  Error ending job: {}", error),
                     },
-                    None => println!("  No se encontro job para terminar."),
+                    None => println!("  No job found to end."),
                 }
                 println!("====================================");
                 return;
@@ -484,7 +484,7 @@ pub extern "C" fn l400_wrkactjob_spec(spec: *const c_char) {
                                 .unwrap_or_else(|| "-".to_string())
                         );
                     }
-                    None => println!("  No se encontro job para mostrar."),
+                    None => println!("  No job found to display."),
                 }
                 println!("====================================");
                 return;
@@ -492,7 +492,7 @@ pub extern "C" fn l400_wrkactjob_spec(spec: *const c_char) {
 
             println!(
                 "  {:20} {:10} {:8} {:8} {:10} COMMAND",
-                "JOB", "ESTADO", "PID", "SBS", "USER"
+                "JOB", "STATUS", "PID", "SBS", "USER"
             );
             println!("  {}", "-".repeat(86));
             for j in &jobs {
@@ -502,10 +502,10 @@ pub extern "C" fn l400_wrkactjob_spec(spec: *const c_char) {
                 );
             }
             if jobs.is_empty() {
-                println!("  No hay trabajos para el filtro indicado.");
+                println!("  No jobs match the filter.");
             }
         }
-        Err(e) => println!("  Error al listar jobs: {}", e),
+        Err(e) => println!("  Could not list jobs: {}", e),
     }
     println!("====================================");
 }
@@ -531,10 +531,10 @@ pub extern "C" fn l400_wrkjobq() {
                 );
             }
             if count == 0 {
-                println!("  No hay trabajos en cola.");
+                println!("  No queued jobs.");
             }
         }
-        Err(error) => println!("  Error al listar job queues: {}", error),
+        Err(error) => println!("  Could not list job queues: {}", error),
     }
     println!("============================");
 }
@@ -561,8 +561,8 @@ pub extern "C" fn l400_wrkjob(spec: *const c_char) {
         return;
     };
     let Some(pid) = job_pid_from_fields(&fields) else {
-        emit_status("CPF0006", None, "WRKJOB requiere JOB o PID");
-        println!("[WRKJOB] Uso: WRKJOB JOB(MYJOB) o WRKJOB PID(123)");
+        emit_status("CPF0006", None, "WRKJOB requires JOB or PID");
+        println!("[WRKJOB] Usage: WRKJOB JOB(MYJOB) or WRKJOB PID(123)");
         return;
     };
     match crate::cgroup::list_jobs() {
@@ -611,8 +611,8 @@ pub extern "C" fn l400_wrkjob(spec: *const c_char) {
                 println!("===========================");
             }
             None => {
-                emit_status("CPF9801", None, "WRKJOB no encontro el PID solicitado");
-                println!("[WRKJOB] PID({pid}) no encontrado.");
+                emit_status("CPF9801", None, "WRKJOB could not find the requested PID");
+                println!("[WRKJOB] PID({pid}) not found.");
             }
         },
         Err(error) => {
@@ -632,12 +632,12 @@ pub extern "C" fn l400_hldjob(spec: *const c_char) {
     };
     match job_pid_from_fields(&fields) {
         Some(pid) => match crate::cgroup::hold_job(pid) {
-            Ok(_) => println!("[HLDJOB] PID({pid}) retenido."),
+            Ok(_) => println!("[HLDJOB] PID({pid}) held."),
             Err(error) => println!("[HLDJOB] Error: {}", error),
         },
         None => {
-            emit_status("CPF0006", None, "HLDJOB requiere JOB o PID");
-            println!("[HLDJOB] Uso: HLDJOB JOB(MYJOB) o HLDJOB PID(123)");
+            emit_status("CPF0006", None, "HLDJOB requires JOB or PID");
+            println!("[HLDJOB] Usage: HLDJOB JOB(MYJOB) or HLDJOB PID(123)");
         }
     }
 }
@@ -652,12 +652,12 @@ pub extern "C" fn l400_rlsjob(spec: *const c_char) {
     };
     match job_pid_from_fields(&fields) {
         Some(pid) => match crate::cgroup::release_job(pid) {
-            Ok(_) => println!("[RLSJOB] PID({pid}) liberado."),
+            Ok(_) => println!("[RLSJOB] PID({pid}) released."),
             Err(error) => println!("[RLSJOB] Error: {}", error),
         },
         None => {
-            emit_status("CPF0006", None, "RLSJOB requiere JOB o PID");
-            println!("[RLSJOB] Uso: RLSJOB JOB(MYJOB) o RLSJOB PID(123)");
+            emit_status("CPF0006", None, "RLSJOB requires JOB or PID");
+            println!("[RLSJOB] Usage: RLSJOB JOB(MYJOB) or RLSJOB PID(123)");
         }
     }
 }
@@ -679,8 +679,8 @@ pub extern "C" fn l400_endjob(spec: *const c_char) {
         .map(|value| matches!(value.to_uppercase().as_str(), "*YES" | "YES"))
         .unwrap_or(false);
     if !confirmed {
-        emit_status("CPF0006", None, "ENDJOB requiere CONFIRM(*YES)");
-        println!("[ENDJOB] Requiere CONFIRM(*YES).");
+        emit_status("CPF0006", None, "ENDJOB requires CONFIRM(*YES)");
+        println!("[ENDJOB] Requires CONFIRM(*YES).");
         return;
     }
     match job_pid_from_fields(&fields) {
@@ -692,16 +692,16 @@ pub extern "C" fn l400_endjob(spec: *const c_char) {
             Ok(_) => println!(
                 "[ENDJOB] PID({pid}) {}.",
                 if immediate {
-                    "terminado inmediato"
+                    "ended immediately"
                 } else {
-                    "terminado"
+                    "ended"
                 }
             ),
             Err(error) => println!("[ENDJOB] Error: {}", error),
         },
         None => {
-            emit_status("CPF0006", None, "ENDJOB requiere JOB o PID");
-            println!("[ENDJOB] Uso: ENDJOB JOB(MYJOB) CONFIRM(*YES)");
+            emit_status("CPF0006", None, "ENDJOB requires JOB or PID");
+            println!("[ENDJOB] Usage: ENDJOB JOB(MYJOB) CONFIRM(*YES)");
         }
     }
 }
@@ -709,7 +709,7 @@ pub extern "C" fn l400_endjob(spec: *const c_char) {
 /// WRKSYSVAL displays system configuration values.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_wrksysval() {
-    println!("=== WRKSYSVAL - Valores del Sistema ===");
+    println!("=== WRKSYSVAL - System Values ===");
     let root = crate::object::resolve_l400_root();
     println!("  L400_ROOT    = {}", root.display());
     println!("  PLATFORM     = {}", std::env::consts::ARCH);
@@ -723,8 +723,8 @@ pub extern "C" fn l400_wrksysval() {
 /// DSPLOG displays recent system log entries.
 #[unsafe(no_mangle)]
 pub extern "C" fn l400_dsplog() {
-    println!("=== DSPLOG - Historial del Sistema (QHST) ===");
-    // Intentar leer /var/log/syslog o /var/log/messages
+    println!("=== DSPLOG - System History (QHST) ===");
+    // Try reading /var/log/syslog or /var/log/messages
     for candidate in ["/var/log/syslog", "/var/log/messages", "/var/log/kern.log"] {
         if let Ok(content) = std::fs::read_to_string(candidate) {
             let lines: Vec<&str> = content.lines().collect();
@@ -736,7 +736,7 @@ pub extern "C" fn l400_dsplog() {
             return;
         }
     }
-    println!("  Log del sistema no disponible.");
+    println!("  System log unavailable.");
     println!("==============================================");
 }
 
@@ -802,12 +802,12 @@ pub extern "C" fn l400_wrksplf() {
             }
         }
         if count == 0 {
-            println!("  Sin spool files.");
+            println!("  No spooled files.");
         }
         println!("=============================");
         return;
     }
-    println!("  Sin spool/outq runtime. Configure L400_SPOOL_DIR o cree QUSRSYS/QSPL.");
+    println!("  Spool runtime unavailable. Set L400_SPOOL_DIR or create QUSRSYS/QSPL.");
     println!("=============================");
 }
 
@@ -884,7 +884,7 @@ pub extern "C" fn l400_wrkoutq() {
     }
 
     if count == 0 {
-        println!("  Sin output queues. Cree un objeto *OUTQ o configure L400_SPOOL_DIR.");
+        println!("  No output queues. Create an *OUTQ object or set L400_SPOOL_DIR.");
     }
     println!("===============================");
 }
@@ -998,7 +998,7 @@ pub extern "C" fn l400_crtoutq(spec: *const c_char) {
                 "authority insufficient for create",
             );
             println!(
-                "[CRTOUTQ] Denegado por autoridad: usuario {} no tiene *CHANGE sobre {}.",
+                "[CRTOUTQ] Access denied: user {} lacks *CHANGE authority on {}.",
                 user,
                 lib_path.display()
             );
@@ -1006,7 +1006,7 @@ pub extern "C" fn l400_crtoutq(spec: *const c_char) {
         }
         Err(error) => {
             emit_status("CPF0001", Some(&lib_path), &error.to_string());
-            println!("[CRTOUTQ] Error verificando autoridad: {}", error);
+            println!("[CRTOUTQ] Could not check authority: {}", error);
             return;
         }
     }
@@ -1056,7 +1056,7 @@ pub extern "C" fn l400_crtoutq(spec: *const c_char) {
             );
             let _ = std::fs::create_dir_all(spool_dir());
             println!(
-                "[CRTOUTQ] {}/{} creado RETAIN({}) ROUTING({}) STATUS(*{}).",
+                "[CRTOUTQ] {}/{} created RETAIN({}) ROUTING({}) STATUS(*{}).",
                 library, name, retention_days, routing, default_status
             );
         }
@@ -1085,8 +1085,8 @@ pub extern "C" fn l400_dltoutq(spec: *const c_char) {
         .map(|value| matches!(value.to_uppercase().as_str(), "*YES" | "YES"))
         .unwrap_or(false);
     if !confirmed {
-        emit_status("CPF0006", None, "DLTOUTQ requiere CONFIRM(*YES)");
-        println!("[DLTOUTQ] Requiere CONFIRM(*YES).");
+        emit_status("CPF0006", None, "DLTOUTQ requires CONFIRM(*YES)");
+        println!("[DLTOUTQ] Requires CONFIRM(*YES).");
         return;
     }
     let root = crate::object::resolve_l400_root();
@@ -1099,7 +1099,7 @@ pub extern "C" fn l400_dltoutq(spec: *const c_char) {
     // Check if object exists; if not, emit CPF9801 (idempotent delete scenario)
     if !path.exists() {
         emit_status("CPF9801", Some(&path), "Object not found for delete");
-        println!("[DLTOUTQ] Objeto no encontrado: {}", path.display());
+        println!("[DLTOUTQ] Object not found: {}", path.display());
         return;
     }
 
@@ -1109,7 +1109,7 @@ pub extern "C" fn l400_dltoutq(spec: *const c_char) {
         Ok(false) => {
             emit_status("CPF2204", Some(&path), "authority insufficient for delete");
             println!(
-                "[DLTOUTQ] Denegado por autoridad: usuario {} no tiene *ALL sobre {}.",
+                "[DLTOUTQ] Access denied: user {} lacks *ALL authority on {}.",
                 user,
                 path.display()
             );
@@ -1117,12 +1117,12 @@ pub extern "C" fn l400_dltoutq(spec: *const c_char) {
         }
         Err(error) => {
             emit_status("CPF0001", Some(&path), &error.to_string());
-            println!("[DLTOUTQ] Error verificando autoridad: {}", error);
+            println!("[DLTOUTQ] Could not check authority: {}", error);
             return;
         }
     }
     match crate::object::delete_object(&path) {
-        Ok(_) => println!("[DLTOUTQ] {} eliminado.", outq),
+        Ok(_) => println!("[DLTOUTQ] {} deleted.", outq),
         Err(error) => {
             emit_status("CPF9801", Some(&path), &error.to_string());
             println!("[DLTOUTQ] Error: {}", error);
@@ -1234,14 +1234,14 @@ pub extern "C" fn l400_dltsplf(spec: *const c_char) {
         .map(|value| matches!(value.to_uppercase().as_str(), "*YES" | "YES"))
         .unwrap_or(false);
     if !confirmed {
-        emit_status("CPF0006", None, "DLTSPLF requiere CONFIRM(*YES)");
-        println!("[DLTSPLF] Requiere CONFIRM(*YES).");
+        emit_status("CPF0006", None, "DLTSPLF requires CONFIRM(*YES)");
+        println!("[DLTSPLF] Requires CONFIRM(*YES).");
         return;
     }
     let path = resolve_spool_file(&fields);
     ensure_spool_metadata(&path);
     match std::fs::remove_file(&path) {
-        Ok(_) => println!("[DLTSPLF] {} eliminado.", path.display()),
+        Ok(_) => println!("[DLTSPLF] {} deleted.", path.display()),
         Err(error) => {
             emit_status("CPF9801", Some(&path), &error.to_string());
             println!("[DLTSPLF] Error: {}", error);
@@ -1274,9 +1274,9 @@ pub extern "C" fn l400_chgsplfa(spec: *const c_char) {
         emit_status(
             "CPF0006",
             None,
-            "CHGSPLFA STATUS requiere *READY, *HELD o *SAVED",
+            "CHGSPLFA STATUS requires *READY, *HELD or *SAVED",
         );
-        println!("[CHGSPLFA] STATUS no soportado: {}", status);
+        println!("[CHGSPLFA] Unsupported STATUS: {}", status);
         return;
     }
     let path = resolve_spool_file(&fields);
@@ -1386,7 +1386,7 @@ pub extern "C" fn l400_wrkcmd_spec(spec: *const c_char) {
         }
     }
     if count == 0 {
-        println!("  No hay comandos catalogados.");
+        println!("  No cataloged commands.");
     }
     println!("===============================");
 }
@@ -1405,7 +1405,7 @@ pub extern "C" fn l400_dspcmd(spec: *const c_char) {
         .trim()
         .to_uppercase();
     if command.is_empty() {
-        println!("[DSPCMD] Uso: DSPCMD CMD(WRKOBJ)");
+        println!("[DSPCMD] Usage: DSPCMD CMD(WRKOBJ)");
         return;
     }
 
@@ -1488,7 +1488,7 @@ pub extern "C" fn l400_crtcmd(spec: *const c_char) {
         return;
     };
     let Some(command) = fields.get("CMD") else {
-        println!("[CRTCMD] Uso: CRTCMD CMD(QSYS/MYCMD) TEXT(Description)");
+        println!("[CRTCMD] Usage: CRTCMD CMD(QSYS/MYCMD) TEXT(Description)");
         return;
     };
     let root = crate::object::resolve_l400_root();
@@ -1512,7 +1512,7 @@ pub extern "C" fn l400_crtcmd(spec: *const c_char) {
                 "authority insufficient for create",
             );
             println!(
-                "[CRTCMD] Denegado por autoridad: usuario {} no tiene *CHANGE sobre {}.",
+                "[CRTCMD] Access denied: user {} lacks *CHANGE authority on {}.",
                 user,
                 lib_path.display()
             );
@@ -1520,7 +1520,7 @@ pub extern "C" fn l400_crtcmd(spec: *const c_char) {
         }
         Err(error) => {
             emit_status("CPF0001", Some(&lib_path), &error.to_string());
-            println!("[CRTCMD] Error verificando autoridad: {}", error);
+            println!("[CRTCMD] Could not check authority: {}", error);
             return;
         }
     }
@@ -1534,7 +1534,7 @@ pub extern "C" fn l400_crtcmd(spec: *const c_char) {
         Ok(path) => {
             let _ = crate::storage::write_string_attr(&path, "user.l400.cmd.text", text);
             let _ = crate::storage::write_string_attr(&path, "user.l400.cmd.authority", "*USE");
-            println!("[CRTCMD] {}/{} creado.", library, name);
+            println!("[CRTCMD] {}/{} created.", library, name);
         }
         Err(error) => println!("[CRTCMD] Error: {}", error),
     }
@@ -3309,7 +3309,7 @@ pub extern "C" fn l400_dltobj(spec: *const c_char) {
         return;
     };
     if !confirmed_yes(fields.get("CONFIRM")) {
-        emit_status("CPF0006", None, "DLTOBJ requiere CONFIRM(*YES)");
+        emit_status("CPF0006", None, "DLTOBJ requires CONFIRM(*YES)");
         return;
     }
     let root = crate::object::resolve_l400_root();

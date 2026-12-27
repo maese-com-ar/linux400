@@ -12,22 +12,22 @@ cd "$ROOT_DIR"
 
 "${L400_TEST_BIN_DIR}/examples/objects_v1_demo" "$TMP_ROOT" >/dev/null
 
-C400_BUILD="$("${L400_TEST_BIN_DIR}/c400c" --input tests/hola_mundo.c --output "$TMP_ROOT/QSYS/HELLOC")"
+C400_BUILD="$("${L400_TEST_BIN_DIR}/c400c" --input tests/hello_world.c --output "$TMP_ROOT/QSYS/HELLOC")"
 printf '%s\n' "$C400_BUILD"
-grep -q "Tipificación ZFS completada" <<<"$C400_BUILD"
+grep -q "ZFS object type set" <<<"$C400_BUILD"
 
 C400_RUN="$("$TMP_ROOT/QSYS/HELLOC")"
 printf '%s\n' "$C400_RUN"
-grep -q "Hola Mundo desde Linux/400 (C/400)" <<<"$C400_RUN"
+grep -q "Hello World from Linux/400 (C/400)" <<<"$C400_RUN"
 
-CLC_BUILD="$("${L400_TEST_BIN_DIR}/clc" --input tests/prueba.clp --output "$TMP_ROOT/QSYS/HELLOCL")"
+CLC_BUILD="$("${L400_TEST_BIN_DIR}/clc" --input tests/hello.clp --output "$TMP_ROOT/QSYS/HELLOCL")"
 printf '%s\n' "$CLC_BUILD"
-grep -q "Objeto nativo L400 creado" <<<"$CLC_BUILD"
+grep -q "Native L400 object created" <<<"$CLC_BUILD"
 
 CLC_RUN="$("$TMP_ROOT/QSYS/HELLOCL")"
 printf '%s\n' "$CLC_RUN"
-grep -q "\[clc\] Ejecutando programa CL compilado desde tests/prueba.clp" <<<"$CLC_RUN"
-grep -q "Hola desde Control Language" <<<"$CLC_RUN"
+grep -q "\[clc\] Running compiled CL program from tests/hello.clp" <<<"$CLC_RUN"
+grep -q "Hello from Control Language" <<<"$CLC_RUN"
 
 # Check the actual output of both compilers. Git does not preserve xattrs.
 python3 -IB - "$TMP_ROOT/QSYS/HELLOC" "$TMP_ROOT/QSYS/HELLOCL" <<'PY'

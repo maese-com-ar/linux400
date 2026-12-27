@@ -1,3 +1,3 @@
 PGM
-SNDPGMMSG MSG('Hola L400 desde CL compilado')
+SNDPGMMSG MSG('Hello L400 from compiled CL')
 ENDPGM
