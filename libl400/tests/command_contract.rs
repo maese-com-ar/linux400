@@ -161,6 +161,58 @@ fn environment_cannot_impersonate_an_authorized_profile_or_group() {
 }
 
 #[test]
+fn authority_denials_report_the_required_right_without_echoing_the_caller() {
+    use l400::auth::{L400Authority, set_object_authorities};
+    let system = System::new();
+    let library = l400::object::create_library(system.root.path(), "QGPL").unwrap();
+    let queue = l400::object::create_object(&library, "PRINT", "*OUTQ").unwrap();
+    for path in [&library, &queue] {
+        xattr::set(path, l400::object::L400_OWNER_ATTR, b"OTHEROWNER").unwrap();
+        set_object_authorities(
+            path,
+            &[("*PUBLIC".to_owned(), L400Authority::Exclude)].into(),
+        )
+        .unwrap();
+    }
+
+    for (args, target, required) in [
+        (
+            vec!["CRTOUTQ", "OUTQ(QGPL/NEWQ)"],
+            &library,
+            "*CHANGE authority on the library",
+        ),
+        (
+            vec!["CRTCMD", "CMD(QGPL/NEWCMD)"],
+            &library,
+            "*CHANGE authority on the library",
+        ),
+        (
+            vec!["DLTOUTQ", "OUTQ(QGPL/PRINT)", "CONFIRM(*YES)"],
+            &queue,
+            "*ALL authority on the output queue",
+        ),
+    ] {
+        let output = system.command(&args);
+        assert!(!output.status.success());
+        let expected = format!(
+            "CPF2204 SEV(40) Authority insufficient OBJ({}) - {} requires {required}\n",
+            target.display(),
+            args[0]
+        );
+        // Check the complete diagnostic without printing a potentially sensitive failure.
+        assert!(
+            output.stdout == expected.as_bytes(),
+            "Unexpected {} output",
+            args[0]
+        );
+        assert!(output.stderr.is_empty());
+    }
+    assert!(!library.join("NEWQ").exists());
+    assert!(!library.join("NEWCMD").exists());
+    assert!(queue.exists());
+}
+
+#[test]
 fn data_commands_execute_across_processes_and_preserve_members() {
     let system = System::new();
     for args in [

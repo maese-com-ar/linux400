@@ -1,5 +1,6 @@
 use clap::Parser;
 use std::io::{self, Write};
+use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -17,6 +18,9 @@ struct Args {
     socket: PathBuf,
     #[arg(long)]
     database_config: Option<PathBuf>,
+    /// Read database configuration to EOF from a private supervisor pipe on stdin.
+    #[arg(long, conflicts_with = "database_config")]
+    database_config_stdin: bool,
     /// Check every public command against QSYS and the authenticated job identity.
     #[arg(long)]
     require_command_catalog: bool,
@@ -59,6 +63,9 @@ fn main() -> std::io::Result<()> {
     }
     if let Some(config) = &args.database_config {
         service = service.with_database(config)?;
+    } else if args.database_config_stdin {
+        let pipe = io::stdin().as_fd().try_clone_to_owned()?;
+        service = service.with_database_pipe(pipe.into())?;
     }
     if let Some(config) = &args.toolchain_config {
         service = service.with_toolchain(config)?;
@@ -78,6 +85,25 @@ fn main() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn database_input_is_explicit_and_exclusive() {
+        let base = [
+            "runtime",
+            "--root",
+            "/tmp/test-root",
+            "--socket",
+            "/tmp/test.sock",
+        ];
+        assert!(!Args::try_parse_from(base).unwrap().database_config_stdin);
+        let pipe = base.into_iter().chain(["--database-config-stdin"]);
+        assert!(
+            Args::try_parse_from(pipe.clone())
+                .unwrap()
+                .database_config_stdin
+        );
+        assert!(Args::try_parse_from(pipe.chain(["--database-config", "config"])).is_err());
+    }
+
     #[test]
     fn default_budget_and_finite_override_are_explicit_host_arguments() {
         let default = Args::try_parse_from([

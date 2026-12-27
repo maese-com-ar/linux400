@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 import json
 import os
+import secrets
 import shlex
 from pathlib import Path
 import socket
@@ -24,6 +25,34 @@ def run(*args, **kwargs):
     except subprocess.CalledProcessError as error:
         print(error.stdout, error.stderr, flush=True)
         raise
+
+
+# The official entrypoint expects POSTGRES_PASSWORD. Supply it inside the
+# isolated container over a private FIFO, never in Docker metadata or argv.
+# The tmpfs disappears on a container restart, so each start gets a new FIFO.
+POSTGRES_INIT = """
+mkfifo -m 600 /run/l400-auth/init
+IFS= read -r POSTGRES_PASSWORD < /run/l400-auth/init
+rm /run/l400-auth/init
+export POSTGRES_PASSWORD
+exec "$@"
+"""
+POSTGRES_SEND = """
+while ! test -p /run/l400-auth/init; do sleep 0.1; done
+exec cat > /run/l400-auth/init
+"""
+
+
+def start_postgres(container, password):
+    run("docker", "start", container)
+    run("docker", "exec", "-i", container, "sh", "-ec", POSTGRES_SEND, input=password + "\n")
+
+
+def postgres_admin(container, password, sql):
+    return run("docker", "exec", "-i", container, "sh", "-ec",
+               'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql "$@"', "psql",
+               "-h", "/probe", "-U", "postgres", "-d", "linux400", "-XqAt",
+               "-v", "ON_ERROR_STOP=1", "-c", sql, input=password + "\n").stdout.strip()
 
 
 def wait_until(predicate, label, seconds=30):
@@ -197,10 +226,8 @@ def main():
         socket_dir.mkdir(mode=0o777)
         socket_dir.chmod(0o777)  # enclosing directory is private to the test UID
         runtime_socket = directory / "runtime.sock"
-        config = directory / "database.conf"
-        password = uuid.uuid4().hex
-        config.write_text(f"host={socket_dir} user=postgres dbname=linux400 password={password}")
-        config.chmod(0o600)
+        password = secrets.token_hex(32)
+        config = f"host={socket_dir} user=postgres dbname=linux400 password={password}"
         runtime_log = directory / "runtime.log"
         toolchain_arguments = []
         if args.call or args.batch or args.decimal_data_areas:
@@ -216,9 +243,7 @@ def main():
             toolchain_arguments = ["--toolchain-config", str(compiler_config)]
 
         def admin(sql):
-            return run("docker", "exec", "-e", f"PGPASSWORD={password}", container,
-                       "psql", "-h", "/probe", "-U", "postgres", "-d", "linux400", "-XqAt",
-                       "-v", "ON_ERROR_STOP=1", "-c", sql).stdout.strip()
+            return postgres_admin(container, password, sql)
 
         def downgrade_catalog(sql):
             # This private, stopped cluster has no V8 lists at these checkpoints.
@@ -259,8 +284,10 @@ def main():
             nonlocal child
             with runtime_log.open("a") as log:
                 child = subprocess.Popen([str(binaries / "l400-runtime"), "--require-command-catalog", "--root", str(root),
-                                          "--socket", str(runtime_socket), "--database-config", str(config), *toolchain_arguments],
-                                         stdout=log, stderr=log)
+                                          "--socket", str(runtime_socket), "--database-config-stdin", *toolchain_arguments],
+                                         stdin=subprocess.PIPE, stdout=log, stderr=log, text=True)
+                with child.stdin:
+                    child.stdin.write(config)
             def listening():
                 if child.poll() is not None:
                     raise RuntimeError(runtime_log.read_text())
@@ -329,22 +356,23 @@ def main():
         try:
             run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}")
             storage_arguments = []
-            server_arguments = ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe", "-c", "listen_addresses=", "-c", "track_commit_timestamp=on"]
+            server_arguments = ["docker-entrypoint.sh", "postgres", "-c", "unix_socket_directories=/var/run/postgresql,/probe",
+                                "-c", "listen_addresses=", "-c", "track_commit_timestamp=on"]
             if args.pg_tmpfs_mb:
-                storage_arguments = ["--tmpfs", f"/var/lib/postgresql:rw,size={args.pg_tmpfs_mb}m", "--entrypoint", "sh"]
+                storage_arguments = ["--tmpfs", f"/var/lib/postgresql:rw,size={args.pg_tmpfs_mb}m"]
                 # Keep this NEW container alive while the real postmaster dies;
                 # Docker unmounts a container tmpfs when that container stops.
-                supervisor = 'while :; do docker-entrypoint.sh postgres -c unix_socket_directories=/var/run/postgresql,/probe -c listen_addresses= -c track_commit_timestamp=on & child=$!; printf "%s\\n" "$child" > /tmp/l400-pg-child; wait "$child"; sleep 0.1; done'
-                server_arguments = ["-c", supervisor]
+                supervisor = 'while :; do "$@" & child=$!; printf "%s\\n" "$child" > /tmp/l400-pg-child; wait "$child"; sleep 0.1; done'
+                server_arguments = ["sh", "-c", supervisor, "supervisor", *server_arguments]
                 evidence["pg_storage"] = {"kind": "container tmpfs", "size_mb": args.pg_tmpfs_mb, "crash_scope": "real postmaster SIGKILL with container kept alive", "disk_container_restart_and_power_durability_qualified": False}
             run("docker", "create", "--name", container, "--network", "none",
                 "--label", "linux400.purpose=runtime-database-test", "--mount",
                 f"type=bind,source={socket_dir},target=/probe",
-                "-e", f"POSTGRES_PASSWORD={password}", "-e", "POSTGRES_DB=linux400", 
-                "-e", "POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256",
-                *storage_arguments, IMAGE, *server_arguments)
+                "--tmpfs", "/run/l400-auth:rw,noexec,nodev,nosuid,mode=0700",
+                "-e", "POSTGRES_DB=linux400", "-e", "POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256",
+                "--entrypoint", "sh", *storage_arguments, IMAGE, "-ec", POSTGRES_INIT, "bootstrap", *server_arguments)
             created = True
-            run("docker", "start", container)
+            start_postgres(container, password)
             wait_until(ready, "PostgreSQL startup")
             # Verify actual authentication rules instead of trusting initdb environment.
             run("docker", "exec", container, "sh", "-c",
@@ -950,7 +978,7 @@ def main():
             child.wait(timeout=10)
             recovered.close()
             if not args.pg_tmpfs_mb:
-                run("docker", "start", container)
+                start_postgres(container, password)
             wait_until(ready, "database crash recovery")
             if args.pg_tmpfs_mb:
                 evidence["pg_storage"]["postmaster_before_crash"] = crashed_postmaster
@@ -983,7 +1011,9 @@ def main():
                 for session in sessions:
                     session.close()
                 admin("UPDATE l400_catalog.version SET version=999")
-                failed = subprocess.run([str(binaries / "l400-runtime"), "--root", str(root), "--socket", str(runtime_socket), "--database-config", str(config)], capture_output=True, text=True, timeout=15)
+                failed = subprocess.run([str(binaries / "l400-runtime"), "--root", str(root),
+                                         "--socket", str(runtime_socket), "--database-config-stdin"],
+                                        input=config, capture_output=True, text=True, timeout=15)
                 check("unknown catalog version rejected without migration", failed.returncode != 0 and "Unsupported catalog version" in failed.stderr and admin("SELECT version FROM l400_catalog.version") == "999")
                 admin("UPDATE l400_catalog.version SET version=8")
                 runtime_log.write_text("")
