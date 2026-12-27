@@ -11,8 +11,8 @@ Run scripts from the repository root. Use `python3 -B` for Python tools.
 | `runtime/` | Install, operate and recover the target system. |
 | `test/` | Run local checks and qualify installed systems. |
 
-Start with [development](../docs/DEVELOPMENT.md).
-Follow the [qualification procedure](../docs/plan/gates/README.md) for VM tests.
+Start with [development](../wiki/DEVELOPMENT.md).
+Follow the [qualification procedure](../wiki/plan/gates/Acceptance.md) for VM tests.
 Installer scripts can overwrite disks.
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

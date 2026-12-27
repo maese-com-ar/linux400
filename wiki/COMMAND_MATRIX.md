@@ -4,7 +4,7 @@
 
 Use `WRKCMD CMD(WRK*)` to search the installed catalog and `DSPCMD CMD(WRKUSRJOB)`
 to inspect a definition. Press F4 to prompt for values. See the
-[command examples](cheetsheet.md) for common operations.
+[command examples](Quick-reference.md) for common operations.
 
 ## Reading the table
 

@@ -17,7 +17,7 @@ denial. Never change security settings or consumption limits to publish.
 
 This policy grants no permission to push, promote, retarget, merge, tag,
 publish a release, deploy, reset a permanent branch or dispatch branch
-protection workflows. Check the [workflow triggers](ci/README.md) first.
+protection workflows. Check the [workflow triggers](ci/Continuous-Integration.md) first.
 
 ## Preserve local work
 

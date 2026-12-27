@@ -6,7 +6,7 @@ Use the [verification matrix](../verification_matrix.md) to assign reviewers
 for gates G00–G13. The [RC18 record](../rc18-qualification.md) covers one
 candidate. Recheck every changed input before carrying a result forward.
 
-1. [Technical qualification](qualification.md) covers both installed profiles,
+1. [Technical qualification](System-qualification.md) covers both installed profiles,
    load, recovery, upgrade and the evidence review.
 2. [User exercises](exercises.md) cover two sessions per profile and the
    independent acceptance record.

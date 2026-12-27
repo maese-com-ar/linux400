@@ -5,7 +5,7 @@
 Use the [requirements](requirements.md) for pass conditions. The links
 below identify the responsible area and representative checks in this
 revision. They are a test plan. Record results for each commit and profile
-separately using the [qualification procedure](gates/qualification.md).
+separately using the [qualification procedure](gates/System-qualification.md).
 
 ## Functional checks
 

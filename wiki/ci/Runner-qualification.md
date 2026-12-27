@@ -18,6 +18,10 @@ policy and replay terminal output. They run without a remote runner or VM.
 
 ## Verify the Oracle build
 
+The following workflow applies only to a private checkout under the
+configured repository policy. For the current public repository, see
+[the isolated release checks](Continuous-Integration.md).
+
 The [automatic workflow](../../.github/workflows/oracle-ci.yml) accepts
 `andrescastiglia` as both actor and triggering actor in the private repository
 `maese-com-ar/linux400` (ID `1197487873`). It accepts pushes to
@@ -138,8 +142,8 @@ to the personal repository.
 
 ## Historical runner proposals
 
-The [personal repository proposal](proposals/oracle-auto-ci.yml) and the
-[archived comment bot](proposals/opencode.yml) are outside the active
+The [personal repository proposal](../../scripts/ci/proposals/oracle-auto-ci.yml) and the
+[archived comment bot](../../scripts/ci/proposals/opencode.yml) are outside the active
 workflow directory. The personal proposal uses its own selector.
 Before assignment, its coordinator must verify the event and reviewed source,
 isolate the non-root runner, deduplicate requests and obtain a global lease.

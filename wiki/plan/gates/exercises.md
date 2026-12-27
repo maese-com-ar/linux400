@@ -8,7 +8,7 @@ at G11 and a signed user decision at G12.
 
 ## Prepare the lab and the team
 
-1. Open the [generated worksheet](qualification.md#generate-the-review) offline
+1. Open the [generated worksheet](System-qualification.md#generate-the-review) offline
    with JavaScript enabled. Match the source commit and both ISO SHA-256
    digests against the independent inventory. Archive the old form and generate
    a fresh one whenever either image changes.
@@ -86,7 +86,7 @@ diagnosis, recovery, permissions and checks for partial or duplicate effects.
   Remove personal data, credentials and keys.
 - After all 32 observations, choose **Export record**. Give the downloaded
   `workday-<commit-prefix>.json` and the 32 files to QA for
-  [evidence verification](qualification.md#verify-the-user-record).
+  [evidence verification](System-qualification.md#verify-the-user-record).
 - Evaluate each profile separately. All 16 tasks must be completed without a
   shell and with recognition of concepts and keys. At least 15 of 16 must
   be completed without developer help. Built-in help is allowed.

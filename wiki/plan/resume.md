@@ -16,7 +16,15 @@ ISO-only recovery tools from pinned modules. The [SSH image](../CONTAINER.md)
 excludes them before the first layer. The earlier image had nine Go findings.
 The current release requires new Scout, installation, recovery and SSH evidence
 from the final main revision. The 24-hour capacity runs remain excluded.
-The [library](../ci/web.md) is published separately on approved main merges.
+The [library](../ci/web.md) has a separate publication gate. The current
+public repository does not satisfy the private runner requirement.
+Independent verification is recorded separately from automated deployment.
+
+Use the [wiki index](../Home.md) for manuals. It is the source for the
+website and offline handover. The [dependency audit](../DEPENDENCIES.md)
+records the new offline package set and 29 remaining transitive constraints.
+The security fixes cover private database configuration, debugger value
+checks, diagnostic privacy and safe kernel fixture creation.
 
 Preceding development checks covered 2,727 passing workspace tests including 25 sealed
 execution cases, 62 ignored cases, 163 media and packaging tests, nine
@@ -86,7 +94,7 @@ The owner cancelled the old PTF rebuild and RC18 endurance series on
 2026-12-26 at 13:16 UTC. The interrupted Full run is diagnostic only.
 The Degraded endurance series did not start. Preserve the logs and
 both RC18 images. The alpha excludes 24-hour runs. Keep
-[reference workloads and 10 GiB recovery](gates/qualification.md)
+[reference workloads and 10 GiB recovery](gates/System-qualification.md)
 and [operator acceptance](gates/exercises.md) open for qualification.
 
 Oracle run `51968050120` rejected candidate `e24ea223` after two service
@@ -96,7 +104,7 @@ Keep the rejected build separate from release evidence.
 ### Local laboratory paths
 
 These paths describe a single workstation. Use the [build procedure](../DEVELOPMENT.md)
-and [review commands](gates/qualification.md) to create fresh evidence elsewhere.
+and [review commands](gates/System-qualification.md) to create fresh evidence elsewhere.
 For the preview, `target/alpha1/preview-location.txt` locates the private
 build folder. Check its `frozen-commit`, `audit-candidate.json` and both
 original `ISO.sha256` files against the preview report and dependency

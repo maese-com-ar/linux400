@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-MATRIX = ROOT / "docs/COMMAND_MATRIX.md"
+MATRIX = ROOT / "wiki/COMMAND_MATRIX.md"
 MARK = "<!-- generated from cmd.rs -->"
 BRAND = "Waimanu Linux® distribution"
 TRADEMARK = "Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries."
@@ -98,7 +98,7 @@ def headings(text):
     return anchors
 
 
-def check_links(path, body, anchors):
+def check_links(path, body, anchors, wiki_links):
     fenced = False
     for number, line in enumerate(body.splitlines(), 1):
         if line.lstrip().startswith(("```", "~~~")):
@@ -108,6 +108,10 @@ def check_links(path, body, anchors):
             continue
         for target in re.findall(r"\]\(([^)\s]+)\)", re.sub(r"`[^`]*`", "", line)):
             url = urlsplit(target)
+            if (url.hostname == "github.com" and
+                    re.match(r"^/maese-com-ar/linux400/(?:wiki|(?:blob|tree)/main)(?:/|$)", url.path)):
+                yield f"{path.relative_to(ROOT)}:{number}: use a relative repository link for {target}"
+                continue
             if url.scheme in ("http", "https", "mailto"):
                 continue
             dest = (path.parent / unquote(url.path)).resolve() if url.path else path
@@ -115,6 +119,8 @@ def check_links(path, body, anchors):
             if (not dest.is_relative_to(ROOT) or not dest.exists()
                     or (fragment and dest in anchors and fragment not in anchors[dest])):
                 yield f"{path.relative_to(ROOT)}:{number}: broken link {target}"
+            elif path in wiki_links and dest in wiki_links:
+                wiki_links[path].add(dest)
     if fenced:
         yield f"{path.relative_to(ROOT)}: unclosed code block"
 
@@ -127,14 +133,14 @@ def check_examples(path, body):
         if check.returncode:
             number = body.count("\n", 0, block.start()) + 1
             yield f"{path.relative_to(ROOT)}:{number}: {check.stderr.strip()}"
-    for ref in re.findall(r"(?<![:\w-])(?:scripts/(?:test|build|dev|runtime)|libl400/src|docs/plan)"
+    for ref in re.findall(r"(?<![:\w-])(?:scripts/(?:test|build|dev|runtime)|libl400/src|wiki/plan)"
                           r"/[\w/.-]+\.(?:py|md|sh|h|rs|json|tsv)\b", body):
         if not (ROOT / ref).is_file():
             yield f"{path.relative_to(ROOT)}: missing file in example {ref}"
 
 
 def check_traceability(pages):
-    plan = ROOT / "docs/plan"
+    plan = ROOT / "wiki/plan"
     expected = {f"{prefix}{n:02}" for prefix, count in (("R", 15), ("N", 8))
                 for n in range(1, count + 1)}
     for name in ("requirements.md", "verification_matrix.md"):
@@ -145,6 +151,23 @@ def check_traceability(pages):
     mapped = set(re.findall(r"\bA\d\d\b", pages[plan / "requirements.md"]))
     if mapped != cases:
         yield "User exercises and acceptance requirements disagree"
+
+
+def check_wiki(pages, wiki_links):
+    home = ROOT / "wiki/Home.md"
+    if home not in wiki_links or len({p.stem.casefold() for p in wiki_links}) != len(wiki_links):
+        yield "Wiki needs a Home page and unique page names."
+    if any(p.is_relative_to(ROOT / "docs") for p in pages):
+        yield "Keep manuals in wiki/ only."
+    reached = set()
+    pending = [home] if home in wiki_links else []
+    while pending:
+        page = pending.pop()
+        if page not in reached:
+            reached.add(page)
+            pending.extend(wiki_links[page] - reached)
+    for page in sorted(wiki_links.keys() - reached):
+        yield f"{page.relative_to(ROOT)}: unreachable from wiki/Home.md"
 
 
 def main():
@@ -164,6 +187,7 @@ def main():
     pages = {path: path.read_text() for path in files()}
     issues.extend(check_traceability(pages))
     anchors = {path: headings(text) for path, text in pages.items()}
+    wiki_links = {p: set() for p in pages if p.is_relative_to(ROOT / "wiki")}
     for path, body in pages.items():
         if not body.startswith(("# ", "---\n")):
             issues.append(f"{path.relative_to(ROOT)}: missing title or front matter")
@@ -171,8 +195,9 @@ def main():
             number = body.count("\n", 0, match.start()) + 1
             issues.append(f"{path.relative_to(ROOT)}:{number}: obsolete product name")
         issues.extend(check_branding(path, body))
-        issues.extend(check_links(path, body, anchors))
+        issues.extend(check_links(path, body, anchors, wiki_links))
         issues.extend(check_examples(path, body))
+    issues.extend(check_wiki(pages, wiki_links))
     if issues:
         raise SystemExit("\n".join(issues))
     print(f"Checked {len(pages)} documents and the compiled command catalog.")
