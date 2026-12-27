@@ -67,15 +67,37 @@ static void metadata(const char *name,uid_t uid,const char *key,int operation,in
     if(code!=(expected?0:10)){fprintf(stderr,"FAIL %s: status %d\n",name,code);exit(1);}
     printf("PASS %s\n",name);fflush(stdout);checks++;
 }
-static void ns_fixture(const char *name,int tagged,int directory,mode_t mode) {
-    if(directory) { if(mkdir(name,mode))fail("namespace mkdir"); }
-    else { int fd=open(name,O_CREAT|O_EXCL|O_WRONLY,mode);if(fd<0)fail("namespace create");close(fd); }
-    if(chmod(name,mode)||chown(name,1001,1001))fail("namespace permissions");
-    if(tagged) {
-        if(setxattr(name,"user.l400.objtype",directory?"*LIB":"*PGM",4,0)||
-           setxattr(name,"user.l400.owner_uid","1001",4,0)||
-           setxattr(name,"user.l400.auth","*PUBLIC:*ALL",strlen("*PUBLIC:*ALL"),0))fail("namespace tag");
+static int ns_dir(const char *name) {
+    int fd=open(name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    if(fd<0)fail("namespace directory");
+    return fd;
+}
+static void ns_fixture(const char *parent,const char *name,int tagged,int directory,mode_t mode) {
+    /* The guest mounts /l400 as root:root 0755. Keep the entry there until
+       fully initialized, since the test directories allow ordinary writers. */
+    const char *stage=".namespace-fixture";
+    int root=ns_dir("/l400"),target=ns_dir(parent),fd;
+    struct stat info;
+    if(fstat(root,&info))fail("namespace root stat");
+    if(info.st_uid!=geteuid() || (info.st_mode&0022)) {
+        errno=EPERM;
+        fail("unsafe namespace root");
     }
+    if(directory) {
+        if(mkdirat(root,stage,0700))fail("namespace mkdir");
+        fd=openat(root,stage,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    } else {
+        fd=openat(root,stage,O_CREAT|O_EXCL|O_WRONLY|O_NOFOLLOW|O_CLOEXEC,0600);
+    }
+    if(fd<0)fail("namespace create");
+    if(tagged) {
+        if(fsetxattr(fd,"user.l400.objtype",directory?"*LIB":"*PGM",4,0)||
+           fsetxattr(fd,"user.l400.owner_uid","1001",4,0)||
+           fsetxattr(fd,"user.l400.auth","*PUBLIC:*ALL",strlen("*PUBLIC:*ALL"),0))fail("namespace tag");
+    }
+    if(fchown(fd,1001,1001)||fchmod(fd,mode))fail("namespace permissions");
+    if(renameat2(root,stage,target,name,RENAME_NOREPLACE))fail("namespace publish");
+    if(close(fd)||close(target)||close(root))fail("namespace close");
 }
 static void namespace_check(const char *name,uid_t uid,const char *from,const char *to,int operation,int expected) {
     pid_t pid=fork();if(pid<0)fail("namespace fork");
@@ -106,9 +128,9 @@ static void namespace_check(const char *name,uid_t uid,const char *from,const ch
     printf("PASS %s\n",name);fflush(stdout);checks++;
 }
 static void namespace_tests(void) {
-    ns_fixture("/l400/ns/tagged",1,0,0666);
-    ns_fixture("/l400/ns/native",0,0,0666);
-    ns_fixture("/l400/ns/library",1,1,0777);
+    ns_fixture("/l400/ns","tagged",1,0,0666);
+    ns_fixture("/l400/ns","native",0,0,0666);
+    ns_fixture("/l400/ns","library",1,1,0777);
     namespace_check("owner cannot unlink tagged object",1001,"/l400/ns/tagged",NULL,0,0);
     namespace_check("owner cannot rename tagged object",1001,"/l400/ns/tagged","/l400/ns/renamed",1,0);
     namespace_check("owner cannot hardlink tagged object",1001,"/l400/ns/tagged","/l400/ns/alias",2,0);
@@ -119,24 +141,24 @@ static void namespace_tests(void) {
     namespace_check("native hardlink remains available",1001,"/l400/ns/native","/l400/ns/alias",2,1);
     namespace_check("native unlink remains available",1001,"/l400/ns/alias",NULL,0,1);
     namespace_check("negative rename destination is safe",1001,"/l400/ns/native","/l400/ns/moved",1,1);
-    ns_fixture("/l400/ns/replacement",0,0,0666);
+    ns_fixture("/l400/ns","replacement",0,0,0666);
     namespace_check("native replacement remains available",1001,"/l400/ns/moved","/l400/ns/replacement",1,1);
-    ns_fixture("/l400/ns/directory",0,1,0777);
+    ns_fixture("/l400/ns","directory",0,1,0777);
     namespace_check("native directory removal remains available",1001,"/l400/ns/directory",NULL,3,1);
     if(symlink("/l400/ns/tagged","/l400/ns/symlink"))fail("namespace symlink");
     namespace_check("unlink symlink does not touch tagged target",1001,"/l400/ns/symlink",NULL,0,1);
-    ns_fixture("/l400/ns/unreadable",0,0,0200);
+    ns_fixture("/l400/ns","unreadable",0,0,0200);
     namespace_check("proven native unreadable file follows directory rights",1001,"/l400/ns/unreadable",NULL,0,1);
     namespace_check("unclassifiable dentry fails closed",1001,"/l400/ns/unknown",NULL,0,0);
-    ns_fixture("/l400/ns/protected",1,0,0200);
+    ns_fixture("/l400/ns","protected",1,0,0200);
     namespace_check("tagging expires earlier native classification",1001,"/l400/ns/protected",NULL,0,0);
     namespace_check("service hardlinks tagged object",0,"/l400/ns/tagged","/l400/ns/service-alias",2,1);
     namespace_check("service renames tagged object",0,"/l400/ns/service-alias","/l400/ns/service-moved",1,1);
     namespace_check("service unlinks tagged object",0,"/l400/ns/service-moved",NULL,0,1);
     namespace_check("service removes tagged library",0,"/l400/ns/library",NULL,3,1);
-    ns_fixture("/l400/ns/container",1,1,0777);
-    ns_fixture("/l400/ns/container/child",0,0,0666);
-    ns_fixture("/l400/ns/container/empty",0,1,0777);
+    ns_fixture("/l400/ns","container",1,1,0777);
+    ns_fixture("/l400/ns/container","child",0,0,0666);
+    ns_fixture("/l400/ns/container","empty",0,1,0777);
     namespace_check("library rejects file creation",1001,"/l400/ns/container/new",NULL,5,0);
     namespace_check("library rejects creation through directory fd",1001,"/l400/ns/container","new",9,0);
     namespace_check("library rejects subdirectory creation",1001,"/l400/ns/container/newdir",NULL,6,0);
@@ -236,7 +258,7 @@ static void handle_tests(void) {
     const char *grant = "UID:1001:*CHANGE,*PUBLIC:*EXCLUDE";
     int pair[2], status;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) fail("sync pair");
-    ns_fixture(record, 0, 0, 0666);
+    ns_fixture("/l400", "handle-test", 0, 0, 0666);
     int parent = open(record, O_RDWR);
     if (parent < 0) fail("service open");
     pid_t child = fork();
@@ -327,8 +349,8 @@ static void handle_tests(void) {
 }
 static void prepare(void) {
     if(mkdir("/l400/ns",0777)||chmod("/l400/ns",0777))fail("namespace root");
-    ns_fixture("/l400/ns/unknown",0,0,0200);
-    ns_fixture("/l400/seed",1,1,0777);
+    ns_fixture("/l400/ns","unknown",0,0,0200);
+    ns_fixture("/l400","seed",1,1,0777);
     int source=open("/bin/busybox",O_RDONLY),dest=open(path,O_CREAT|O_EXCL|O_WRONLY,0755);
     if(source<0||dest<0)fail("prepare");
     char data[8192];ssize_t count;
