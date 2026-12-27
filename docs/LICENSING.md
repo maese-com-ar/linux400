@@ -37,7 +37,7 @@ directory. Run `sha256sum --check --strict SHA256SUMS` there.
   The Cargo inventory includes optional and build dependencies.
 - `linux400-<version>-sources.zip` contains the upstream crate archives,
   Alpine packaging trees with patches, external source files, Go inputs for
-  the age executables, Rust sources and Ubuntu GRUB source packages.
+  the two ISO-only `age` executables, Rust sources and Ubuntu GRUB source packages.
   The empty firmware metapackage has no firmware payload. Local project
   sources, package caches and arbitrary workspace files are excluded.
 

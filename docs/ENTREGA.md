@@ -51,6 +51,7 @@ ARCHIVE="$FOLDER/linux400-$VERSION-ssh-amd64.docker.tar.gz"
 IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$IMAGE:$VERSION")
 L400_CONTAINER_TEST_IMAGE="$IMAGE:$VERSION" L400_CONTAINER_TEST_RECEIPT="$FOLDER/built.json" \
   python3 -IB scripts/test/test_container_ssh.py -v
+python3 -IB scripts/build/container_security.py --image "$IMAGE:$VERSION" --output "$FOLDER/scout"
 docker image tag "$IMAGE:$VERSION" "$IMAGE:preview"
 docker image save "$IMAGE:$VERSION" "$IMAGE:preview" | gzip -n > "$ARCHIVE"
 ARCHIVE_SHA=$(sha256sum < "$ARCHIVE" | cut -d ' ' -f1)

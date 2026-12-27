@@ -54,6 +54,8 @@ def fixture(root, profile):
     binaries = {b: dict(banner=f"{b} {tools.VERSIONS[p]}", sha256=PIN) for b, p in tools.COMMANDS.items()}
     inputs = dict(commands=binaries, firmware_sha256=tools.FIRMWARE.copy())
     with patch.object(inventory, "cargo_packages", return_value=cargo), \
+            patch.object(inventory.recovery_tools, "check", return_value={
+                k: inventory.recovery_tools.PINS[k] for k in ("compiler", "modules", "binaries")}), \
             patch.object(tools, "capture", return_value=inputs):
         return inventory.generate(root, profile, VERSION, COMMIT, ISO)
 
@@ -79,6 +81,18 @@ class Components(unittest.TestCase):
             data["schema"] = inventory.LEGACY_SCHEMA
             result = inventory.review(data, PROFILE, VERSION, COMMIT, ISO)
             self.assertEqual(result["tools_to_review"], ["unrecorded"])
+
+    def test_new_schema_requires_reviewed_recovery_tools(self):
+        with TemporaryDirectory() as directory:
+            data = fixture(Path(directory), PROFILE)
+            data["recovery"]["compiler"] = "go1.27.4"
+            with self.assertRaises(ValueError):
+                inventory.review(data, PROFILE, VERSION, COMMIT, ISO)
+            del data["recovery"]
+            with self.assertRaises(ValueError):
+                inventory.review(data, PROFILE, VERSION, COMMIT, ISO)
+            data["schema"] = inventory.HOST_SCHEMA
+            self.assertEqual(inventory.review(data, PROFILE, VERSION, COMMIT, ISO)["tools_to_review"], [])
 
     def test_each_input_is_required_and_scoped_to_one_medium(self):
         with TemporaryDirectory() as directory:

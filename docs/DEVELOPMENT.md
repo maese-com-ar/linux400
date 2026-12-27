@@ -169,6 +169,7 @@ Set the following absolute paths before running the build.
 | `L400_APK_CACHE` | The audited `main/x86_64` and `community/x86_64` repositories |
 | `L400_RPG_RUST_HOME` | Native musl SDK containing `bin/rustc` and `bin/cargo` |
 | `L400_RPG_CARGO_HOME` | Isolated offline cache containing `registry/` |
+| `L400_RECOVERY_TOOLS` | Fresh directory for the two reviewed ISO recovery programs |
 | `L400_RPG_WORK` | Empty private directory for the RPG build and receipt |
 | `L400_MEDIA_TOOLS` | Verified tools with `bin/` and `OVMF/` |
 | `OUT` | Fresh output root outside the checkout |
@@ -180,6 +181,15 @@ The following commands build media and test disposable guest disks.
 ```bash
 set -euo pipefail
 umask 077
+# Populate the isolated Go module cache once on a connected station.
+# Use the reviewed Go version from scripts/build/recovery/go.mod.
+export GOMODCACHE="$OUT/gomod" GOCACHE="$OUT/gocache"
+export L400_RECOVERY_TOOLS="$OUT/recovery-tools"
+python3 -IB scripts/build/recovery_tools.py build "$OUT/recovery-first" --fetch
+python3 -IB scripts/build/recovery_tools.py build "$L400_RECOVERY_TOOLS"
+cmp "$OUT/recovery-first/age" "$L400_RECOVERY_TOOLS/age"
+cmp "$OUT/recovery-first/age-keygen" "$L400_RECOVERY_TOOLS/age-keygen"
+python3 -IB scripts/test/test_savsys_transfer.py --age-bin "$L400_RECOVERY_TOOLS"
 export L400_QEMU_ACCEL=kvm RUN_E2E_INSTALL=1 L400_RELEASE_GATE=all
 scripts/build/rpg_native.sh build
 export RPG_TOOLCHAIN_PACKAGE="$L400_RPG_WORK/build/package"
@@ -200,6 +210,12 @@ Use the version approved for the candidate. Each profile produces a separate
 manifest, inventory, hashes and logs together. Never reuse an existing
 evidence path. Continue with [qualification](plan/gates/qualification.md).
 The [CI guide](ci/README.md) explains which automated jobs cover a subset.
+
+For prior backup compatibility set `L400_PREVIOUS_ROOT` to the verified
+earlier ISO root tree, keep `L400_RECOVERY_TOOLS` exported and run
+`python3 -IB -m unittest discover -s scripts/test -p test_recovery_tools.py`.
+The compatibility case must run without a skip. Test actual installation,
+recovery and readback in both guests. Preserve the guest reports.
 
 ## Updating the documentation
 

@@ -15,7 +15,7 @@ from test_distribution_notices import pair
 COMMIT = '1' * 40
 IMAGE = 'sha256:' + '2' * 64
 REGISTRY = 'sha256:' + '3' * 64
-VERSION = '0.3.0-alpha.1'
+VERSION = alpha.preview.versions(alpha.ROOT)[1]
 
 
 class PublicAlpha(unittest.TestCase):
@@ -41,13 +41,16 @@ class PublicAlpha(unittest.TestCase):
             self.report['tests'][profile] = dict(console=True, live=dict(login=sha, postgres=sha), patch_cycle=True,
                                                  kernel_required=profile == 'full', offline_recovery=True)
             info = dict(profile=profile, runtime_version='0.3.0', version=VERSION, source_commit=COMMIT,
-                        iso_sha256=sha, private_note='QA-only')
+                        iso_sha256=sha, private_note='QA-only',
+                        recovery={k: alpha.recovery_tools.PINS[k] for k in ('compiler', 'modules', 'binaries')})
             inventory = self.args.preview / f'components-{profile}.json'
             inventory.write_text(json.dumps(info))
             self.components[profile] = alpha.digest(inventory)
         self.archive = self.args.preview / f'linux400-{VERSION}-ssh-amd64.docker.tar.gz'
         self.archive.write_bytes(b'Docker archive')
         self.report['tests']['docker'] = dict(version=VERSION, source_commit=COMMIT, platform='linux/amd64',
+                                               scout=dict(image_id=IMAGE, scanner='docker-scout',
+                                                          age_cves=0, report_sha256='6'*64),
                                                image_id=IMAGE, archive_sha256=alpha.digest(self.archive),
                                                checks=['ssh-80x24', 'ssh-132x27', 'signoff-isolation'],
                                                tags=[f'acastiglia/linux400:{VERSION}', 'acastiglia/linux400:preview'])
@@ -109,9 +112,11 @@ class PublicAlpha(unittest.TestCase):
         data = json.loads((self.repository / 'manifest.json').read_text())
         self.assertEqual(data['assets_sha256'], hashes)
         self.assertEqual(data['source_commit'], COMMIT)
-        self.assertEqual(data['release_tag'], 'release/0.3.0-alpha.1')
+        self.assertEqual(data['release_tag'], 'release/' + VERSION)
         self.assertEqual(data['docker']['digest'], REGISTRY)
         self.assertEqual(data['docker']['image_id'], IMAGE)
+        self.assertEqual(data['docker']['scout']['age_cves'], 0)
+        self.assertEqual(data['iso_recovery']['binaries'], alpha.recovery_tools.PINS['binaries'])
         readme = (self.repository / 'README.md').read_text()
         self.assertIn('](SPONSORSHIP.md)', readme)
         self.assertIn('src="waimanu-linux.svg"', readme)
@@ -154,7 +159,7 @@ class PublicAlpha(unittest.TestCase):
             with self.subTest(data=data), patch.dict(vars(self.args), data):
                 self.reject()
         for data in [dict(source_commit='4' * 40), dict(tags=['wrong']), dict(platform='linux/arm64'),
-                     dict(checks=[]), dict(archive_sha256='0' * 64)]:
+                     dict(checks=[]), dict(scout=dict(image_id=IMAGE,age_cves=1)), dict(archive_sha256='0' * 64)]:
             with self.subTest(data=data), patch.dict(self.report['tests']['docker'], data):
                 self.refresh()
                 self.reject()

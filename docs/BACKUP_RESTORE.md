@@ -362,7 +362,7 @@ python3 -B scripts/test/test_savsys_transfer.py --age-bin /usr/bin
    PostgreSQL 19 and either command level 103 with SQL catalog 7 or command
    level 116 with catalog 8. Use a system without a prior upgrade record or
    loaded, scheduled or active PTFs. The 0.3.0 preview targets command
-   level 129 and SQL catalog 8. Repeat the installed recovery drill before
+   level 130 and SQL catalog 8. Repeat the installed recovery drill before
    relying on this transition.
 2. Select option 4, `UPDSYS`. Choose the backup and a blank disk of identical
    size and sector geometry. Enter the recorded digest and private key.
