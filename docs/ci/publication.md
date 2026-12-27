@@ -1,9 +1,16 @@
-# Linux/400 alpha publication
+# Alpha publication
+
+**Waimanu Linux® distribution**
 
 Use the [Oracle CI checks](qualification.md) for each approved change
 and promotion. Record the merged `main` SHA and use a clean checkout of
 that exact revision for the x86_64 builds. Follow the
 [branch policy](../BRANCHES.md) for remote changes.
+
+Keep `0.3.0-alpha.1` available for reproducibility with a security warning
+in its release description. Preserve all original assets, checksums, the
+tag and versioned Docker digest. Only `preview` moves to the new release.
+Check the [technical library](web.md) on the approved main revision.
 
 ## Prepare the release
 
@@ -12,15 +19,19 @@ that exact revision for the x86_64 builds. Follow the
    and verify its `SHA256SUMS` against the saved digest. Retain the original
    records outside the publication area.
 2. Review both archives from the [notice builder](../../scripts/build/distribution_notices.py).
-   Keep only `linux400-0.3.0-alpha.1-notices.zip` and
-   `linux400-0.3.0-alpha.1-sources.zip` under `NOTICES`. Check their digests
+   Keep only `linux400-0.3.0-alpha.2-notices.zip` and
+   `linux400-0.3.0-alpha.2-sources.zip` under `NOTICES`. Check their digests
    independently and review redistributable contents before upload.
 3. Set `TOOLS` to the matching Degraded user-space binary directory.
    The station needs Python 3.11 or newer, `xorriso` and `unsquashfs`.
    The generator compares the PTF client with a fresh build and checks
    the validator against the copy in the ISO.
-4. Check the reviewed Docker image ID and revision. Publish only
-   `acastiglia/linux400:0.3.0-alpha.1` and `acastiglia/linux400:preview`
+4. Require Docker Scout evidence for the exact local image ID. Preserve the
+   complete SARIF report and receipt. The [container gate](../../scripts/build/container_security.py)
+   checks Go and recovery package findings and rejects any such vulnerability.
+   The preview gate inspects every exported layer, including the package database.
+   Assess any unrelated findings separately. Publish only
+   `acastiglia/linux400:0.3.0-alpha.2` and `acastiglia/linux400:preview`
    when authorized. Verify both registry tags resolve to the same
    manifest digest. Pull by digest and check the image ID and SSH
    login. Supply the registry digest as `DOCKER_DIGEST`.
@@ -43,8 +54,10 @@ python3 -IB scripts/build/public_alpha.py \
 
 Review the two output directories independently.
 
-- `repository` contains the generated English README, `manifest.json`, `LICENSE`, `NOTICE`,
-  [sponsorship guide](../../SPONSORSHIP.md) and `.github/FUNDING.yml`.
+- `repository` contains the generated English README, `GUIDE.md`, `manifest.json`, `LICENSE`, `NOTICE`,
+  `waimanu-linux.svg`, [sponsorship guide](../../SPONSORSHIP.md) and `.github/FUNDING.yml`.
+  At release time, compare the web guide with the copy in `assets`.
+  Keep later editorial changes on the web and retain the original release bytes.
   Preserve the hidden directory and check the recipient against the guide.
   Compare the source revision, image identity, registry
   digest, release tag and asset hashes with the trusted records.
@@ -57,7 +70,7 @@ Review the two output directories independently.
 
 Commit only the contents of `repository` to the public
 [distribution repository](https://github.com/maese-com-ar/linux400-releases).
-Use that public commit for the tag `release/0.3.0-alpha.1`. Create one
+Use that public commit for the tag `release/0.3.0-alpha.2`. Create one
 draft prerelease and upload exactly the contents of `assets`. Refuse
 conflicting tags and unexpected files. Compare downloaded bytes with
 the reviewed manifest before publishing. Check the public release,
@@ -67,3 +80,5 @@ Stop on any discrepancy and preserve the failed attempt for review.
 Keep [signed PTFs](../PTF_FORMAT.md#github-releases) on separate release
 tags. The initial maintenance level is `0.3.0`. Never create a placeholder
 PTF or use a moving release alias to select an update.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

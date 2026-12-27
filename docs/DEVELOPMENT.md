@@ -1,6 +1,8 @@
-# Building and testing Linux/400
+# Building and testing
 
-Run commands from the repository root on Linux. Use a normal user, a private
+**Waimanu Linux® distribution**
+
+Run commands from the repository root on a Linux host. Use a normal user, a private
 work directory, a filesystem with user xattrs and enough space for build
 outputs. Keep compiler, VM and installation tests separate. Never use live
 customer data as a fixture.
@@ -77,7 +79,7 @@ tests use temporary identities and a simulated remote. See the
 
 ## Local TN5250 experiment
 
-This Linux-only development exercise uses the [client release](DEPENDENCIES.md)
+This development exercise for Linux hosts uses the [client release](DEPENDENCIES.md)
 and the display record format from [RFC 1205](https://www.rfc-editor.org/rfc/rfc1205.html).
 Use a trusted client executable, an ordinary account and a fresh evidence
 file. The command below creates a disposable catalog and runs real clients
@@ -119,7 +121,7 @@ the [acceptance scope](plan/implementation_plan.md#deferred-clients).
 
 The optional development adapter needs a private SDK. Set `BDB_SOURCE` to
 the source archive matching the [recorded digest](DEPENDENCIES.md). Choose
-a fresh destination. The adapter requires Linux with `/proc/self/fd`.
+a fresh destination. The adapter requires a Linux host with `/proc/self/fd`.
 
 ```sh
 python3 -B scripts/dev/audit_dependency_versions.py --check-locks --berkeleydb --output target/dependencies.json
@@ -167,6 +169,7 @@ Set the following absolute paths before running the build.
 | `L400_APK_CACHE` | The audited `main/x86_64` and `community/x86_64` repositories |
 | `L400_RPG_RUST_HOME` | Native musl SDK containing `bin/rustc` and `bin/cargo` |
 | `L400_RPG_CARGO_HOME` | Isolated offline cache containing `registry/` |
+| `L400_RECOVERY_TOOLS` | Fresh directory for the two reviewed ISO recovery programs |
 | `L400_RPG_WORK` | Empty private directory for the RPG build and receipt |
 | `L400_MEDIA_TOOLS` | Verified tools with `bin/` and `OVMF/` |
 | `OUT` | Fresh output root outside the checkout |
@@ -178,6 +181,15 @@ The following commands build media and test disposable guest disks.
 ```bash
 set -euo pipefail
 umask 077
+# Populate the isolated Go module cache once on a connected station.
+# Use the reviewed Go version from scripts/build/recovery/go.mod.
+export GOMODCACHE="$OUT/gomod" GOCACHE="$OUT/gocache"
+export L400_RECOVERY_TOOLS="$OUT/recovery-tools"
+python3 -IB scripts/build/recovery_tools.py build "$OUT/recovery-first" --fetch
+python3 -IB scripts/build/recovery_tools.py build "$L400_RECOVERY_TOOLS"
+cmp "$OUT/recovery-first/age" "$L400_RECOVERY_TOOLS/age"
+cmp "$OUT/recovery-first/age-keygen" "$L400_RECOVERY_TOOLS/age-keygen"
+python3 -IB scripts/test/test_savsys_transfer.py --age-bin "$L400_RECOVERY_TOOLS"
 export L400_QEMU_ACCEL=kvm RUN_E2E_INSTALL=1 L400_RELEASE_GATE=all
 scripts/build/rpg_native.sh build
 export RPG_TOOLCHAIN_PACKAGE="$L400_RPG_WORK/build/package"
@@ -199,6 +211,12 @@ manifest, inventory, hashes and logs together. Never reuse an existing
 evidence path. Continue with [qualification](plan/gates/qualification.md).
 The [CI guide](ci/README.md) explains which automated jobs cover a subset.
 
+For prior backup compatibility set `L400_PREVIOUS_ROOT` to the verified
+earlier ISO root tree, keep `L400_RECOVERY_TOOLS` exported and run
+`python3 -IB -m unittest discover -s scripts/test -p test_recovery_tools.py`.
+The compatibility case must run without a skip. Test actual installation,
+recovery and readback in both guests. Preserve the guest reports.
+
 ## Updating the documentation
 
 Keep README files short. Put procedures in one guide and link to it. Use
@@ -208,5 +226,7 @@ requirements, tested results and outstanding work. Record the test scope,
 commit and media hashes for measured results. Rebuild the
 [command matrix](COMMAND_MATRIX.md) after a metadata change. The checker
 compiles the command definitions, compares acceptance IDs, checks local
-links and parses shell examples with Bash. It does not execute the examples
+links, checks the publication logo and trademark notice, and parses shell examples with Bash. It does not execute the examples
 or contact external links. Run the relevant tests before committing.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

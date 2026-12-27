@@ -1,5 +1,7 @@
 # Files, transactions and journals
 
+**Waimanu Linux® distribution**
+
 ## Choose the correct data path
 
 | Path | Ownership and persistence |
@@ -137,3 +139,5 @@ Run `cargo test --locked -p l400 test_pf` and
 `runtime_journal_recovery_probe.py` and
 `test_postgresql_backup_local.py`. Retain actual role, transaction and
 restart evidence. A direct-store test cannot qualify a database migration.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

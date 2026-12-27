@@ -1,4 +1,6 @@
-# Linux/400 acceptance requirements
+# Acceptance requirements
+
+**Waimanu Linux® distribution**
 
 R01–R15, N01–N08 and the A01–A11 exercises are required for the first
 delivery. This is a specification. See the [verification matrix](verification_matrix.md)
@@ -83,3 +85,5 @@ console walkthrough may use different quantities.
 Qualify Full and Degraded independently. Development results only cover the
 tested component. The [plan](implementation_plan.md) records deferred clients
 and distribution decisions.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -1,4 +1,6 @@
-# Linux/400 backup and recovery
+# Backup and recovery
+
+**Waimanu Linux® distribution**
 
 Use a selective save for an accidentally lost object in an intact installation.
 Use a library save to recover a supported application in its original library.
@@ -308,7 +310,7 @@ file size and trusted `SAVSYS` digest separately. Transfer only
 `linux400.savsys.age`. Keep the recovery key off both stations and prevent
 writes to the source during transfer.
 
-Use the packaged utility or build it on Linux with Python, TLS 1.3 and
+Use the packaged utility or build it on a Linux host with Python, TLS 1.3 and
 `renameat2`. Use trusted absolute paths owned by the effective user and
 protected from third-party writes. The image must be a private regular file
 with one link. Rescue volumes require UID 0. A transit volume can belong
@@ -360,12 +362,12 @@ python3 -B scripts/test/test_savsys_transfer.py --age-bin /usr/bin
    PostgreSQL 19 and either command level 103 with SQL catalog 7 or command
    level 116 with catalog 8. Use a system without a prior upgrade record or
    loaded, scheduled or active PTFs. The 0.3.0 preview targets command
-   level 129 and SQL catalog 8. Repeat the installed recovery drill before
+   level 130 and SQL catalog 8. Repeat the installed recovery drill before
    relying on this transition.
 2. Select option 4, `UPDSYS`. Choose the backup and a blank disk of identical
    size and sector geometry. Enter the recorded digest and private key.
    Review the inventory and confirm the exact target name. The upgrade
-   replaces Linux/400 software, compilers and catalog while retaining the
+   replaces the distribution software, compilers and catalog while retaining the
    Alpine base, EFI and kernel.
 3. Remove the backup volume. Boot only the upgraded disk. Wait for automatic
    first-IPL confirmation. Check `DSPCMD`, `WRKSYSSTS`, an application read
@@ -480,3 +482,5 @@ restores only the selected contents.
 The legacy Rust `l400::backup` API accepts only `LOCAL` or `*LOCAL` under
 `/var/lib/l400/savf`. It is independent of authenticated `.save-files`.
 Preserve and test older copies in isolation before retiring their storage.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -1,4 +1,6 @@
-# Linux/400 0.3.0-alpha.1 verification
+# 0.3.0-alpha.1 verification
+
+**Waimanu Linux® distribution**
 
 **Private evaluation, 2026-12-26 UTC.** Both x86_64 installation images
 passed the local release gates. Independent acceptance and publication
@@ -159,3 +161,5 @@ Check these digests independently before opening either one.
 | --- | --- | --- |
 | `Linux400-0.3.0-alpha.1-QA.zip` | Blank worksheet, task guides and local review tools | `c86e0b967c43b20816bfc5f5244d6ee9859c94398b09bf22eb3da8d82f41eab7` |
 | `Linux400-0.3.0-alpha.1-inputs.zip` | Source and notice inventory for owner review | `74496dbb71b7d50bc743fb8f36cf7a80bf0c595ab2a78edb251cc46698da42fb` |
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

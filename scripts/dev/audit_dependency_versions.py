@@ -228,7 +228,8 @@ def inputs(manifests, alpine, media=False, berkeleydb=False, native=False):
     if media:
         paths.update(Path("scripts/build") / name for name in
                      ("media_tools.py", "media_inventory.py", "build_iso.sh", "build_release_rc.sh",
-                      "release_attestation.py"))
+                      "release_attestation.py", "distribution_sources.json", "recovery_tools.py",
+                      "recovery/go.mod", "recovery/go.sum"))
         paths.add(Path("scripts/runtime/l400_ptf_signature.py"))
         paths.update(Path("scripts/test") / name for name in
                      ("test_installed_capacity.py", "test_installed_kernel.py", "installed_capacity_probe.py"))

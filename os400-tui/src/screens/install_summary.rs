@@ -104,7 +104,7 @@ impl Screen for InstallSummary {
         // Title
         let title = Paragraph::new(Text::from(vec![
             Line::from(vec![Span::styled(
-                "Linux/400 Installation Summary",
+                "Waimanu Linux Installation Summary",
                 STYLE_TITLE,
             )]),
             Line::from(vec![Span::styled(

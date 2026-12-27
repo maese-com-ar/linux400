@@ -42,13 +42,25 @@ class Delivery(unittest.TestCase):
                                              archive_sha256=artifacts[-1][1], image_id=IMAGE)))
         preview.write_assets(self.output, candidate, report, {p: {} for p in media}, artifacts)
         links = preview.Links()
-        links.feed((self.output / 'index.html').read_text())
+        page = (self.output / 'index.html').read_text()
+        links.feed(page)
+        caption = 'Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.'
+        self.assertIn('<title>Waimanu Linux® distribution ' + VERSION, page)
+        self.assertIn('<h1>Waimanu Linux® distribution</h1>', page)
+        self.assertIn('src="waimanu-linux.svg"', page)
+        self.assertIn(f'<small>{caption}</small></footer>', page)
+        setup = (self.output / 'README.md').read_text()
+        self.assertTrue(setup.startswith(f'# Waimanu Linux® distribution {VERSION}'))
+        self.assertIn('](waimanu-linux.svg)', setup)
+        self.assertEqual(setup.rstrip().splitlines()[-1], caption)
         self.assertEqual(links.files, {'full.iso', 'degraded.iso', 'terminal.tar.gz', 'compose.yaml',
                                        'verify_terminal_archive.py', 'components-full.json',
                                        'components-degraded.json', 'operator-review.html', 'SHA256SUMS',
-                                       'README.md', 'candidate.json', 'verification.json'})
+                                       'README.md', 'candidate.json', 'verification.json', 'waimanu-linux.svg'})
         self.assertEqual({p.name for p in self.output.iterdir()}, links.files | {'index.html'})
-        self.assertIn(IMAGE, (self.output / 'README.md').read_text())
+        self.assertIn(IMAGE, setup)
+        self.assertEqual((self.output / 'waimanu-linux.svg').read_bytes(),
+                         (preview.ROOT / 'branding/waimanu-linux.svg').read_bytes())
         self.assertIn(candidate['source_commit'], (self.output / 'operator-review.html').read_text())
         self.assertEqual(json.loads((self.output / 'candidate.json').read_text()), candidate)
         result = subprocess.check_output(['sha256sum', '--check', 'SHA256SUMS'], cwd=self.output)

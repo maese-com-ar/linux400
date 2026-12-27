@@ -78,7 +78,7 @@ def receipt(directory, profile):
                    require_recovery=True, require_maintenance=True, require_console=True)
     report = read(install / "summary.json")
     info["host_tools"] = None
-    if components is not None and data["schema"] == media_inventory.SCHEMA:
+    if components is not None and data["schema"] != media_inventory.LEGACY_SCHEMA:
         verify_platform(data["host_tools"], report)
         info["host_tools"] = data["host_tools"]
     info["live"] = candidate_live.review(directory, profile, iso, info, report)

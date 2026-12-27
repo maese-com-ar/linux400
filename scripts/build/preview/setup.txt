@@ -1,4 +1,6 @@
-# Linux/400 {version}
+# Waimanu Linux® distribution {version}
+
+![Waimanu Linux® distribution logo](waimanu-linux.svg)
 
 Private x86_64 preview built from `{tip}`. Open [the local index](index.html) to select a file. Keep the files together. Check the SHA-256 of `SHA256SUMS` against the separate delivery record before using the checksums.
 
@@ -8,13 +10,13 @@ sha256sum -c SHA256SUMS
 
 ## Boot an ISO
 
-Start a disposable x86_64 VM with UEFI, Secure Boot disabled, a blank virtual disk and one ISO. Keep all valuable disks detached. Choose **Linux/400 Live** for a temporary session. **Linux/400 Install** replaces the selected disk and asks for a local QSECOFR password. Eject the ISO after installation. Start with `WRKACTJOB` or `GO OPERATOR`. Review backups with `GO BACKUP`. Use F4 to prompt, F10 for additional parameters, F11 for keywords and F12 to return.
+Start a disposable x86_64 VM with UEFI, Secure Boot disabled, a blank virtual disk and one ISO. Keep all valuable disks detached. In the boot menu, choose **Live** for a temporary session. **Install** replaces the selected disk and asks for a local QSECOFR password. Eject the ISO after installation. Start with `WRKACTJOB` or `GO OPERATOR`. Review backups with `GO BACKUP`. Use F4 to prompt, F10 for additional parameters, F11 for keywords and F12 to return.
 
-Full includes kernel enforcement and a ZFS catalog. Degraded uses the runtime controls without the Full kernel policy. Only Degraded offers the temporary PostgreSQL demo. Select **Linux/400 Rescue** to work on a separate recovery target.
+Full includes kernel enforcement and a ZFS catalog. Degraded uses the runtime controls without the Full kernel policy. Only Degraded offers the temporary PostgreSQL demo. Select **Rescue** from the boot menu to work on a separate recovery target.
 
 ## Sign on over SSH
 
-Use Python 3.11 or later, Docker Engine and Compose v2 on Linux x86_64 with user extended attributes. Load the supplied Degraded image on a clean host. The archive sets the tags `acastiglia/linux400:{version}` and `acastiglia/linux400:preview`. Loading changes these local tags. Keep a separate Compose project and volumes for any other installation.
+Use Python 3.11 or later, Docker Engine and Compose v2 on a Linux x86_64 host with user extended attributes. Load the supplied Degraded image on a clean host. The archive sets the tags `acastiglia/linux400:{version}` and `acastiglia/linux400:preview`. Loading changes these local tags. Keep a separate Compose project and volumes for any other installation.
 
 ```sh
 python3 -IB verify_terminal_archive.py --archive {docker} \
@@ -36,3 +38,5 @@ Use `docker compose stop` to stop the service. Retain all three volumes together
 ## Review status
 
 These files are for private testing. Public distribution, independent acceptance and license review remain pending. The checksums identify the bytes and provide no publisher authentication. [Candidate identifiers](candidate.json) bind both media to the source. The [operator worksheet](operator-review.html) contains 16 exercises per profile. Use a separate working copy and save each draft. It starts blank and grants no approval. Independent observation is still needed to assess operational fidelity.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

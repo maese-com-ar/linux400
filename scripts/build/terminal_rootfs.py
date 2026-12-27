@@ -6,6 +6,9 @@ import stat
 import sys
 import tarfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from container_policy import rescue
+
 
 def read_helper(path):
     # The same execute-only helper is preserved in the ISO. Read it from
@@ -52,7 +55,7 @@ def package(root, destination):
 
     def normalize(member):
         path = Path(member.name)
-        if path == Path('bin/bbsuid'):
+        if path == Path('bin/bbsuid') or rescue(member.name):
             return None
         if not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
             raise ValueError('Unexpected special file in media tree')

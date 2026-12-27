@@ -1,13 +1,13 @@
-# Sponsor the Linux/400 persistent memory lab
+# Sponsor the Waimanu Linux® distribution
 
 [Sponsor Andrés Castiglia on GitHub](https://github.com/sponsors/andrescastiglia)
-to help buy a server and persistent memory for Linux/400. Either of the
-configurations below would give us a starting point for the prototype.
+to help buy a server and persistent memory for the Linux/400 engineering
+project. Either configuration below would give us a starting point for the prototype.
 
 ## What we want to build
 
 With **single-level storage (SLS)**, a program would refer to an object
-by a stable identifier. Linux/400 would locate its data in a single logical
+by a stable identifier. The runtime would locate its data in a single logical
 address space and manage placement across memory and storage. After a
 restart, a program could reopen the same object even if its physical
 location had changed.
@@ -16,7 +16,7 @@ location had changed.
 would let us map files on persistent memory directly into a process,
 bypassing the page cache. We still need to design how writes become
 durable and how interrupted updates are recovered. This is research for
-a future version of Linux/400.
+a future version of the distribution.
 
 ## Hardware that would help
 
@@ -33,4 +33,6 @@ and [HPE battery requirements](https://support.hpe.com/hpesc/public/docDisplay?d
 
 Our first test would write and commit an object, interrupt power during
 the next update, then verify its contents and access permissions after
-restart. A separate SSD would hold Linux and a reference copy for comparison.
+restart. A separate SSD would hold the operating system and a reference copy for comparison.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

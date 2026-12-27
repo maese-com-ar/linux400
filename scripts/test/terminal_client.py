@@ -77,14 +77,14 @@ class Screen:
             measure(key.encode(), lambda s: key in s, "echo")
             measure(b"\x7f"*3, lambda s: key not in s, "echo")
             measure(b"\x1bOP", lambda s: "F12=Return" in s and "Help" in s, "navigation")
-            measure(b"\x1b[24~", lambda s: "Linux/400 Main Menu" in s and "F12=Return" not in s, "navigation")
+            measure(b"\x1b[24~", lambda s: "Waimanu Linux Main Menu" in s and "F12=Return" not in s, "navigation")
         return samples
 
     def execute(self, request, expected):
         self.send(request.encode('ascii') + b'\r')
         output = self.see(request, lambda s: 'Command Entry' in s and 'CMD: ' + request in s and expected in s)
         self.send(b'\x1b[24~')
-        self.see('return from request', lambda s: 'Linux/400 Main Menu' in s)
+        self.see('return from request', lambda s: 'Waimanu Linux Main Menu' in s)
         return output
 
 
@@ -134,7 +134,7 @@ def main():
             screen = stack.enter_context(session(name, width, height))
             sessions.append(screen)
             marker = name.upper() + '/QGPL '
-            text = screen.see('operator main menu', lambda s: 'Linux/400 Main Menu' in s and marker in s
+            text = screen.see('operator main menu', lambda s: 'Waimanu Linux Main Menu' in s and marker in s
                               and len(s.splitlines()) >= height and len(s.splitlines()[height - 1]) == width)
             status = text.splitlines()[height - 1]
             job = re.search(marker + r'([0-9a-fA-F]{8}) ', status)
@@ -149,7 +149,7 @@ def main():
             screen.see('order menu', lambda s: 'Work with Orders' in s and 'Enter a new order' in s
                        and 'Install the sample' not in s)
             screen.send(b'\x1b[24~')
-            screen.see('back from orders', lambda s: 'Linux/400 Main Menu' in s)
+            screen.see('back from orders', lambda s: 'Waimanu Linux Main Menu' in s)
             screen.execute(f'CRTDTAARA DTAARA(QTEMP/LOCAL) TYPE(*CHAR) LEN(7) VALUE({name.upper()})',
                            'CPF0000 Data area created')
         for name, screen in zip(jobs, sessions):
@@ -166,30 +166,30 @@ def main():
             if any(key in view for key in ('ADDRESS', 'GATEWAY', 'REVISION', 'INTERFACES')):
                 raise AssertionError('Privileged network details visible to regular operator')
             screen.send(b'\x1b[24~')
-            screen.see('return after status', lambda s: 'Linux/400 Main Menu' in s)
+            screen.see('return after status', lambda s: 'Waimanu Linux Main Menu' in s)
             screen.execute('L400OPS OP(ENDSSH) CONFIRM(*YES)', 'Only interactive QSECOFR')
             screen.send(b'WRKUSRPRF\r')
             profiles = screen.see('profile authority', lambda s: 'Work with Installed Profiles' in s and 'CPF22' in s)
             if any(field in profiles for field in ('LOCAL+KEY', 'F6=Create', 'NEWOPER')):
                 raise AssertionError('Operator could read protected profile state')
             screen.send(b'\x1b[24~')
-            screen.see('return after profiles', lambda s: 'Linux/400 Main Menu' in s)
+            screen.see('return after profiles', lambda s: 'Waimanu Linux Main Menu' in s)
             print('PASS services visible and operator controls denied', name)
             screen.send(b'\x1bOP')
             screen.see('F1', lambda s: 'Help' in s and 'F12=Return' in s)
             screen.send(b'\x1b[24~')
-            screen.see('F12', lambda s: 'Linux/400 Main Menu' in s and 'F12=Return' not in s)
+            screen.see('F12', lambda s: 'Waimanu Linux Main Menu' in s and 'F12=Return' not in s)
             screen.send(b'RTVDTAARA\x1bOS')
             screen.see('F4', lambda s: '(RTVDTAARA)' in s and 'Type choices, press Enter.' in s)
             screen.send(b'\x1b[24~')
-            screen.see('cancel F4', lambda s: 'Linux/400 Main Menu' in s)
+            screen.see('cancel F4', lambda s: 'Waimanu Linux Main Menu' in s)
             screen.send(b'\x1b[24~')
             screen.see('clear request', lambda s: 'RTVDTAARA' not in s)
             screen.send(b'SESSION\r')
             screen.see('SESSION', lambda s: 'Command Entry' in s and 'CPF0000 Session context' in s
                        and name.upper() + '/QGPL ' + jobs[name] in s)
             screen.send(b'\x1b[24~')
-            screen.see('return', lambda s: 'Linux/400 Main Menu' in s)
+            screen.see('return', lambda s: 'Waimanu Linux Main Menu' in s)
             screen.send(b'SIGNOFF\r')
             if screen.proc.wait(timeout=12) != 0:
                 raise AssertionError('Terminal did not close on signoff')

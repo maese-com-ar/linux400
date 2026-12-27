@@ -1,0 +1,63 @@
+A program is a catalog object. A source member, the resulting program,
+the modules it uses and the job that calls it have distinct identities.
+Keep a copy of the source alongside the build options for each program.
+
+{{languages|Edit, inspect and build|Step through a compiled RPG program}}
+
+## A first CL program
+
+In an authorized, disposable `APP` library, create the source file once,
+add a member and open it for editing.
+
+```text
+CRTSRCPF FILE(APP/QCLSRC)
+ADDPFM FILE(APP/QCLSRC) MBR(START) SRCTYPE(CLP)
+STRSEU FILE(APP/QCLSRC) MBR(START)
+```
+
+Enter this member, save and leave the editor.
+
+```text
+PGM
+    SNDPGMMSG MSG('Training job started')
+ENDPGM
+```
+
+```text
+CRTCLPGM PGM(APP/START) SRCFILE(APP/QCLSRC) SRCMBR(START)
+DSPOBJD OBJ(APP/START) OBJTYPE(*PGM)
+CALL PGM(APP/START)
+```
+
+Check the compiler listing and resulting program identity before calling it.
+If a build fails, an existing program can still be present. Correct the
+reported member and line before rebuilding.
+
+## Compile and debug application programs
+
+For an existing C source member, prompt [CRTPGM](/commands/crtpgm/).
+Name the source file and member and supply required modules explicitly.
+For example, a prepared program using a helper module can be built with
+`CRTPGM PGM(QGPL/HELLO) SRCFILE(QGPL/QCSRC) SRCMBR(MAIN) MODULE(QGPL/HELPER)`.
+Check the module identity before linking.
+
+Use [CRTCBLPGM](/commands/crtcblpgm/) for COBOL. A free-format example is
+`CRTCBLPGM PGM(APP/CALC) SRCFILE(APP/QCBLSRC) SRCMBR(CALC) SRCFMT(*FREE)`.
+Check fixed-column layout before changing formats. Use
+[CRTRPGPGM](/commands/crtrpgpgm/) for RPG and specify the actual input and
+result variables. Select the input format that matches the member.
+
+For a supported compiled RPG calculation in an interactive job, use
+`CALL PGM(APP/INVOICE) PARM(3 12.50) DSPMODE(*CHANNEL) BRKPT(*ENTRY)`
+with a matching quantity and price entry. F6 steps into a calculation.
+F5 resumes, F9 toggles a breakpoint and F12 stops the call. Check transaction
+state when control returns. Time limits include pauses. The local editor
+preview described below has its own state.
+
+{{console|Source members|SQL members and output}}
+
+{{console|Display and printer files|Program-generated reports}}
+
+{{console|Local service packages|Isolated Live PostgreSQL demo}}
+
+{{languages|Compiler and publication boundary|Verification}}

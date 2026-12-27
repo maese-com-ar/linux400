@@ -1,5 +1,7 @@
 # Messages, queues, areas and spool
 
+**Waimanu Linux® distribution**
+
 These facilities use the authenticated [job](jobs.md) and [catalog](runtime.md).
 They persist different facts. A reply records an operator decision. A queue
 receive can remove bytes. An output claim can precede delivery. Recover each
@@ -114,3 +116,5 @@ Run `cargo test -p l400 --locked messaging` and
 `test_decimal_data_areas.py`, `test_authenticated_spool.py` and the respective
 component and library restore suites. The installed messages and writer
 probes tie these behaviors to a candidate disk.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

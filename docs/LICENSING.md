@@ -1,4 +1,6 @@
-# Linux/400 distribution inputs
+# Distribution inputs
+
+**Waimanu Linux® distribution**
 
 Original Linux/400 code uses the [Apache License 2.0](../LICENSE).
 All 21 local Rust packages declare `Apache-2.0`. Keep the [project notice](../NOTICE)
@@ -35,7 +37,7 @@ directory. Run `sha256sum --check --strict SHA256SUMS` there.
   The Cargo inventory includes optional and build dependencies.
 - `linux400-<version>-sources.zip` contains the upstream crate archives,
   Alpine packaging trees with patches, external source files, Go inputs for
-  the age executables, Rust sources and Ubuntu GRUB source packages.
+  the two ISO-only `age` executables, Rust sources and Ubuntu GRUB source packages.
   The empty firmware metapackage has no firmware payload. Local project
   sources, package caches and arbitrary workspace files are excluded.
 
@@ -55,3 +57,5 @@ as well as the extracted notices. Confirm the sources and build instructions
 match the binaries, including modifications, and remain available to users
 of both the media and container. Inventory validation alone cannot grant
 approval. See the [handover procedure](ENTREGA.md).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

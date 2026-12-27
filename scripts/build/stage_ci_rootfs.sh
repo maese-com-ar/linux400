@@ -11,6 +11,8 @@ L400_SRC_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 OUTPUT_DIR=$(realpath -e "${OUTPUT_DIR:-$L400_SRC_DIR/output}")
 source "$L400_SRC_DIR/scripts/build/build_alpine_base.sh"
 require_distribution_notices
+require_distribution_logo
+[[ -d "$RECOVERY_TOOLS" && ! -L "$RECOVERY_TOOLS" ]] || { echo 'Stage the verified recovery tools first.' >&2; exit 2; }
 notices=()
 for name in "${DIST_NOTICES[@]}"; do
     notices+=(-v "$L400_SRC_DIR/$name:/src/$name:ro")
@@ -43,8 +45,10 @@ docker run --rm --pull=never -i --log-driver=none --pids-limit 256 --ulimit nofi
     -v "$L400_SRC_DIR/scripts:/src/scripts:ro" \
     -v "$L400_SRC_DIR/examples:/src/examples:ro" \
     -v "$L400_SRC_DIR/libl400/Cargo.toml:/src/libl400/Cargo.toml:ro" \
+    -v "$L400_SRC_DIR/$DIST_LOGO:/src/$DIST_LOGO:ro" \
     "${notices[@]}" \
     -v "$USERSPACE_DIR:/build/userspace:ro" \
+    -v "$(realpath -e "$RECOVERY_TOOLS"):/build/recovery-tools:ro" \
     -e L400_SRC_DIR=/src -e OUTPUT_DIR=/build "${inputs[@]}" "$1" sh -eu <<'INSIDE' | tar --no-same-owner -xpf - -C "$OUTPUT_DIR"
 set --
 if [ -n "${L400_APK_CACHE:-}" ]; then

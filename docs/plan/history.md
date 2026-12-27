@@ -1,5 +1,7 @@
 # Documentation history
 
+**Waimanu Linux® distribution**
+
 The consolidated guides describe current behavior, required outcomes and
 measured results separately. Earlier work logs are historical evidence.
 Do not use their commands, branch maps, package versions or pass counts as
@@ -54,3 +56,5 @@ builds and environments for comparisons.
 | Controlled ending and private process observations | `cl-controlled-stop-review-20261031.md` and `cl-native-control.md` |
 | Application concurrency, transaction cuts and restart | D11F, D11M, D11N and D11P |
 | Package format, integrity and staging | D13A through D13F |
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

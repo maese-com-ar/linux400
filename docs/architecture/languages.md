@@ -1,5 +1,7 @@
 # Source tools and native languages
 
+**Waimanu Linux® distribution**
+
 ## Edit, inspect and build
 
 [Source files](../../libl400/src/service/source.rs) are cataloged `*FILE`
@@ -186,3 +188,5 @@ Check each producer's actual accepted forms before translating source.
   musl SDK, signed package cache and offline Cargo registry. Preserve both
   build and gate receipts. A host test cannot qualify an installed compiler.
   Consult [dependencies](../DEPENDENCIES.md) and [installed checks](installed-capacity.md).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

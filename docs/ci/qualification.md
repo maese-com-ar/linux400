@@ -1,4 +1,6 @@
-# Linux/400 CI qualification
+# CI qualification
+
+**Waimanu Linux® distribution**
 
 ## Check the contracts locally
 
@@ -21,6 +23,10 @@ The [automatic workflow](../../.github/workflows/oracle-ci.yml) accepts
 `maese-com-ar/linux400` (ID `1197487873`). It accepts pushes to
 `wip/cloud-f05-writers-2026-10-08`, `develop`, `testing` and `main`.
 Pull requests, reviews and comments from any author start no workflows.
+
+Each accepted push also builds and checks the [technical library](web.md)
+inside the offline worker. The separate publication job runs on approved
+main merges only. It has no source checkout or cluster credentials.
 
 ### Qualify each promotion
 
@@ -155,3 +161,5 @@ tries the private bind only when the native procfs path is absent. The open
 descriptor must identify a read-only bind of the kernel boot ID in the
 runner's own mount table. Copies, symlinks and ambiguous records fail.
 Verify this inside the runner without logging the UUID or widening access.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

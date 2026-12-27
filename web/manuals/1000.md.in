@@ -1,0 +1,36 @@
+The Waimanu Linux® distribution brings a shared object catalog, a command
+processor and a transactional database to a multiuser text terminal. Use this
+guide to start a session, identify the job that is doing the work and safely
+leave it. This release is an alpha. Use disposable systems and sample data.
+
+## Choose an environment
+
+| Edition | Start here | What remains after shutdown |
+| --- | --- | --- |
+| Live | Explore the console without installing. On Degraded, try the database demonstration below. | No session data. |
+| Full ISO | Install on a dedicated x86_64 UEFI disk for ZFS and kernel policy enforcement. | Catalog, files, jobs and profiles on the installed disk. |
+| Degraded ISO | Install when runtime authority checks are sufficient. Verify the active profile after boot. | Installed state without the Full kernel policy. |
+| SSH container | Use Docker Compose and a separate public key per profile. | Three related volumes tied to the enrollment and release. |
+
+For disk selection, key enrollment and first boot, see [Installation, Docker &
+Migration](/manuals/wl-2000/). The console chooses an 80×24 or 132×27 display
+from the terminal size. If the function keys open desktop features, configure
+the terminal to pass them to the session.
+
+## A first session
+
+1. Sign in and enter `GO MAIN`. Type `SESSION` to identify your job, library
+   and effective profile. Keep the job number when asking for help.
+2. Enter `WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)` to see available work commands.
+   Press F12. Type `WRKACTJOB` and press F4. Try F10 and F11, then F12.
+3. Issue `WRKJOB` and review your own job. Return, open `DSPMSG` and read
+   the messages you are authorized to see. Displaying messages leaves them
+   available to the recipient.
+4. Finish any pending transaction before `SIGNOFF`. Closing a terminal can
+   interrupt an operation. Check the job log before repeating it.
+
+{{console|Navigation|Source browser and editor}}
+
+{{ops|Start a shift|Interrupted jobs}}
+
+{{console|Isolated Live PostgreSQL demo|Boot verification}}

@@ -13,7 +13,8 @@ import media_tools
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 LEGACY_SCHEMA = "linux400-media-components-v1"
-SCHEMA = "linux400-media-components-v2"
+HOST_SCHEMA = "linux400-media-components-v2"
+SCHEMA = "linux400-media-components-v3"
 ROLES = ("userspace", "kernel_inputs", "builder")
 CARGO_SCOPE = "workspace lock including optional, build and target packages"
 IMAGE = r"alpine:[0-9]+\.[0-9]+\.[0-9]+@sha256:[a-f0-9]{64}"
@@ -127,8 +128,16 @@ def alpine_inputs(output, root):
                 packages={role: apk_packages(path) for role, path in files.items()})
 
 
+def approved_recovery():
+    # The stand-alone verification archive needs only the reviewed identity.
+    if hasattr(__loader__, "archive"):
+        return json.loads(__loader__.get_data("recovery.json"))
+    import recovery_tools
+    return {k: recovery_tools.PINS[k] for k in ("compiler", "modules", "binaries")}
+
+
 def review(data, profile, version, commit, iso_hash):
-    require(data["schema"] in (SCHEMA, LEGACY_SCHEMA) and data["profile"] == profile and profile in ("full", "degraded")
+    require(data["schema"] in (SCHEMA, HOST_SCHEMA, LEGACY_SCHEMA) and data["profile"] == profile and profile in ("full", "degraded")
             and data["version"] == version and data["source_commit"] == commit and data["iso_sha256"] == iso_hash
             and re.fullmatch("[a-f0-9]{40}", commit) and re.fullmatch("[a-f0-9]{64}", iso_hash),
             "Component inventory belongs to another medium")
@@ -144,6 +153,9 @@ def review(data, profile, version, commit, iso_hash):
         hashes.append(data["sdk_manifest_sha256"])
     require(all(re.fullmatch(SHA256, value) for value in hashes), "Incomplete input hashes")
     apks = alpine["packages"]
+    if data["schema"] == SCHEMA or "recovery" in data:
+        require(data.get("recovery") == approved_recovery()
+                and all(pkg["origin"] != "age" for pkg in apks["userspace"]), "Unreviewed recovery tools")
     require(set(apks) == set(ROLES), "Incomplete Alpine provenance")
     kernel = {"linux-lts", "zfs-lts"} if profile == "full" else {"linux-virt"}
     kernels = {pkg["name"]: pkg["version"] for pkg in apks["kernel_inputs"]}
@@ -181,7 +193,7 @@ def review(data, profile, version, commit, iso_hash):
     require({"l400", "os400-tui", "clc", "l400-rpg-frontend"} <= {pkg["name"] for pkg in all_sets["cargo"]
                                                      if pkg["source"] != "crates.io"},
             "Missing local packages")
-    tools = media_tools.review(data["host_tools"]) if data["schema"] == SCHEMA else ["unrecorded"]
+    tools = media_tools.review(data["host_tools"]) if data["schema"] != LEGACY_SCHEMA else ["unrecorded"]
     return {"counts": {role: len(entries) for role, entries in all_sets.items()}, "tools_to_review": tools,
             "licenses_to_review": sorted(pending)}
 
@@ -198,9 +210,11 @@ def generate(output, profile, version, commit, iso_hash):
     compiler = rpg["rustc"]
     if sdk.exists():
         require(compiler == json.loads(sdk.read_text())["rustc"], "Installed Rust SDK differs from RPG compiler")
+    import recovery_tools
     result = dict(schema=SCHEMA, profile=profile, version=version, runtime_version=runtime_version,
                   source_commit=commit, iso_sha256=iso_hash, cargo=cargo_packages(), alpine=alpine_inputs(output, root),
                   host_tools=media_tools.capture(output),
+                  recovery=recovery_tools.check(root / "usr/bin"),
                   rpg_manifest_sha256=digest(manifest), sdk_manifest_sha256=digest(sdk) if sdk.exists() else None,
                   rustc=dict(host=compiler["host"], version=compiler["verbose"].splitlines()[0],
                              sha256=compiler["sha256"]))

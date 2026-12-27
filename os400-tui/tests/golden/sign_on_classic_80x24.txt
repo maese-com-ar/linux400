@@ -1,4 +1,4 @@
-                                     Sign On                                    
+                              Waimanu Linux Sign On                             
                                                                                 
                                                                 System:   L400  
                                                        Subsystem: QINTER        

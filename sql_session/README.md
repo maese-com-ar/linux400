@@ -1,4 +1,6 @@
-# Linux/400 SQL sessions
+# SQL sessions
+
+**Waimanu Linux® distribution**
 
 `Session` runs precompiled SQL plans with typed host variables through a
 caller-supplied driver. The caller controls transactions. A completed
@@ -16,3 +18,5 @@ The second command checks the optional client library and requires
 `libpq` 17 or newer. The separate [live test](tests/postgres_live.rs)
 is ignored by default. It requires an existing, authorized test database
 specified by `L400_SQL_AUTHORIZED_TEST_DSN`.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare local, unsigned evaluation files from a clean Linux/400 build checkout."""
+"""Prepare an unsigned preview of the Waimanu Linux® distribution from a clean Linux/400 checkout."""
 import argparse
 import ctypes
 import html
@@ -21,6 +21,7 @@ import candidate_dependencies
 import candidate_live
 import candidate_review
 import container_receipt
+import container_security
 import media_inventory
 from media_inventory import digest, require
 from release_version import versions
@@ -103,6 +104,11 @@ def terminal(workspace, candidate, image, archive):
     version = candidate['version']
     filename = stage / f'linux400-{version}-ssh-amd64.docker.tar.gz'
     report = verify_terminal_archive.verify(filename, archive, image, candidate['source_commit'], version)
+    container_security.inspect_export(filename, report['layers'])
+    scan, _ = record_snapshot(stage / 'scout/receipt.json')
+    container_security.review(scan, image)
+    require(digest(stage / 'scout/report.sarif') == scan['report_sha256'], 'Changed Docker Scout report')
+    report['scout'] = scan
     built, first = record_snapshot(stage / 'built.json')
     loaded, second = record_snapshot(stage / 'reloaded.json')
     checks = container_receipt.check_pair(built, loaded, image, archive, version)
@@ -156,6 +162,8 @@ def write_assets(folder, candidate, verification, inputs, artifacts):
     save(folder, 'verification.json', verification)
     save(folder, 'operator-review.html', worksheet(candidate))
     setup = (ASSETS / 'setup.txt').read_text(encoding='utf-8')
+    logo = ROOT / 'branding/waimanu-linux.svg'
+    duplicate(folder, logo, digest(logo))
     save(folder, 'README.md', setup.format(version=version, tip=commit, docker=artifacts[-1][0].name,
                                           image_id=container['image_id'], archive_hash=container['archive_sha256']))
     index = (ASSETS / 'index.html').read_text(encoding='utf-8')

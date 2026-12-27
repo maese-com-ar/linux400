@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage an allowlisted public Linux/400 alpha from an independently verified preview."""
+"""Stage the public Waimanu Linux® distribution from an independently verified preview."""
 import argparse
 import hashlib
 import os
@@ -14,7 +14,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/build'))
 import build_ptf_server
+import container_security
 import distribution_notices
+import recovery_tools
 import private_preview as preview
 from media_inventory import digest, require
 from workday_review import PROFILES, evidence_file, record_snapshot, validate_candidate
@@ -31,7 +33,7 @@ def iso(version, profile):
 
 def checksums(folder, version):
     expected = {'candidate.json', 'verification.json', 'compose.yaml', 'README.md', 'index.html',
-                'operator-review.html', 'verify_terminal_archive.py',
+                'operator-review.html', 'verify_terminal_archive.py', 'waimanu-linux.svg',
                 f'linux400-{version}-ssh-amd64.docker.tar.gz',
                 *(iso(version, profile) for profile in PROFILES),
                 *(f'components-{profile}.json' for profile in PROFILES)}
@@ -66,9 +68,11 @@ def inspect_preview(folder, commit, docker_digest):
     require(report['maintenance_level'] == base and report['platform'] == 'linux/amd64',
             'Unexpected preview platform or runtime')
     components = {}
+    recovery = {k: recovery_tools.PINS[k] for k in ('compiler', 'modules', 'binaries')}
     for profile in PROFILES:
         name = f'components-{profile}.json'
         info = read(name)
+        require(info.get('recovery') == recovery, f'Unverified {profile} recovery executables')
         components[profile] = sums[name]
         require(info['profile'] == profile and info['source_commit'] == commit and info['version'] == version
                 and info['runtime_version'] == base and info['iso_sha256'] == candidate['media_sha256'][profile]
@@ -79,6 +83,7 @@ def inspect_preview(folder, commit, docker_digest):
                 and (profile == 'full' or checks['live']['postgres']), f'Incomplete {profile} checks')
 
     image = report['tests']['docker']
+    container_security.review(image['scout'], image['image_id'])
     tags = [f'{DOCKER}:{label}' for label in (version, 'preview')]
     require(image['source_commit'] == commit and image['version'] == version
             and image['archive_sha256'] == sums[f'linux400-{version}-ssh-amd64.docker.tar.gz']
@@ -88,13 +93,17 @@ def inspect_preview(folder, commit, docker_digest):
             'Docker image does not match the verified preview')
     require(sums['compose.yaml'] == digest(ROOT / 'compose.yaml'), 'Unexpected Compose file')
     # The public schema is constructed explicitly. Never forward QA report fields.
-    for name in ('README.md', 'index.html', 'operator-review.html', 'verify_terminal_archive.py',
+    for name in ('README.md', 'index.html', 'operator-review.html', 'verify_terminal_archive.py', 'waimanu-linux.svg',
                  f'linux400-{version}-ssh-amd64.docker.tar.gz'):
         with evidence_file(folder / name) as stream:
             require(hashlib.file_digest(stream, 'sha256').hexdigest() == sums[name], f'Preview file changed: {name}')
+    require(sums['waimanu-linux.svg'] == digest(ROOT / 'branding/waimanu-linux.svg'),
+            'Preview must use the approved Waimanu Linux® distribution logo')
     docker = dict(repository=DOCKER, digest=docker_digest, image_id=image['image_id'],
-                  platform='linux/amd64', tags=tags)
-    return dict(**candidate, release_tag='release/' + version, maintenance_level=base, docker=docker), components, sums
+                  platform='linux/amd64', tags=tags,
+                  scout={k: image['scout'][k] for k in ('age_cves', 'report_sha256')})
+    return dict(**candidate, release_tag='release/' + version, maintenance_level=base,
+                docker=docker, iso_recovery=recovery), components, sums
 
 
 def tool_hashes(folder, medium):
@@ -131,17 +140,22 @@ def readme(manifest):
     tag = quote(manifest['release_tag'], safe='')
     releases = f'https://github.com/{REPOSITORY}/releases'
     url = f'{releases}/download/{tag}'
-    return f"""# Linux/400 {version}
+    return f"""# Waimanu Linux® distribution {version}
 
-Linux/400 is a multiuser Linux system with a green-screen terminal,
-typed objects, interactive and batch jobs, print queues and PostgreSQL.
+<img src="waimanu-linux.svg" alt="Waimanu Linux® distribution logo" width="384">
+
+The Linux/400 engineering project develops the Waimanu Linux® distribution.
+It provides a multiuser green-screen terminal, typed objects, interactive
+and batch jobs, print queues and PostgreSQL.
+
+[Complete System Reference & Operating Guide](https://waimanu.maese.com.ar/)
 
 ## Try the alpha
 
 - [Full ISO]({url}/{iso(version, 'full')}) includes kernel enforcement and ZFS.
 - [Degraded ISO]({url}/{iso(version, 'degraded')}) includes runtime checks and a live database demo.
 - [Docker Hub](https://hub.docker.com/r/{DOCKER}) provides the Degraded terminal over SSH.
-  Download [Compose]({url}/compose.yaml) and follow the [SSH and installation guide]({url}/GUIDE.md).
+  Download [Compose]({url}/compose.yaml) and follow the [SSH and installation guide](GUIDE.md).
 
 Use a disposable x86_64 UEFI VM with Secure Boot disabled and a blank
 virtual disk. Installation erases the selected disk. This alpha is intended
@@ -154,9 +168,9 @@ Compare the [checksums]({url}/SHA256SUMS) with the [manifest](manifest.json)
 from the reviewed distribution commit. The SHA-256 of `SHA256SUMS` is
 `{manifest['assets_sha256']['SHA256SUMS']}`.
 
-The first release contains installation media and maintenance tools.
+This release includes installation media and maintenance tools.
 Future signed PTFs use individual [release tags]({releases}) with numeric
-base `{manifest['maintenance_level']}`. Follow the [PTF procedure]({url}/GUIDE.md)
+base `{manifest['maintenance_level']}`. Follow the [PTF procedure](GUIDE.md)
 before loading an update.
 
 Original Linux/400 code uses the [Apache License 2.0](LICENSE).
@@ -164,19 +178,25 @@ Third-party components retain their own terms.
 [Licenses and notices]({url}/linux400-{version}-notices.zip) ·
 [Third-party sources]({url}/linux400-{version}-sources.zip)
 
-[Sponsor Linux/400](https://github.com/sponsors/andrescastiglia) to help
+[Sponsor the project](https://github.com/sponsors/andrescastiglia) to help
 equip the [SLS and DAX research lab](SPONSORSHIP.md).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.
 """
 
 
 def guide(manifest):
-    return f"""# Linux/400 {manifest['version']} evaluation guide
+    return f"""# Waimanu Linux® distribution {manifest['version']} evaluation guide
 
 ## Verify downloads
 
+Use the [technical library](https://waimanu.maese.com.ar/) for command syntax,
+security, migration and disk recovery. The SSH container omits the ISO-only
+recovery executables. Keep a verified rescue ISO with each encrypted backup.
+
 Use the [release repository](https://github.com/{REPOSITORY}) to check
 the SHA-256 of `SHA256SUMS` against a trusted copy of the manifest. In a
-fresh directory, save that checksum file and the assets you need. On Linux,
+fresh directory, save that checksum file and the assets you need. On a Linux host,
 run `sha256sum --check --strict --ignore-missing SHA256SUMS`. Require an
 `OK` line for each file you will use. Checksums identify content and do
 not authenticate the publisher.
@@ -185,9 +205,9 @@ not authenticate the publisher.
 
 Use x86_64 UEFI with Secure Boot disabled. Attach only a blank disposable
 disk and one ISO. Full includes ZFS and kernel enforcement. Degraded uses
-runtime checks and offers a temporary PostgreSQL demo. Choose Linux/400
-Live for a temporary session. Install replaces the selected disk and asks
-for a QSECOFR password. Eject the ISO before restarting from disk.
+runtime checks and offers a temporary PostgreSQL demo. In the boot menu,
+choose **Live** for a temporary session. **Install** replaces the selected
+disk and asks for a QSECOFR password. Eject the ISO before restarting from disk.
 
 ## Open the Docker terminal over SSH
 
@@ -244,6 +264,8 @@ Check the receipt and signer. Only transfer the verified `package.tar.gz`,
 Save a recovery image first. On trusted rescue media verify the signing
 key against local policy before using `LODPTF` and `DSPPTF`. Downloading
 a PTF never applies it. Disk maintenance requires an installed system.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.
 """
 
 
@@ -280,6 +302,8 @@ def prepare(args):
         manifest['assets_sha256'] = hashes
         preview.save(repository, 'manifest.json', manifest)
         preview.save(repository, 'README.md', readme(manifest))
+        copy_asset(repository, assets / 'GUIDE.md', hashes['GUIDE.md'])
+        copy_asset(repository, folder / 'waimanu-linux.svg', sums['waimanu-linux.svg'])
         (repository / '.github').mkdir()
         for name in ('.github/FUNDING.yml', 'SPONSORSHIP.md', 'LICENSE', 'NOTICE'):
             source = ROOT / name

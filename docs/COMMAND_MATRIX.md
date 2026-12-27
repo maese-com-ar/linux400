@@ -1,4 +1,6 @@
-# Linux/400 command matrix
+# Command matrix
+
+**Waimanu Linux® distribution**
 
 Use `WRKCMD CMD(WRK*)` to search the installed catalog and `DSPCMD CMD(WRKUSRJOB)`
 to inspect a definition. Press F4 to prompt for values. See the
@@ -242,3 +244,5 @@ Regenerate this section with `python3 -B scripts/dev/check_documentation.py --up
 | `WRKUSRPRF` | L2 | - | - | USRPRF ACTION GROUP CONFIRM |
 | `WRKWTR` | L2 | - | - | WTR OUTQ |
 | `WRTPFM` | L2 | Job | FILE | MBR VALUES KEY DATA RRN LIB REVISION |
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

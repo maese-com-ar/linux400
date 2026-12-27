@@ -5,7 +5,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[dependencies]
+[dev-dependencies]
 l400-format-bindings = { path = ".." }
 l400-dspf = { path = "../../dspf_compiler" }
 l400-rpg-frontend = { path = "../../rpg_frontend" }

@@ -1,0 +1,46 @@
+Start with F1 on the failing field or message. Preserve the first diagnostic,
+the command, qualified object, job identity and UTC time. Redact passwords,
+keys, customer data and SQL literals before sharing a report.
+
+## Diagnostic directory
+
+A CPF identifier on the prompt can have a different meaning from a service
+reply. Read the full message. For `CPF0001` with an SQLSTATE, use the
+five-character SQLSTATE to narrow the cause.
+
+| Code or context | Likely cause | Recovery |
+| --- | --- | --- |
+| CPF0001 in a prompt | Required field missing | Complete the selected field. Check F10 for additional values. |
+| CPF0002 in a prompt | Unsupported choice | Read the allowed values and choose a supported entry. |
+| CPF0006 | Syntax error | Check keyword spelling, duplicate parameters, quoting and parentheses. |
+| CPF9801 or 42P01 | Object unavailable | Inspect the library, name and type with WRKOBJ. QTEMP is job-specific. |
+| CPF2204, CPF9802 or 42501 | Target or authority unavailable | Check the qualified target and effective grants with the owner. |
+| CPF3202 or 55P03 | Resource in use | Inspect jobs and waits. Check the last outcome before retrying. |
+| 02000 | Row no longer matches | Refresh with F5 and compare changes before editing again. |
+| 23505 | Duplicate key | Inspect the existing record and last commit. |
+| 23502, 23503 or 23514 | Required value, relationship or check failed | Use DSPFFD and verify related rows. |
+| 25P01 | No active transaction | Start commitment control in this job before requesting record locks. |
+| 25P02 | Earlier error in the transaction | Read the first failure and review uncommitted work before rollback. |
+| 40001 or 40P01 | Concurrent change or deadlock | Reconcile the unit of work with the job log and current transaction state. |
+| 40003 or 08007 | Unknown transaction outcome | Inspect the journal and committed records. Do not resubmit pending review. |
+
+## Locate a failure
+
+- **No SSH sign-on.** Check port, profile, public key, trusted host fingerprint
+  and PTY allocation. On installed systems check `L400OPS` from the console.
+  For Docker, inspect `docker compose logs linux400` on the trusted host.
+- **A job seems to be missing.** Check filters and owner. Use `WRKUSRJOB`,
+  then inspect the specific job and log. A completed job can disappear from
+  an active list.
+- **A report has not arrived.** Check the producing job, pending messages,
+  spooled file status, output queue hold and writer state in that order.
+  Inspect the original receipt before dispatching another copy.
+- **A restore fails.** Stop writing, isolate the target and check the backup
+  identity, digest, geometry and recovery profile. Follow
+  [Full disk recovery](/manuals/wl-9000/#full-disk-recovery).
+- **Unknown error.** Record the first line and job log. Check committed
+  effects before any repeat operation. A lost reply can hide success.
+
+{{ops|Interrupted jobs|Operator accounts}}
+
+{{ops|Support and shutdown|END}}

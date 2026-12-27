@@ -47,7 +47,7 @@ main /dev/TESTONLY
                 self.assertEqual(result.stderr, '')
                 expected = ['STORAGE'] if profile == 'full' else []
                 self.assertEqual(result.stdout.splitlines(), expected + [
-                    'ASK_PASSWORD', 'LOCAL_OPERATORS', '=== Linux/400 instalado ===',
+                    'ASK_PASSWORD', 'LOCAL_OPERATORS', '=== Waimanu Linux instalado ===',
                     'Disco : /dev/TESTONLY', 'EFI   : /dev/TESTONLY1', 'Root  : /dev/TESTONLY2',
                 ])
 

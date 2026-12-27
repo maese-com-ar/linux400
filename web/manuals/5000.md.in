@@ -1,0 +1,25 @@
+Installed jobs use the configured PostgreSQL service for integrated SQL
+and record work. The direct embedded store is a separate access path. Do
+not interchange the underlying files. Check `L400OPS` and the current
+profile before investigating missing tables.
+
+## Start with a read
+
+Sign on to an authorized job, open `STRSQL` or use `RUNSQL SQL('SELECT 1')`
+to check the connection. For the sample physical file in
+[WL-4000](/manuals/wl-4000/) try `STRSQL SELECT * FROM app.orders`.
+Compare the columns with `DSPFFD FILE(APP/ORDERS)`. An empty result is
+expected for a new file.
+
+Use `STRCMTCTL` before requesting transactional record locks. Keep related
+SQL and record changes in the same job. End with `COMMIT` to retain changes
+or `ROLLBACK` to discard them. If communication fails during commit, inspect
+the last confirmed journal position and data before retrying. See
+[SQLSTATE diagnostics](/manuals/wl-10000/#diagnostic-directory).
+
+{{console|SQL members and output|Display and printer files}}
+
+{{data|Integrated files and access|Checks}}
+
+For examples of point selection and restoring a single physical file to a
+private library see [Journal recovery](/manuals/wl-9000/#review-one-file-from-its-journal).
