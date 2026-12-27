@@ -23,8 +23,12 @@ def run(*args, env=None):
 
 def prepare(build, work, site, rel, sha, store):
     package = work / "package"
+    def verify(candidate):
+        receipt = inspect_package(candidate, rel, sha)
+        require(receipt["assets"]["site.tar"] == file_hash(site), "Packaged site differs from qualification")
+
     if package.exists():
-        inspect_package(package, rel, sha)
+        verify(package)
         return package
     source = build / "source"
     require(git(source, "rev-parse", "HEAD") == sha and not git(source, "status", "--porcelain"),
@@ -49,7 +53,7 @@ def prepare(build, work, site, rel, sha, store):
         shutil.copyfile(site, assets / "site.tar")
         run(*cli, HERE / "site_release.py", "--store", store, "--tag", rel.tag,
             "--single", site, "--sha256", file_hash(site), "--output", data / "library.tar", env=env)
-        inspect_package(data, rel, sha)
+        verify(data)
         data.rename(package)
     return package
 

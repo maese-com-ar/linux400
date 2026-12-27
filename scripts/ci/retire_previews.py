@@ -20,13 +20,12 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'web')]
-from channels import IMAGE, OWNER, REPO, REPO_ID, parse_tag
+from channels import ALIASES, IMAGE, OWNER, REPO, REPO_ID, parse_tag
 from oracle.publish import validate_versions
 
 HUB = 'https://hub.docker.com/v2'
 REMOTE = 'docker://docker.io/' + IMAGE
 LIBRARY = 'https://waimanu.maese.com.ar/versions.json'
-ALIASES = {'alfa': ('alfa', 'preview'), 'beta': ('beta',), 'ga': ('latest',)}
 HASH = r'sha256:[0-9a-f]{64}'
 SHA = r'[0-9a-f]{40}'
 LIMIT = 2_000_000_000

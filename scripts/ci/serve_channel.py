@@ -72,9 +72,10 @@ def source_checks(repo, source):
 def reserve(host, identity, directory, package):
     """No registration credential is persisted on the release workstation."""
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=20", host]
-    tmp = command(*ssh, "umask 077; mktemp -d /var/tmp/waimanu-upload.XXXXXXXXXX").decode().strip()
-    require(re.fullmatch(r"/var/tmp/waimanu-upload\.[A-Za-z0-9]{10}", tmp), "Unexpected staging path")
-    remote = tmp.replace("-upload.", "-channel.")
+    tmp = command(*ssh, 'umask 077; test "$(stat -c %u:%a /var/lib/waimanu-channel-staging/incoming)" '
+                  '= "$(id -u):700" && mktemp -d /var/lib/waimanu-channel-staging/incoming/waimanu-upload.XXXXXXXXXX').decode().strip()
+    require(re.fullmatch(r"/var/lib/waimanu-channel-staging/incoming/waimanu-upload\.[A-Za-z0-9]{10}", tmp), "Unexpected staging path")
+    remote = tmp.replace("/incoming/waimanu-upload.", "/jobs/waimanu-channel.")
     unit = "waimanu-channel-" + identity
     with tempfile.TemporaryDirectory() as work:
         tar = Path(work) / "input.tar"
@@ -175,7 +176,7 @@ def sign(options):
             "-m", "Artifacts-SHA256: " + pin)
     git(options.repo, "verify-tag", tag)
     require(git(options.repo, "rev-parse", tag + "^{commit}") == sha and
-            git(options.repo, "for-each-ref", "--format=%(contents:lines=3)", tag) ==
+            git(options.repo, "for-each-ref", "--format=%(subject)%0a%0a%(contents:body)", tag) ==
             f"Waimanu {rel.tag}\n\nArtifacts-SHA256: {pin}", "Conflicting local release tag")
     git(options.repo, "push", remote, tag + ":" + tag)
     print("Signed tag published", rel.tag, pin)

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -263,6 +264,190 @@ class Handoff(Offline):
             self.assertEqual(run.call_args.args[2].name, 'retire_previews.py')
             self.assertIn(TAG, run.call_args.args)
             self.assertEqual((work / 'complete').read_text().strip(), TAG)
+
+
+class LocalTag(unittest.TestCase):
+    def test_git_reads_real_annotated_tag_subject_and_body_before_retry(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        opts = SimpleNamespace(candidate=root / 'candidate.json', repo=root, package=root)
+        env = dict(HOME=str(root), PATH=os.environ['PATH'], GIT_CONFIG_NOSYSTEM='1',
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL='file', GIT_TERMINAL_PROMPT='0',
+                   GIT_AUTHOR_NAME='Test', GIT_AUTHOR_EMAIL='test@example.invalid',
+                   GIT_COMMITTER_NAME='Test', GIT_COMMITTER_EMAIL='test@example.invalid')
+
+        def local_git(*args):
+            return subprocess.check_output(['git', '-C', root, '--no-replace-objects', *args],
+                                           env=env, timeout=10)
+
+        local_git('init', '-q', '--initial-branch=develop')
+        local_git('commit', '-q', '--allow-empty', '-m', 'Local snapshot')
+        sha = local_git('rev-parse', 'HEAD').decode().strip()
+        receipt = dict(source=sha, docker=DIGEST)
+        pin = hashlib.sha256(job.encode(receipt)).hexdigest()
+        local_git('tag', '-a', TAG, sha, '-m', 'Waimanu ' + TAG, '-m', 'Artifacts-SHA256: ' + pin)
+        opts.candidate.write_bytes(job.encode(dict(result=dict(source=sha, tag=TAG), run='42-3')))
+        ref = 'refs/tags/' + TAG
+        calls = []
+
+        def command(*args):
+            self.assertEqual(args[:4], ('git', '-C', root, '--no-replace-objects'))
+            action = args[4]
+            calls.append(action)
+            if action in ('ls-remote', 'push'):
+                return b''
+            if action == 'verify-tag':
+                # The fixture has no signing key. Exercise Git's real message formatting below.
+                self.assertEqual(args[5:], (ref,))
+                return b''
+            self.assertIn(action, ('tag', 'rev-parse', 'for-each-ref'))
+            if action == 'tag':
+                self.assertEqual(args[5:], ('--list', TAG))
+            return local_git(*args[4:])
+
+        for supplied in (receipt, dict(receipt, docker='sha256:' + '0' * 64)):
+            calls.clear()
+            with (self.subTest(receipt=supplied), patch.object(station, 'source_checks'),
+                  patch.object(station, 'api', side_effect=[dict(conclusion='success'), dict(object=dict(sha=sha))]),
+                  patch.object(station, 'approved_run', return_value=True),
+                  patch.object(station, 'inspect_package', return_value=supplied),
+                  patch.object(station, 'command', side_effect=command), redirect_stdout(io.StringIO())):
+                if supplied == receipt:
+                    station.sign(opts)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'Conflicting local release tag'):
+                        station.sign(opts)
+                self.assertIn('verify-tag', calls)
+                self.assertIn('for-each-ref', calls)
+                self.assertEqual(calls.count('push'), int(supplied == receipt))
+
+
+class Transfer(Offline):
+    def setUp(self):
+        super().setUp()
+        self.package = self.root / 'package'
+        self.package.mkdir()
+        (self.package / 'image.tar').write_bytes(b'fixture image')
+        self.opts = SimpleNamespace(oracle='fixture', repo=self.root, ref=TAG, sha=SHA,
+                                    package=self.package, output=self.root / 'published.json')
+        self.receipt = dict(source=SHA, tag=TAG, docker=DIGEST)
+        self.result = self.receipt.copy()
+        self.attempt = dict(event='push', path=job.FLOW, head_sha=SHA, head_branch=TAG,
+                            repository=dict(id=job.REPO_ID), head_repository=dict(id=job.REPO_ID),
+                            actor=dict(id=job.OWNER_ID), triggering_actor=dict(id=job.OWNER_ID),
+                            status='completed', conclusion='success')
+        self.runner = 'waimanu-channel-42-3'
+        self.remote = '/var/lib/waimanu-channel-staging/incoming/waimanu-upload.1234567890'
+        self.events = []
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.enterContext(patch.object(station, 'source_checks'))
+        self.pending = self.enterContext(patch.object(station, 'pending', return_value='42-3'))
+        self.enterContext(patch.object(station, 'inspect_package', return_value=self.receipt))
+        self.enterContext(patch.object(station, 'api', side_effect=self.api))
+        self.enterContext(patch.object(station, 'command', side_effect=self.command))
+        self.enterContext(patch.object(station.time, 'sleep'))
+
+    def api(self, path, payload=None):
+        if path == 'actions/runners/generate-jitconfig':
+            self.assertEqual(self.events[-1], 'verified')
+            self.assertEqual(payload['name'], 'waimanu-channel-42-3')
+            self.assertIn('run-42-3', payload['labels'])
+            self.events.append('register')
+            return dict(runner=dict(name=self.runner), encoded_jit_config='fixture-grant')
+        self.assertEqual(path, 'actions/runs/42/attempts/3')
+        self.events.append('conclusion')
+        return self.attempt
+
+    def command(self, *args, data=None):
+        self.assertNotIn('fixture-grant', str(args))
+        if args[0] == 'git':
+            self.assertEqual(args[-2:], ('archive', SHA))
+            buffer = io.BytesIO()
+            with tarfile.open(mode='w', fileobj=buffer) as source:
+                member = tarfile.TarInfo('test.txt')
+                member.size = 3
+                source.addfile(member, io.BytesIO(b'abc'))
+            return buffer.getvalue()
+        if args[0] == 'scp':
+            self.assertEqual(args[-1], 'fixture:' + self.remote + '/')
+            self.assertEqual(args[-2], station.HERE / 'oracle_release_job.sh')
+            self.payload_hash = job.file_hash(args[-3])
+            with tarfile.open(args[-3]) as archive:
+                self.assertEqual(archive.extractfile('revision').read(), (SHA + '\n').encode())
+                self.assertEqual(archive.extractfile('source/test.txt').read(), b'abc')
+                if self.opts.package:
+                    self.assertEqual(archive.extractfile('package/image.tar').read(), b'fixture image')
+                else:
+                    self.assertNotIn('package', archive.getnames())
+            self.events.append('transfer')
+            return b''
+        self.assertEqual(args[0], 'ssh')
+        self.assertEqual(args[-2], 'fixture')
+        script = args[-1]
+        if 'mktemp' in script:
+            return self.remote.encode()
+        if 'sha256sum' in script:
+            self.assertIn(self.payload_hash, script)
+            self.assertIn(job.file_hash(station.HERE / 'oracle_release_job.sh'), script)
+            self.events.append('verified')
+        elif '/start ' in script:
+            self.assertEqual(data, b'fixture-grant')
+            self.assertIn('/jobs/waimanu-channel.1234567890/start 42-3 ', script)
+            self.events.append('start')
+            return job.encode(self.result)
+        else:
+            self.assertIn('/var/lib/private/waimanu-channel-42-3', script)
+            self.events.append('cleanup')
+        return b''
+
+    def test_branch_and_release_transfer_exact_package_and_write_receipt_after_success(self):
+        for ref in ('develop', TAG):
+            with self.subTest(ref=ref):
+                self.events.clear()
+                self.opts.ref = self.attempt['head_branch'] = ref
+                self.opts.output = self.root / ref
+                self.opts.package = self.package if ref == TAG else None
+                self.result = self.receipt if ref == TAG else dict(source=SHA, tag=TAG, branch=ref)
+                station.serve(self.opts)
+                self.assertEqual(self.events, ['transfer', 'verified', 'register', 'start', 'cleanup', 'conclusion'])
+                self.assertEqual(json.loads(self.opts.output.read_bytes()), dict(run='42-3', result=self.result))
+
+    def test_bad_destination_links_and_wrong_runner_never_receive_grant(self):
+        self.remote = '/unexpected'
+        with self.assertRaisesRegex(ValueError, 'staging path'):
+            station.serve(self.opts)
+        self.remote = '/var/lib/waimanu-channel-staging/incoming/waimanu-upload.1234567890'
+        self.runner = 'another-runner'
+        with self.assertRaisesRegex(ValueError, 'Unexpected JIT'):
+            station.serve(self.opts)
+        self.assertNotIn('start', self.events)
+        self.events.clear()
+        (self.package / 'alias').symlink_to('image.tar')
+        with self.assertRaisesRegex(ValueError, 'No links'):
+            station.serve(self.opts)
+        self.assertFalse(self.events)
+        self.assertFalse(self.opts.output.exists())
+
+    def test_bad_source_receipt_or_run_never_records_success(self):
+        for result, error in [(dict(self.receipt, source='c' * 40), 'wrong source'),
+                              (dict(self.receipt, docker='other'), 'receipt differs'),
+                              (self.receipt, 'did not succeed')]:
+            self.result = result
+            self.attempt['conclusion'] = 'failure'
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                station.serve(self.opts)
+            self.assertFalse(self.opts.output.exists())
+
+    def test_absent_job_and_wrong_package_mode_cannot_start_a_runner(self):
+        self.opts.package = None
+        with self.assertRaisesRegex(ValueError, 'Only tags'):
+            station.serve(self.opts)
+        self.pending.assert_not_called()
+        self.opts.package = self.package
+        self.pending.return_value = None
+        with self.assertRaisesRegex(ValueError, 'No eligible'):
+            station.serve(self.opts)
+        self.assertFalse(self.events)
+        self.assertFalse(self.opts.output.exists())
 
 
 if __name__ == '__main__':

@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 id=$1
 root=$2
-[[ $id =~ ^[0-9]+-[0-9]+$ && $root =~ ^/var/tmp/waimanu-channel\.[[:alnum:]]{10}$ ]]
+[[ $id =~ ^[0-9]+-[0-9]+$ && $root =~ ^/var/lib/waimanu-channel-staging/jobs/waimanu-channel\.[[:alnum:]]{10}$ ]]
 runtime=/opt/waimanu-channel
 test "$(id -u)" = 0
 test "$(uname -m)" = aarch64
@@ -20,6 +20,7 @@ chmod -R a=rX job
 unit="waimanu-channel-$id"
 home="/var/lib/$unit"
 test ! -e "$home"
+trap 'test ! -f jit || unlink jit' EXIT
 cat > jit
 test -s jit
 # A fresh DynamicUser gets one JIT configuration. No Docker socket, shared

@@ -1,6 +1,9 @@
 """Exercise the offline release CLI with synthetic complete library layouts."""
+from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
+import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -47,14 +50,22 @@ class SiteRelease(unittest.TestCase):
         self.output = self.store / 'combined.tar'
 
     def cli(self, *args, error=None):
-        result = subprocess.run([sys.executable, '-IB', HERE / 'site_release.py', '--store', self.store,
-                                 *args], text=True, capture_output=True)
-        if error:
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(error, result.stderr)
-        else:
-            self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout.strip()
+        argv = [str(value) for value in (HERE / 'site_release.py', '--store', self.store, *args)]
+        output, diagnostics = io.StringIO(), io.StringIO()
+        previous_mask = os.umask(0o077)
+        try:
+            with patch.object(sys, 'argv', argv), redirect_stdout(output), redirect_stderr(diagnostics):
+                if error:
+                    with self.assertRaises(SystemExit) as stopped:
+                        site_release.main()
+                    self.assertEqual(stopped.exception.code, 2)
+                    self.assertIn(error, diagnostics.getvalue())
+                    self.assertEqual(output.getvalue(), '')
+                else:
+                    site_release.main()
+        finally:
+            os.umask(previous_mask)
+        return output.getvalue().strip()
 
     def prepare(self, tag, error=None):
         single = self.root / f'{tag}.tar'
@@ -73,6 +84,59 @@ class SiteRelease(unittest.TestCase):
 
     def state(self):
         return json.loads((self.store / 'state.json').read_bytes())
+
+    def test_cli_resumes_a_pending_archive_across_processes(self):
+        digest = self.prepare(ALFA)
+        self.output.unlink()
+        source = self.root / f'{ALFA}.tar'
+        command = [sys.executable, '-IB', HERE / 'site_release.py', '--store', self.store]
+        for args in (['--tag', ALFA, '--single', source, '--sha256', sha256(source.read_bytes()).hexdigest(),
+                      '--output', self.output], ['--commit', ALFA, '--sha256', digest]):
+            result = subprocess.run([*command, *args], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), digest)
+            self.assertEqual(sha256(self.output.read_bytes()).hexdigest(), digest)
+        self.assertIsNone(self.state()['pending'])
+        self.assertEqual(self.state()['committed']['sha256'], digest)
+        self.commit(ALFA, digest)
+
+    def test_bad_invocation_leaves_store_untouched(self):
+        self.cli('--tag', GA, '--sha256', '0' * 64, error='--tag requires')
+        self.cli('--commit', GA, '--sha256', '0' * 64, '--output', self.output, error='--commit accepts only')
+        self.cli('--commit', GA, '--sha256', 'bad', error='Invalid SHA-256')
+        self.assertFalse(self.store.exists())
+
+    def test_untracked_ga_and_invalid_state_block_confirmation(self):
+        digest = self.prepare(ALFA)
+        pending = self.state()
+        untracked = self.store / 'sites/v2.0.0-ga.tar'
+        untracked.write_bytes(b'untracked')
+        self.commit(ALFA, digest, 'Untracked GA')
+        self.assertEqual(self.state(), pending)
+        untracked.unlink()
+        for invalid, error in [({}, 'Invalid release state'),
+                               ({'committed': None, 'pending': {}}, 'Invalid release record'),
+                               ({'committed': None, 'pending': {**pending['pending'], 'tag': BETA}},
+                                'Release missing from catalog')]:
+            with self.subTest(error=error):
+                path = self.store / 'state.json'
+                path.write_text(json.dumps(invalid))
+                self.commit(ALFA, digest, error)
+                self.assertEqual(self.state(), invalid)
+
+    def test_output_must_not_overwrite_inputs(self):
+        source = self.root / 'original.tar'
+        source.write_bytes(b'preserve')
+        link = self.root / 'alias'
+        link.symlink_to(source)
+        for destination, error in [(link, 'Invalid output'), (source, 'Output conflicts'),
+                                   (self.store / 'state.json', 'Output conflicts'),
+                                   (self.store / 'sites/protected.tar', 'Output conflicts')]:
+            with self.subTest(destination=destination):
+                self.cli('--tag', GA, '--single', source, '--sha256', sha256(source.read_bytes()).hexdigest(),
+                         '--output', destination, error=error)
+                self.assertEqual(source.read_bytes(), b'preserve')
+                self.assertFalse((self.store / 'state.json').exists())
 
     def test_pending_commit_and_idempotent_retry(self):
         digest = self.prepare(ALFA)
