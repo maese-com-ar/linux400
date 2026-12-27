@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -239,8 +239,25 @@ fn load_config(path: &Path) -> Result<tokio_postgres::Config> {
             "Database configuration must be private and owned by the service",
         ));
     }
+    parse_config(file)
+}
+
+fn load_pipe_config(pipe: File) -> Result<tokio_postgres::Config> {
+    let metadata = pipe.metadata()?;
+    if !metadata.file_type().is_fifo()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.mode() & 0o077 != 0
+    {
+        return Err(invalid(
+            "Expected a private database configuration pipe owned by the service",
+        ));
+    }
+    parse_config(pipe)
+}
+
+fn parse_config(input: impl Read) -> Result<tokio_postgres::Config> {
     let mut source = String::new();
-    file.take(65537).read_to_string(&mut source)?;
+    input.take(65537).read_to_string(&mut source)?;
     if source.len() > 65536 {
         return Err(invalid("Database configuration too large"));
     }
@@ -267,13 +284,19 @@ fn load_config(path: &Path) -> Result<tokio_postgres::Config> {
 
 impl Database {
     pub fn from_config_file(path: &Path) -> Result<Arc<Self>> {
-        Self::from_config_file_bound(path, None)
+        Self::from_config_bound(|| load_config(path), None)
     }
     pub(crate) fn from_config_file_with_lifetime(
         path: &Path,
         lifetime: crate::service::lifetime::Lease,
     ) -> Result<Arc<Self>> {
-        Self::from_config_file_bound(path, Some(lifetime))
+        Self::from_config_bound(|| load_config(path), Some(lifetime))
+    }
+    pub(crate) fn from_config_pipe_with_lifetime(
+        pipe: File,
+        lifetime: crate::service::lifetime::Lease,
+    ) -> Result<Arc<Self>> {
+        Self::from_config_bound(|| load_pipe_config(pipe), Some(lifetime))
     }
     fn check_binding(lifetime: Option<&crate::service::lifetime::Lease>) -> Result<()> {
         match lifetime {
@@ -292,12 +315,12 @@ impl Database {
     fn check_lifetime(&self) -> Result<()> {
         Self::check_binding(self.lifetime.as_ref())
     }
-    fn from_config_file_bound(
-        path: &Path,
+    fn from_config_bound(
+        load: impl FnOnce() -> Result<tokio_postgres::Config>,
         lifetime: Option<crate::service::lifetime::Lease>,
     ) -> Result<Arc<Self>> {
         Self::check_binding(lifetime.as_ref())?;
-        let config = load_config(path)?;
+        let config = load()?;
         let mut client = ::postgres::Config::from(config.clone()).connect(NoTls)?;
         Self::check_binding(lifetime.as_ref())?;
         let locked: bool = client
@@ -1024,5 +1047,47 @@ impl Drop for Job {
         // rollback, SQL namespace retirement or delivery. Preserve SQL objects,
         // journal and roles for an explicit future recovery contract.
         drop(self.client.take());
+    }
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::*;
+    use std::io::{Seek, Write};
+    use std::os::fd::OwnedFd;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn private_pipe_uses_the_same_bounded_unix_only_parser() {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer
+            .write_all(b"host=/probe user=admin dbname=test")
+            .unwrap();
+        drop(writer);
+        let config = load_pipe_config(File::from(OwnedFd::from(reader))).unwrap();
+        assert_eq!(config.get_dbname(), Some("test"));
+        assert!(parse_config(&b"host=localhost user=admin dbname=test"[..]).is_err());
+        assert!(parse_config(&b"host=/probe user=admin"[..]).is_err());
+        assert!(parse_config(&b"host=/probe dbname=test"[..]).is_err());
+        let oversized = format!("host=/probe user=admin dbname=test{}", " ".repeat(65536));
+        assert!(parse_config(oversized.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn configuration_pipe_cannot_be_replaced_by_a_file_or_shared_fifo() {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"host=/probe user=admin dbname=test")
+            .unwrap();
+        file.rewind().unwrap();
+        assert!(load_pipe_config(file).is_err());
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer
+            .write_all(b"host=/probe user=admin dbname=test")
+            .unwrap();
+        drop(writer);
+        let pipe = File::from(OwnedFd::from(reader));
+        pipe.set_permissions(std::fs::Permissions::from_mode(0o640))
+            .unwrap();
+        assert!(load_pipe_config(pipe).is_err());
     }
 }

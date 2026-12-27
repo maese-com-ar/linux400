@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from order_report_probe import records, rows
+from terminal_client import invoice_debug_value
 from test_runtime_database import Session
 
 
@@ -72,8 +73,7 @@ def inspect_native(caller, editor, member, args, text, expected, check):
               not frames[0]["help"] and "F6 runs one statement" in frames[1]["help"]
               and "AMOUNT" in frames[2]["lines"][2] and "15 " in frames[2]["lines"][6]
               and "16 " in frames[3]["lines"][6] and "Breakpoint YES" in frames[3]["lines"][3]
-              and any("WORK.NET" in r and "PACKED(24,2)" in r and "37.50" in r
-                      for r in frames[3]["lines"])
+              and invoice_debug_value(frames[3]["lines"][9:21])
               and status == "accepted" and result["code"] == "CPF0000" and expected in result["message"])
     else:
         frames, status, result = inspect_call(caller, program, params, "*ENTRY", [6, 9, 5, 9, 5])

@@ -995,12 +995,7 @@ pub extern "C" fn l400_crtoutq(spec: *const c_char) {
             emit_status(
                 "CPF2204",
                 Some(&lib_path),
-                "authority insufficient for create",
-            );
-            println!(
-                "[CRTOUTQ] Access denied: user {} lacks *CHANGE authority on {}.",
-                user,
-                lib_path.display()
+                "CRTOUTQ requires *CHANGE authority on the library",
             );
             return;
         }
@@ -1107,11 +1102,10 @@ pub extern "C" fn l400_dltoutq(spec: *const c_char) {
     match crate::auth::check_authority(&path, &user, crate::auth::L400Authority::All) {
         Ok(true) => {}
         Ok(false) => {
-            emit_status("CPF2204", Some(&path), "authority insufficient for delete");
-            println!(
-                "[DLTOUTQ] Access denied: user {} lacks *ALL authority on {}.",
-                user,
-                path.display()
+            emit_status(
+                "CPF2204",
+                Some(&path),
+                "DLTOUTQ requires *ALL authority on the output queue",
             );
             return;
         }
@@ -1509,12 +1503,7 @@ pub extern "C" fn l400_crtcmd(spec: *const c_char) {
             emit_status(
                 "CPF2204",
                 Some(&lib_path),
-                "authority insufficient for create",
-            );
-            println!(
-                "[CRTCMD] Access denied: user {} lacks *CHANGE authority on {}.",
-                user,
-                lib_path.display()
+                "CRTCMD requires *CHANGE authority on the library",
             );
             return;
         }
