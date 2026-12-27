@@ -95,7 +95,7 @@ def interrupt(session):
     before = session.statefile.read_bytes()
     with rejection('Ed25519 verification failed'):
         session.load(dict(package, signature=bytes(64)))
-    with rejection('origen'):
+    with rejection('source level'):
         session.load(invalid)
     require(before == session.statefile.read_bytes(), 'Rejected package affected inventory')
     session.verify()

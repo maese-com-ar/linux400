@@ -1020,7 +1020,7 @@ mod tests {
                 7 => bad.tables[0].rows[0][3] = Some(String::new()),
                 8 => bad.tables[0].rows[0][3] = Some("x".repeat(129)),
                 9 => bad.tables[0].rows[0][3] = Some("id\ncontrol".into()),
-                10 => bad.tables[0].rows[0][3] = Some("índice".into()),
+                10 => bad.tables[0].rows[0][3] = Some("café".into()),
                 11 => {
                     bad.tables[0].columns.push("ID".into());
                     bad.tables[0].rows[0].push(Some("different".into()));

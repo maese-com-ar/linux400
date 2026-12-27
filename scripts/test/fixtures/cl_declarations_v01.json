@@ -3,34 +3,34 @@
   "created_utc": "2026-10-19T02:35:42.204137+00:00",
   "base_commit": "ae4db37fa7fde25b1a07176176b04290f0aa457d",
   "artifact_kind": "Planned acceptance cases; no implementation, build, fixture execution or qualification",
-  "all_cases_status": "NO_EJECUTADO",
+  "all_cases_status": "NOT_RUN",
   "case_count": 104,
   "representation_note": "Numeric boundary values are decimal strings, not JSON floating point numbers",
   "rule_labels": {
-    "V": "vigente; regression criterion, not rerun here",
+    "V": "current regression criterion, not rerun here",
     "P": "technical proposal, not implemented or accepted as current",
     "O": "technical decision open"
   },
   "cases": [
     {
       "id": "V01",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V01",
       "input": {
         "statement": "CHGVAR VALUE(1)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo ubicado antes de C/artefactos",
+        "phase": "compilation",
+        "outcome": "reject with a location before generating C or artifacts",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "artefacto previo intacto"
+        "preservation": "previous artifact unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "V02",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V02",
       "input": {
@@ -38,34 +38,34 @@
         "previous": "kept"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito; bytes kept intactos",
+        "phase": "assignment",
+        "outcome": "success with bytes preserved",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "autocopia sin corrupcion"
+        "preservation": "self-copy without corruption"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "V03",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V02",
       "input": {
-        "descriptor": "legado buffer1024",
+        "descriptor": "legacy 1024-byte buffer",
         "previous": "kept",
         "value_length_bytes": 1024
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo sin prefijo copiado",
+        "phase": "assignment",
+        "outcome": "reject without copying a prefix",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino kept; MONMSG vigente"
+        "preservation": "target unchanged and MONMSG still active"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "V04",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V04",
       "input": {
@@ -74,16 +74,16 @@
         "default": "fallback"
       },
       "expected": {
-        "phase": "entrada_DCL",
-        "outcome": "vacío suministrado conservado; default omitido",
+        "phase": "DCL_entry",
+        "outcome": "preserve a supplied empty value and skip the default",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "ausente distinto de vacío"
+        "preservation": "distinguish omission from an empty value"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "V05",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V05",
       "input": {
@@ -94,72 +94,72 @@
       },
       "expected": {
         "phase": "DCL",
-        "outcome": "default textual 0 histórico",
+        "outcome": "legacy default string 0",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "V06",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V08",
       "input": {
-        "descriptor": "*DEC sin LEN",
+        "descriptor": "*DEC without LEN",
         "value": "1e400",
-        "comparison": "mayor que 9e399"
+        "comparison": "greater than 9e399"
       },
       "expected": {
-        "phase": "comparacion",
-        "outcome": "dominio histórico exacto conservado; no aplicar P04 a esta forma",
+        "phase": "comparison",
+        "outcome": "preserve the exact legacy domain and do not apply P04 to this form",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "V07",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V10",
       "input": {
         "accessor": "result_field",
-        "capacity": "insuficiente",
-        "cached_result": "valor existente"
+        "capacity": "insufficient",
+        "cached_result": "existing value"
       },
       "expected": {
         "phase": "accessor",
-        "outcome": "status3; longitud requerida; sin copiar",
+        "outcome": "status 3 with required length and no copy",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "CPF previo y buffer intactos; cero RPC"
+        "preservation": "previous CPF and buffer unchanged with zero RPCs"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "V08",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V10",
       "input": {
         "accessor": "result_field",
         "variants": [
           "NULL",
-          "ausente",
-          "texto vacío"
+          "absent",
+          "empty text"
         ]
       },
       "expected": {
         "phase": "accessor",
-        "outcome": "estados y longitudes diferenciados según header",
+        "outcome": "distinct statuses and lengths as defined in the header",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "no convertir NULL/ausente en vacío"
+        "preservation": "do not convert NULL or an omitted value into an empty string"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "V09",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V09",
       "input": {
@@ -169,29 +169,29 @@
         "value": "1.200"
       },
       "expected": {
-        "phase": "recibo",
-        "outcome": "rechazo por identidad p/s",
+        "phase": "receipt",
+        "outcome": "reject mismatched p/s identity",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino vaciado según D05AM"
+        "preservation": "clear the destination as specified by D05AM"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "V10",
-      "family": "regresion",
+      "family": "regression",
       "rule_state": "V",
       "rule": "V12",
       "input": {
         "operation": "CRTCLPGM",
-        "source": "target VAR inválido"
+        "source": "invalid VAR target"
       },
       "expected": {
-        "phase": "servicio_compilacion",
-        "outcome": "envoltorio CPF0001; mensaje contiene parser CPF0006 y ubicación",
+        "phase": "compilation_service",
+        "outcome": "CPF0001 wraps parser diagnostic CPF0006 with its source location",
         "diagnostic_or_runtime_cpf": "CPF0001",
-        "preservation": "programa previo intacto"
+        "preservation": "previous program unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C01",
@@ -204,12 +204,12 @@
         "previous": "X"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito sin padding",
+        "phase": "assignment",
+        "outcome": "success without padding",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino anterior intacto si falla"
+        "preservation": "previous destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C02",
@@ -222,12 +222,12 @@
         "previous": "X"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo por capacidad",
+        "phase": "assignment",
+        "outcome": "reject for insufficient capacity",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino anterior intacto si falla"
+        "preservation": "previous destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C03",
@@ -240,12 +240,12 @@
         "previous": "X"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito4bytes completos",
+        "phase": "assignment",
+        "outcome": "success with all 4 bytes",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino anterior intacto si falla"
+        "preservation": "previous destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C04",
@@ -258,12 +258,12 @@
         "previous": "X"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo5bytes",
+        "phase": "assignment",
+        "outcome": "reject 5 bytes",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino anterior intacto si falla"
+        "preservation": "previous destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C05",
@@ -276,12 +276,12 @@
         "previous": "X"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo2bytes; no dividir UTF8",
+        "phase": "assignment",
+        "outcome": "reject 2 bytes without splitting UTF-8",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino anterior intacto si falla"
+        "preservation": "previous destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C06",
@@ -294,12 +294,12 @@
         "previous": "X"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito vacío; longitud0",
+        "phase": "assignment",
+        "outcome": "success with empty value of length 0",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino anterior intacto si falla"
+        "preservation": "previous destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C07",
@@ -311,12 +311,12 @@
         "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito;2000 bytes más NUL interno",
+        "phase": "assignment",
+        "outcome": "success with 2000 bytes plus internal NUL",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C08",
@@ -328,12 +328,12 @@
         "LEN_form": "LEN(0)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "descriptor no soportado o fuera de rango",
+        "phase": "compilation",
+        "outcome": "unsupported or out-of-range descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin C/artefacto nuevo"
+        "preservation": "no new C source or artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C09",
@@ -345,12 +345,12 @@
         "LEN_form": "LEN(2001)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "descriptor no soportado o fuera de rango",
+        "phase": "compilation",
+        "outcome": "unsupported or out-of-range descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin C/artefacto nuevo"
+        "preservation": "no new C source or artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C10",
@@ -362,12 +362,12 @@
         "LEN_form": "LEN(&N)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "descriptor no soportado o fuera de rango",
+        "phase": "compilation",
+        "outcome": "unsupported or out-of-range descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin C/artefacto nuevo"
+        "preservation": "no new C source or artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C11",
@@ -379,12 +379,12 @@
         "LEN_form": "LEN(1 2)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "descriptor no soportado o fuera de rango",
+        "phase": "compilation",
+        "outcome": "unsupported or out-of-range descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin C/artefacto nuevo"
+        "preservation": "no new C source or artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C12",
@@ -396,12 +396,12 @@
         "LEN_form": "LEN(+4)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "descriptor no soportado o fuera de rango",
+        "phase": "compilation",
+        "outcome": "unsupported or out-of-range descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin C/artefacto nuevo"
+        "preservation": "no new C source or artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C13",
@@ -416,12 +416,12 @@
         ]
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "descriptor literal candidato de capacidad4; VALUE no normalizado",
+        "phase": "compilation",
+        "outcome": "proposed literal descriptor with capacity 4 and unchanged VALUE",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C14",
@@ -433,12 +433,12 @@
         "source_literal": "A\u0000B"
       },
       "expected": {
-        "phase": "fuente_antes_C",
-        "outcome": "rechazo NUL; no ocultar sufijo",
+        "phase": "source_before_C",
+        "outcome": "reject NUL without hiding the suffix",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "artefacto previo intacto"
+        "preservation": "previous artifact unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C15",
@@ -452,12 +452,12 @@
         "area_text": "AB"
       },
       "expected": {
-        "phase": "recibo",
-        "outcome": "destino AB seguido de dos espacios; no quitar padding vigente",
+        "phase": "receipt",
+        "outcome": "target AB followed by two spaces with existing padding retained",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C16",
@@ -469,12 +469,12 @@
         "direct_argv_bytes_hex": "c328"
       },
       "expected": {
-        "phase": "entrada_PGM",
-        "outcome": "rechazo UTF8 inválido completo",
+        "phase": "PGM_entry",
+        "outcome": "reject the entire invalid UTF-8 input",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "antes de DCL/cuerpo"
+        "preservation": "before DCL or the body"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C17",
@@ -486,12 +486,12 @@
         "text": "AB"
       },
       "expected": {
-        "phase": "decision_tecnica",
-        "outcome": "padding fijo general no decidido; candidato propone preservar AB sin padding",
+        "phase": "technical_decision",
+        "outcome": "general fixed padding undecided. Proposal preserves AB without padding",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D01",
@@ -504,12 +504,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito exacto sin float",
+        "phase": "assignment",
+        "outcome": "exact result without floating point",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D02",
@@ -522,12 +522,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo entero significativo excesivo",
+        "phase": "assignment",
+        "outcome": "reject excess significant integer digits",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D03",
@@ -540,12 +540,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito",
+        "phase": "assignment",
+        "outcome": "success",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D04",
@@ -558,12 +558,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo entero significativo excesivo",
+        "phase": "assignment",
+        "outcome": "reject excess significant integer digits",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D05",
@@ -576,12 +576,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo sin redondear",
+        "phase": "assignment",
+        "outcome": "reject without rounding",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D06",
@@ -594,12 +594,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo aun excedente cero",
+        "phase": "assignment",
+        "outcome": "reject even an excess zero",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D07",
@@ -612,12 +612,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito; conservar spelling completo",
+        "phase": "assignment",
+        "outcome": "success with original spelling preserved",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D08",
@@ -630,12 +630,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito de asignacion candidata; conservar texto; valor numerico cero",
+        "phase": "assignment",
+        "outcome": "proposed assignment succeeds with original text and numeric value zero",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D09",
@@ -648,12 +648,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito66bytes",
+        "phase": "assignment",
+        "outcome": "success with 66 bytes",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D10",
@@ -666,12 +666,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo entero no cero",
+        "phase": "assignment",
+        "outcome": "reject nonzero integer",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D11",
@@ -684,12 +684,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito; signo no consume precision",
+        "phase": "assignment",
+        "outcome": "success. The sign does not consume precision",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D12",
@@ -702,12 +702,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo exponente en descriptor completo",
+        "phase": "assignment",
+        "outcome": "reject exponents for a complete descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D13",
@@ -720,12 +720,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo espacio",
+        "phase": "assignment",
+        "outcome": "reject a space",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D14",
@@ -738,12 +738,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo no finito",
+        "phase": "assignment",
+        "outcome": "reject nonfinite values",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D15",
@@ -756,12 +756,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo sin digito entero",
+        "phase": "assignment",
+        "outcome": "reject a missing integer digit",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D16",
@@ -774,12 +774,12 @@
         "previous": "0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo fraccion vacia",
+        "phase": "assignment",
+        "outcome": "reject an empty fraction",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion si falla"
+        "preservation": "no mutation on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D17",
@@ -791,12 +791,12 @@
         "LEN_form": "LEN(64 0)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo descriptor",
+        "phase": "compilation",
+        "outcome": "reject descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin artefacto nuevo"
+        "preservation": "no new artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D18",
@@ -808,12 +808,12 @@
         "LEN_form": "LEN(2 3)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo descriptor",
+        "phase": "compilation",
+        "outcome": "reject descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin artefacto nuevo"
+        "preservation": "no new artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D19",
@@ -825,12 +825,12 @@
         "LEN_form": "LEN(18)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo descriptor",
+        "phase": "compilation",
+        "outcome": "reject descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin artefacto nuevo"
+        "preservation": "no new artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D20",
@@ -842,12 +842,12 @@
         "LEN_form": "LEN(18 &S)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo descriptor",
+        "phase": "compilation",
+        "outcome": "reject descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin artefacto nuevo"
+        "preservation": "no new artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D21",
@@ -859,12 +859,12 @@
         "provided_argument": ""
       },
       "expected": {
-        "phase": "entrada_PGM",
-        "outcome": "vacío suministrado inválido; nunca default sustituto",
+        "phase": "PGM_entry",
+        "outcome": "reject an explicit empty value without substituting the default",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "antes de DCL/cuerpo; caller MONMSG"
+        "preservation": "before DCL or the body with caller MONMSG"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D22",
@@ -877,12 +877,12 @@
         "provided_argument": "1.20"
       },
       "expected": {
-        "phase": "entrada_DCL",
-        "outcome": "exito; no evaluar default inválido",
+        "phase": "DCL_entry",
+        "outcome": "success without evaluating the invalid default",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D23",
@@ -897,11 +897,11 @@
       },
       "expected": {
         "phase": "DCL",
-        "outcome": "fallo de valor en ejecucion; handler una vez",
+        "outcome": "runtime value error with one handler invocation",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin parcial; no error de sintaxis por literal"
+        "preservation": "no partial assignment or syntax error for the literal"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D24",
@@ -914,12 +914,12 @@
         "previous": "1.20"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "vacío actual propuesto para validacion; rechazo numerico",
+        "phase": "assignment",
+        "outcome": "proposed validation of an empty actual argument rejects numeric input",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino1.20 intacto"
+        "preservation": "target 1.20 unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I2-MIN",
@@ -931,12 +931,12 @@
         "text": "-32768"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito exacto",
+        "phase": "assignment",
+        "outcome": "exact result",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I2-MAX",
@@ -948,12 +948,12 @@
         "text": "32767"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito exacto",
+        "phase": "assignment",
+        "outcome": "exact result",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I2-BELOW",
@@ -965,12 +965,12 @@
         "text": "-32769"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo de rango sin overflow del validador",
+        "phase": "assignment",
+        "outcome": "reject out-of-range values without overflowing the validator",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I2-ABOVE",
@@ -982,12 +982,12 @@
         "text": "32768"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo de rango sin overflow del validador",
+        "phase": "assignment",
+        "outcome": "reject out-of-range values without overflowing the validator",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I4-MIN",
@@ -999,12 +999,12 @@
         "text": "-2147483648"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito exacto",
+        "phase": "assignment",
+        "outcome": "exact result",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I4-MAX",
@@ -1016,12 +1016,12 @@
         "text": "2147483647"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito exacto",
+        "phase": "assignment",
+        "outcome": "exact result",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I4-BELOW",
@@ -1033,12 +1033,12 @@
         "text": "-2147483649"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo de rango sin overflow del validador",
+        "phase": "assignment",
+        "outcome": "reject out-of-range values without overflowing the validator",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I4-ABOVE",
@@ -1050,12 +1050,12 @@
         "text": "2147483648"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo de rango sin overflow del validador",
+        "phase": "assignment",
+        "outcome": "reject out-of-range values without overflowing the validator",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I8-MIN",
@@ -1067,12 +1067,12 @@
         "text": "-9223372036854775808"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito exacto",
+        "phase": "assignment",
+        "outcome": "exact result",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I8-MAX",
@@ -1084,12 +1084,12 @@
         "text": "9223372036854775807"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito exacto",
+        "phase": "assignment",
+        "outcome": "exact result",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I8-BELOW",
@@ -1101,12 +1101,12 @@
         "text": "-9223372036854775809"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo de rango sin overflow del validador",
+        "phase": "assignment",
+        "outcome": "reject out-of-range values without overflowing the validator",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I8-ABOVE",
@@ -1118,12 +1118,12 @@
         "text": "9223372036854775808"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo de rango sin overflow del validador",
+        "phase": "assignment",
+        "outcome": "reject out-of-range values without overflowing the validator",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I13",
@@ -1135,12 +1135,12 @@
         "text": "1.00"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo: no remover fraccion",
+        "phase": "assignment",
+        "outcome": "reject without removing the fraction",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion"
+        "preservation": "no mutation"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I14",
@@ -1152,12 +1152,12 @@
         "LEN_form": "LEN(3)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "ancho no soportado",
+        "phase": "compilation",
+        "outcome": "unsupported width",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin artefacto nuevo"
+        "preservation": "no new artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I15",
@@ -1170,12 +1170,12 @@
         "text": "2147483648"
       },
       "expected": {
-        "phase": "legado",
-        "outcome": "no atribuir un limite INT32 que no existe hoy; requiere decision O01",
+        "phase": "legacy",
+        "outcome": "do not impose an INT32 limit before decision O01",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "X01",
@@ -1188,12 +1188,12 @@
         "text": "1.20"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito; texto idéntico",
+        "phase": "assignment",
+        "outcome": "success with identical text",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "X02",
@@ -1206,12 +1206,12 @@
         "text": "1.20"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito; sin formato nuevo",
+        "phase": "assignment",
+        "outcome": "success without reformatting",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "X03",
@@ -1224,12 +1224,12 @@
         "text": "1.20"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito candidato por texto completo que cabe; distinto de recibo D05AM",
+        "phase": "assignment",
+        "outcome": "proposed success when all text fits. Differs from D05AM receipt",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "X04",
@@ -1242,12 +1242,12 @@
         "text": "1.200"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo sin quitar cero",
+        "phase": "assignment",
+        "outcome": "reject without stripping a zero",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion"
+        "preservation": "no mutation"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "X05",
@@ -1260,12 +1260,12 @@
         "numeric_text_capacity_bytes": 1023
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo textual aunque valor numerico cero quepa",
+        "phase": "assignment",
+        "outcome": "reject the text even when the numeric value zero fits",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin truncamiento"
+        "preservation": "no truncation"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S01",
@@ -1273,15 +1273,15 @@
       "rule_state": "P",
       "rule": "P07",
       "input": {
-        "source_description": "DCL duplicado del mismo nombre"
+        "source_description": "duplicate DCL for the same name"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo; no elegir ultimo",
+        "phase": "compilation",
+        "outcome": "reject without choosing the last declaration",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "artefacto previo intacto"
+        "preservation": "previous artifact unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S02",
@@ -1292,12 +1292,12 @@
         "source_description": "&A-B y &A_B"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo de colision de almacenamiento C",
+        "phase": "compilation",
+        "outcome": "reject C storage collision",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "artefacto previo intacto"
+        "preservation": "previous artifact unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S03",
@@ -1305,15 +1305,15 @@
       "rule_state": "P",
       "rule": "P07",
       "input": {
-        "source_description": "referencia a &NOEXISTE no declarado ni formal"
+        "source_description": "reference to &MISSING, neither declared nor a formal parameter"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo antes de gcc",
+        "phase": "compilation",
+        "outcome": "reject before gcc",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "artefacto previo intacto"
+        "preservation": "previous artifact unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S04",
@@ -1324,12 +1324,12 @@
         "source_description": "CHGVAR VAR(&A) VALUE(1) VAL(2)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo de alternatives ambiguas",
+        "phase": "compilation",
+        "outcome": "reject ambiguous alternatives",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "artefacto previo intacto"
+        "preservation": "previous artifact unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S05",
@@ -1340,12 +1340,12 @@
         "source_description": "DCL VAR(&A) TYPE(*CHAR) LEN(4) STG(*AUTO)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo keyword no soportado en descriptor completo",
+        "phase": "compilation",
+        "outcome": "reject unsupported keyword in a complete descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "artefacto previo intacto"
+        "preservation": "previous artifact unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S06",
@@ -1353,15 +1353,15 @@
       "rule_state": "P",
       "rule": "P07",
       "input": {
-        "source_description": "VALUE(&A + 1) sobre destino estricto"
+        "source_description": "VALUE(&A + 1) with a strict target"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "rechazo expresion no implementada; no stringificar suma",
+        "phase": "compilation",
+        "outcome": "reject unsupported expression without converting the sum to a string",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "artefacto previo intacto"
+        "preservation": "previous artifact unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S07",
@@ -1373,12 +1373,12 @@
         "DCL": null
       },
       "expected": {
-        "phase": "legado",
-        "outcome": "formal textual conocido; no convertirlo en variable no declarada",
+        "phase": "legacy",
+        "outcome": "known text parameter. Do not treat it as undeclared",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S08",
@@ -1387,15 +1387,15 @@
       "rule": "O01",
       "input": {
         "type": "*LGL",
-        "source_current": "aceptacion textual no prueba semantica lógica"
+        "source_current": "accepting text does not establish logical semantics"
       },
       "expected": {
-        "phase": "decision_tecnica",
-        "outcome": "resolver subconjunto y migracion; no marcar tipo implementado ni rechazo ya vigente",
+        "phase": "technical_decision",
+        "outcome": "decide on a subset and migration before claiming type support or rejection",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S09",
@@ -1403,15 +1403,15 @@
       "rule_state": "O",
       "rule": "O04",
       "input": {
-        "source_description": "uso antes de ejecutar DCL o default que refiere a declaracion posterior"
+        "source_description": "use before DCL execution or a default referring to a later declaration"
       },
       "expected": {
-        "phase": "decision_tecnica",
-        "outcome": "conservar orden actual en primer bloque; no inventar inicializacion fuerte",
+        "phase": "technical_decision",
+        "outcome": "preserve the current order in the first block without assuming eager initialization",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S10",
@@ -1419,16 +1419,16 @@
       "rule_state": "V",
       "rule": "V04",
       "input": {
-        "provided_formal": "copiado antes de DCL",
+        "provided_formal": "copy before DCL",
         "local_initializer": "VALUE(&FORMAL)"
       },
       "expected": {
         "phase": "DCL",
-        "outcome": "ver argumento suministrado; no aplicar default primero",
+        "outcome": "use the supplied argument before considering a default",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S11",
@@ -1436,19 +1436,19 @@
       "rule_state": "V",
       "rule": "V04",
       "input": {
-        "source_description": "texto citado contiene &A + 1"
+        "source_description": "quoted text contains &A + 1"
       },
       "expected": {
-        "phase": "texto",
-        "outcome": "no interpolar ni evaluar",
+        "phase": "text",
+        "outcome": "no interpolation or evaluation",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "G01",
-      "family": "integracion",
+      "family": "integration",
       "rule_state": "P",
       "rule": "P08",
       "input": {
@@ -1457,15 +1457,15 @@
       },
       "expected": {
         "phase": "CALL",
-        "outcome": "exito; mismo job y texto exacto",
+        "outcome": "success in the same job with exact text",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "G02",
-      "family": "integracion",
+      "family": "integration",
       "rule_state": "P",
       "rule": "P08",
       "input": {
@@ -1474,16 +1474,16 @@
         "callee_monitor": "CPF0006"
       },
       "expected": {
-        "phase": "entrada_PGM",
-        "outcome": "fallo antes de monitores del callee; caller puede monitorizar",
+        "phase": "PGM_entry",
+        "outcome": "failure before callee monitors. The caller can monitor it",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "cuerpo no ejecutado; efectos previos del caller no revertidos"
+        "preservation": "body skipped and previous caller effects preserved"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "G03",
-      "family": "integracion",
+      "family": "integration",
       "rule_state": "P",
       "rule": "P08",
       "input": {
@@ -1493,15 +1493,15 @@
       },
       "expected": {
         "phase": "DCL",
-        "outcome": "exito: no evaluar default que no se usa",
+        "outcome": "success without evaluating the unused default",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "G04",
-      "family": "integracion",
+      "family": "integration",
       "rule_state": "P",
       "rule": "P08",
       "input": {
@@ -1512,33 +1512,33 @@
       },
       "expected": {
         "phase": "DCL",
-        "outcome": "fallo runtime con monitor una vez, sin prefijo",
+        "outcome": "runtime failure handled once without a partial prefix",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "solo efectos explícitos del handler"
+        "preservation": "only explicit handler effects"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "G05",
-      "family": "integracion",
+      "family": "integration",
       "rule_state": "P",
       "rule": "P08/P09",
       "input": {
         "operation": "CRTCLPGM REPLACE(*YES)",
-        "new_source": "descriptor inválido",
-        "previous_program": "válido"
+        "new_source": "invalid descriptor",
+        "previous_program": "valid"
       },
       "expected": {
-        "phase": "servicio_compilacion",
-        "outcome": "CPF0001 envolvente con diagnóstico CPF0006 ubicado",
+        "phase": "compilation_service",
+        "outcome": "CPF0001 wraps a located CPF0006 diagnostic",
         "diagnostic_or_runtime_cpf": "CPF0001",
-        "preservation": "ELF/ID/checksum previos intactos"
+        "preservation": "previous ELF, ID and checksum unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "G06",
-      "family": "integracion",
+      "family": "integration",
       "rule_state": "P",
       "rule": "P08",
       "input": {
@@ -1549,44 +1549,44 @@
         ]
       },
       "expected": {
-        "phase": "CALL_anidado",
-        "outcome": "valor/texto/job preservados; sin copia por referencia ni reconexion",
+        "phase": "nested_CALL",
+        "outcome": "value, text and job preserved without copying by reference or reconnecting",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "G07",
-      "family": "integracion",
+      "family": "integration",
       "rule_state": "P",
       "rule": "P08",
       "input": {
-        "operation": "reinicio runtime privado; CALL mismo programa compilado"
+        "operation": "restart private runtime and CALL the same compiled program"
       },
       "expected": {
         "phase": "runtime",
-        "outcome": "misma semantica y nueva invocacion inicializada normalmente",
+        "outcome": "same semantics with normal initialization for the new invocation",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "no certificar reboot/disco/pérdida de energía"
+        "preservation": "does not qualify reboot, disk or power loss"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "G08",
-      "family": "integracion",
+      "family": "integration",
       "rule_state": "P",
       "rule": "P08",
       "input": {
-        "operation": "fallo runtime por autoridad o transporte"
+        "operation": "runtime failure due to authority or transport"
       },
       "expected": {
         "phase": "runtime",
-        "outcome": "mantener CPF original y no reintentar",
+        "outcome": "preserve original CPF without retrying",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "no remapear todo a tipo/rango"
+        "preservation": "avoid mapping every failure to a type or range error"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C18",
@@ -1598,12 +1598,12 @@
         "text": "🙂"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito4bytes UTF8",
+        "phase": "assignment",
+        "outcome": "success with 4 UTF-8 bytes",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C19",
@@ -1615,12 +1615,12 @@
         "text": "🙂"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo4bytes; sin prefijo",
+        "phase": "assignment",
+        "outcome": "reject 4 bytes without copying a prefix",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C20",
@@ -1632,12 +1632,12 @@
         "text": "東"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "exito3bytes UTF8",
+        "phase": "assignment",
+        "outcome": "success with 3 UTF-8 bytes",
         "diagnostic_or_runtime_cpf": null,
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "C21",
@@ -1649,12 +1649,12 @@
         "text": "東"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo3bytes; sin dividir caracter",
+        "phase": "assignment",
+        "outcome": "reject 3 bytes without splitting a character",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto si falla"
+        "preservation": "destination unchanged on failure"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D25",
@@ -1666,12 +1666,12 @@
         "text": "Infinity"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo sin conversion ni normalizacion",
+        "phase": "assignment",
+        "outcome": "reject without conversion or normalization",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion"
+        "preservation": "no mutation"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D26",
@@ -1683,12 +1683,12 @@
         "text": "١.٢"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo sin conversion ni normalizacion",
+        "phase": "assignment",
+        "outcome": "reject without conversion or normalization",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion"
+        "preservation": "no mutation"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "D27",
@@ -1700,12 +1700,12 @@
         "text": "1.20suffix"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo sin conversion ni normalizacion",
+        "phase": "assignment",
+        "outcome": "reject without conversion or normalization",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin mutacion"
+        "preservation": "no mutation"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I16",
@@ -1717,12 +1717,12 @@
         "text": "1e0"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo de sintaxis entera simple",
+        "phase": "assignment",
+        "outcome": "reject simple integer syntax",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto"
+        "preservation": "destination unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I17",
@@ -1734,12 +1734,12 @@
         "text": " 1"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo de sintaxis entera simple",
+        "phase": "assignment",
+        "outcome": "reject simple integer syntax",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto"
+        "preservation": "destination unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "I18",
@@ -1751,12 +1751,12 @@
         "text": "++1"
       },
       "expected": {
-        "phase": "asignacion",
-        "outcome": "rechazo de sintaxis entera simple",
+        "phase": "assignment",
+        "outcome": "reject simple integer syntax",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "destino intacto"
+        "preservation": "destination unchanged"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S12",
@@ -1768,12 +1768,12 @@
         "LEN": "4"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "TYPE dinamico no es descriptor literal",
+        "phase": "compilation",
+        "outcome": "dynamic TYPE is not a literal descriptor",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin artefacto nuevo"
+        "preservation": "no new artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S13",
@@ -1785,12 +1785,12 @@
         "LEN": "(4 2)"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "no clasificar por substring; descriptor no soportado",
+        "phase": "compilation",
+        "outcome": "unsupported descriptor. Do not classify by substring",
         "diagnostic_or_runtime_cpf": "CPF0006",
-        "preservation": "sin artefacto nuevo"
+        "preservation": "no new artifact"
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S14",
@@ -1802,12 +1802,12 @@
         "LEN": "4"
       },
       "expected": {
-        "phase": "compilacion",
-        "outcome": "candidato normaliza case del TYPE literal; no cambia VALUE",
+        "phase": "compilation",
+        "outcome": "normalize literal TYPE case and preserve VALUE",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     },
     {
       "id": "S15",
@@ -1819,12 +1819,12 @@
         "LEN": "4"
       },
       "expected": {
-        "phase": "decision_tecnica",
-        "outcome": "no deducir un default TYPE CHAR ni capacidad nueva como regla ya acordada",
+        "phase": "technical_decision",
+        "outcome": "do not infer a default CHAR type or a new capacity rule",
         "diagnostic_or_runtime_cpf": null,
         "preservation": null
       },
-      "status": "NO_EJECUTADO"
+      "status": "NOT_RUN"
     }
   ]
 }

@@ -14,7 +14,7 @@ if [ "${1:-}" = stop ] && [ "$(cat /etc/l400/installed)" = installed-pg19 ]; the
 fi
 if [ ! -f /etc/l400/catalog.zfs ] &&
    { [ ! -d /l400/QSYS ] || [ ! -d /l400/QGPL ] || [ ! -d /l400/QUSRSYS ]; }; then
-    echo 'Linux/400: falta el catálogo o el montaje instalado.' >&2
+    echo 'Linux/400: installed catalog or mount missing.' >&2
     exit 1
 fi
 
@@ -25,7 +25,7 @@ case "$(cat /etc/l400/installed)" in
     installed)
         # Older media used an explicitly configured, external database.
         [ ! -e /etc/l400/postgres.id ] && [ ! -e /var/lib/l400/pg19 ] || exit 1 ;;
-    *) echo 'Linux/400: tipo de instalación inválido.' >&2; exit 1 ;;
+    *) echo 'Linux/400: invalid installation type.' >&2; exit 1 ;;
 esac
 
 # Runtime validates directory ownership, exclusive root lease and stale sockets.
@@ -33,7 +33,7 @@ set -- --root /l400 --socket /run/l400/runtime.sock --require-command-catalog
 case "$(cat /opt/l400/profile)" in
     artifact_profile=full) set -- "$@" --kernel-status /run/l400/loader-status ;;
     artifact_profile=dev|artifact_profile=degraded) ;;
-    *) echo 'Linux/400: perfil de instalación inválido.' >&2; exit 1 ;;
+    *) echo 'Linux/400: invalid installation profile.' >&2; exit 1 ;;
 esac
 
 # Preserve the explicit PostgreSQL choice even when invalid or unavailable.
@@ -41,7 +41,7 @@ esac
 for config in /etc/l400/database.conf /etc/l400/toolchain.json; do
     if [ -e "$config" ] || [ -L "$config" ]; then
         if [ -L "$config" ] || [ ! -f "$config" ]; then
-            echo "Linux/400: configuración inválida: $config" >&2
+            echo "Linux/400: invalid configuration: $config" >&2
             exit 1
         fi
         case "$config" in

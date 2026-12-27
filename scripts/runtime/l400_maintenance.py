@@ -21,7 +21,7 @@ MAX_STATE = 2 * 1024**2
 def directory(path, private=False):
     item = path.lstat()
     require(stat.S_ISDIR(item.st_mode) and item.st_uid == os.geteuid()
-            and not item.st_mode & (0o077 if private else 0o022), 'Directorio no confiable.')
+            and not item.st_mode & (0o077 if private else 0o022), 'Untrusted directory.')
 
 
 def atomic(path, data, mode=0o600):
@@ -42,20 +42,20 @@ def atomic(path, data, mode=0o600):
 
 def space(path, size):
     require(shutil.disk_usage(path).free > size + 16 * 1024**2,
-            'Falta espacio para el cambio y su recuperación. Libere espacio antes de continuar.')
+            'Not enough space to make and recover the change. Free up space before continuing.')
 
 
 class Maintenance:
     def __init__(self, root, validator=VALIDATOR):
         self.root = root
         self.validator = validator
-        require(root.is_absolute() and root.resolve(strict=True) == root, 'Montaje de instalación inválido.')
+        require(root.is_absolute() and root.resolve(strict=True) == root, 'Invalid installation mount.')
         for name in ('', 'var', 'var/lib', 'var/lib/l400', 'opt', 'opt/l400', 'opt/l400/bin'):
             directory(root / name)
         marker = regular(root / 'opt/l400/profile', 128, 0o644).decode('ascii')
         self.profile = marker.removeprefix('artifact_profile=').rstrip('\n')
         self.allowed = targets(self.profile)
-        require(marker == f'artifact_profile={self.profile}\n', 'Falta el perfil de la instalación.')
+        require(marker == f'artifact_profile={self.profile}\n', 'Missing installation profile.')
         if self.profile == 'full':
             directory(root / 'opt/l400/hooks')
         self.home = root / DIRECTORY
@@ -63,9 +63,9 @@ class Maintenance:
         self.store = self.home / 'objects'
 
     def binary(self, name):
-        require(name in self.allowed, 'Destino PTF no permitido.')
+        require(name in self.allowed, 'PTF target not allowed.')
         path = self.root / name[1:]
-        require(not os.listxattr(path, follow_symlinks=False), 'El ejecutable tiene atributos adicionales.')
+        require(not os.listxattr(path, follow_symlinks=False), 'The executable has additional attributes.')
         data = regular(path, mode=self.allowed[name])
         return data
 
@@ -76,7 +76,7 @@ class Maintenance:
         for name in self.allowed:
             data = self.binary(name)
             require(read_elf(data, name == HOOKS) == (247 if name == HOOKS else machine),
-                    'Ejecutable de base incompatible.')
+                    'Incompatible base executable.')
             files[name] = sha(data)
         self.home.mkdir(mode=0o700)
         self.store.mkdir(mode=0o700)
@@ -96,11 +96,11 @@ class Maintenance:
                                'loaded', 'scheduled', 'transition', 'audit'}
                 and s['schema'] == 1 and s['profile'] == self.profile and s['machine'] in (62, 183)
                 and set(s['files']) == set(self.allowed) and len(s['active']) <= 128
-                and len(s['trust']) <= 128, 'Inventario de mantenimiento dañado.')
+                and len(s['trust']) <= 128, 'Damaged maintenance inventory.')
         version(s['base'])
         for signer, action in s['trust'].items():
             check_hash(signer)
-            require(action in ('allow', 'revoke'), 'Política inválida.')
+            require(action in ('allow', 'revoke'), 'Invalid policy.')
         for digest in s['files'].values():
             check_hash(digest)
         current = s['base']
@@ -108,7 +108,7 @@ class Maintenance:
         for entry in s['active']:
             check_upgrade(entry['origin'], entry['target'])
             require(check_id(entry['id']) not in ids and entry['origin'] == current,
-                    'Cadena PTF inconsistente.')
+                    'Inconsistent PTF chain.')
             ids.add(entry['id'])
             current = entry['target']
         self.state = s
@@ -120,7 +120,7 @@ class Maintenance:
         audit.append(dict(seq=seq, utc=int(time.time()), event=event, id=identifier))
         del audit[:-1024]
         payload = canonical(dict(state=self.state, sha256=sha(canonical(self.state))))
-        require(len(payload) <= MAX_STATE, 'Sin espacio de inventario.')
+        require(len(payload) <= MAX_STATE, 'Inventory space exhausted.')
         atomic(self.statefile, payload)
 
     def files(self):
@@ -128,13 +128,13 @@ class Maintenance:
         for entry in self.state['active']:
             require(set(entry['after']) == set(entry['before']) and entry['before']
                     and all(result[name] == digest for name, digest in entry['before'].items()),
-                    'Cadena de archivos inconsistente.')
+                    'Inconsistent file chain.')
             result.update({name: check_hash(value) for name, value in entry['after'].items()})
         return result
 
     def verify(self):
         for name, expected in self.files().items():
-            require(sha(self.binary(name)) == expected, f'El archivo {name} difiere del inventario.')
+            require(sha(self.binary(name)) == expected, f'File {name} differs from the inventory.')
 
     @property
     def current(self):
@@ -153,7 +153,7 @@ class Maintenance:
     def confirmed_level(self, boot_id):
         """Only public software identifiers, never the offline trust policy or history."""
         uuid.UUID(boot_id)
-        require(not self.state['transition'], 'El IPL aún no ha confirmado el nivel.')
+        require(not self.state['transition'], 'IPL has not yet confirmed the level.')
         lines = [f"L400PTF1 {boot_id} {self.state['base']} {self.current}"]
         for row in self.state['active']:
             digest = check_hash(row['package']['package.tar.gz'])
@@ -162,7 +162,7 @@ class Maintenance:
 
     def get(self, digest):
         raw = regular(self.store / check_hash(digest), mode=0o600)
-        require(sha(raw) == digest, 'Copia de mantenimiento dañada.')
+        require(sha(raw) == digest, 'Damaged maintenance backup.')
         return raw
 
     def put(self, data):
@@ -175,7 +175,7 @@ class Maintenance:
 
     def collect(self):
         # Only unreferenced content-addressed files in this private store.
-        require(not self.state['transition'], 'Primero recupere el cambio pendiente.')
+        require(not self.state['transition'], 'Recover the pending change first.')
         used = set()
         if self.state['loaded']:
             used.update(self.state['loaded']['package'].values())
@@ -190,11 +190,11 @@ class Maintenance:
     def signer(self, fingerprint, revoke):
         check_hash(fingerprint)
         s = self.state
-        require(not s['transition'], 'Primero recupere o confirme la transición pendiente.')
+        require(not s['transition'], 'Recover or confirm the pending transition first.')
         trust = s['trust']
-        require(fingerprint in trust or len(trust) < 128, 'Límite de claves alcanzado.')
-        require(trust.get(fingerprint) != 'revoke', 'Una revocación es definitiva.')
-        require(revoke or fingerprint not in trust, 'La clave ya está admitida.')
+        require(fingerprint in trust or len(trust) < 128, 'Key limit reached.')
+        require(trust.get(fingerprint) != 'revoke', 'Revocation is permanent.')
+        require(revoke or fingerprint not in trust, 'Key already trusted.')
         if revoke and s['loaded'] and s['loaded']['signer'] == fingerprint:
             s['loaded'] = None
             if s['scheduled'] and s['scheduled']['action'] == 'APYPTF':
@@ -206,14 +206,14 @@ class Maintenance:
     def check_origin(self, entry):
         active = self.state['active']
         require(len(active) < 128 and entry['origin'] == self.current
-                and all(e['id'] != entry['id'] for e in active), 'Nivel de origen o identificador incompatible.')
+                and all(e['id'] != entry['id'] for e in active), 'Incompatible source level or identifier.')
         files = self.files()
         require(any(files[name] != digest for name, digest in entry['after'].items()),
-                'El paquete no cambia ningún archivo.')
+                'The package does not change any files.')
 
     def load(self, inputs):
         s = self.state
-        require(not s['transition'] and not s['scheduled'], 'Hay mantenimiento pendiente.')
+        require(not s['transition'] and not s['scheduled'], 'Maintenance is pending.')
         self.verify()
         entry, _ = review(inputs, s['trust'], self.profile, s['machine'], self.validator)
         self.check_origin(entry)
@@ -227,24 +227,24 @@ class Maintenance:
     def plan(self, action, identifier):
         check_id(identifier)
         s = self.state
-        require(not s['transition'], 'Transición sin confirmar.')
+        require(not s['transition'], 'Unconfirmed transition.')
         self.verify()
         if action == 'APYPTF':
             entry = s['loaded']
-            require(entry and entry['id'] == identifier, 'Seleccione una PTF cargada.')
+            require(entry and entry['id'] == identifier, 'Select a loaded PTF.')
             inputs = {name: self.get(key) for name, key in entry['package'].items()}
             checked, payloads = review(inputs, s['trust'], self.profile, s['machine'], self.validator)
-            require(checked == entry, 'La revisión firmada no coincide con la carga.')
+            require(checked == entry, 'The signed revision does not match the loaded package.')
             self.check_origin(entry)
             return dict(entry, before={name: sha(self.binary(name)) for name in payloads}), payloads
         require(action == 'RMVPTF' and s['active'] and s['active'][-1]['id'] == identifier,
-                'Sólo se puede retirar el último parche aplicado.')
+                'Only the last applied patch can be removed.')
         entry = s['active'][-1]
         return entry, {name: self.get(digest) for name, digest in entry['before'].items()}
 
     def change(self, action, identifier, deferred=False):
         s = self.state
-        require(not s['scheduled'], 'Ya existe una operación programada.')
+        require(not s['scheduled'], 'An operation is already scheduled.')
         entry, payloads = self.plan(action, identifier)
         space(self.home, sum(len(self.binary(name)) for name in payloads) + sum(map(len, payloads.values())))
         if deferred:
@@ -264,9 +264,9 @@ class Maintenance:
         self.record('TRIAL-' + action, identifier)
 
     def replace(self, name, source, data):
-        require(sha(self.binary(name)) == source, 'El ejecutable cambió durante el mantenimiento.')
+        require(sha(self.binary(name)) == source, 'The executable changed during maintenance.')
         atomic(self.root / name[1:], data, self.allowed[name])
-        require(sha(self.binary(name)) == sha(data), 'La comprobación del ejecutable escrito falló.')
+        require(sha(self.binary(name)) == sha(data), 'Failed to verify the written executable.')
 
     def check_transition(self, recovering=False):
         t = self.state['transition']
@@ -274,18 +274,18 @@ class Maintenance:
         require(t['action'] in ('APYPTF', 'RMVPTF') and t['phase'] in ('writing', 'trial')
                 and t['previous'] and set(t['previous']) == set(t['proposed'])
                 and all(expected[name] == value for name, value in t['previous'].items()),
-                'Registro de transición incompatible.')
+                'Incompatible transition record.')
         for name, old in expected.items():
             current = sha(self.binary(name))
             new = check_hash(t['proposed'].get(name, old))
             require(current == new or (recovering and current == old),
-                    f'Contenido desconocido en {name}. Se requiere recuperación desde copia.')
+                    f'Unknown content in {name}. Restore from backup.')
 
     def cancel(self):
         s = self.state
         t = s['transition']
         if not t:
-            require(s['scheduled'], 'No hay mantenimiento pendiente.')
+            require(s['scheduled'], 'No maintenance pending.')
             identifier = s['scheduled']['id']
             s['scheduled'] = None
             self.record('CANCEL-IPL', identifier)
@@ -307,7 +307,7 @@ class Maintenance:
         if s['transition']:
             t = s['transition']
             if t['phase'] == 'writing' or t['boot'] is not None:
-                require(t['boot'] != boot_id, 'Falló el IPL de prueba. Reinicie para volver al nivel anterior.')
+                require(t['boot'] != boot_id, 'Trial IPL failed. Restart to return to the previous level.')
                 self.cancel()
                 return
         elif s['scheduled']:
@@ -326,14 +326,14 @@ class Maintenance:
         t = s['transition']
         if not t:
             return
-        require(t['phase'] == 'trial' and t['boot'] and t['boot'] == boot_id, 'IPL de prueba incorrecto.')
+        require(t['phase'] == 'trial' and t['boot'] and t['boot'] == boot_id, 'Incorrect trial IPL.')
         self.check_transition()
         entry = t['entry']
         if t['action'] == 'APYPTF':
-            require(s['trust'][entry['signer']] == 'allow', 'Firma revocada.')
+            require(s['trust'][entry['signer']] == 'allow', 'Signature revoked.')
             s['active'].append(entry)
         else:
-            require(s['active'] and s['active'][-1] == entry, 'El nivel instalado cambió.')
+            require(s['active'] and s['active'][-1] == entry, 'The installed level changed.')
             s['active'].pop()
         s['loaded'] = None
         s['transition'] = None
@@ -362,7 +362,7 @@ def installed(confirm=False):
         if confirm:
             session.confirm(boot_id)
             atomic(level, session.confirmed_level(boot_id), mode=0o644)
-            print(f'Linux/400 PTF {session.current} IPL verificado', flush=True)
+            print(f'Linux/400 PTF {session.current} IPL verified', flush=True)
         else:
             level.unlink(missing_ok=True)
             session.boot(boot_id)

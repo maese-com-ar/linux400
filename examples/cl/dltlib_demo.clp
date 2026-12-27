@@ -1,5 +1,5 @@
-/* dltlib_demo.clp — Elimina una biblioteca de ejemplo */
+/* dltlib_demo.clp — Delete a sample library */
 PGM
-    SNDPGMMSG MSG('Eliminando biblioteca MYLIB...')
+    SNDPGMMSG MSG('Deleting library MYLIB...')
     DLTLIB LIB(MYLIB)
 ENDPGM

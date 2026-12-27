@@ -11,12 +11,12 @@ from pathlib import Path
 PROFILES = ("degraded", "full")
 # Normal operation and the five separate incident exercises required by F12.
 TASKS = {
-    "A01": "operacion", "A02": "seguridad", "A03": "programacion",
-    "A04": "programacion", "A05": "operacion", "A06": "programacion",
-    "A07": "operacion", "A08": "seguridad", "A09": "operacion",
-    "A10": "seguridad", "A11": "operacion",
-    "A05-bloqueo": "operacion", "A08-denegacion": "seguridad",
-    "A06-error": "programacion", "A09-perdida": "operacion", "A10-corte": "seguridad",
+    "A01": "operations", "A02": "security", "A03": "programming",
+    "A04": "programming", "A05": "operations", "A06": "programming",
+    "A07": "operations", "A08": "security", "A09": "operations",
+    "A10": "security", "A11": "operations",
+    "A05-blocked": "operations", "A08-denied": "security",
+    "A06-error": "programming", "A09-loss": "operations", "A10-interruption": "security",
 }
 FLAGS = ("completed", "developer_help", "shell", "recognized")
 COUNTS = ("steps", "seconds", "built_in_help", "unexpected_steps", "errors")

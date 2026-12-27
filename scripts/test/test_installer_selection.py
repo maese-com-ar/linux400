@@ -37,13 +37,13 @@ printf 'RESULT:%s\\n' "$disk"
         self.assertEqual(result.stdout, 'RESULT:/dev/TESTONLY\n')
         self.assertIn('Waimanu Linux Installation Manager', result.stderr)
         self.assertIn('Synthetic test fixture', result.stderr)
-        self.assertIn('Ingrese el disco destino', result.stderr)
+        self.assertIn('Enter the target disk', result.stderr)
 
     def test_invalid_selection_then_retry_does_not_contaminate_disk(self):
         result = self.select('/dev/not-a-disk\n\n/dev/TESTONLY\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, 'RESULT:/dev/TESTONLY\n')
-        self.assertIn('Disco invalido', result.stderr)
+        self.assertIn('Invalid disk', result.stderr)
 
     def test_real_predicate_does_not_accept_character_device_or_missing_path(self):
         for path in ('/dev/null', '/no-such-linux400-disk'):
@@ -56,6 +56,8 @@ printf 'RESULT:%s\\n' "$disk"
             result = subprocess.run(['/bin/sh', '-c', FUNCTIONS + '\nconfirm_install /dev/TESTONLY'],
                                     input=word, capture_output=True, text=True, timeout=5)
             self.assertEqual(result.returncode, expected)
+            self.assertIn('Selected target: /dev/TESTONLY', result.stdout)
+            self.assertIn('Type INSTALL to proceed with formatting:', result.stdout)
 
     def test_shell_token_runs_only_shell_outside_capture_without_confirmation(self):
         result = self.select('shell\n')

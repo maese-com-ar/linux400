@@ -38,15 +38,15 @@ class SearchPresentation(unittest.TestCase):
 
     def test_client_columns_preserve_distinct_ids_for_duplicate_names(self):
         view = render_page(page([row(), row(identifier="C2")]), "C", "Same")
-        self.assertIn("Clientes", view)
-        self.assertIn("ID  NOMBRE", view)
+        self.assertIn("Customers", view)
+        self.assertIn("ID  NAME", view)
         self.assertIn("C1  Same", view)
         self.assertIn("C2  Same", view)
-        self.assertIn("Filas: 2 | Limite: 10", view)
+        self.assertIn("Rows: 2 | Limit: 10", view)
 
     def test_article_price_is_displayed_as_its_exact_string(self):
         view = render_page(page([row("A", "A1", active="N")], "A"), "A", "Same")
-        self.assertIn("PRECIO", view)
+        self.assertIn("PRICE", view)
         self.assertIn("999999.99", view)
         self.assertIn("N", view)
 
@@ -55,7 +55,7 @@ class SearchPresentation(unittest.TestCase):
                                 "O", "C1"), "O", "C1")
         self.assertIn("9999999999999999.99", view)
         self.assertIn("2147483647", view)
-        self.assertIn("CLIENTE", view)
+        self.assertIn("CUSTOMER", view)
         self.assertIn("OPEN", view)
 
     def test_long_group_name_is_visible_in_full_above_abbreviated_cells(self):
@@ -63,29 +63,29 @@ class SearchPresentation(unittest.TestCase):
         view = render_page(page([row(key=key)], key=key), "C", key)
         self.assertIn(json.dumps(key), view.splitlines()[0])
         self.assertIn("A" * 29 + "...", view)
-        self.assertIn("NOMBRE abreviado", view)
+        self.assertIn("NAME shortened", view)
 
     def test_empty_page_has_clear_end_without_continuation(self):
         view = render_page(page([]), "C", "Same")
-        self.assertIn("Sin resultados", view)
-        self.assertIn("Fin de los resultados", view)
+        self.assertIn("No results", view)
+        self.assertIn("End of results", view)
         self.assertNotIn("CALL", view)
 
     def test_next_query_uses_last_emitted_id_and_same_group_and_limit(self):
         view = render_page(page([row(), row(identifier="C2")], more=True),
                            "C", "Same", limit="2")
-        self.assertIn("Continuar despues del ID: C2", view)
+        self.assertIn("Continue after ID: C2", view)
         self.assertIn("PARM('C' 'Same' 'C2' '2')", view)
 
     def test_full_last_page_does_not_invent_a_next_query(self):
         view = render_page(page([row()]), "C", "Same", limit="1")
-        self.assertNotIn("Siguiente consulta", view)
-        self.assertIn("Fin de los resultados", view)
+        self.assertNotIn("Next query", view)
+        self.assertIn("End of results", view)
 
     def test_maximum_page_displays_twenty_rows_and_last_id_continuation(self):
         rows = [row(identifier="C" + str(n)) for n in range(20)]
         view = render_page(page(rows, more=True), "C", "Same", limit="20")
-        self.assertIn("Filas: 20 | Limite: 20", view)
+        self.assertIn("Rows: 20 | Limit: 20", view)
         self.assertIn("PARM('C' 'Same' 'C19' '20')", view)
 
     def test_view_preserves_received_row_order(self):
@@ -97,8 +97,8 @@ class SearchPresentation(unittest.TestCase):
 
     def test_requested_after_id_is_visible_without_a_page_number_claim(self):
         view = render_page(page([row(identifier="C2")]), "C", "Same", after="C1")
-        self.assertIn("Despues del ID: C1", view)
-        self.assertNotIn("Pagina 2", view)
+        self.assertIn("After ID: C1", view)
+        self.assertNotIn("Page 2", view)
 
     def test_continuation_quotes_apostrophes_and_preserves_backslash(self):
         key = "O'Brien \\ Example"
@@ -124,7 +124,7 @@ class SearchPresentation(unittest.TestCase):
                             input_stream=NoInput(), output_stream=out, error_stream=error)
                 self.assertEqual(code, 2)
                 self.assertEqual(out.getvalue(), "")
-                self.assertIn("Entrada invalida", error.getvalue())
+                self.assertIn("Invalid input", error.getvalue())
 
     def test_malformed_page_never_prints_a_partial_table(self):
         for text in ["ORDSEARCH_ROW " + json.dumps(row()),
@@ -135,7 +135,7 @@ class SearchPresentation(unittest.TestCase):
                 code, out, error = self.cli(text)
                 self.assertEqual(code, 2)
                 self.assertEqual(out, "")
-                self.assertIn("Entrada invalida", error)
+                self.assertIn("Invalid input", error)
 
     def test_oversized_captured_text_is_rejected(self):
         code, out, error = self.cli("x" * (MAX_VIEW_INPUT + 1))
@@ -146,7 +146,7 @@ class SearchPresentation(unittest.TestCase):
     def test_cli_success_prints_only_the_complete_view(self):
         code, out, error = self.cli(page([row()]))
         self.assertEqual(code, 0)
-        self.assertIn("Clientes", out)
+        self.assertIn("Customers", out)
         self.assertNotIn("ORDSEARCH_ROW", out)
         self.assertEqual(error, "")
 
@@ -156,7 +156,7 @@ class SearchPresentation(unittest.TestCase):
                     output_stream=out, error_stream=error)
         self.assertEqual(code, 0)
         self.assertIn("--after", out.getvalue())
-        self.assertIn("articulos", out.getvalue())
+        self.assertIn("articles", out.getvalue())
         self.assertEqual(error.getvalue(), "")
 
     def test_missing_or_unknown_type_is_a_normal_cli_input_error(self):
@@ -182,7 +182,7 @@ class SearchPresentation(unittest.TestCase):
         captured = json.dumps({"version": 1, "code": "CPF0006", "message": page([row()])})
         code, out, error = self.cli(captured)
         self.assertEqual((code, out), (2, ""))
-        self.assertIn("Entrada invalida", error)
+        self.assertIn("Invalid input", error)
 
     def test_response_version_and_message_types_are_checked(self):
         for change in [{"version": True}, {"version": 2}, {"message": []}]:
@@ -221,7 +221,7 @@ class SearchPresentation(unittest.TestCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("--limit", error)
         self.assertIn("1-20", error)
-        self.assertIn("ceros iniciales", error)
+        self.assertIn("leading zeros", error)
 
     def test_maximum_key_and_identifier_lengths_remain_usable(self):
         for kind, key in [("C", "N" * 64), ("A", "N" * 64), ("O", "C123456789")]:
@@ -230,7 +230,7 @@ class SearchPresentation(unittest.TestCase):
                                    kind, key, after="R000000000", limit="20")
                 self.assertIn(key, view)
                 self.assertIn("R123456789", view)
-                self.assertIn("Despues del ID: R000000000", view)
+                self.assertIn("After ID: R000000000", view)
 
     def test_two_captured_pages_follow_the_same_group_for_each_search_type(self):
         for kind, key in [("C", "Same"), ("A", "Same"), ("O", "C1")]:
@@ -240,17 +240,17 @@ class SearchPresentation(unittest.TestCase):
                 second = render_page(page([row(kind, "R3", key)], kind, key),
                                     kind, key, after="R2", limit="2")
                 self.assertIn("PARM('" + kind + "' '" + key + "' 'R2' '2')", first)
-                self.assertIn("Despues del ID: R2", second)
+                self.assertIn("After ID: R2", second)
                 self.assertIn("R3", second)
-                self.assertIn("Filas: 1 | Limite: 2", second)
-                self.assertIn("Fin de los resultados", second)
-                self.assertNotIn("Siguiente consulta", second)
+                self.assertIn("Rows: 1 | Limit: 2", second)
+                self.assertIn("End of results", second)
+                self.assertNotIn("Next query", second)
 
     def test_an_empty_continued_page_is_a_normal_end_of_group(self):
         view = render_page(page([]), "C", "Same", after="C1", limit="1")
-        self.assertIn("Despues del ID: C1", view)
-        self.assertIn("Sin resultados", view)
-        self.assertIn("Fin de los resultados", view)
+        self.assertIn("After ID: C1", view)
+        self.assertIn("No results", view)
+        self.assertIn("End of results", view)
         self.assertNotIn("CALL", view)
 
     def test_help_explains_parameter_formats_defaults_and_next_capture(self):
@@ -259,33 +259,33 @@ class SearchPresentation(unittest.TestCase):
                     output_stream=out, error_stream=io.StringIO())
         self.assertEqual(code, 0)
         help_text = " ".join(out.getvalue().split())
-        for detail in ["1-64", "1-10", "1-20", "por defecto: 10", "sin signo ni ceros iniciales",
-                       "primera pagina", "su nueva captura", "--after C20", "--key=-Nombre",
-                       "no un prefijo", "sin total de paginas ni snapshot"]:
+        for detail in ["1-64", "1-10", "1-20", "default: 10", "without a sign or leading zeros",
+                       "first page", "a new capture", "--after C20", "--key=-Name",
+                       "do not match prefixes", "no page count or snapshot"]:
             with self.subTest(detail=detail):
                 self.assertIn(detail, help_text)
 
     def test_a_name_starting_with_a_dash_uses_the_documented_cli_syntax(self):
         out, error = io.StringIO(), io.StringIO()
-        code = main(["--type", "C", "--key=-Nombre"],
-                    input_stream=io.StringIO(page([row(key="-Nombre")], key="-Nombre")),
+        code = main(["--type", "C", "--key=-Name"],
+                    input_stream=io.StringIO(page([row(key="-Name")], key="-Name")),
                     output_stream=out, error_stream=error)
         self.assertEqual((code, error.getvalue()), (0, ""))
-        self.assertIn('nombre exacto: "-Nombre"', out.getvalue())
+        self.assertIn('exact name: "-Name"', out.getvalue())
 
     def test_cl_padding_is_removed_but_internal_name_spaces_are_kept(self):
         view = render_page(page([row(key="Two  spaces")], key="Two  spaces"),
                            "C ", "Two  spaces   ", "   ", "10 ")
-        self.assertIn('nombre exacto: "Two  spaces"', view)
-        self.assertNotIn("Despues del ID", view)
+        self.assertIn('exact name: "Two  spaces"', view)
+        self.assertNotIn("After ID", view)
 
     def test_malformed_json_has_a_complete_capture_hint_without_partial_output(self):
         for text in ['{"version":', 'ORDSEARCH_PAGE {"type":']:
             with self.subTest(text=text):
                 code, out, error = self.cli(text)
                 self.assertEqual((code, out), (2, ""))
-                self.assertIn("JSON incompleto o invalido", error)
-                self.assertIn("pagina completa", error)
+                self.assertIn("incomplete or invalid JSON", error)
+                self.assertIn("complete page", error)
                 self.assertIn("--help", error)
 
 

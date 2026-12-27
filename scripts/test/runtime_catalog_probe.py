@@ -19,9 +19,9 @@ def exercise(owner, other, admin, check):
     command("DLTOBJ","OBJ(CATALOG)","LIB(*all)","CONFIRM(*YES)",succeeds=False)
     table=command("DSPOBJD","OBJ(QSYS/QGPL)","OBJTYPE(*LIB)")["tables"][0]
     check("libraries are addressable as QSYS library objects", table["rows"][0][1], "QGPL")
-    command("CHGOBJD","OBJ(QGPL/CATALOG)","TEXT('O''Brien área')")
+    command("CHGOBJD","OBJ(QGPL/CATALOG)","TEXT('O''Brien café')")
     old=objects("QGPL/CATALOG")[0]
-    check("object description preserves quoted Unicode text",old["TEXT"],"O'Brien área")
+    check("object description preserves quoted Unicode text",old["TEXT"],"O'Brien café")
     check("new object records creation and change times", bool(old["CREATED"]) and bool(old["CHANGED"]))
     command("STRCMTCTL")
     command("RNMOBJ","OBJ(QGPL/CATALOG)","NEWNAME(REJECTED)",succeeds=False)

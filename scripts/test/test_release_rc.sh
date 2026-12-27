@@ -104,7 +104,7 @@ run_dev_fast() (
         L400_TEST_RUSTC="$(rustup which rustc 2>/dev/null || command -v rustc)" \
         L400_TEST_CARGO="$(rustup which cargo 2>/dev/null || command -v cargo)" \
         python3 -B -m unittest test_command_schema test_dependency_version_audit test_native_sources test_media_inventory test_media_tools test_release_attestation \
-            test_installer_selection test_installer_credentials test_installer_offline \
+            test_installer_selection test_installer_credentials test_installer_offline test_ci_rescue_menu \
             test_installed_runtime test_installed_storage test_installed_access test_operations test_profiles test_system_image test_upgrade_catalog test_upgrade_system test_ssh_terminal_entry test_console_login_flow \
             test_alpine_build_inputs test_distribution_toolchain test_container_package_inputs \
             test_live_demo test_ptf_maintenance test_ptf_service test_github_http test_ptf_github test_savsys_transfer \
@@ -254,7 +254,7 @@ case "${L400_RELEASE_GATE}" in
         run_install_qemu
         ;;
     *)
-        echo "ERROR: L400_RELEASE_GATE no soportado: ${L400_RELEASE_GATE}" >&2
+        echo "ERROR: unsupported L400_RELEASE_GATE: ${L400_RELEASE_GATE}" >&2
         echo "Use: rpg-package, dev-fast, userspace, kernel-optional, install-qemu, upgrade-restore, all" >&2
         exit 2
         ;;

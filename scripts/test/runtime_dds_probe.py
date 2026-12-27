@@ -7,11 +7,11 @@ def line(kind=" ", name="", length="", datatype=" ", scale="", keyword=""):
 
 
 def exercise(session, directory, socket, binaries, env, run, admin, check):
-    source = ("     A* Descripción de prueba\n" + line(keyword="UNIQUE") +
+    source = ("     A* Test description\n" + line(keyword="UNIQUE") +
               line("R", "BALANCE", keyword="TEXT('Balances')") +
               line(name="ID", length="10", datatype="A", keyword="TEXT('Customer''s ID')") +
               line(name="AMOUNT", length="20", datatype="P", scale="2", keyword="ALWNULL") +
-              line(keyword="TEXT('Importe á')") + line("K", "ID"))
+              line(keyword="TEXT('Amount á')") + line("K", "ID"))
     path = directory / "balances.dds"
     path.write_text(source)
     compiler = str(binaries / "l400-dds")
@@ -28,7 +28,7 @@ def exercise(session, directory, socket, binaries, env, run, admin, check):
     table=session.call("DSPFFD", "FILE(QGPL/DDSDATA)", structured=True)["tables"][0]
     check("DSPFFD reports format, field types, nulls, keys and descriptions", table["rows"], [
         ["BALANCE","1","ID","CHAR","10","0","*NO","1","Customer's ID","ASC"],
-        ["BALANCE","2","AMOUNT","DEC","20","2","*YES","","Importe á",""],
+        ["BALANCE","2","AMOUNT","DEC","20","2","*YES","","Amount á",""],
     ])
     # Use 18 decimal digits, beyond binary floating-point integer precision.
     session.write("QGPL/DDSDATA", {"ID":"A","AMOUNT":"9007199254740992.03"})
@@ -49,7 +49,7 @@ def exercise(session, directory, socket, binaries, env, run, admin, check):
           "9007199254740992.03" in session.sql("SELECT amount FROM qgpl.ddsindex"))
     lf_rows=session.call("DSPFFD", "FILE(QGPL/DDSINDEX)", structured=True)["tables"][0]["rows"]
     check("logical DDS retains its format and inherits physical field text", lf_rows[1],
-          ["BYAMOUNT","2","AMOUNT","DEC","20","2","*YES","1","Importe á","ASC"])
+          ["BYAMOUNT","2","AMOUNT","DEC","20","2","*YES","1","Amount á","ASC"])
     session.call("CPYOBJ", "OBJ(QGPL/DDSDATA)", "TOOBJ(QGPL/DDSCOPY)")
     check("copy retains DDS metadata and compiled field definitions",
           session.call("DSPFFD", "FILE(QGPL/DDSCOPY)", structured=True)["tables"] == [table])
@@ -83,7 +83,7 @@ def exercise(session, directory, socket, binaries, env, run, admin, check):
     ])
     cli=run(str(binaries / "l400cmd"), "DSPFFD", "FILE(QGPL/DDSDATA)",
             env={**env,"L400_RUNTIME_SOCKET":str(socket)})
-    check("DSPFFD CLI uses the same service field metadata", "Importe á" in cli.stdout and "BALANCE" in cli.stdout)
+    check("DSPFFD CLI uses the same service field metadata", "Amount á" in cli.stdout and "BALANCE" in cli.stdout)
     literal="DDS('" + source.replace("'", "''") + "')"
     session.call("CRTPF", "FILE(QGPL/DDSMIX)", literal, "KEY(ID)", succeeds=False)
     session.call("CRTLF", "FILE(QGPL/DDSWRONG)", literal, succeeds=False)

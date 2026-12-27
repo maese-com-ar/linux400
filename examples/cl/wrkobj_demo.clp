@@ -1,4 +1,4 @@
-/* wrkobj_demo.clp — Lista todos los objetos del catálogo */
+/* wrkobj_demo.clp — List all catalog objects */
 PGM
     WRKOBJ OBJ(*ALL)
 ENDPGM

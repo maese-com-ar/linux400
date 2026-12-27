@@ -30,7 +30,7 @@ def volume(directory):
     meta = directory.lstat()
     require(directory.resolve(strict=True) == directory and stat.S_ISDIR(meta.st_mode)
             and meta.st_uid == os.geteuid() and not meta.st_mode & 0o022,
-            "Se necesita un volumen propio de ruta absoluta sin escritura de terceros.")
+            "Use an absolute path to a volume you own. Other users must not have write access.")
     return directory / SLOT
 
 
@@ -38,10 +38,10 @@ def verify(stream, args):
     initial = image.snapshot_info(stream)
     stream.seek(0)
     require(initial[2] == args.size and stream.read(len(PREFIX)) == PREFIX,
-            "Formato o longitud de copia incorrectos.")
+            "Incorrect backup format or length.")
     stream.seek(0)
     require(hashlib.file_digest(stream, "sha256").hexdigest() == args.sha256
-            and initial == image.snapshot_info(stream), "Huella de copia incorrecta.")
+            and initial == image.snapshot_info(stream), "Incorrect backup digest.")
     stream.seek(0)
     return initial
 
@@ -56,7 +56,7 @@ def source(args):
         def read(n):
             data = stream.read(n)
             require(len(data) == n and initial == image.snapshot_info(stream)
-                    and os.path.samestat(os.fstat(fd), path.lstat()), "La copia cambió durante el envío.")
+                    and os.path.samestat(os.fstat(fd), path.lstat()), "Backup changed during transmission.")
             return data
 
         yield read
@@ -65,9 +65,9 @@ def source(args):
 @contextmanager
 def destination(args):
     path = volume(args.output)
-    require(not os.path.lexists(path), "El destino ya contiene una copia.")
+    require(not os.path.lexists(path), "The destination already contains a backup.")
     usage = os.statvfs(args.output)
-    require(usage.f_bavail * usage.f_frsize >= args.size, "Espacio insuficiente para la copia.")
+    require(usage.f_bavail * usage.f_frsize >= args.size, "Not enough space for the backup.")
     with tempfile.TemporaryDirectory(prefix=".receiving-", dir=args.output) as work:
         stage = Path(work) / SLOT
         with stage.open("x+b") as stream:
@@ -76,7 +76,7 @@ def destination(args):
             stream.flush()
             os.fsync(stream.fileno())
             verify(stream, args)
-        require(volume(args.output) == path, "El volumen de destino cambió.")
+        require(volume(args.output) == path, "The destination volume changed.")
         publish_exclusive(stage, path)
         image.sync_directory(work)
     image.sync_directory(args.output)
@@ -88,13 +88,13 @@ def transmit(args, read, write):
     while left:
         n = min(left, CHUNK)
         data = read(n)
-        require(len(data) == n, "Transferencia incompleta.")
+        require(len(data) == n, "Incomplete transfer.")
         if left == args.size:
-            require(data.startswith(PREFIX), "Se requiere una copia cifrada de SAVSYS.")
+            require(data.startswith(PREFIX), "An encrypted SAVSYS backup is required.")
         digest.update(data)
         write(data)
         left -= n
-    require(digest.hexdigest() == args.sha256, "La copia recibida no coincide.")
+    require(digest.hexdigest() == args.sha256, "Received backup mismatch.")
 
 
 def receive(args, stream, offer, write):
@@ -103,21 +103,21 @@ def receive(args, stream, offer, write):
     def get(n):
         return exact(stream, n, time.monotonic() + TIMEOUT)
 
-    require(get(OFFER.size) == offer, "La oferta no coincide.")
+    require(get(OFFER.size) == offer, "Offer mismatch.")
     transmit(args, get, write)
     stream.settimeout(TIMEOUT)
-    require(not stream.recv(1), "Contenido posterior a la copia.")
+    require(not stream.recv(1), "Extra data after the backup.")
 
 
 def process(args):
-    require(len(PREFIX) < args.size < 2 * image.MAX_SIZE, "Tamaño de copia incorrecto.")
+    require(len(PREFIX) < args.size < 2 * image.MAX_SIZE, "Incorrect backup size.")
     for pin in (args.sha256, args.peer_sha256) if args.action != "copy" else (args.sha256,):
-        require(re.fullmatch("[a-f0-9]{64}", pin), "Se requiere una huella SHA-256.")
+        require(re.fullmatch("[a-f0-9]{64}", pin), "A SHA-256 digest is required.")
     offer = OFFER.pack(args.size, bytes.fromhex(args.sha256))
     if args.action == "serve":
         with source(args) as read, channel(args, PROTOCOL) as stream:
             require(exact(stream, OFFER.size, time.monotonic() + TIMEOUT) == offer,
-                    "La solicitud no corresponde a la oferta.")
+                    "Request does not match the offer.")
             stream.settimeout(TIMEOUT)
             stream.sendall(offer)
             transmit(args, read, stream.sendall)
@@ -153,10 +153,10 @@ def main():
     try:
         receipt = process(args)
     except FileExistsError:
-        parser.exit(1, "Ya existe una copia. Revise el volumen y elija uno nuevo.\n")
+        parser.exit(1, "A backup already exists. Check the volume and choose a new one.\n")
     except ssl.SSLError:
-        parser.exit(1, "Fallo TLS. Revise CA, certificados, direcciones y vigencia.\n")
+        parser.exit(1, "TLS failed. Check the CA, certificates, addresses and validity.\n")
     except (ValueError, OSError, OverflowError, RuntimeError) as error:
-        parser.exit(1, f"Transferencia rechazada ({type(error).__name__}). Revise huellas, tamaños, "
-                    "identidades y volúmenes antes de reintentar.\n")
+        parser.exit(1, f"Transfer rejected ({type(error).__name__}). Check digests, sizes, "
+                    "identities and volumes before retrying.\n")
     print(json.dumps(receipt, sort_keys=True))

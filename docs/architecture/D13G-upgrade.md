@@ -39,7 +39,7 @@ GitHub Release by `ptf-ID-origin-target-profile-arch` and checks the exact
 three assets. Never select an unqualified latest release. Authorized
 publication reads back a new draft's assets before publishing and checks
 the resulting tag and commit. Preserve an uncertain draft for review.
-The [delivery guide](../ENTREGA.md) also covers offline transfer.
+The [delivery guide](../HANDOVER.md) also covers offline transfer.
 
 **The absolute ceiling is 2,000,000,000 bytes per file.** Apply the smaller
 [installed limits](../../scripts/runtime/l400_ptf_payload.py) to both

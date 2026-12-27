@@ -68,6 +68,12 @@ The offline ARM64 vendor tree uses Cargo.lock
   of the stable Alpine unprivileged Nginx image, from image index
   `sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03`.
 
+The English interface audit finished on 2026-12-27 at 15:34 UTC. The media,
+native and lockfile checks covered 60 inputs and 13 lockfiles with no
+unresolved lookups. The same 29 transitive constraints remain under N08.
+Report SHA-256
+`dd01f09b654206ab329a709fc4df44dec7c2a5c1bb8bbd70564fed1363ef2bbc`.
+
 The cleanup audit finished on 2026-12-26 at 23:23 UTC with `--check-locks`,
 `--berkeleydb` and `--native-inputs`. Cargo updated `async-trait` to 0.1.95
 in two lockfiles and `proc-macro2` to 1.0.112 in nine.
@@ -249,7 +255,7 @@ and repeat the audit. Do not override a version range to silence the check.
   description input. The 25 GitHub tests passed with the host Python
   3.14.8 and OpenSSL 4.0.3 and with the private Python 3.15.3 and OpenSSL
   4.1.1 SDK.
-- [RC18](plan/calificacion-rc18.md) uses its original audit, lockfiles,
+- [RC18](plan/rc18-qualification.md) uses its original audit, lockfiles,
   APK indexes and media hashes. Never substitute the report from a later
   checkout. The [historical index](plan/history.md) identifies earlier
   compatibility tests and dependency decisions.

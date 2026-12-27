@@ -1,5 +1,5 @@
 #!/bin/bash
-# build_iso.sh - Genera una ISO live/install de Linux/400 usando GRUB + squashfs
+# build_iso.sh - Generate a Linux/400 live and installation ISO using GRUB and squashfs
 
 set -euo pipefail
 
@@ -79,7 +79,7 @@ ensure_command_from_apt() {
     fi
 
     if ! command -v apt-get >/dev/null 2>&1 || ! command -v dpkg-deb >/dev/null 2>&1; then
-        echo "ERROR: falta ${command_name} y no se puede descargar ${package_name}." >&2
+        echo "ERROR: Missing ${command_name}. Cannot download ${package_name}." >&2
         exit 1
     fi
 
@@ -97,7 +97,7 @@ ensure_command_from_apt() {
     export PATH
 
     command -v "${command_name}" >/dev/null 2>&1 || {
-        echo "ERROR: no se pudo preparar ${command_name} desde ${package_name}." >&2
+        echo "ERROR: Could not prepare ${command_name} from ${package_name}." >&2
         exit 1
     }
 }
@@ -112,17 +112,17 @@ ensure_inputs() {
     fi
 
     command -v mksquashfs >/dev/null 2>&1 || {
-        echo "ERROR: se requiere mksquashfs (squashfs-tools)." >&2
+        echo "ERROR: mksquashfs (squashfs-tools) is required." >&2
         exit 1
     }
 
     command -v grub-mkrescue >/dev/null 2>&1 || {
-        echo "ERROR: se requiere grub-mkrescue." >&2
+        echo "ERROR: grub-mkrescue is required." >&2
         exit 1
     }
 
     command -v grub-mkstandalone >/dev/null 2>&1 || {
-        echo "ERROR: se requiere grub-mkstandalone." >&2
+        echo "ERROR: grub-mkstandalone is required." >&2
         exit 1
     }
 
@@ -138,20 +138,20 @@ stage_tree() {
 
     local kernel_src
     kernel_src="$(acquire_kernel)" || {
-        echo "ERROR: no se encontró kernel para la ISO." >&2
+        echo "ERROR: No kernel found for the ISO." >&2
         exit 1
     }
 
-    echo ">> Copiando kernel desde ${kernel_src}..."
+    echo ">> Copying kernel from ${kernel_src}..."
     cp "${kernel_src}" "${BOOT_DIR}/vmlinuz"
     if [ "${kernel_src}" != "${OUTPUT_DIR}/vmlinuz" ]; then
         cp "${kernel_src}" "${OUTPUT_DIR}/vmlinuz"
     fi
 
-    echo ">> Copiando initramfs..."
+    echo ">> Copying initramfs..."
     cp "${INITRAMFS_IMG}" "${BOOT_DIR}/initramfs.img"
 
-    echo ">> Generando squashfs live..."
+    echo ">> Generating live squashfs..."
     local compression="${SQUASHFS_COMPRESSION:-xz}" options=()
     if [[ $compression == zstd ]]; then options+=(-Xcompression-level 6); fi
     (
@@ -234,7 +234,7 @@ menuentry "Waimanu Linux" {
 EOF
 
     append_kernel_policy "$tmp_cfg"
-    echo ">> Generando BOOTX64.EFI para instalación UEFI..."
+    echo ">> Generating BOOTX64.EFI for UEFI installation..."
     grub-mkstandalone \
         -O x86_64-efi \
         -o "${INSTALL_EFI}" \
@@ -245,7 +245,7 @@ EOF
 }
 
 build_iso() {
-    echo ">> Generando ISO híbrida con grub-mkrescue..."
+    echo ">> Generating hybrid ISO with grub-mkrescue..."
     local profile volume
     profile=$(cat "$ROOTFS_DIR/opt/l400/profile")
     case "$profile" in
@@ -253,20 +253,20 @@ build_iso() {
             profile=${profile#artifact_profile=}
             volume="WAIMANU_LINUX_${profile^^}"
             ;;
-        *) echo "ERROR: perfil desconocido para la etiqueta ISO." >&2; return 1 ;;
+        *) echo "ERROR: Unknown profile for ISO label." >&2; return 1 ;;
     esac
     grub-mkrescue --xorriso="$(command -v xorriso)" -o "${OUTPUT_DIR}/${ISO_NAME}.iso" -volid "$volume" "${ISO_ROOT}" >/dev/null
 }
 
 main() {
-    echo "=== Generando ISO Waimanu Linux v${VERSION} ==="
+    echo "=== Generating Waimanu Linux ISO v${VERSION} ==="
     ensure_inputs
     stage_tree
     write_grub_cfg
     build_installer_efi
     build_iso
 
-    echo "=== ISO lista ==="
+    echo "=== ISO ready ==="
     echo "ISO      : ${OUTPUT_DIR}/${ISO_NAME}.iso"
     echo "EFI UEFI : ${INSTALL_EFI}"
     ls -lh "${OUTPUT_DIR}/${ISO_NAME}.iso" "${INSTALL_EFI}"

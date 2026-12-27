@@ -1,5 +1,5 @@
 #!/bin/sh
-# install_linux400.sh - Instala Linux/400 desde el entorno live a disco
+# install_linux400.sh - Install Linux/400 from the live environment onto a disk
 
 set -eu
 
@@ -28,12 +28,12 @@ error() {
 
 usage() {
     cat <<'EOF'
-Uso:
+Usage:
   install_linux400.sh /dev/sdX
   install_linux400.sh /dev/nvme0n1
 
-Variables opcionales:
-  AUTO_PARTITION=0         Usa particiones ya creadas en ROOT_PART y EFI_PART
+Optional variables:
+  AUTO_PARTITION=0         Use the existing ROOT_PART and EFI_PART partitions
   ROOT_PART=/dev/sdX2
   EFI_PART=/dev/sdX1
   TARGET_MNT=/mnt/linux400-target
@@ -43,7 +43,7 @@ EOF
 
 require_root() {
     if [ "$(id -u)" -ne 0 ]; then
-        echo "ERROR: este instalador requiere root." >&2
+        echo "ERROR: This installer requires root privileges." >&2
         exit 1
     fi
 }
@@ -77,13 +77,13 @@ ensure_live_media_assets() {
 require_device() {
     local device="$1"
     if [ ! -b "${device}" ]; then
-        error "Dispositivo no válido o no existe: ${device}"
-        error "Verifica que el disco esté conectado y sea un dispositivo de bloque."
+        error "Invalid or missing device: ${device}"
+        error "Check that the disk is connected and is a block device."
         exit 1
     fi
     # Check if device is not mounted
     if grep -q "^${device}" /proc/mounts 2>/dev/null; then
-        error "El dispositivo ${device} está montado. Desmóntalo antes de continuar."
+        error "Device ${device} is mounted. Unmount it before continuing."
         exit 1
     fi
 }
@@ -96,11 +96,11 @@ log_mount_debug() {
     echo "DEBUG: PATH=${PATH}" >&2
     echo "DEBUG: kernel filesystems:" >&2
     cat /proc/filesystems 2>/dev/null >&2 || true
-    echo "DEBUG: lsblk del dispositivo:" >&2
+    echo "DEBUG: lsblk output for the device:" >&2
     lsblk -f "${device}" 2>/dev/null >&2 || true
-    echo "DEBUG: blkid del dispositivo:" >&2
+    echo "DEBUG: blkid output for the device:" >&2
     blkid "${device}" 2>/dev/null >&2 || true
-    echo "DEBUG: binarios relevantes:" >&2
+    echo "DEBUG: relevant binaries:" >&2
     command -v mount >&2 2>/dev/null || true
     command -v mount.vfat >&2 2>/dev/null || true
     command -v blkid >&2 2>/dev/null || true
@@ -166,7 +166,7 @@ partition_disk() {
     local disk="$1"
 
     if [ ! -b "${disk}" ]; then
-        error "Dispositivo no válido para particionar: ${disk}"
+        error "Invalid device for partitioning: ${disk}"
         exit 1
     fi
 
@@ -180,27 +180,27 @@ partition_disk() {
 type=6A898CC3-1DD2-11B2-99A6-080020736631, name="LINUX400-CATALOG"'
     fi
     if [ "${disk_size_bytes}" -lt "${min_size_bytes}" ]; then
-        error "Disco insuficiente. Se requieren al menos $((min_size_bytes / 1073741824)) GiB."
+        error "Disk too small. At least $((min_size_bytes / 1073741824)) GiB required."
         exit 1
     fi
 
     if have_cmd sfdisk; then
-        info "Particionando ${disk}..."
+        info "Partitioning ${disk}..."
         if ! cat <<EOF | sfdisk --wipe always "${disk}" 2>/tmp/l400-sfdisk.log; then
 label: gpt
 size=${EFI_SIZE_MIB}MiB, type=U, name="LINUX400-EFI"
 ${layout}
 EOF
-            error "sfdisk falló al particionar ${disk}"
+            error "sfdisk could not partition ${disk}"
             cat /tmp/l400-sfdisk.log >&2
             exit 1
         fi
-        info "Particionado completado exitosamente."
+        info "Partitioning complete."
         return 0
     fi
 
-    error "No se encontró sfdisk para particionar automáticamente."
-    error "Configura AUTO_PARTITION=0 y pasa ROOT_PART / EFI_PART ya creadas."
+    error "Automatic partitioning requires sfdisk."
+    error "Set AUTO_PARTITION=0 and specify existing ROOT_PART and EFI_PART partitions."
     exit 1
 }
 
@@ -235,22 +235,22 @@ resolve_parts() {
 format_parts() {
     local mkfs_fat_log="/tmp/l400-mkfs-fat.log"
 
-    info "Formateando partición EFI ${EFI_PART}..."
+    info "Formatting EFI partition ${EFI_PART}..."
     if [ ! -b "${EFI_PART}" ]; then
-        error "La partición EFI ${EFI_PART} no existe o no es un dispositivo de bloque."
+        error "EFI partition ${EFI_PART} is missing or is not a block device."
         exit 1
     fi
 
     if have_cmd mkfs.fat; then
         if ! mkfs.fat -F 32 -n "${EFI_LABEL}" "${EFI_PART}" >"${mkfs_fat_log}" 2>&1; then
             cat "${mkfs_fat_log}" >&2 || true
-            error "mkfs.fat falló sobre ${EFI_PART}"
+            error "mkfs.fat failed on ${EFI_PART}"
             exit 1
         fi
     else
         if ! mkdosfs -F 32 -n "${EFI_LABEL}" "${EFI_PART}" >"${mkfs_fat_log}" 2>&1; then
             cat "${mkfs_fat_log}" >&2 || true
-            error "mkdosfs falló sobre ${EFI_PART}"
+            error "mkdosfs failed on ${EFI_PART}"
             exit 1
         fi
     fi
@@ -260,30 +260,30 @@ format_parts() {
             "${mkfs_fat_log}" >&2 || true
     fi
 
-    info "Formateando partición root ${ROOT_PART}..."
+    info "Formatting root partition ${ROOT_PART}..."
     if [ ! -b "${ROOT_PART}" ]; then
-        error "La partición root ${ROOT_PART} no existe o no es un dispositivo de bloque."
+        error "Root partition ${ROOT_PART} is missing or is not a block device."
         exit 1
     fi
 
     if have_cmd mkfs.ext4; then
         if ! mkfs.ext4 -F -L "${ROOT_LABEL}" "${ROOT_PART}" 2>/tmp/l400-mkfs-ext4.log; then
-            error "mkfs.ext4 falló sobre ${ROOT_PART}"
+            error "mkfs.ext4 failed on ${ROOT_PART}"
             cat /tmp/l400-mkfs-ext4.log >&2
             exit 1
         fi
     else
         if ! mke2fs -t ext4 -F -L "${ROOT_LABEL}" "${ROOT_PART}" 2>/tmp/l400-mkfs-ext4.log; then
-            error "mke2fs falló sobre ${ROOT_PART}"
+            error "mke2fs failed on ${ROOT_PART}"
             cat /tmp/l400-mkfs-ext4.log >&2
             exit 1
         fi
     fi
-    info "Formateo completado exitosamente."
+    info "Formatting complete."
 }
 
 mount_target() {
-    info "Montando particiones..."
+    info "Mounting partitions..."
 
     # Load necessary kernel modules
     modprobe vfat 2>/dev/null || true
@@ -296,9 +296,9 @@ mount_target() {
     mkdir -p "${TARGET_MNT}"
 
     # Mount root partition
-    info "Montando partición root ${ROOT_PART} en ${TARGET_MNT}..."
+    info "Mounting root partition ${ROOT_PART} at ${TARGET_MNT}..."
     if ! mount "${ROOT_PART}" "${TARGET_MNT}" 2>/tmp/l400-mount-root.log; then
-        error "No se pudo montar la partición root ${ROOT_PART}"
+        error "Could not mount root partition ${ROOT_PART}"
         cat /tmp/l400-mount-root.log >&2 || true
         log_mount_debug "${ROOT_PART}" "${TARGET_MNT}"
         exit 1
@@ -307,24 +307,24 @@ mount_target() {
     mkdir -p "${TARGET_MNT}/boot/efi"
 
     # Mount EFI partition
-    info "Montando partición EFI ${EFI_PART} en ${TARGET_MNT}/boot/efi..."
+    info "Mounting EFI partition ${EFI_PART} at ${TARGET_MNT}/boot/efi..."
     if mount_efi_partition; then
-        info "Particiones montadas exitosamente."
+        info "Partitions mounted."
         return 0
     fi
 
-    error "No se pudo montar la partición EFI ${EFI_PART} en ${TARGET_MNT}/boot/efi"
+    error "Could not mount EFI partition ${EFI_PART} at ${TARGET_MNT}/boot/efi"
     cat /tmp/l400-mount-efi.log >&2 || true
     log_mount_debug "${EFI_PART}" "${TARGET_MNT}/boot/efi"
-    error "Verifica que el sistema de archivos EFI sea válido y no esté corrupto."
+    error "Check the EFI file system for errors."
     exit 1
 }
 
 copy_rootfs() {
-    info "Copiando rootfs a ${TARGET_MNT}..."
+    info "Copying rootfs to ${TARGET_MNT}..."
 
     if [ ! -d "${TARGET_MNT}" ] || ! mountpoint -q "${TARGET_MNT}" 2>/dev/null; then
-        error "El punto de montaje ${TARGET_MNT} no está disponible o no está montado."
+        error "Mount point ${TARGET_MNT} is unavailable or not mounted."
         exit 1
     fi
 
@@ -333,7 +333,7 @@ copy_rootfs() {
     local required_kb=2000000 # ~2GB minimum
     available_kb=$(df -k "${TARGET_MNT}" 2>/dev/null | awk 'NR==2 {print $4}' || echo "0")
     if [ "${available_kb}" -lt "${required_kb}" ]; then
-        error "Espacio insuficiente en ${TARGET_MNT}. Disponible: ${available_kb}KB, Requerido: ${required_kb}KB"
+        error "Not enough space on ${TARGET_MNT}. Available: ${available_kb} KB, required: ${required_kb} KB"
         exit 1
     fi
 
@@ -353,7 +353,7 @@ copy_rootfs() {
     ) | tar -xpf - -C "${TARGET_MNT}" 2>/tmp/l400-copy-rootfs.log
 
     if [ $? -ne 0 ]; then
-        error "Error al copiar rootfs a ${TARGET_MNT}"
+        error "Could not copy rootfs to ${TARGET_MNT}"
         cat /tmp/l400-copy-rootfs.log >&2 || true
         exit 1
     fi
@@ -361,7 +361,7 @@ copy_rootfs() {
     # The live /tmp and mounted filesystems are deliberately not copied.
     mkdir -p "${TARGET_MNT}/tmp" "${TARGET_MNT}/mnt" "${TARGET_MNT}/media"
     chmod 1777 "${TARGET_MNT}/tmp"
-    info "Rootfs copiado exitosamente."
+    info "Rootfs copied."
 }
 
 bootstrap_l400_root() {
@@ -370,7 +370,7 @@ bootstrap_l400_root() {
     # The copy excludes /l400. Never adopt or change access to an existing catalog.
     mkdir -m 700 "${root}" || return 1
     if [ "$FULL_STORAGE" = 1 ]; then
-        info "Preparando catálogo ZFS privado..."
+        info "Preparing private ZFS catalog..."
         python3 -I /opt/l400/scripts/runtime/l400_installed_storage.py create "$TARGET_MNT"
         POOL_MOUNTED=1
     fi
@@ -379,7 +379,7 @@ bootstrap_l400_root() {
     if [ ! -x "${bootstrap_bin}" ] ||
        ! L400_ROOT="${root}" L400_ZFS_CREATE_DATASETS=0 "${bootstrap_bin}" --root "${root}" --quiet ||
        [ ! -d "${root}/QSYS" ] || [ ! -d "${root}/QGPL" ] || [ ! -d "${root}/QUSRSYS" ]; then
-        error "No se pudo inicializar el catálogo instalado."
+        error "Could not initialize the installed catalog."
         return 1
     fi
 
@@ -410,7 +410,7 @@ register_install_metadata() {
         setfattr -n "user.l400.profile" -v degraded "${root}"
     fi
 
-    info "Metadata de instalación registrada en ${root}"
+    info "Installation metadata recorded in ${root}"
 }
 
 install_boot_assets() {
@@ -444,8 +444,8 @@ install_boot_assets() {
     done
 
     if [ -z "${iso_boot_dir}" ]; then
-        echo "ERROR: no se encontró /run/l400/media/boot con los artefactos del live ISO." >&2
-        echo "Sugerencia: exporta L400_BOOT_ASSET_DIR=/ruta/con/vmlinuz initramfs.img y BOOTX64.EFI." >&2
+        echo "ERROR: Missing live ISO boot files in /run/l400/media/boot." >&2
+        echo "Set L400_BOOT_ASSET_DIR to the directory containing vmlinuz, initramfs.img and BOOTX64.EFI." >&2
         exit 1
     fi
 
@@ -455,7 +455,7 @@ install_boot_assets() {
     cp "${iso_boot_dir}/initramfs.img" "${TARGET_MNT}/boot/initramfs.img"
 
     if [ -z "${efi_asset}" ]; then
-        echo "ERROR: BOOTX64.EFI no encontrado dentro de los assets de instalación." >&2
+        echo "ERROR: BOOTX64.EFI is missing from the installation files." >&2
         exit 1
     fi
 
@@ -492,7 +492,7 @@ EOF
             mcopy -D o -n -i "${EFI_PART}" /tmp/l400-grub.cfg ::/EFI/BOOT/grub.cfg
             ;;
         *)
-            echo "ERROR: modo EFI desconocido: ${EFI_ACCESS_MODE}" >&2
+            echo "ERROR: Unknown EFI mode: ${EFI_ACCESS_MODE}" >&2
             exit 1
             ;;
     esac
@@ -504,14 +504,14 @@ read_admin_password() {
     set +x
     unset l400_first l400_second l400_admin_hash
     local l400_first="" l400_second="" saved_tty=""
-    [ -t 0 ] || { error "Se requiere una terminal para crear la clave de QSECOFR."; return 1; }
+    [ -t 0 ] || { error "A terminal is required to set the QSECOFR password."; return 1; }
     saved_tty="$(stty -g)" || return 1
-    printf 'Clave de instalación de 12 a 128 caracteres ASCII imprimibles.\n' >&2
+    printf 'Use 12 to 128 printable ASCII characters for the installation password.\n' >&2
     stty -echo || return 1
     trap 'stty "$saved_tty"; exit 1' HUP TERM
-    printf 'Nueva clave QSECOFR: ' >&2
+    printf 'New QSECOFR password: ' >&2
     if IFS= read -r l400_first; then
-        printf '\nConfirmar clave QSECOFR: ' >&2
+        printf '\nConfirm QSECOFR password: ' >&2
         IFS= read -r l400_second || l400_second=""
     fi
     stty "$saved_tty" || return 1
@@ -519,17 +519,17 @@ read_admin_password() {
     printf '\n' >&2
     if [ "${#l400_first}" -lt 12 ] || [ "${#l400_first}" -gt 128 ] ||
         [ "$l400_first" != "$l400_second" ]; then
-        error "Claves distintas o longitud inválida. Instalación cancelada."
+        error "Passwords do not match or have an invalid length. Installation canceled."
         return 1
     fi
     case "$l400_first" in
-        *[![:graph:]]*) error "Use caracteres imprimibles sin espacios."; return 1 ;;
+        *[![:graph:]]*) error "Use printable characters without spaces."; return 1 ;;
     esac
     l400_admin_hash="$(printf '%s\n' "$l400_first" | /bin/busybox mkpasswd -m sha512 -P 0)" || return 1
     unset l400_first l400_second
     case "$l400_admin_hash" in
         '$6$'?*'$'?*) return 0 ;;
-        *) error "No se pudo generar la credencial."; return 1 ;;
+        *) error "Could not generate the credential."; return 1 ;;
     esac
 }
 
@@ -547,7 +547,7 @@ provision_terminals() {
 }
 
 provision_database() {
-    info "Inicializando la base de datos y los compiladores del sistema..."
+    info "Initializing the database and system compilers..."
     /usr/bin/python3 -I /opt/l400/scripts/runtime/l400_installed_database.py provision "$TARGET_MNT"
 }
 
@@ -560,7 +560,7 @@ configure_installed_system() {
        [ ! -s "${TARGET_MNT}/etc/l400/database.conf" ] ||
        [ ! -s "${TARGET_MNT}/etc/l400/toolchain.json" ] ||
        [ ! -s "${TARGET_MNT}/opt/l400/scripts/runtime/l400_installed_database.py" ]; then
-        error "Faltan archivos del servicio instalado."
+        error "Installed service files are missing."
         return 1
     fi
     # Only the installed image gets a runtime supervisor. Consoles never start one.
@@ -632,13 +632,13 @@ main() {
             FULL_STORAGE=1
             if [ "$AUTO_PARTITION" != 1 ] || [ -n "${ROOT_PART:-}${EFI_PART:-}" ] ||
                [ "$EFI_SIZE_MIB" != 512 ] || [ "$(lsblk -nd -o TYPE "$disk")" != disk ]; then
-                error 'El perfil full necesita un disco completo y el esquema automático.'
+                error 'The full profile requires a whole disk and automatic partitioning.'
                 exit 1
             fi
             python3 -I /opt/l400/scripts/runtime/l400_installed_storage.py preflight
             ;;
         artifact_profile=dev|artifact_profile=degraded) ;;
-        *) error 'Perfil del medio desconocido.'; exit 1 ;;
+        *) error 'Unknown media profile.'; exit 1 ;;
     esac
     read_admin_password
     resolve_parts "${disk}"
@@ -657,8 +657,8 @@ main() {
         POOL_MOUNTED=0
     fi
 
-    echo "=== Waimanu Linux instalado ==="
-    echo "Disco : ${disk}"
+    echo "=== Waimanu Linux installed ==="
+    echo "Disk  : ${disk}"
     echo "EFI   : ${EFI_PART}"
     echo "Root  : ${ROOT_PART}"
 }

@@ -22,7 +22,7 @@ must be usable without access to the repository.
 ## Before installation
 
 Use the verifier supplied through the trusted channel. Follow
-`docs/ENTREGA.md` and compare the media and platform against the authorized
+`docs/HANDOVER.md` and compare the media and platform against the authorized
 record. Stop on missing or conflicting evidence. Keep the original and
 contact support. Each profile includes `SHA256SUMS` and five artifacts,
 the ISO, EFI loader, kernel, initramfs and component inventory.
@@ -38,7 +38,7 @@ Stop commissioning if the effective profile differs from the agreed one.
    Cancel if uncertain. Enter `INSTALL` only to erase the approved blank disk.
 2. Set and confirm the QSECOFR password. Check UTC time and create individual
    operator profiles. For remote terminals, follow the SSH enrollment steps
-   in `docs/OPERACION.md`. Keep the host key fingerprint separately and verify
+   in `docs/OPERATIONS.md`. Keep the host key fingerprint separately and verify
    it before the first connection.
 3. Select P to power off, remove the ISO and boot from disk. Sign in locally,
    check the profile and run `WRKSYSSTS` and `WRKPTF`. Verify another
@@ -48,7 +48,7 @@ Stop commissioning if the effective profile differs from the agreed one.
 
 - **Operations** — Review `WRKACTJOB`, QSYSOPR messages, job queues and
   output. Identify the owner and last confirmed effect before releasing
-  or resubmitting a waiting job. Consult `docs/OPERACION.md` and `docs/CONSOLE.md`.
+  or resubmitting a waiting job. Consult `docs/OPERATIONS.md` and `docs/CONSOLE.md`.
 - **Security** — Confirm grants and revocations from a second session.
   Record object and job IDs. Exclude passwords and customer data.
 - **Programming** — Use F1 for help and F4 for parameters. Check the

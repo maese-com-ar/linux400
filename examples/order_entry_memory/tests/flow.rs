@@ -38,7 +38,7 @@ fn fixed_workflow_rejects_unbound_declared_actions_during_preflight() {
 fn scripted_flow_uses_real_frames_validation_and_exact_report_pages() {
     let run = demonstrate().unwrap();
     assert_eq!((run.search.page, run.search.pages), (1, 3));
-    assert!(run.search.lines[3].starts_with("Resultados: 7"));
+    assert!(run.search.lines[3].starts_with("Results: 7"));
     assert_eq!(run.rejected.errors.len(), 1);
     assert_eq!(
         run.rejected.errors[0].target,
@@ -74,7 +74,7 @@ fn scripted_flow_uses_real_frames_validation_and_exact_report_pages() {
         run.selection.report.pages[1]
             .lines
             .iter()
-            .any(|s| s.starts_with("TOTAL SELECCION") && s.ends_with("15.55"))
+            .any(|s| s.starts_with("SELECTION TOTAL") && s.ends_with("15.55"))
     );
     assert!(
         run.selection

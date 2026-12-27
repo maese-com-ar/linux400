@@ -3,15 +3,15 @@
 const setup = /*FORM*/;
 const candidate = setup.blank.candidate;
 const profiles = Object.keys(candidate.media_sha256).sort();
-const roles = {operacion: "Operations", seguridad: "Security", programacion: "Programming"};
+const roles = {operations: "Operations", security: "Security", programming: "Programming"};
 const titles = {
   A01: "Installation and access", A02: "Users and groups",
   A03: "Editing and compiling", A04: "Concurrent orders",
   A05: "Queues and jobs", A06: "Messages and data", A07: "Reports",
   A08: "Authorities", A09: "Backup and restore", A10: "Maintenance",
-  A11: "System operations", "A05-bloqueo": "Blocked job",
-  "A08-denegacion": "Revoked access", "A06-error": "Application error",
-  "A09-perdida": "Machine loss", "A10-corte": "Interrupted PTF"
+  A11: "System operations", "A05-blocked": "Blocked job",
+  "A08-denied": "Revoked access", "A06-error": "Application error",
+  "A09-loss": "Machine loss", "A10-interruption": "Interrupted PTF"
 };
 const questions = {
   steps: "Steps", seconds: "Seconds", built_in_help: "Built-in help requests",
@@ -299,7 +299,7 @@ function save(final) {
   }
   const link = element("a");
   link.href = URL.createObjectURL(blob);
-  link.download = (final ? "jornada-" : "borrador-") + candidate.source_commit.slice(0, 12) + ".json";
+  link.download = (final ? "workday-" : "draft-") + candidate.source_commit.slice(0, 12) + ".json";
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   dirty = false;

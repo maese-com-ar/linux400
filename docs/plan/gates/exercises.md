@@ -26,7 +26,7 @@ at G11 and a signed user decision at G12.
    Unassign a person's exercises before editing their details. Keep names,
    credentials and identifying information out of the form.
 
-For [RC18](../calificacion-rc18.md) only, the worksheet identifies these inputs.
+For [RC18](../rc18-qualification.md) only, the worksheet identifies these inputs.
 
 | Input | Commit or SHA-256 |
 | --- | --- |
@@ -42,9 +42,9 @@ unchanged in the JSON record.
 
 | Role and code | Session 1 · Normal operation | Session 2 · Incidents |
 | --- | --- | --- |
-| Operations (`operacion`) | A01, A05, A07, A09, A11 | A05-bloqueo, A09-perdida |
-| Security (`seguridad`) | A02, A08, A10 | A08-denegacion, A10-corte |
-| Programming (`programacion`) | A03, A04, A06 | A06-error |
+| Operations (`operations`) | A01, A05, A07, A09, A11 | A05-blocked, A09-loss |
+| Security (`security`) | A02, A08, A10 | A08-denied, A10-interruption |
+| Programming (`programming`) | A03, A04, A06 | A06-error |
 
 **Session 1** starts with a blank installation. Complete A01 through A11 in
 order. Keep the A09 backup and record the last confirmed change before
@@ -64,11 +64,11 @@ diagnosis, recovery, permissions and checks for partial or duplicate effects.
 | A09 | Save an object under load and remove it from the disposable system. Restore its version, contents and authorities. Check rejection of a modified copy and review system recovery. |
 | A10 | Check the signature, prerequisites and inventory. Apply the authorized lab PTF, verify the next IPL, roll back and check data and services. |
 | A11 | Inspect system status, messages, values, storage and support information. Test a service and confirm local shutdown. |
-| A05-bloqueo | Identify and end a blocked job. Check that resources are released, the outcome is recorded and the job did not run twice. |
-| A08-denegacion | Revoke authority during an active session. Verify immediate denial and access to the audit record only by authorized users. |
+| A05-blocked | Identify and end a blocked job. Check that resources are released, the outcome is recorded and the job did not run twice. |
+| A08-denied | Revoke authority during an active session. Verify immediate denial and access to the audit record only by authorized users. |
 | A06-error | Diagnose and correct an application error. Verify that the failed order left no debit. |
-| A09-perdida | Recover data and the journal on a separate machine from the preserved backup. Verify the last confirmed change. |
-| A10-corte | Recover from interrupted maintenance. Verify the inventory, successful startup and preservation of the order. |
+| A09-loss | Recover data and the journal on a separate machine from the preserved backup. Verify the last confirmed change. |
+| A10-interruption | Recover from interrupted maintenance. Verify the inventory, successful startup and preservation of the order. |
 
 ## Record and evaluate
 
@@ -81,11 +81,11 @@ diagnosis, recovery, permissions and checks for partial or duplicate effects.
   latest unbound JSON for these images. Keep earlier attempts separately.
 - Retain original evidence privately. For each exercise prepare one sanitized
   file without an extension named `<profile>-<exercise>`, for example
-  `degraded-A08-denegacion`. Include the participant code, terminal size,
+  `degraded-A08-denied`. Include the participant code, terminal size,
   keys used (F1, F4, F5, F10, F11 and F12 where relevant), observed result and differences.
   Remove personal data, credentials and keys.
 - After all 32 observations, choose **Export record**. Give the downloaded
-  `jornada-<commit-prefix>.json` and the 32 files to QA for
+  `workday-<commit-prefix>.json` and the 32 files to QA for
   [evidence verification](qualification.md#verify-the-user-record).
 - Evaluate each profile separately. All 16 tasks must be completed without a
   shell and with recognition of concepts and keys. At least 15 of 16 must
@@ -109,13 +109,13 @@ compatibility in the calculation.
 | --- | --- |
 | Console and navigation | A01, A11 |
 | Libraries and objects | A02 |
-| Jobs, queues and subsystems | A05, A05-bloqueo |
+| Jobs, queues and subsystems | A05, A05-blocked |
 | Commands and messages | A06 |
 | Output and spool | A07 |
-| Authority | A08, A08-denegacion |
+| Authority | A08, A08-denied |
 | Transactional data | A04, A06-error |
 | Programming | A03 |
-| Recovery and maintenance | A09, A09-perdida, A10, A10-corte |
+| Recovery and maintenance | A09, A09-loss, A10, A10-interruption |
 
 Set `CANDIDATE` to the independently verified JSON object containing
 `version`, `source_commit` and `media_sha256` with `full` and `degraded`

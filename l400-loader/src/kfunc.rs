@@ -5,17 +5,17 @@ use anyhow::{Context, Result, ensure};
 
 fn u16_at(b: &[u8], p: usize) -> Result<u16> {
     Ok(u16::from_le_bytes(
-        b.get(p..p + 2).context("ELF truncado")?.try_into()?,
+        b.get(p..p + 2).context("Truncated ELF")?.try_into()?,
     ))
 }
 fn u32_at(b: &[u8], p: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(
-        b.get(p..p + 4).context("ELF truncado")?.try_into()?,
+        b.get(p..p + 4).context("Truncated ELF")?.try_into()?,
     ))
 }
 fn u64_at(b: &[u8], p: usize) -> Result<u64> {
     Ok(u64::from_le_bytes(
-        b.get(p..p + 8).context("ELF truncado")?.try_into()?,
+        b.get(p..p + 8).context("Truncated ELF")?.try_into()?,
     ))
 }
 #[derive(Clone, Copy)]
@@ -36,7 +36,7 @@ fn section(b: &[u8], header: usize) -> Result<Section> {
     if kind != 8 {
         ensure!(
             start.checked_add(len).is_some_and(|end| end <= b.len()),
-            "ELF: sección fuera del archivo"
+            "ELF section outside file"
         );
     }
     Ok(Section {
@@ -55,17 +55,20 @@ pub const NAMES: [&str; 2] = ["bpf_get_file_xattr", "bpf_get_dentry_xattr"];
 pub fn resolve(bytes: &mut [u8], ids: [u32; 2]) -> Result<usize> {
     ensure!(
         ids.iter().all(|&id| id > 0 && id <= i32::MAX as u32) && ids[0] != ids[1],
-        "IDs BTF inválidos"
+        "Invalid BTF IDs"
     );
     ensure!(
         bytes.get(..7) == Some(b"\x7fELF\x02\x01\x01"),
-        "Se requiere ELF64 little-endian"
+        "Little-endian ELF64 required"
     );
     ensure!(
         u16_at(bytes, 16)? == 1 && u16_at(bytes, 18)? == 247,
-        "Se requiere objeto relocatable BPF"
+        "Relocatable BPF object required"
     );
-    ensure!(u16_at(bytes, 58)? == 64, "Tabla ELF no soportada");
+    ensure!(
+        u16_at(bytes, 58)? == 64,
+        "Unsupported ELF section header size"
+    );
     let start = usize::try_from(u64_at(bytes, 40)?)?;
     let count = u16_at(bytes, 60)? as usize;
     ensure!(
@@ -73,7 +76,7 @@ pub fn resolve(bytes: &mut [u8], ids: [u32; 2]) -> Result<usize> {
             && start
                 .checked_add(count * 64)
                 .is_some_and(|end| end <= bytes.len()),
-        "Tabla ELF truncada"
+        "Truncated ELF table"
     );
     let sections = (0..count)
         .map(|i| section(bytes, start + i * 64))
@@ -84,33 +87,29 @@ pub fn resolve(bytes: &mut [u8], ids: [u32; 2]) -> Result<usize> {
     for rel in sections.iter().filter(|s| s.kind == 9) {
         ensure!(
             rel.entry == 16 && rel.len % 16 == 0,
-            "Relocación ELF inválida"
+            "Invalid ELF relocation"
         );
-        let target = sections.get(rel.info).context("Sección destino ausente")?;
-        let symbols = sections
-            .get(rel.link)
-            .context("Tabla de símbolos ausente")?;
+        let target = sections.get(rel.info).context("Missing target section")?;
+        let symbols = sections.get(rel.link).context("Missing symbol table")?;
         ensure!(
             symbols.kind == 2 && symbols.entry == 24 && symbols.len % 24 == 0,
-            "Tabla de símbolos inválida"
+            "Invalid symbol table"
         );
-        let strings = sections
-            .get(symbols.link)
-            .context("Tabla de textos ausente")?;
-        ensure!(strings.kind == 3, "Tabla de textos inválida");
+        let strings = sections.get(symbols.link).context("Missing string table")?;
+        ensure!(strings.kind == 3, "Invalid string table");
         let mut retained = Vec::new();
         for r in (rel.start..rel.start + rel.len).step_by(16) {
             let info = u64_at(bytes, r + 8)?;
             let symbol = (info >> 32) as usize;
-            ensure!(symbol < symbols.len / 24, "Símbolo fuera de rango");
+            ensure!(symbol < symbols.len / 24, "Symbol out of range");
             let sym = symbols.start + symbol * 24;
             let name = u32_at(bytes, sym)? as usize;
-            ensure!(name < strings.len, "Nombre fuera de rango");
+            ensure!(name < strings.len, "Name out of range");
             let tail = &bytes[strings.start + name..strings.start + strings.len];
             let end = tail
                 .iter()
                 .position(|&v| v == 0)
-                .context("Nombre sin terminador")?;
+                .context("Unterminated name")?;
             let Some(index) = NAMES
                 .iter()
                 .position(|name| name.as_bytes() == &tail[..end])
@@ -120,27 +119,27 @@ pub fn resolve(bytes: &mut [u8], ids: [u32; 2]) -> Result<usize> {
             };
             ensure!(
                 u16_at(bytes, sym + 6)? == 0,
-                "La kfunc no debe estar definida en el objeto"
+                "The object must not define the kfunc"
             );
             ensure!(
                 info as u32 == 10 && target.kind == 1 && target.flags & 4 != 0,
-                "Relocación de kfunc no ejecutable"
+                "Non-executable kfunc relocation"
             );
             let offset = usize::try_from(u64_at(bytes, r)?)?;
             ensure!(
                 offset % 8 == 0 && offset.checked_add(8).is_some_and(|v| v <= target.len),
-                "Call fuera de rango"
+                "Call out of range"
             );
             let instruction = target.start + offset;
             ensure!(
                 bytes[instruction] == 0x85
                     && matches!(bytes[instruction + 1], 0 | 0x10)
                     && u16_at(bytes, instruction + 2)? == 0,
-                "Se esperaba instrucción BPF CALL"
+                "Expected a BPF CALL instruction"
             );
             ensure!(
                 !calls.iter().any(|&(pos, _)| pos == instruction),
-                "Relocación duplicada"
+                "Duplicate relocation"
             );
             calls.push((instruction, ids[index]));
             seen[index] = true;
@@ -151,7 +150,7 @@ pub fn resolve(bytes: &mut [u8], ids: [u32; 2]) -> Result<usize> {
     }
     ensure!(
         seen.iter().all(|seen| *seen),
-        "Artefacto sin todas las kfuncs del contrato"
+        "Artifact missing required kfuncs"
     );
     for &(call, btf_id) in &calls {
         bytes[call + 1] = 0x20; // BPF_PSEUDO_KFUNC_CALL

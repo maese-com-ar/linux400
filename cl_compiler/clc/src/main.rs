@@ -56,7 +56,7 @@ struct Args {
 }
 
 fn compile(args: Args) -> Result<(), String> {
-    println!("=== Compilando {} ===", args.input);
+    println!("=== Compiling {} ===", args.input);
     // Keep located language diagnostics before output policy, and retain this
     // validated snapshot for emission rather than reading the source twice.
     let ast = compiler::Compiler::prepare_source(&args.input)?;
@@ -85,7 +85,7 @@ fn compile(args: Args) -> Result<(), String> {
     } else {
         compiler::Compiler::emit_prepared(&args.input, &ast, object_path)?;
     }
-    println!("✔ Código objeto generado en {}", object.display());
+    println!("✔ Generated object code in {}", object.display());
     let artifact = if args.module {
         l400::compiler::read_native_module(&object).map_err(|e| e.to_string())?;
         fs::set_permissions(&object, fs::Permissions::from_mode(0o600))
@@ -93,7 +93,7 @@ fn compile(args: Args) -> Result<(), String> {
         &object
     } else {
         println!(
-            "Llamando al linker para resolver dependencias a {}",
+            "Calling the linker to resolve dependencies for {}",
             args.output
         );
         let lib_path = resolve_l400_lib_path();
@@ -108,9 +108,9 @@ fn compile(args: Args) -> Result<(), String> {
             .status()
             .map_err(|e| e.to_string())?;
         if !status.success() {
-            return Err("Falla de linking final; output was not published".into());
+            return Err("Final link failed. Output was not published".into());
         }
-        println!("Proceso Completo de C/C++ Linker!");
+        println!("C/C++ linking complete!");
         &executable
     };
     let metadata = artifact.symlink_metadata().map_err(|e| e.to_string())?;
@@ -125,10 +125,10 @@ fn compile(args: Args) -> Result<(), String> {
     }
     let artifact_only = l400::compiler::artifact_only_requested();
     if !artifact_only {
-        println!(">> (3) Integrando al Single-Level Storage (zfs xattr)...");
+        println!(">> (3) Integrating single-level storage (ZFS xattrs)...");
         if !args.output.starts_with("/l400/") {
             println!(
-                "  [WARN] La ruta destino '{}' no está bajo /l400/. ZFS/LSM ignorará este binario.",
+                "  [WARN] Target path '{}' is outside /l400/. ZFS/LSM will ignore this binary.",
                 args.output
             );
         }
@@ -177,14 +177,14 @@ fn compile(args: Args) -> Result<(), String> {
     if artifact_only {
         println!("ELF artifact emitted; authenticated service owns catalog publication.");
     } else {
-        println!("✔ Objeto nativo L400 creado en '{}'", args.output);
+        println!("✔ Native L400 object created at '{}'", args.output);
     }
     Ok(())
 }
 
 fn main() {
     if let Err(error) = compile(Args::parse()) {
-        eprintln!("✘ Falla al compilar: {error}");
+        eprintln!("✘ Compilation failed: {error}");
         std::process::exit(1);
     }
 }

@@ -1,4 +1,4 @@
-/* dsplog.clp — Consulta el historial de mensajes del sistema */
+/* dsplog.clp — Display the system message log */
 PGM
     DSPLOG
 ENDPGM

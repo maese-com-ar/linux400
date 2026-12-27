@@ -25,13 +25,13 @@ SERIES = {
     9000: ('Backup, Recovery & PTF Management', 'Save and restore application libraries, recover a disk with SAVSYS and RSTSYS and verify signed maintenance packages.'),
     10000: ('Diagnostics & Error Messages', 'Interpret CPF and SQLSTATE diagnostics, investigate interrupted jobs, gather a support summary and shut down safely.'),
 }
-SOURCES = dict(ops='OPERACION', console='CONSOLE', container='CONTAINER', quick='cheetsheet',
+SOURCES = dict(ops='OPERATIONS', console='CONSOLE', container='CONTAINER', quick='cheetsheet',
                backup='BACKUP_RESTORE', languages='architecture/languages',
                data='architecture/data', ptf='PTF_FORMAT')
 LINKS = {
-    'OPERACION.md': '/manuals/wl-8000/',
-    'OPERACION.md#interrupted-jobs': '/manuals/wl-10000/#interrupted-jobs',
-    'OPERACION.md#system-values': '/manuals/wl-8000/#system-values',
+    'OPERATIONS.md': '/manuals/wl-8000/',
+    'OPERATIONS.md#interrupted-jobs': '/manuals/wl-10000/#interrupted-jobs',
+    'OPERATIONS.md#system-values': '/manuals/wl-8000/#system-values',
     'CONSOLE.md': '/manuals/wl-1000/#navigation',
     'CONSOLE.md#isolated-live-postgresql-demo': '/manuals/wl-1000/#isolated-live-postgresql-demo',
     'CONSOLE.md#retiring-an-application-file': '/manuals/wl-4000/#retiring-an-application-file',

@@ -13,7 +13,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
 fn main() -> Result<()> {
-    // La TUI es un workload interactivo, pero la falla en cgroups no debe impedir el login.
+    // The TUI is interactive. A cgroup failure must not prevent sign-in.
     let _ = create_l400_slices();
     let _ = assign_to_workload(std::process::id() as u64, WorkloadType::Interactive);
     let _ = register_current_job(

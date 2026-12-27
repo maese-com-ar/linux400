@@ -36,7 +36,7 @@ def main():
             check("exclusive owner rejects concurrent process", True)
             run(str(probe), "reply", str(store))
             run(str(probe), "reply", str(store))
-            check("reply persists and duplicate reply is accepted unchanged", json.loads((store / "state.json").read_text())["inquiries"][0]["reply"]["text"] == "Sí")
+            check("reply persists and duplicate reply is accepted unchanged", json.loads((store / "state.json").read_text())["inquiries"][0]["reply"]["text"] == "Yes ✓")
             run(str(probe), "read", str(store))
             check("reopened core preserves origin and rejects reply overwrite", True)
             check("native snapshot and directory remain private", stat.S_IMODE(store.stat().st_mode) == 0o700 and stat.S_IMODE((store / "state.json").stat().st_mode) == 0o600)

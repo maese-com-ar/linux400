@@ -1,5 +1,5 @@
 #!/bin/sh
-# l400-console-autologin.sh - Login automático para consola Linux/400
+# l400-console-autologin.sh - Automatic login for the Linux/400 console
 
 login_user="qsecofr"
 boot_mode=""

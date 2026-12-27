@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{line}");
     }
     println!(
-        "Pagina {}/{}; seleccionado {}",
+        "Page {}/{}. Selected: {}",
         frame.page,
         frame.pages,
         frame.selected_id.as_deref().unwrap_or("-")
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Expected a valid in-memory submission".into());
     };
     println!(
-        "Datos devueltos al programa: {} filas, A6 OPT={}; ninguna accion ejecutada",
+        "Returned {} rows to the program. A6 OPT={}. No action taken",
         submission.rows.len(),
         submission.rows[5].values["OPT"]
     );

@@ -27,10 +27,10 @@ MACHINES = {"x86_64": 62, "aarch64": 183}
 
 
 def inspect(args, inputs):
-    require(payload.sha(inputs["package.tar.gz"]) == args.sha256, "La huella del paquete no coincide.")
+    require(payload.sha(inputs["package.tar.gz"]) == args.sha256, "Package digest mismatch.")
     info, _ = payload.review(inputs, args.trust_policy, args.profile, MACHINES[args.arch], args.validator)
     require(info["id"] == args.id and info["origin"] == args.origin,
-            "Identificador o versión de partida incorrectos.")
+            "Incorrect identifier or starting version.")
     return info
 
 
@@ -41,7 +41,7 @@ def publish(args, inputs, signer):
     meta = parent.lstat()
     require(output.name not in ("", ".", "..") and stat.S_ISDIR(meta.st_mode)
             and meta.st_uid == os.geteuid() and not meta.st_mode & 0o077,
-            "Se requiere un directorio padre privado y propio.")
+            "Use a private parent directory that you own.")
     with tempfile.TemporaryDirectory(dir=parent, prefix=".l400-ptf-") as stage:
         root = Path(stage) / "verified"
         root.mkdir(mode=0o700)
@@ -64,7 +64,7 @@ def request(args):
 
 def send(stream, args, inputs, info):
     require(exact(stream, REQUEST.size, time.monotonic() + TIMEOUT) == request(args),
-            "La solicitud no corresponde a la oferta.")
+            "Request does not match the offer.")
     # The operator may revoke a signing key while waiting for a connection.
     signature.check_policy(args.trust_policy, info["signer"])
     stream.sendall(LENGTHS.pack(*(len(inputs[name]) for name in LIMITS)))
@@ -77,9 +77,9 @@ def receive(stream, args):
     deadline = time.monotonic() + TIMEOUT
     sizes = LENGTHS.unpack(exact(stream, LENGTHS.size, deadline))
     require(sizes[1] == 64 and all(0 < n <= limit for n, limit in zip(sizes, LIMITS.values())),
-            "Tamaños PTF incorrectos.")
+            "Incorrect PTF sizes.")
     inputs = {name: exact(stream, n, deadline) for name, n in zip(LIMITS, sizes)}
-    require(not stream.recv(1), "Sobran bytes tras la transferencia.")
+    require(not stream.recv(1), "Extra bytes after transfer.")
     return inputs
 
 
@@ -106,11 +106,11 @@ def process(args):
     elif args.action == "github-fetch":
         inputs, remote = github.fetch(args)
     else:
-        require(stat.S_ISDIR(args.source.lstat().st_mode), "Directorio PTF incorrecto.")
+        require(stat.S_ISDIR(args.source.lstat().st_mode), "Invalid PTF directory.")
         inputs = payload.from_volume(args.source)
     info = inspect(args, inputs)
     if args.action in ("github-fetch", "github-publish"):
-        require(info["target"] == args.target, "Versión de destino incorrecta.")
+        require(info["target"] == args.target, "Incorrect target version.")
     if args.action == "serve":
         transfer(args, inputs, info)
     elif args.action == "github-publish":
@@ -155,11 +155,11 @@ def main():
             args.validator = Path(sys.argv[0]).resolve(strict=True).with_name("l400-ptf-create")
         receipt = process(args)
     except FileExistsError:
-        parser.exit(1, "El destino ya existe. Elija un nombre nuevo y compruebe la entrega anterior.\n")
+        parser.exit(1, "Destination already exists. Choose a new name and check the previous delivery.\n")
     except (TimeoutError, subprocess.TimeoutExpired):
-        parser.exit(1, "Se agotó el tiempo. Compruebe el destino antes de iniciar otra transferencia.\n")
+        parser.exit(1, "Timed out. Check the destination before starting another transfer.\n")
     except ssl.SSLError:
-        parser.exit(1, "Fallo TLS. Revise certificados, roles, CA, direcciones y vigencia.\n")
+        parser.exit(1, "TLS failed. Check certificates, roles, CA, addresses and validity.\n")
     except (ValueError, KeyError, OSError, tarfile.TarError, subprocess.SubprocessError) as error:
-        parser.exit(1, f"SERVICE rechazado ({type(error).__name__}). Revise identidad, política y paquete.\n")
+        parser.exit(1, f"SERVICE rejected ({type(error).__name__}). Check identity, policy and package.\n")
     print(json.dumps(receipt, sort_keys=True))

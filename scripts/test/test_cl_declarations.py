@@ -49,7 +49,7 @@ def main():
         "result": "FAIL", "uid": os.getuid(),
         "scope": "Native C backend, real libl400, actual UID authenticated private runtime; synthetic fixtures. No ISO, installed system, ARM64, foreign UID, PostgreSQL, disk or reboot qualification.",
         "catalog_sha256": hashlib.sha256(catalog_path.read_bytes()).hexdigest(),
-        "cases": {name: {"status": "NO_EJECUTADO", "observations": []} for name in cases},
+        "cases": {name: {"status": "NOT_RUN", "observations": []} for name in cases},
         "commands": [], "sources": {},
         "logical_amendment": {"version": "0.3-S08", "case": "S08", "expected": "DCL TYPE(*LGL) default0 succeeds; original v0.1 catalog retained"} if args.logical else None,
         "amendment": {"version": "0.2-S06", "case": "S06", "expected": "VALUE(&A + 1) succeeds, yielding1 from initial0; historical v0.1 rejection retained in original catalog"} if args.arithmetic else None,
@@ -131,13 +131,13 @@ def main():
             # Compile failures exercise the public clc boundary, including preserved output.
             for name, case in cases.items():
                 data = case["input"]
-                if case["expected"]["phase"] == "compilacion" and "LEN_form" in data:
+                if case["expected"]["phase"] == "compilation" and "LEN_form" in data:
                     invalid(name, f"DCL VAR(&A) TYPE({data['type']}) {data['LEN_form']}")
             invalid("V01", "CHGVAR VALUE(1)")
             invalid("C14", "DCL VAR(&A) TYPE(*CHAR) LEN(4) VALUE('A\0B')")
             invalid("S01", "DCL VAR(&A)\nDCL VAR(&A)", 3)
             invalid("S02", "DCL VAR(&A-B)\nDCL VAR(&A_B)", 3)
-            invalid("S03", "SNDPGMMSG MSG(&NOEXISTE)")
+            invalid("S03", "SNDPGMMSG MSG(&MISSING)")
             invalid("S04", "DCL VAR(&A)\nCHGVAR VAR(&A) VALUE(1) VAL(2)", 3)
             invalid("S05", "DCL VAR(&A) TYPE(*CHAR) LEN(4) STG(*AUTO)")
             if args.arithmetic:
@@ -363,7 +363,7 @@ def main():
         report["active_case"] = current_case
         raise
     finally:
-        report["counts"] = {status: sum(c["status"] == status for c in report["cases"].values()) for status in ["PASS", "FAIL", "NO_EJECUTADO"]}
+        report["counts"] = {status: sum(c["status"] == status for c in report["cases"].values()) for status in ["PASS", "FAIL", "NOT_RUN"]}
         args.evidence.parent.mkdir(parents=True, exist_ok=True)
         args.evidence.write_text(json.dumps(report, indent=2, ensure_ascii=True) + "\n")
 

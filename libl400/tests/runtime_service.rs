@@ -752,12 +752,12 @@ fn filesystem_catalog_operations_preserve_identity_and_queue_contents() {
     assert!(
         call(
             &mut client,
-            "CRTLIB LIB(APPLIB) TEXT('Aplicación O''Brien')"
+            "CRTLIB LIB(APPLIB) TEXT('Application O''Brien')"
         )
         .succeeded()
     );
     let library = call(&mut client, "DSPOBJD OBJ(QSYS/APPLIB) OBJTYPE(*LIB)");
-    assert!(library.succeeded() && library.message.contains("Aplicación O'Brien"));
+    assert!(library.succeeded() && library.message.contains("Application O'Brien"));
     assert!(!call(&mut client, "CRTLIB LIB(APPLIB)").succeeded());
     assert!(!call(&mut client, "CRTLIB LIB(QTEMP)").succeeded());
     assert!(call(&mut client, "CRTDTAQ DTAQ(APPLIB/QUEUE)").succeeded());
@@ -1245,7 +1245,7 @@ fn source_members_preserve_text_reject_stale_writes_and_survive_restart() {
         )
         .succeeded()
     );
-    let source = "     A* Descripción O'Brien\n";
+    let source = "     A* Description O'Brien\n";
     let before = source_document(&mut first, "QGPL/QDDSSRC", "BALANCE", None);
     let revision = before.tables[0].rows[0][1].clone().unwrap();
     let saved = source_document(
@@ -1411,7 +1411,7 @@ fn source_copy_modes_and_metadata_share_one_recoverable_generation() {
             &mut client,
             "QGPL/FROM",
             "ONE",
-            Some(("área\nline two", rev))
+            Some(("café\nline two", rev))
         )
         .succeeded()
     );
@@ -1425,7 +1425,7 @@ fn source_copy_modes_and_metadata_share_one_recoverable_generation() {
     let copied = source_document(&mut client, "QGPL/TO", "ONE", None);
     assert_eq!(
         copied.tables[0].rows[0][0].as_deref(),
-        Some("área\nline two")
+        Some("café\nline two")
     );
     assert_eq!(copied.tables[0].rows[0][2].as_deref(), Some("PF"));
     assert!(
@@ -1445,7 +1445,7 @@ fn source_copy_modes_and_metadata_share_one_recoverable_generation() {
     let appended = source_document(&mut client, "QGPL/TO", "ONE", None);
     assert_eq!(
         appended.tables[0].rows[0][0].as_deref(),
-        Some("área\nline two\nárea\nline two")
+        Some("café\nline two\ncafé\nline two")
     );
     assert_eq!(appended.tables[0].rows[0][2].as_deref(), Some("*NONE"));
     assert_eq!(appended.tables[0].rows[0][3].as_deref(), Some("Target"));
@@ -1480,7 +1480,7 @@ fn source_copy_modes_and_metadata_share_one_recoverable_generation() {
     let mut client = runtime.connect();
     for member in ["ONE", "TWO"] {
         let row = &source_document(&mut client, "QGPL/TO", member, None).tables[0].rows[0];
-        assert_eq!(row[0].as_deref(), Some("área\nline two"));
+        assert_eq!(row[0].as_deref(), Some("café\nline two"));
         assert_eq!(row[2].as_deref(), Some("PF"));
         assert_eq!(row[3].as_deref(), Some("Original"));
     }

@@ -329,9 +329,9 @@ class TestCandidate(unittest.TestCase):
             self.assertIn("N07", partial["pending"])
             self.assertFalse(partial["workday"]["eligible_for_independent_review"])
             args.workday_files = directory
-            evidence = directory / "full-A10-corte"
+            evidence = directory / "full-A10-interruption"
             evidence.write_text("different")
-            with self.assertRaisesRegex(ValueError, "full/A10-corte"):
+            with self.assertRaisesRegex(ValueError, "full/A10-interruption"):
                 review.review(args)
             with self.assertRaisesRegex(ValueError, "disagrees"):
                 bind(bound, directory, directory / "retry")
@@ -386,7 +386,7 @@ class TestCandidate(unittest.TestCase):
             lambda r: r["participants"][1].update(independent=False),
             lambda r: r["participants"][2].update(experienced=False),
             lambda r: r["participants"][0].update(code="P001"),
-            lambda r: r["participants"][0].update(roles=["seguridad"]),
+            lambda r: r["participants"][0].update(roles=["security"]),
             lambda r: r["observations"].pop(),
             lambda r: r["observations"].append(r["observations"][0]),
             lambda r: r["observations"][2].update(evidence_sha256=""),
@@ -398,7 +398,7 @@ class TestCandidate(unittest.TestCase):
             mutate(record)
             with self.assertRaises(ValueError):
                 assess(record, self.candidate)
-        base["participants"][0]["roles"].append("seguridad")
+        base["participants"][0]["roles"].append("security")
         for row in base["observations"]:
             if row["code"] == "P002":
                 row["code"] = "P000"

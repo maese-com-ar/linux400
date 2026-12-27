@@ -35,7 +35,7 @@ revision or a [verified bundle](../BRANCHES.md) for this operation.
 | --- | --- |
 | Baseline, integration cuts, work packages, issue lists and progress logs | [Milestones](implementation_plan.md), [checkpoint](resume.md) and [verification](verification_matrix.md) |
 | Object, lifecycle, compiler, storage, scheduler and application decisions | [Architecture by subsystem](../architecture/README.md) |
-| Release rehearsals, recovery measurements and user exercises | [RC18 report](calificacion-rc18.md) and [acceptance procedure](gates/README.md) |
+| Release rehearsals, recovery measurements and user exercises | [RC18 report](rc18-qualification.md) and [acceptance procedure](gates/README.md) |
 | Package audits, optional backends, native SDKs and media inputs | [Dependency record](../DEPENDENCIES.md) and [build guide](../DEVELOPMENT.md) |
 | CI experiments and runner controls | [CI qualification](../ci/qualification.md) |
 | Client inventories and compatibility research | [Deferred features](implementation_plan.md#deferred-clients) |

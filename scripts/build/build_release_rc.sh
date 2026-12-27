@@ -118,7 +118,7 @@ if [[ "${RUN_RC_GATE}" == "1" ]]; then
         exit 1
     }
 else
-    echo "WARNING: gate RC omitido por RUN_RC_GATE=0"
+    echo "WARNING: RC gate skipped because RUN_RC_GATE=0"
 fi
 
 artifact_dir="${EVIDENCE_DIR}/artifacts"
@@ -161,7 +161,7 @@ fi
 } > "${EVIDENCE_DIR}/rc-manifest.env"
 
 if [[ "${RUN_RC_GATE}" == "1" ]]; then
-    echo "=== Linux/400 RC lista ==="
+    echo "=== Linux/400 RC ready ==="
 else
     echo "=== Linux/400 internal build complete; RC NOT QUALIFIED ==="
 fi

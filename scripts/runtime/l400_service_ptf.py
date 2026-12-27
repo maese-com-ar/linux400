@@ -23,7 +23,7 @@ def offline(disk, writable):
     metadata = recovery.inventory(disk)
     rootfs = Path(str(disk) + ('p2' if disk.name[-1].isdigit() else '2'))
     with recovery.mounted(rootfs, writable=writable) as root, maintenance.opened(root) as session:
-        require(session.profile == metadata['profile'], 'El perfil del sistema cambió.')
+        require(session.profile == metadata['profile'], 'The system profile changed.')
         yield session
 
 
@@ -31,54 +31,54 @@ def read_package(disk, device):
     recovery.rescue_only()
     require(recovery.inspect_device(device) != disk
             and recovery.run('blkid', '-s', 'LABEL', '-o', 'value', device) == 'L400PTF',
-            'Use un volumen ext4 separado con etiqueta L400PTF.')
+            'Use a separate ext4 volume labeled L400PTF.')
     with recovery.mounted(device) as root:
         return from_volume(root)
 
 
 def show(session):
     report = session.report()
-    print('Perfil', report['profile'], 'Versión confirmada', report['version'])
+    print('Profile', report['profile'], 'Confirmed version', report['version'])
     for entry in session.state['active']:
-        print('Activa', entry['id'], entry['origin'], '→', entry['target'], 'Firmante', entry['signer'])
-    for key, description in (('loaded', 'Cargada'), ('scheduled', 'Programada'),
-                             ('transition', 'Pendiente de IPL'), ('trust', 'Claves'), ('audit', 'Eventos recientes')):
+        print('Active', entry['id'], entry['origin'], '→', entry['target'], 'Signer', entry['signer'])
+    for key, description in (('loaded', 'Loaded'), ('scheduled', 'Scheduled'),
+                             ('transition', 'Pending IPL'), ('trust', 'Keys'), ('audit', 'Recent events')):
         if report[key]:
             print(description, json.dumps(report[key], ensure_ascii=True, sort_keys=True))
 
 
 def console():
     recovery.rescue_only()
-    require(os.isatty(0) and os.isatty(1), 'Se requiere la consola.')
-    print('Mantenimiento firmado. Requiere apagado limpio y una copia verificada del sistema.')
-    print('DSPPTF consulta. LODPTF carga. APYPTF aplica. RMVPTF retira el último nivel.')
-    print('CANCEL revierte una transición pendiente. TRUST y REVOKE administran huellas de confianza.')
+    require(os.isatty(0) and os.isatty(1), 'Console access required.')
+    print('Signed maintenance requires a clean shutdown and a verified system backup.')
+    print('DSPPTF displays status. LODPTF loads a patch. APYPTF applies it. RMVPTF removes the latest level.')
+    print('CANCEL rolls back a pending transition. TRUST and REVOKE manage trusted fingerprints.')
     print(recovery.run('lsblk', '-po', 'NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT'))
-    action = input('Operación (Enter para volver): ').strip().upper()
+    action = input('Operation (Enter to return): ').strip().upper()
     if not action:
         return
     require(action in {'DSPPTF', 'TRUST', 'REVOKE', 'LODPTF', 'APYPTF', 'RMVPTF', 'CANCEL'},
-            'Elija una operación de la lista.')
-    disk = Path(input('Disco del sistema: ').strip())
+            'Select a listed operation.')
+    disk = Path(input('System disk: ').strip())
     recovery.inspect_device(disk, whole=True)
     package = None
     if action == 'LODPTF':
-        package = read_package(disk, Path(input('Volumen de mantenimiento L400PTF: ').strip()))
+        package = read_package(disk, Path(input('L400PTF maintenance volume: ').strip()))
     with offline(disk, action != 'DSPPTF') as session:
         show(session)
         if action == 'DSPPTF':
             return
         confirmation = f'{action} {disk}'
         if action in ('TRUST', 'REVOKE'):
-            print('Verifique por un canal independiente el SHA-256 de la clave pública Ed25519 en DER.')
-            fingerprint = input('Huella del firmante: ').strip().lower()
+            print('Verify the SHA-256 digest of the DER-encoded Ed25519 public key through an independent channel.')
+            fingerprint = input('Signer fingerprint: ').strip().lower()
             confirmation += ' ' + fingerprint
         if action in ('APYPTF', 'RMVPTF'):
-            identifier = input('Identificador PTF: ').strip().upper()
-            timing = input('AHORA o IPL: ').strip().upper()
-            require(timing in ('AHORA', 'IPL'), 'Momento de aplicación incorrecto.')
+            identifier = input('PTF identifier: ').strip().upper()
+            timing = input('NOW or IPL: ').strip().upper()
+            require(timing in ('NOW', 'IPL'), 'Invalid application time.')
             confirmation += f' {identifier} {timing}'
-        require(input(f'Confirme con {confirmation}: ') == confirmation, 'Operación cancelada.')
+        require(input(f'Type {confirmation} to confirm: ') == confirmation, 'Operation canceled.')
         if action in ('TRUST', 'REVOKE'):
             session.signer(fingerprint, action == 'REVOKE')
         elif action == 'LODPTF':
@@ -87,7 +87,7 @@ def console():
             session.cancel()
         else:
             session.change(action, identifier, timing == 'IPL')
-            print('El nuevo nivel queda pendiente hasta la comprobación de servicios en el próximo IPL.')
+            print('The new level remains pending until service checks pass at the next IPL.')
         show(session)
 
 
@@ -99,5 +99,5 @@ if __name__ == '__main__':
             console()
     except (ValueError, TypeError, KeyError, EOFError, OSError, RuntimeError, subprocess.SubprocessError,
             tarfile.TarError) as error:
-        print('Mantenimiento sin completar.', error, file=sys.stderr)
+        print('Maintenance incomplete.', error, file=sys.stderr)
         raise SystemExit(1)

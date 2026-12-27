@@ -56,6 +56,6 @@ Review package-specific files and embedded headers in the source archives
 as well as the extracted notices. Confirm the sources and build instructions
 match the binaries, including modifications, and remain available to users
 of both the media and container. Inventory validation alone cannot grant
-approval. See the [handover procedure](ENTREGA.md).
+approval. See the [handover procedure](HANDOVER.md).
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

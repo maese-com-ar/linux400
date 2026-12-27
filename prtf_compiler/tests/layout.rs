@@ -133,7 +133,7 @@ fn actual_dds_example_has_three_formats_and_exact_two_page_report() {
     assert!(report.pages[0].lines[2].starts_with("O1 "));
     assert!(report.pages[1].lines[2].starts_with("O7 "));
     assert!(report.pages[1].lines[6].starts_with("TOTAL"));
-    assert!(report.pages[1].lines[7].starts_with("Fin de muestra"));
+    assert!(report.pages[1].lines[7].starts_with("End of sample"));
     assert_eq!(report.text().matches('\x0c').count(), 1);
 }
 
