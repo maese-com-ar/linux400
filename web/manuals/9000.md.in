@@ -1,0 +1,57 @@
+Use a selective save for one object or library. Use a journal to inspect
+a supported earlier state of one file. Use an offline encrypted image to
+recover the entire installed disk. Keep recovery material separate from
+the system it protects.
+
+| Situation | First action | Acceptance check |
+| --- | --- | --- |
+| An application was removed | Verify its saved library and dependencies. | Inspect members and grants, call the restored program and rebuild from source. |
+| A record was changed | Select a journal point and recover to a private file. | Compare rows before approving any production change. |
+| A disk was lost | Isolate the old disk and authenticate the encrypted image. | Read back, boot the spare alone and test sign-on, jobs and data. |
+| A PTF failed | Inspect the confirmed level and pending maintenance in rescue. | Confirm the intended level after a clean boot. |
+
+{{backup|Selective saves|Encrypted backup transfer}}
+
+## Protect and move an encrypted backup
+
+Keep the secret identity offline. Copy only the encrypted image. Verify its
+exact byte count and independently recorded SHA-256 at the destination.
+Use `VERIFICAR` on the rescue medium before writing any replacement disk.
+A digest mismatch, decryption error, truncated frame or invalid inventory is a
+stop condition. Preserve the suspect copy and recover a verified generation.
+Never replace a trusted checksum with one calculated from a damaged file.
+
+The SSH container has no disk rescue environment. Use
+[container backups](/manuals/wl-2000/#stop-rotate-keys-and-recover) for its
+three related volumes. For a supported disk upgrade see
+[Upgrade with rollback](/manuals/wl-2000/#upgrade-with-rollback).
+
+## Fetch a signed PTF
+
+Use the versioned downloads on [GitHub Releases](https://github.com/maese-com-ar/linux400-releases/releases).
+A program temporary fix (PTF) has a dedicated tag of the form
+`ptf-ID-origin-target-profile-arch`. The initial numeric level of this
+alpha is `0.3.0`. Confirm a compatible PTF exists before continuing.
+
+On a separate x86_64 maintenance station use Python 3.11 or later and
+OpenSSL. Verify the downloaded `l400-ptf-server` and `l400-ptf-create`
+tools and keep them together. Obtain the patch ID, levels, profile,
+archive digest and signer fingerprint independently. Create a private
+trust policy with `L400-PTF-TRUST-V1` on the first line, then `allow`,
+one space and the lowercase SHA-256 of the trusted public key's DER SPKI.
+Use `revoke` entries for retired keys.
+
+Set the following shell variables to the verified values. Use a new output
+path under a directory accessible only to the operator.
+
+```sh
+chmod 700 l400-ptf-server l400-ptf-create
+./l400-ptf-server github-fetch --id "$ID" --origin "$ORIGIN" --target "$TARGET" \
+  --profile "$PROFILE" --arch x86_64 --sha256 "$ARCHIVE_SHA256" \
+  --trust-policy "$POLICY" --output "$DESTINATION"
+```
+
+Check the receipt and signer before transferring the three verified files
+to rescue media. A download does not change the installed level.
+
+{{ptf|Installed system|Build and inspect unsigned staging}}

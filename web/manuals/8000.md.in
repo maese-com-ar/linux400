@@ -1,0 +1,20 @@
+Use one identity per operator. Keep the local recovery console available
+while changing an account, shared grant, network address or SSH enrollment.
+Separate operating duties from approval of changes to privileges.
+
+## Check access before a change
+
+1. Identify the signed-on job with `SESSION`. Confirm the library and object
+   type with `WRKOBJ`. Check the owner and grants with `DSPOBJAUT`.
+2. Review command use, library access and authority on the target separately.
+   Check group membership, authorization lists and explicit exclusions.
+3. Record the original settings. Apply only the required change, refresh the
+   display and test the intended action from a second session. Check a
+   second action that should still be denied.
+4. Review `DSPAUD` under an authorized account. If a change fails, recheck
+   the saved revision and current state before trying another change.
+
+{{ops|Operator accounts|Support and shutdown}}
+
+Use [Support and shutdown](/manuals/wl-10000/#support-and-shutdown) before
+restarting a system after a configuration change.

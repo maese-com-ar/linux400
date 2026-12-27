@@ -99,7 +99,7 @@ class OrganizationCI(unittest.TestCase):
     def setUpClass(cls):
         cls.document = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
         cls.job = cls.document['jobs']['oracle-native']
-        cls.preflight, cls.checkout, cls.launch = cls.job['steps']
+        cls.preflight, cls.checkout, cls.launch, cls.artifact = cls.job['steps']
 
     def test_all_active_workflows_allow_only_branch_pushes_and_manual_setup(self):
         workflows = {path.name: yaml.load(path.read_text(), Loader=yaml.BaseLoader)['on']
@@ -122,7 +122,7 @@ class OrganizationCI(unittest.TestCase):
             self.assertIn(f"github.ref == 'refs/heads/{branch}'", guard)
 
     def test_only_oracle_jobs_with_a_single_read_only_checkout(self):
-        self.assertEqual(set(self.document['jobs']), {'oracle-native'})
+        self.assertEqual(set(self.document['jobs']), {'oracle-native', 'publish-library'})
         self.assertEqual(self.job['runs-on'], ['self-hosted', 'Linux', 'ARM64', 'maese-standard-arm64-v1'])
         self.assertEqual(self.document['permissions'], {'contents': 'read'})
         self.assertNotIn('permissions', self.job)
@@ -138,9 +138,26 @@ class OrganizationCI(unittest.TestCase):
             for forbidden in ('ubuntu-latest', 'pull_request', 'issue_comment',
                               'secrets.', 'sudo ', 'docker/login-action', 'actions/cache', 'apt-get'):
                 self.assertNotIn(forbidden, text, path)
-        for step in self.preflight, self.launch:
+        for step in self.preflight, self.launch, self.artifact:
             self.assertNotIn('${{', step['run'])
             subprocess.run(['bash', '-n'], input=step['run'], text=True, check=True)
+
+    def test_deploy_only_after_authenticated_main_push_without_checkout(self):
+        job = self.document['jobs']['publish-library']
+        self.assertEqual(self.artifact['if'], "github.ref == 'refs/heads/main'")
+        self.assertEqual(job['needs'], 'oracle-native')
+        self.assertEqual(job['runs-on'], self.job['runs-on'])
+        self.assertEqual(job['permissions'], {'contents': 'read', 'pull-requests': 'read', 'id-token': 'write'})
+        guard = job['if']
+        for clause in ("github.event_name == 'push'", "github.ref == 'refs/heads/main'",
+                       "github.actor == 'andrescastiglia'", "github.triggering_actor == 'andrescastiglia'",
+                       "github.repository_id == '1197487873'", "github.event.repository.private == true",
+                       "needs.oracle-native.result == 'success'"):
+            self.assertIn(clause, guard)
+        self.assertNotIn('||', guard)
+        step, = job['steps']
+        self.assertEqual(step['run'], 'exec /usr/bin/python3 -IB /opt/waimanu/deploy.py')
+        self.assertEqual(step['env']['SITE_DIGEST'], '${{ needs.oracle-native.outputs.site_digest }}')
 
     def admit(self, branch='develop', *, quota='200000 100000', memory=4, workers='127\n', **overrides):
         # Run the inline Python verifier against synthetic procfs and cgroups.

@@ -1,0 +1,21 @@
+An interactive job starts on sign-on. Batch work runs independently in a
+queue and can outlive the submitting terminal. Use job numbers and qualified
+identities to connect work, messages and output.
+
+## Follow a batch request
+
+1. Start with `WRKJOBQ` to check the queue and `WRKACTJOB` to see current
+   work. Verify the intended subsystem is running before submitting work.
+2. With an authorized training program, submit `SBMJOB CMD(CALL PGM(APP/START)) JOB(TRAINING)`
+   once. Record the returned number. If the reply is lost, look in
+   `WRKUSRJOB USER(*CURRENT)` before considering another submission.
+3. Open `WRKJOB` for that number. Review the log and final state. A submitted
+   job can wait, fail or complete without producing a spooled file.
+4. For a report job, compare `WRKSPLF` with the job number and inspect its
+   destination in `WRKOUTQ`. Resolve pending inquiries before releasing a
+   held queue. See [Interrupted jobs](/manuals/wl-10000/#interrupted-jobs)
+   when completion is uncertain.
+
+{{console|Jobs and scheduling|Data areas and queues}}
+
+{{console|Messages|System values}}

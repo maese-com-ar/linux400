@@ -1,0 +1,58 @@
+Select the installation media or SSH image for release **@VERSION@**.
+Keep any previous installation disconnected until you have verified the new
+system. Do not reuse data volumes from a different release.
+
+## Verify downloads
+
+Obtain the ISO or `compose.yaml` and `SHA256SUMS` from the
+[public releases](https://github.com/maese-com-ar/linux400-releases/releases).
+Check the checksum file against a trusted release manifest. In a fresh folder on
+a Linux® host, run the following command. Check for an `OK` line for **every**
+file you plan to use. A checksum alone cannot identify the publisher.
+
+```sh
+sha256sum --check --strict --ignore-missing SHA256SUMS
+```
+
+## Install a disk
+
+1. Prepare an x86_64 UEFI guest or compatible PC with Secure Boot disabled.
+   Attach a blank disk and one ISO. Detach unrelated disks, especially the
+   original system and its backups. Use the Full image for ZFS and kernel
+   enforcement, or Degraded for the runtime-only profile.
+2. Boot the optical image and choose `Waimanu Linux Install`. Check the device
+   name and capacity before confirming. **Installation destroys all data on
+   the selected disk.** Cancel if the inventory differs from what you expect.
+3. Set the system clock, credentials and access policy as described below.
+   After installation eject the ISO, boot from the new disk alone, then
+   check `WRKSYSSTS` and `L400OPS`. On Full, investigate missing policy or
+   storage checks before accepting work.
+4. Sign on from a second terminal, run `WRKJOB`, sign off, restart cleanly
+   and check that the intended profiles and libraries are still present.
+
+{{ops|Boot and sign in|Start a shift}}
+
+## Docker over SSH
+
+Use an x86_64 host with Docker Engine, Compose v2, OpenSSH and a filesystem
+supporting user extended attributes. The container shares the host kernel
+and runs Degraded. Disk rescue, kernel enforcement and system upgrades
+require installation media. The SSH image omits the disk encryption tools.
+
+Use a fresh project directory containing the verified `compose.yaml`. Compare
+the image digest with the release manifest before starting. For a reproducible
+deployment set `L400_IMAGE` to `acastiglia/linux400@sha256:` followed by the
+verified digest. The [preview tag](https://hub.docker.com/r/acastiglia/linux400)
+can move. Choose an unused Compose project name for the first start.
+
+{{container|Start and sign on|END}}
+
+## Migration decisions
+
+Keep a verified disk image and its original rescue medium. A disk restore
+reproduces the saved version. An upgrade is a separate operation with a
+restricted source matrix. Moving from one alpha to the next is outside the
+upgrade matrix below. Test a clean installation and migrate supported
+application data separately. Keep the earlier system available offline.
+
+{{backup|Upgrade with rollback|10 GiB media loss drill}}

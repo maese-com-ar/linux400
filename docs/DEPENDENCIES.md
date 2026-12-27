@@ -37,6 +37,33 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
+The 2026-12-27 00:15 UTC audit included Berkeley DB, both Alpine
+indexes, the media tools and the native inputs. All 64 input hashes
+matched the tree. The 13 lockfiles cover 31 direct dependencies and 231
+registry versions. The audit reported no unresolved lookups. The same
+29 transitive constraints remain open under N08. Report SHA-256
+`9d08e782db9ae5abaa0864550f8103d6cb9710c4342173111777eef72acea6cd`.
+The offline ARM64 vendor tree uses Cargo.lock
+`e58d9c44c385ac0b72e886541f26dd1d0d37f049a90c7f85215482e8cead964b`.
+
+- The two ISO tools use [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0),
+  [Go 1.27.5](https://go.dev/doc/devel/release) and
+  [x/crypto 0.62.0](https://pkg.go.dev/golang.org/x/crypto@v0.62.0).
+  Two separate builds matched the [reviewed binary and source hashes](../scripts/build/distribution_sources.json).
+  The compiler and complete linked module versions are in each v3 component
+  inventory. The source ZIP includes the eight upstream Go archives.
+- [Docker Scout 1.30.0](https://github.com/docker/scout-cli/releases/tag/v1.30.0)
+  reported nine findings on the earlier preview, all in the Go standard
+  library and x/crypto. The release process requires a fresh scan after
+  excluding the ISO encryption programs.
+- The web builder pins [markdown-it-py 4.4.0](https://pypi.org/project/markdown-it-py/4.4.0/)
+  and [mdurl 0.1.2](https://pypi.org/project/mdurl/0.1.2/). The host publisher
+  uses [PyJWT 2.15.1](https://pypi.org/project/PyJWT/2.15.1/) and the host
+  cryptography provider. All three wheels were verified against PyPI hashes.
+  The [K3s deployment](../web/oracle/k3s.yaml) selects the ARM64 manifest
+  of the stable Alpine unprivileged Nginx image, from image index
+  `sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03`.
+
 The cleanup audit finished on 2026-12-26 at 23:23 UTC with `--check-locks`,
 `--berkeleydb` and `--native-inputs`. Cargo updated `async-trait` to 0.1.95
 in two lockfiles and `proc-macro2` to 1.0.112 in nine.
