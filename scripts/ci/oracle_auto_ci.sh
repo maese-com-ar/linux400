@@ -46,6 +46,8 @@ if not native_platform_qualified(json.loads(payload)):
 PYCHECK
 export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_NET_OFFLINE=true
 export CARGO_TARGET_DIR="$scratch/native-target"
+python3 -IB web/build.py "$scratch/site" --archive "$scratch/site.tar"
+python3 -IB web/test_library.py "$scratch/site.tar"
 printf 'Native ARM64 checks for %s with Rust %s\n' "$approved_sha" "$required_rust"
 for suite in 'test_oracle_*.py' 'test_ci_*.py' test_alpine_build_inputs.py test_release_version.py test_terminal_size.py; do
   python3 -IB -m unittest discover -s scripts/test -p "$suite" -v

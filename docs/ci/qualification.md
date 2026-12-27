@@ -24,6 +24,10 @@ The [automatic workflow](../../.github/workflows/oracle-ci.yml) accepts
 `wip/cloud-f05-writers-2026-10-08`, `develop`, `testing` and `main`.
 Pull requests, reviews and comments from any author start no workflows.
 
+Each accepted push also builds and checks the [technical library](web.md)
+inside the offline worker. The separate publication job runs on approved
+main merges only. It has no source checkout or cluster credentials.
+
 ### Qualify each promotion
 
 1. The maintainer reviews contributions and pushes the approved integration

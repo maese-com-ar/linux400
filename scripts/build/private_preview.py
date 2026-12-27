@@ -21,6 +21,7 @@ import candidate_dependencies
 import candidate_live
 import candidate_review
 import container_receipt
+import container_security
 import media_inventory
 from media_inventory import digest, require
 from release_version import versions
@@ -103,6 +104,11 @@ def terminal(workspace, candidate, image, archive):
     version = candidate['version']
     filename = stage / f'linux400-{version}-ssh-amd64.docker.tar.gz'
     report = verify_terminal_archive.verify(filename, archive, image, candidate['source_commit'], version)
+    container_security.inspect_export(filename, report['layers'])
+    scan, _ = record_snapshot(stage / 'scout/receipt.json')
+    container_security.review(scan, image)
+    require(digest(stage / 'scout/report.sarif') == scan['report_sha256'], 'Changed Docker Scout report')
+    report['scout'] = scan
     built, first = record_snapshot(stage / 'built.json')
     loaded, second = record_snapshot(stage / 'reloaded.json')
     checks = container_receipt.check_pair(built, loaded, image, archive, version)

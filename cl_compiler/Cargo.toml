@@ -1,6 +1,3 @@
 [workspace]
-members = [
-    "clc",
-    "libl400"
-]
+members = ["clc"]
 resolver = "2"

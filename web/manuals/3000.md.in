@@ -1,0 +1,39 @@
+Open the [alphabetical command index](/commands/) for the complete set of
+**@COUNT@** job command definitions in catalog @SCHEMA@. Every entry lists
+authority, parameters, defaults, examples and support level. Terminal menu
+actions, editor keys and offline rescue operations have separate instructions.
+
+## Read a command prompt
+
+Enter a command name followed by keyword values in parentheses. Separate
+parameters with spaces. Use a qualified name such as `APP/ORDERS` to specify
+a library explicitly. An asterisk may introduce a special value such as
+`*CURRENT` or select a name pattern where the parameter permits one.
+Preserve spaces in quoted text and use each keyword only once.
+
+```text
+DSPCMD CMD(WRKOBJ)
+WRKOBJ OBJ(QSYS/WRK*) OBJTYPE(*CMD)
+```
+
+Press F4 to prompt. Required fields need a value. Use F10 for additional
+parameters, F11 to display keywords and F1 at the selected field for help.
+F12 cancels without submitting. Review the job and target before pressing
+Enter. When a command fails, open F1 on the message before leaving the screen.
+
+## Interpret support and authority
+
+**L2** indicates partial behavior. Use the stated forms within the limits
+listed on the command page and in the relevant task manual. **L3** indicates
+an operational command in the supported scope. Neither status implies that
+all profiles, environments or target objects allow the request.
+
+The authenticated job needs permission to use the command and access to
+the selected objects. A visible prompt cannot confer access. Examples assume
+the named libraries, jobs, profiles and data already exist unless the command
+creates them. Replace identifiers and review write operations in a disposable
+library. See [Security & Administration](/manuals/wl-8000/).
+
+{{quick|Inspect a job|Administration}}
+
+{{console|Application commands|Libraries and records}}

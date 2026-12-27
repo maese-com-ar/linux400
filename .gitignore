@@ -11,3 +11,9 @@ __pycache__/
 # Local SSH enrollment and Compose overrides
 /keys/
 /.env
+
+# Local diagnostics, generated test programs and unpacked development packages
+/error.log
+/tests/*.pgm
+/tests/*.pgm.o
+/scratch/libdb/

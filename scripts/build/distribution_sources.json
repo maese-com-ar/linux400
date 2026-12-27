@@ -1,10 +1,33 @@
 {
   "age_go": {
     "binaries": {
-      "age": "9a2ac31bbea7bc36337f7e5dfbd32d2a3444fe5b1f6cb57a5ea82554ad584a8f",
-      "age-keygen": "cced4cf1b58534abc35ea22762033fbe26027539c5f02e28772c0e4580c104f9"
+      "age": "6627d432f76ccffb19a84417dad66f1820b1c34f7c60ceb80779e381bdc6f7ae",
+      "age-keygen": "3e2c45c26e918f57661f55b5ec72beeb20147c458870b28deb24be7b169c6440"
+    },
+    "compiler": "go1.27.5",
+    "modules": {
+      "age": {
+        "filippo.io/age": "v1.4.0",
+        "filippo.io/edwards25519": "v1.2.0",
+        "filippo.io/hpke": "v0.4.0",
+        "filippo.io/nistec": "v0.0.4",
+        "golang.org/x/crypto": "v0.62.0",
+        "golang.org/x/sys": "v0.51.0",
+        "golang.org/x/term": "v0.49.0"
+      },
+      "age-keygen": {
+        "filippo.io/age": "v1.4.0",
+        "filippo.io/hpke": "v0.4.0",
+        "golang.org/x/crypto": "v0.62.0",
+        "golang.org/x/sys": "v0.51.0",
+        "golang.org/x/term": "v0.49.0"
+      }
     },
     "sources": {
+      "filippo.io-age-v1.4.0.zip": {
+        "sha256": "4609251357e06835dab873923902befd7029a45a12651aa302fbd6edd9a563ab",
+        "url": "https://proxy.golang.org/filippo.io/age/@v/v1.4.0.zip"
+      },
       "filippo.io-edwards25519-v1.2.0.zip": {
         "sha256": "98f2d3ca9b88daa031b0fb2fb521b7ea386af1fed61b6f445a20bef7fa381c17",
         "url": "https://proxy.golang.org/filippo.io/edwards25519/@v/v1.2.0.zip"
@@ -17,30 +40,25 @@
         "sha256": "f3020dbc50113d6781815c1cafbbf6f97b266d55c8a4597ce4c61a7c1100c78f",
         "url": "https://proxy.golang.org/filippo.io/nistec/@v/v0.0.4.zip"
       },
-      "go1.27.4.src.tar.gz": {
-        "sha256": "73cfb8571aec0c01177687db87163d46aa20e9779672772891aa17654d9a6099",
-        "url": "https://dl.google.com/go/go1.27.4.src.tar.gz"
+      "go1.27.5.src.tar.gz": {
+        "sha256": "72b8bac669666b1a72706f0703babf8936f316183afd4cdc479adb2a59b34779",
+        "url": "https://dl.google.com/go/go1.27.5.src.tar.gz"
       },
-      "golang.org-x-crypto-v0.55.0.zip": {
-        "sha256": "0660bba47b3643fe1beb1b97af93b6a4d2bf2ed069d9e52a2b1bdf6f17cf3e79",
-        "url": "https://proxy.golang.org/golang.org/x/crypto/@v/v0.55.0.zip"
+      "golang.org-x-crypto-v0.62.0.zip": {
+        "sha256": "0dc2d6be83f19bd73f4a9e241b61eefcb4d5064dcfe3553ebf336af17a34d1c3",
+        "url": "https://proxy.golang.org/golang.org/x/crypto/@v/v0.62.0.zip"
       },
-      "golang.org-x-sys-v0.47.0.zip": {
-        "sha256": "cdac013ddced0262926ec29ffcda645da39670e61c7e5b761e572b6b1809bb1b",
-        "url": "https://proxy.golang.org/golang.org/x/sys/@v/v0.47.0.zip"
+      "golang.org-x-sys-v0.51.0.zip": {
+        "sha256": "10f9cb628114e11cc863455fadc93013e1b666dc99267c37eb9125dabab4b02c",
+        "url": "https://proxy.golang.org/golang.org/x/sys/@v/v0.51.0.zip"
       },
-      "golang.org-x-term-v0.45.0.zip": {
-        "sha256": "b3a3af689728b43012ae1b21482571a35c033c545e98e021606bd4fcf1f79108",
-        "url": "https://proxy.golang.org/golang.org/x/term/@v/v0.45.0.zip"
+      "golang.org-x-term-v0.49.0.zip": {
+        "sha256": "e0fc940cf8fa0aeceb8badbdc36631aa16d62abe5f9f84de31b795236321dfa6",
+        "url": "https://proxy.golang.org/golang.org/x/term/@v/v0.49.0.zip"
       }
     }
   },
   "aports": {
-    "community/age": [
-      "1.4.0-r0",
-      "39b2a6262c186907d02629ab7a4dc31a3a7d611a",
-      "0fc62d0d2432e9a4ac6c236d4d1c2a6715fe41310acf4d41c23b2006ea2fbf28"
-    ],
     "community/gnucobol": [
       "3.2-r0",
       "3a45a007a90ad991035d265999b471c82b66fce9",

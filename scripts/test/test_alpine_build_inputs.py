@@ -42,6 +42,7 @@ class AlpineInputsTests(unittest.TestCase):
 
     def ci_stage(self, root, image='sha256:' + 'a' * 64, mode=0o4111, status=0, versions=('7.3.11-0-virt',)):
         output = root / 'output'
+        (output / 'recovery-tools').mkdir(parents=True, exist_ok=True)
         result = self.packaging(root, """
             mkdir -p "$USERSPACE_DIR"/{bin,lib,include}
             (cd "$USERSPACE_DIR/bin" && touch "${ROOTFS_USERSPACE_BINARIES[@]}")
@@ -359,7 +360,8 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             self.assertEqual(result.returncode, 0, result.stderr)
             request = json.loads((root/'requests').read_text().splitlines()[-2])
             self.assertNotIn('rust', request)
-            for package in ['gcc', 'musl-dev', 'gnucobol', 'postgresql19', 'age']:
+            self.assertNotIn('age', request)
+            for package in ['gcc', 'musl-dev', 'gnucobol', 'postgresql19']:
                 self.assertIn(package, request)
 
     def test_required_package_request_targets_rootfs_and_includes_cobol_runtime(self):

@@ -294,7 +294,7 @@ def toolchain(workspace, pair, cache, pins, fetch, docs, sources):
     source = obtain(cache / 'rust', archive, 'https://static.rust-lang.org/dist/' + archive,
                     rust['source_sha256'], fetch)
     sources['rust/' + archive] = source, rust['source_sha256']
-    # The age APK fetches Go modules at build time, outside its source tarball.
+    # Ship the exact upstream recovery module, Go sources and linked dependencies.
     for name, meta in pins['age_go']['sources'].items():
         path = obtain(cache / 'go', name, meta['url'], meta['sha256'], fetch)
         sources['go/' + name] = path, meta['sha256']
@@ -449,7 +449,7 @@ def prepare(args):
         components[profile] = sha(content)
         data = pair[profile] = json.loads(content)
         report = media_inventory.review(data, profile, version, args.source_commit, pin)
-        require(data['runtime_version'] == base and not report['licenses_to_review']
+        require(data['schema'] == media_inventory.SCHEMA and data['runtime_version'] == base and not report['licenses_to_review']
                 and not report['tools_to_review'], 'Unresolved package or tool inputs')
     for key in ('cargo', 'rustc', 'rpg_manifest_sha256', 'sdk_manifest_sha256'):
         require(pair['full'][key] == pair['degraded'][key], 'Inconsistent input pair')

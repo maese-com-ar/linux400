@@ -208,6 +208,8 @@ def verifier(destination):
     entry = b"import release_attestation\nrelease_attestation.main(verify_only=True)\n"
     with destination.open("xb") as output, zipfile.ZipFile(output, mode="w") as bundle:
         bundle.writestr(zipfile.ZipInfo("__main__.py"), entry)
+        bundle.writestr(zipfile.ZipInfo("recovery.json"),
+                        json.dumps(inventory.approved_recovery(), sort_keys=True))
         for path in files:
             bundle.writestr(zipfile.ZipInfo(path.name), path.read_bytes())
     return dict(verifier_sha256=digest(destination))

@@ -9,6 +9,10 @@ kernel policy, ZFS installation, disk recovery and system upgrades require
 the installation media. Both media profiles and the SSH container ship
 the project license and notice in `/usr/share/doc/linux400`.
 
+The SSH container omits `age` and `age-keygen` in every layer. Use the
+matching ISO for offline disk recovery. Never install a rescue package
+in the container or copy an older ISO root tree into an image.
+
 ## Build or select an image
 
 Use the versioned tag from [Docker Hub](https://hub.docker.com/r/acastiglia/linux400).

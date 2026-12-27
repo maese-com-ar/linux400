@@ -14,7 +14,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/build'))
 import build_ptf_server
+import container_security
 import distribution_notices
+import recovery_tools
 import private_preview as preview
 from media_inventory import digest, require
 from workday_review import PROFILES, evidence_file, record_snapshot, validate_candidate
@@ -66,9 +68,11 @@ def inspect_preview(folder, commit, docker_digest):
     require(report['maintenance_level'] == base and report['platform'] == 'linux/amd64',
             'Unexpected preview platform or runtime')
     components = {}
+    recovery = {k: recovery_tools.PINS[k] for k in ('compiler', 'modules', 'binaries')}
     for profile in PROFILES:
         name = f'components-{profile}.json'
         info = read(name)
+        require(info.get('recovery') == recovery, f'Unverified {profile} recovery executables')
         components[profile] = sums[name]
         require(info['profile'] == profile and info['source_commit'] == commit and info['version'] == version
                 and info['runtime_version'] == base and info['iso_sha256'] == candidate['media_sha256'][profile]
@@ -79,6 +83,7 @@ def inspect_preview(folder, commit, docker_digest):
                 and (profile == 'full' or checks['live']['postgres']), f'Incomplete {profile} checks')
 
     image = report['tests']['docker']
+    container_security.review(image['scout'], image['image_id'])
     tags = [f'{DOCKER}:{label}' for label in (version, 'preview')]
     require(image['source_commit'] == commit and image['version'] == version
             and image['archive_sha256'] == sums[f'linux400-{version}-ssh-amd64.docker.tar.gz']
@@ -95,8 +100,10 @@ def inspect_preview(folder, commit, docker_digest):
     require(sums['waimanu-linux.svg'] == digest(ROOT / 'branding/waimanu-linux.svg'),
             'Preview must use the approved Waimanu Linux® distribution logo')
     docker = dict(repository=DOCKER, digest=docker_digest, image_id=image['image_id'],
-                  platform='linux/amd64', tags=tags)
-    return dict(**candidate, release_tag='release/' + version, maintenance_level=base, docker=docker), components, sums
+                  platform='linux/amd64', tags=tags,
+                  scout={k: image['scout'][k] for k in ('age_cves', 'report_sha256')})
+    return dict(**candidate, release_tag='release/' + version, maintenance_level=base,
+                docker=docker, iso_recovery=recovery), components, sums
 
 
 def tool_hashes(folder, medium):
@@ -141,6 +148,8 @@ The Linux/400 engineering project develops the Waimanu Linux® distribution.
 It provides a multiuser green-screen terminal, typed objects, interactive
 and batch jobs, print queues and PostgreSQL.
 
+[Complete System Reference & Operating Guide](https://waimanu.maese.com.ar/)
+
 ## Try the alpha
 
 - [Full ISO]({url}/{iso(version, 'full')}) includes kernel enforcement and ZFS.
@@ -180,6 +189,10 @@ def guide(manifest):
     return f"""# Waimanu Linux® distribution {manifest['version']} evaluation guide
 
 ## Verify downloads
+
+Use the [technical library](https://waimanu.maese.com.ar/) for command syntax,
+security, migration and disk recovery. The SSH container omits the ISO-only
+recovery executables. Keep a verified rescue ISO with each encrypted backup.
 
 Use the [release repository](https://github.com/{REPOSITORY}) to check
 the SHA-256 of `SHA256SUMS` against a trusted copy of the manifest. In a
