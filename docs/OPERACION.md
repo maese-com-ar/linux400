@@ -1,9 +1,11 @@
-# Linux/400 operator guide
+# Operator guide
+
+**Waimanu Linux® distribution**
 
 ## Boot and sign in
 
-**Linux/400 Live** is the default ISO entry. Select **Linux/400 Install**
-by name to install, or **Linux/400 Rescue** for [recovery](BACKUP_RESTORE.md).
+`Waimanu Linux Live` is the default ISO entry. Select `Waimanu Linux Install`
+by name to install, or `Waimanu Linux Rescue` for [recovery](BACKUP_RESTORE.md).
 The temporary [Live PostgreSQL demo](CONSOLE.md#isolated-live-postgresql-demo)
 is available with D on dev and degraded media. Avoid this option on older
 full media that still display it. Live data disappears at shutdown.
@@ -295,3 +297,5 @@ stop services, verify `SAVSYS` and use `UPDSYS` under rescue option 4 on
 the new medium. Keep the original disk disconnected during the trial.
 After interruption, remove the partial replica and recover the prior level
 before admitting users.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

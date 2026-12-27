@@ -1,33 +1,95 @@
-# Linux/400 development checkpoint
+# Development checkpoint
 
-Recorded on 2026-12-26 UTC. The [project status](../PROJECT.md) distinguishes
+**Waimanu Linux® distribution**
+
+Recorded on 2026-12-27 UTC. The [project status](../PROJECT.md) distinguishes
 the installed candidate from subsequent changes. Verify live jobs before
 allocating a VM. A log entry showing a start is insufficient to claim a pass.
 
-## Prepare the public alpha
+## Alpha 2 preparation
 
-The [0.3.0-alpha.1 report](preview-0.3.0-alpha.1.md) identifies the locally
-verified media and Docker archive. Use the exact source and digests in
-that report for further qualification. Keep its results separate from the
-two older jobs below.
+The source label is `0.3.0-alpha.2`. Keep the first alpha and its hashes.
+The [media procedure](../DEVELOPMENT.md#build-a-candidate) rebuilds the
+ISO-only recovery tools from pinned modules. The [SSH image](../CONTAINER.md)
+excludes them before the first layer. The earlier image had nine Go findings.
+The current release requires new Scout, installation, recovery and SSH evidence
+from the final main revision. The 24-hour capacity runs remain excluded.
+The [library](../ci/web.md) is published separately on approved main merges.
 
-1. The owner cancelled the old PTF rebuild and RC18 endurance series on
-   2026-12-26 at 13:16 UTC. The interrupted Full run is diagnostic only.
-   The Degraded series did not start. Preserve the logs and both RC18
-   images for upgrade and rollback tests.
-2. Run [Oracle CI](../ci/qualification.md) through the promotion sequence.
-   Build both x86_64 images and the SSH container from the final clean
-   main commit. Verify the public manifest independently of the older
-   preview, which uses the same version label.
-3. Keep physical disks disconnected from test VMs. The alpha excludes
-   24-hour runs. Keep [reference workloads and 10 GiB recovery](gates/qualification.md)
-   and [operator acceptance](gates/exercises.md) open for qualification.
+Local checks covered 2,727 passing workspace tests including 25 sealed
+execution cases, 62 ignored cases, 163 media and packaging tests, nine
+backup transfer checks and a 213-page site. Both profiles restored test
+data encrypted by the earlier recovery program and rejected corrupted
+archives. These checks precede the final ISO runs. See the
+[dependency audit](../DEPENDENCIES.md) for the 29 pending transitive
+updates. Wait for compatible upstream constraints or review and test
+the affected adapters individually before changing those lockfile entries.
+
+## Local cleanup
+
+On 2026-12-26 the workstation retired 35 disposable virtual disks, including
+the RC18, preview and published alpha test installations. ISO images, logs,
+checksums, reports and Git recovery bundles were retained. The old results
+describe the runs at the time. Checks that read the original guest disks
+require a fresh installation and a new recovery run. Keep new results
+separate from historical records.
+
+Both CL workspaces use the top-level runtime. The toolchain demo checks the
+object type on freshly compiled programs. The [dependency audit](../DEPENDENCIES.md)
+records the two compatible updates and the remaining constraints.
+
+## Distribution identity
+
+Linux/400 remains the internal engineering project. The previously published 0.3.0-alpha.1 artifacts and their
+SHA-256 manifest retain the original Linux/400 label. Future builds use
+the [branding policy](../../branding/README.md), while preserving API,
+package, service, command, tag, filename, disk label and signature
+identifiers. Local validation: 86 focused Python tests; 462 Rust TUI
+tests; two actual GRUB/xorriso fixture volume labels. These results do
+not qualify the next full media build. Keep the published media unchanged.
+
+The follow-up ran 480 TUI tests and the native PTY probe, including
+F1 and F12. The builders mount the original logo read-only. A new
+installation must show the new name. An upgrade test takes the original
+brand from the boot menu and checks it again on rollback. Retain the
+existing catalog migration limits.
+
+A private Degraded build at `95ccdae9` booted and installed in a VM.
+A disk-only restart recovered the original record through SQL. A second
+Degraded ISO from the same source included the RPG toolchain. The upgrade
+from RC18 and a separate rollback boot preserved ORDAPP data. Replaying
+six live boot records and seven installation or upgrade records verified
+historical titles against the original builds for both profiles. Only the
+new Degraded build ran in a VM during this follow-up.
+
+The publication logo adds the registered mark without changing the PNG.
+The documentation check covers the name and notice on every page.
+
+## Published alpha
+
+The [first alpha](https://github.com/maese-com-ar/linux400-releases/releases/tag/release/0.3.0-alpha.1)
+was built from `42d5eb1e`. Its source snapshot `79d83a81` has the
+same Git tree, `cd9d7858197c7c28e4db4505740c9d5613b1ae9f`.
+Use the [published manifest](https://github.com/maese-com-ar/linux400-releases/blob/92aa5d9a95b063184b4b256fcc6a0bd7f8df30c6/manifest.json)
+for the ISO and Docker hashes. The [earlier preview](preview-0.3.0-alpha.1.md)
+has the same version label and separate evidence.
+
+Both profiles passed installation, offline recovery, the signed patch
+cycle, upgrade from RC18 and rollback. The SSH container passed before
+and after reloading the archive and by registry digest. All nine public
+assets were downloaded without credentials and verified. Do not replace
+these artifacts when releasing a new distribution build.
+
+The owner cancelled the old PTF rebuild and RC18 endurance series on
+2026-12-26 at 13:16 UTC. The interrupted Full run is diagnostic only.
+The Degraded endurance series did not start. Preserve the logs and
+both RC18 images. The alpha excludes 24-hour runs. Keep
+[reference workloads and 10 GiB recovery](gates/qualification.md)
+and [operator acceptance](gates/exercises.md) open for qualification.
 
 Oracle run `51968050120` rejected candidate `e24ea223` after two service
-restart failures. A crash before an atomic rename left a private temporary
-file in the interactive log directory. The recovery tests cover both writers,
-committed queue data and the [retained inventory](../CONSOLE.md).
-Keep the rejected build separate from any release evidence.
+restart failures. The corrected build passed Oracle run `51993493602`.
+Keep the rejected build separate from release evidence.
 
 ### Local laboratory paths
 
@@ -274,3 +336,5 @@ without those checks. A fresh run with the corrected inventory verified
 203 checks in a snapshot and 182 in a diskless guest. The original release
 attempt remains failed. The [new build](preview-0.3.0-alpha.1.md) at
 `16976682` completed both release gates with the corrected checks.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

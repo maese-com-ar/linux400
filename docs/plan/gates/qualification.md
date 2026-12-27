@@ -1,4 +1,6 @@
-# Linux/400 candidate qualification
+# Candidate qualification
+
+**Waimanu Linux® distribution**
 
 Start after the [release builds](../../DEVELOPMENT.md). Use the candidate's
 checkout for the commands below. Record the exact test revision if a later
@@ -167,3 +169,5 @@ Exit 0 establishes evidence consistency only. Obtain the independent
 decisions required by the [matrix](../verification_matrix.md). Complete
 the [operator notes](entrega-operador.md) against the final report and
 retain each `archive_manifest_sha256` for [offline delivery](../../ENTREGA.md).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

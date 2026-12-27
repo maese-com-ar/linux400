@@ -1,4 +1,6 @@
-# Linux/400 engineering guidance
+# Engineering guidance
+
+**Waimanu Linux® distribution**
 
 Follow AGENTS.md and docs/KERNEL.md for platform requirements. Keep development
 checks separate from installed system qualification.
@@ -12,3 +14,5 @@ checks separate from installed system qualification.
   compiler and storage backends separate from the default build.
 - Verify workload controls against the active hierarchy and observed job state.
   Never infer resource enforcement from a requested setting alone.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

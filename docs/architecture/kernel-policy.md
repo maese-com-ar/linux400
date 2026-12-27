@@ -1,5 +1,7 @@
 # Kernel policy and platform status
 
+**Waimanu Linux® distribution**
+
 The [shared contract](../../l400-ebpf-common/src/lib.rs) defines version
 `v2.9`, 25 hooks and 21 object type tags. Keep their order stable because
 the policy uses those indices in counters. `*MODULE` has index 19 and `*MENU` has index 20. Only
@@ -79,3 +81,5 @@ duplicate loaders, forced loss and interrupted waits.
 `scripts/test/test_installed_kernel.py` links the installed evidence to its
 kernel and guest disk. Compilation, diskless policy tests and installed
 [qualification](installed-capacity.md) establish different properties.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

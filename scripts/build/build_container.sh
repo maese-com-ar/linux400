@@ -1,5 +1,5 @@
 #!/bin/bash
-# Package the SAME validated distribution rootfs as a local Docker image.
+# Package the validated distribution without ISO rescue tools.
 # No pull, login, push, host mount or daemon configuration is performed here.
 set -euo pipefail
 
@@ -180,15 +180,23 @@ cp "${L400_SRC_DIR}/scripts/runtime/l400_container_preflight.py" \
 chmod 755 "${CONTAINER_CONTEXT}/entrypoint.sh"
 # Rootfs originates from the distribution builder, not a running host or /l400.
 if [[ -n "${ROOTFS_ARCHIVE}" ]]; then
-    cp "${ROOTFS_ARCHIVE}" "${CONTAINER_CONTEXT}/rootfs.tar"
+    python3 -IB "$L400_SRC_DIR/scripts/build/container_policy.py" "$ROOTFS_ARCHIVE" "$CONTAINER_CONTEXT/rootfs.tar"
 elif [[ "$CONTAINER_MODE" == terminal ]]; then
     python3 -IB "$L400_SRC_DIR/scripts/build/terminal_rootfs.py" "$ROOTFS_DIR" "$CONTAINER_CONTEXT/rootfs.tar"
 else
-    tar --numeric-owner -C "${ROOTFS_DIR}" -cf "${CONTAINER_CONTEXT}/rootfs.tar" .
+    tar --numeric-owner --exclude='./usr/bin/age' --exclude='./usr/bin/age-*' -C "${ROOTFS_DIR}" -cf "${CONTAINER_CONTEXT}/rootfs.tar" .
 fi
 # Check the exact frozen input Docker will consume, not only the earlier source
 # tree/archive. A failed second check preserves the context for investigation.
 validate_rootfs "" "${CONTAINER_CONTEXT}/rootfs.tar"
+python3 -IB - "$L400_SRC_DIR/scripts/build" "$CONTAINER_CONTEXT/rootfs.tar" <<'PYLAYER'
+import sys
+import tarfile
+sys.path.insert(0, sys.argv[1])
+from container_policy import inspect_layer
+with tarfile.open(sys.argv[2], 'r:') as stream:
+    inspect_layer(stream)
+PYLAYER
 cat > "${CONTAINER_CONTEXT}/Dockerfile" <<'EOF'
 FROM scratch
 ADD rootfs.tar /
@@ -199,8 +207,8 @@ COPY preflight.py /opt/l400/container-preflight.py
 RUN chmod 0700 /l400 && mkdir -p /run/l400 && chmod 0700 /run/l400
 ENV PATH=/opt/l400/bin:/usr/local/bin:/usr/bin:/bin \
     L400_ROOT=/l400 L400_RUN_DIR=/run/l400 TERM=vt100
-LABEL org.opencontainers.image.title="Linux/400 dev/degraded runtime" \
-      org.opencontainers.image.description="Linux/400 distribution userspace for development"
+LABEL org.opencontainers.image.title="Waimanu Linux® distribution · Development runtime" \
+      org.opencontainers.image.description="User space for development. Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries."
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/opt/l400/container-entrypoint.sh"]
 EOF

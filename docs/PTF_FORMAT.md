@@ -1,4 +1,6 @@
-# Linux/400 PTF maintenance
+# PTF maintenance
+
+**Waimanu Linux® distribution**
 
 Build an unsigned archive, sign it independently, distribute the three
 verified files and apply them from trusted rescue media. The installed
@@ -112,7 +114,7 @@ establish origin or authenticate modes.
 
 ## Detached signature
 
-Use Linux, Python and `/usr/bin/openssl`. Keep the Ed25519 private key on
+Use a Linux host, Python and `/usr/bin/openssl`. Keep the Ed25519 private key on
 the signing station as an unencrypted PKCS#8 PEM file owned by the signer,
 with no group or other access. Provide the reviewer with a protected
 Ed25519 SPKI PEM public key through an independent channel. The signature
@@ -151,7 +153,7 @@ require `signature=VERIFIED` from `verify`. Both commands report
 ## SERVICE distribution
 
 Use the [external maintenance station](ENTREGA.md#external-maintenance-station)
-or build from the repository on Linux with `renameat2`, Python 3.11 or later,
+or build from the repository on a Linux host with `renameat2`, Python 3.11 or later,
 TLS 1.3 and `/usr/bin/openssl`.
 
 ```bash
@@ -176,11 +178,11 @@ expected=(--id PTF001 --origin 0.3.0 --profile full --arch x86_64
 ### GitHub Releases
 
 Use a connected maintenance station. The tool is pinned to the public
-[Linux/400 releases](https://github.com/maese-com-ar/linux400-releases/releases)
+[Distribution releases](https://github.com/maese-com-ar/linux400-releases/releases)
 repository. Each PTF has a separate release and the exact tag
 `ptf-ID-origin-target-profile-arch`. The example
 `ptf-PTF001-0.3.0-0.3.1-full-x86_64` illustrates a future update from the
-numeric `0.3.0` base of `0.3.0-alpha.1`. Confirm availability, version,
+numeric `0.3.0` base of `0.3.0-alpha.2`. Confirm availability, version,
 digest and signer independently. The tool never selects `latest` or
 downloads PTFs from an installation prerelease.
 
@@ -282,3 +284,5 @@ python3 -B scripts/test/test_ptf_github.py --validator "$PTF_CREATE"
 Central key distribution, delegated online administration, dependencies
 outside the linear patch chain and independent operator acceptance remain
 open. SERVICE excludes tape delivery.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

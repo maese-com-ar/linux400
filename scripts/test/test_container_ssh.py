@@ -19,7 +19,7 @@ from container_receipt import Exercise
 F1, F4, F10, F11, F12 = b'\x1bOP', b'\x1bOS', b'\x1b[21~', b'\x1b[23~', b'\x1b[24~'
 F9 = b'\x1b[20~'
 F5, F6 = b'\x1b[15~', b'\x1b[17~'
-MAIN = 'Linux/400 Main Menu'
+MAIN = 'Waimanu Linux Main Menu'
 
 
 @contextmanager

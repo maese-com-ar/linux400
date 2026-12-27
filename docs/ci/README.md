@@ -1,4 +1,6 @@
-# Linux/400 continuous integration
+# Continuous integration
+
+**Waimanu Linux® distribution**
 
 [Oracle CI](../../.github/workflows/oracle-ci.yml) runs the native ARM64
 build and tests on `oracle-maese` only for pushes by `andrescastiglia`.
@@ -9,3 +11,5 @@ Check the [approved tree and merge parents](qualification.md) before merging.
 Require a successful push run on each destination before advancing.
 The [x86_64 release builds](../DEVELOPMENT.md#build-a-candidate) run on a
 separate workstation. Publication follows the [branch policy](../BRANCHES.md).
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

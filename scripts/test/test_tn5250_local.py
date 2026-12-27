@@ -20,7 +20,7 @@ from terminal_client import Screen
 
 ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = ROOT / 'scripts/dev/tn5250_local.py'
-MAIN = 'Linux/400 Main Menu'
+MAIN = 'Waimanu Linux Main Menu'
 F1, F4, F10, F11, F12 = b'\x1bOP', b'\x1bOS', b'\x1b[21~', b'\x1b[23~', b'\x1b[24~'
 
 

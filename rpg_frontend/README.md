@@ -1,4 +1,6 @@
-# Linux/400 RPG frontend
+# RPG frontend
+
+**Waimanu Linux® distribution**
 
 This crate checks free-form RPG source, builds typed record and SQL plans,
 and generates native code for the supported language subset.
@@ -15,3 +17,5 @@ cargo test --locked
 Use `rpg-rust` to emit Rust source and `rpg-sql-plan` to inspect embedded SQL.
 See the [native example](native_example/) for compilation and the
 [SQL session](../sql_session/) for execution.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

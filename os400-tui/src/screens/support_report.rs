@@ -191,7 +191,10 @@ impl Screen for SupportReport {
 
         // Title
         let title = Paragraph::new(Text::from(vec![
-            Line::from(vec![Span::styled("Linux/400 Support Report", STYLE_TITLE)]),
+            Line::from(vec![Span::styled(
+                "Waimanu Linux Support Report",
+                STYLE_TITLE,
+            )]),
             Line::from(vec![Span::styled(
                 "Phase 9: Platform Profiles and Kernel Security",
                 STYLE_TITLE,

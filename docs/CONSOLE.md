@@ -1,4 +1,6 @@
-# Linux/400 console reference
+# Console reference
+
+**Waimanu Linux® distribution**
 
 The green-screen terminal selects 80×24 or 132×27 according to the
 available space. Sign-on uses the system account. The runtime determines
@@ -755,7 +757,7 @@ review.
 
 ## Isolated Live PostgreSQL demo
 
-Select **Linux/400 Live PostgreSQL demo (ephemeral)** or press D on dev or
+Select `Waimanu Linux Live PostgreSQL demo (ephemeral)` or press D on dev or
 degraded media. The installer, installed system, rescue and full profile
 reject this mode. Both consoles share synthetic data and the service under
 `/run/l400-live-demo`. PostgreSQL 19 uses a private Unix socket without
@@ -792,3 +794,5 @@ log and records offsets, screenshots, versions and input digests. Use
 `--postgres-demo` for the demo above. Installation, reboot and protection
 checks run separately through `test_ci_iso_install.py` and
 `test_installed_kernel.py`.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

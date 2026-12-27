@@ -9,6 +9,7 @@ import platform
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,7 +23,8 @@ FLOW = '.github/workflows/oracle-ci.yml'
 PATHS = (FLOW, 'scripts/ci/oracle_auto_ci.sh', 'scripts/ci/oracle_ci_selector.py',
          'scripts/ci/oracle_runner.py', 'scripts/ci/rust.version', 'scripts/test/test_workspace.py',
          'scripts/ci/oracle_libtest.py', 'scripts/ci/sealed_execution.txt',
-         'Cargo.lock', 'source_tools/Cargo.lock')
+         'Cargo.lock', 'source_tools/Cargo.lock', 'web/requirements.txt',
+         'web/oracle/deploy.py', 'web/oracle/publish.py')
 BRANCHES = ['wip/cloud-f05-writers-2026-10-08', 'develop', 'testing', 'main']
 
 
@@ -100,6 +102,7 @@ def sandbox(root, sha, scratch):
                '--bind', tmp, '/work', '--bind', str(work / 'tmp'), '/tmp',
                '--ro-bind', str(root), '/source', '--ro-bind', str(sdk), '/rust',
                '--ro-bind', str(trusted(BASE / 'cobol-3.2')), '/cobol',
+               '--ro-bind', str(trusted(BASE / 'site-py-4.4.0')), '/site-py',
                '--ro-bind', str(trusted(cache / 'vendor')), '/vendor', '--ro-bind', str(manifest), '/platform.json',
                '--chdir', '/source']
         for name in ('ld.so.cache', 'alternatives', 'nsswitch.conf'):
@@ -108,7 +111,7 @@ def sandbox(root, sha, scratch):
             cmd.extend(('--ro-bind', str(work / name), '/etc/' + name))
         for key, value in dict(HOME='/work/home', USER='ci-maese', LANG='C.UTF-8', TERM='xterm-256color',
                                PATH='/rust/bin:/usr/bin:/bin:/usr/sbin:/cobol/usr/bin', GIT_CONFIG_NOSYSTEM='1',
-                               L400_COBOL_ROOT='/cobol',
+                               L400_COBOL_ROOT='/cobol', WAIMANU_PYTHON='/site-py',
                                CARGO_HOME='/work/cargo', CARGO_BIN='/rust/bin/cargo', RUSTC_BIN='/rust/bin/rustc',
                                ORACLE_CI_MANIFEST_SHA256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
                                ORACLE_CI_SANDBOX_CONTRACT=CONTRACT, ORACLE_CI_ROOT_MANIFEST_REVISION=CONTRACT,
@@ -118,6 +121,15 @@ def sandbox(root, sha, scratch):
         subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, close_fds=True)
         result = json.loads((work / 'native-profile.json').read_bytes())
         require(result['source_sha'] == sha and result['status'] == 'passed', 'native evidence')
+        if os.environ['GITHUB_REF'] == 'refs/heads/main':
+            site = work / 'site.tar'
+            info = site.lstat()
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == uid
+                    and 0 < info.st_size <= 12 * 1024**2, 'site artifact')
+            run, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
+            output = root.parent / f'waimanu-{run}-{attempt}-{sha}.tar'
+            with site.open('rb') as src, output.open('xb') as dest:
+                shutil.copyfileobj(src, dest)
         for name in ('native-terminal.json', 'native-profile.json'):
             print(name, (work / name).read_text().strip(), flush=True)
 

@@ -28,3 +28,13 @@ CLC_RUN="$("$TMP_ROOT/QSYS/HELLOCL")"
 printf '%s\n' "$CLC_RUN"
 grep -q "\[clc\] Ejecutando programa CL compilado desde tests/prueba.clp" <<<"$CLC_RUN"
 grep -q "Hola desde Control Language" <<<"$CLC_RUN"
+
+# Check the actual output of both compilers. Git does not preserve xattrs.
+python3 -IB - "$TMP_ROOT/QSYS/HELLOC" "$TMP_ROOT/QSYS/HELLOCL" <<'PY'
+import os
+import sys
+
+for path in sys.argv[1:]:
+    if os.getxattr(path, "user.l400.objtype") != b"*PGM":
+        raise SystemExit(f"Missing *PGM object type on {path}")
+PY

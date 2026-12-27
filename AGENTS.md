@@ -1,8 +1,10 @@
-# AGENTS.md - Linux/400 Development Guide
+# Development guide for contributors
+
+**Waimanu Linux® distribution**
 
 ## Project
 
-Linux/400 implements an object catalog, an authenticated local runtime and optional kernel enforcement on Linux. Direct `*FILE`/`*DTAQ` APIs default to sled and the configured PostgreSQL service shares SQL and record transactions. Refer to:
+Linux/400 implements an object catalog, an authenticated local runtime and optional kernel enforcement on a Linux host. Direct `*FILE`/`*DTAQ` APIs default to sled and the configured PostgreSQL service shares SQL and record transactions. Refer to:
 - `docs/KERNEL.md` for the project vision and target experience
 - `docs/PROJECT.md` for current implementation status
 - `docs/plan/implementation_plan.md` for the roadmap and gap analysis
@@ -163,7 +165,9 @@ Use the complete [type table](l400-ebpf-common/src/lib.rs). Some types share a s
 
 ### Workspace Notes
 
-- `cl_compiler/clc` links against the top-level `libl400`, not `cl_compiler/libl400`.
+- `cl_compiler/clc` uses the top-level `libl400` runtime in both Cargo workspaces.
 - `l400-ebpf-common/` is `#![no_std]`; keep it limited to shared core types/constants.
 - `l400-loader` checks several [artifact locations](l400-loader/src/main.rs), including `/opt/l400/hooks/l400-ebpf` on installed systems.
 - Prefer paths relative to the current repo root. Some older scripts/docs still contain historical absolute paths.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

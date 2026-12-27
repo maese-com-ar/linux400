@@ -54,9 +54,9 @@ pub struct PowerDownSystem {
 impl PowerDownSystem {
     pub fn with_option(session: SessionContext, option: String, _confirm_param: String) -> Self {
         let question = if option == "*RESTART" {
-            "Confirm restart of Linux/400?"
+            "Confirm restart of Waimanu Linux?"
         } else {
-            "Confirm power down of Linux/400?"
+            "Confirm power down of Waimanu Linux?"
         };
         Self {
             session,
@@ -170,9 +170,9 @@ impl Screen for PowerDownSystem {
         frame.render_widget(block, chunks[0]);
         frame.render_widget(
             Paragraph::new(if self.option == "*RESTART" {
-                "Restart Linux/400"
+                "Restart Waimanu Linux"
             } else {
-                "Power down Linux/400"
+                "Power down Waimanu Linux"
             })
             .style(STYLE_NORMAL)
             .alignment(Alignment::Center),

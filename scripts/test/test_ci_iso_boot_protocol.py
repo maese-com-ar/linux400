@@ -62,18 +62,24 @@ class ProtocolTests(unittest.TestCase):
         self.assertFalse(stage_visible("login[12]: qsecofr login on 'ttyS0'", "sign-on"))
         self.assertFalse(stage_visible("Sign On Password", "sign-on"))
         serial = "\x1b[2J\x1b[5;8HSign On\x1b[9;2HPassword\x1b[23;1HEnter=Sign on"
-        self.assertTrue(stage_visible(serial, "sign-on"))
+        self.assertFalse(stage_visible(serial, "sign-on"))
+        self.assertTrue(stage_visible(serial, "sign-on", brand="Linux/400"))
+        current = serial.replace("Sign On", "Waimanu Linux Sign On")
+        self.assertTrue(stage_visible(current, "sign-on"))
+        self.assertFalse(stage_visible(current, "sign-on", brand="Linux/400"))
+        self.assertFalse(observes("demo-menu", "Linux/400 Live PostgreSQL demo", {}))
+        self.assertFalse(observes("menu", "Linux/400 Main Menu Selection or command", {}))
 
     def test_menu_cannot_be_acknowledged_by_echoed_credentials_or_sign_on(self):
         self.assertFalse(stage_visible("QSECOFR\tl400\rSign On", "menu"))
-        self.assertFalse(stage_visible("Linux/400 Main Menu", "menu"))
-        self.assertTrue(stage_visible("Linux/400 Main Menu\x1b[21;2HSelection or command", "menu"))
+        self.assertFalse(stage_visible("Waimanu Linux Main Menu", "menu"))
+        self.assertTrue(stage_visible("Waimanu Linux Main Menu\x1b[21;2HSelection or command", "menu"))
         self.assertEqual(visible_text("\x1b[?25lA\x1b[0mB\x1b(B").strip(), "AB")
 
     def test_incremental_updates_reuse_existing_cells_and_clear_stale_form(self):
-        serial="\x1b[2J\x1b[1;1HLinux/400 Main Menu\x1b[21;2HSelection or command"
+        serial="\x1b[2J\x1b[1;1HWaimanu Linux Main Menu\x1b[21;2HSelection or command"
         # Ratatui may leave unchanged letters in place while repainting others.
-        serial += "\x1b[1;1HLinu\x1b[1;6H/400"
+        serial += "\x1b[1;1HWaim\x1b[1;9HLinux"
         self.assertTrue(stage_visible(serial,"menu"))
         serial += "\x1b[2J\x1b[1;1HSign On"
         self.assertFalse(stage_visible(serial,"menu"))
@@ -82,7 +88,7 @@ class ProtocolTests(unittest.TestCase):
     def test_cursor_replacement_erasure_and_partial_escape_are_bounded(self):
         self.assertEqual(visible_text("ABCD\rX\x1b[3GY\x1b[K").strip(),"XBY")
         self.assertEqual(visible_text("A\x1b[1;").strip(),"A")
-        self.assertFalse(stage_visible("\x1b[999999;999999HLinux/400 Main Menu", "menu"))
+        self.assertFalse(stage_visible("\x1b[999999;999999HWaimanu Linux Main Menu", "menu"))
 
     def test_kvm_requires_explicit_opt_in_and_never_exposes_a_disk_or_network(self):
         iso, code, vars_file = map(Path, ("/work/media.iso", "/uefi/code", "/work/vars"))
@@ -155,8 +161,8 @@ class ProtocolTests(unittest.TestCase):
                                      native_supplementary_groups=0, native_no_new_privs=True))
 
     def test_live_replay_requires_ordered_byte_offsets_and_exact_screens(self):
-        login = "\x1b[2J\x1b[1;1HSign On Password Enter=Sign on ─"
-        menu = login + "\x1b[2J\x1b[1;1HLinux/400 Main Menu Selection or command"
+        login = "\x1b[2J\x1b[1;1HWaimanu Linux Sign On Password Enter=Sign on ─"
+        menu = login + "\x1b[2J\x1b[1;1HWaimanu Linux Main Menu Selection or command"
         with TemporaryDirectory() as root:
             work = Path(root)
             for label, screen in zip(LOGIN, (login, menu), strict=True):
@@ -166,6 +172,8 @@ class ProtocolTests(unittest.TestCase):
             info = dict(postgres_demo=False, offsets=[len(login.encode()), len(menu.encode())],
                         checks=["observed actual guest " + label for label in LOGIN], log_sha256=digest(log))
             self.assertEqual(replay(work, info), {})
+            with self.assertRaisesRegex(ValueError, 'sign-on'):
+                replay(work, dict(info, source_commit='42d5eb1eb1038e1e7faa6001a343846d652bedb2'))
             for override in (dict(postgres_demo=True), dict(checks=info["checks"][::-1]), dict(log_sha256="f"*64),
                              dict(offsets=[0, len(menu.encode())]), dict(offsets=[len(login), len(menu.encode())]),
                              dict(offsets=[len(login.encode()), len(menu.encode())-1])):

@@ -1,4 +1,6 @@
-# Linux/400 platform contract
+# Platform contract
+
+**Waimanu Linux® distribution**
 
 Linux/400 combines a typed object catalog, an authenticated service and a
 character-based terminal. Operators should be able to run the application,
@@ -13,7 +15,7 @@ The Linux host administrator is part of the trusted computing base.
 | `degraded` | Installed operation with reduced protection | Make the missing enforcement visible to operators. Retain service authorization. Verify the application and its limitations on the installed disk. |
 | `full` | Installed system with active kernel policy | Require BTF, active BPF LSM hooks, cgroups v2, the service and loader checks, and persistent ZFS storage at `/l400` with `xattr=sa`. |
 
-The project targets Linux 6.11 or later for the BPF LSM path. A kernel version
+The project targets Linux kernel version 6.11 or later for the BPF LSM path. A kernel version
 alone cannot prove hook availability, attachment or authorization. The
 [loader](../l400-loader/src/main.rs) locates the policy artifact. The
 [shared contract](../l400-ebpf-common/src/lib.rs) defines policy version,
@@ -49,3 +51,5 @@ The target interface uses 80×24 and 132×27 screens. See [console](CONSOLE.md)
 for actual controls and [acceptance requirements](plan/requirements.md) for
 the expected workflows. Linux/400 defines its own formats and command
 semantics.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

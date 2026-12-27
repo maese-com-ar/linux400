@@ -15,6 +15,7 @@ L400_SRC_DIR="${L400_SRC_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 OUTPUT_DIR="${OUTPUT_DIR:-${L400_SRC_DIR}/output}"
 ROOTFS_DIR="${ROOTFS_DIR:-${OUTPUT_DIR}/rootfs-build}"
 USERSPACE_DIR="${OUTPUT_DIR}/userspace"
+RECOVERY_TOOLS="${L400_RECOVERY_TOOLS:-$OUTPUT_DIR/recovery-tools}"
 RUNTIME_DIR="${L400_SRC_DIR}/scripts/runtime"
 MINIROOT="alpine-minirootfs-${ALPINE_RELEASE}-${ARCH}.tar.gz"
 MINIROOT_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/${ARCH}/${MINIROOT}"
@@ -156,6 +157,15 @@ COMMAND_BINARIES=(
 )
 
 DIST_NOTICES=(LICENSE NOTICE)
+DIST_LOGO=branding/waimanu-linux.png
+
+require_distribution_logo() {
+    local path="$L400_SRC_DIR/$DIST_LOGO"
+    if [[ ! -f $path || -L $path || ! -s $path || -L $L400_SRC_DIR/branding ]]; then
+        echo "ERROR: expected a regular, nonempty distribution logo: $DIST_LOGO" >&2
+        return 1
+    fi
+}
 
 require_distribution_notices() {
     local name path
@@ -260,7 +270,6 @@ maybe_install_extra_packages() {
         bash
         openssh
         openssl
-        age
         attr
         tzdata
         util-linux
@@ -589,6 +598,7 @@ main() {
     # Fail before downloads, userspace builds or replacing an earlier rootfs.
     require_rootfs_builder || return $?
     require_distribution_notices || return $?
+    python3 -IB "$L400_SRC_DIR/scripts/build/recovery_tools.py" verify "$RECOVERY_TOOLS" || return $?
     ensure_userspace || return $?
     download_minrootfs || return $?
 
@@ -599,9 +609,11 @@ main() {
     tar -xzf "${OUTPUT_DIR}/${MINIROOT}" -C "${ROOTFS_DIR}"
 
     maybe_install_extra_packages || return $?
+    python3 -IB "$L400_SRC_DIR/scripts/build/recovery_tools.py" install "$RECOVERY_TOOLS" --root "$ROOTFS_DIR" || return $?
     ensure_default_user
     install_userspace
     configure_shell_environment
+    python3 -IB "${L400_SRC_DIR}/scripts/build/stage_distribution_brand.py" "${ROOTFS_DIR}"
     configure_console_login
     validate_distribution_toolchain || return $?
 

@@ -1,4 +1,6 @@
-# Linux/400 resource CLI fixtures
+# Resource CLI fixtures
+
+**Waimanu Linux® distribution**
 
 These configurations reference sources in this repository.
 
@@ -12,3 +14,5 @@ The object IDs and digests are synthetic placeholders. The
 [CLI tests](../../test_resource_languages_cli.py) use temporary outputs
 and existing compilers. Building and inspecting artifacts does not connect
 to SQL or display services, install objects or activate a catalog entry.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

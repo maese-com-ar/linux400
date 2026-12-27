@@ -10,7 +10,7 @@ from unittest import mock
 
 from test_ci_iso_install import (
     Guest, command_succeeded, disk_only_arguments, install_arguments, install_selection, installed_session,
-    persistence_visible, verify_digest,
+    persistence_visible, verify_digest, verify_upgrade_displays,
 )
 
 MARKER = '1ABBCCDDEEFF'
@@ -34,16 +34,17 @@ def restored_trace():
 class SerialFixture:
     """Feed terminal snapshots and record all input to a single guest."""
 
-    def __init__(self, session, result, create=False, value=SQL_MARKER):
+    def __init__(self, session, result, create=False, value=SQL_MARKER, brand='Waimanu Linux'):
         self.password = 'synthetic-fixture'
-        menu = 'Linux/400 Main Menu\r\nSelection or command'
-        screens = ['Sign On Password Enter=Sign on', menu, session, menu, result, menu]
+        menu = f'{brand} Main Menu\r\nSelection or command'
+        title = 'Sign On' if brand == 'Linux/400' else 'Waimanu Linux Sign On'
+        screens = [title + ' Password Enter=Sign on', menu, session, menu, result, menu]
         if create:
             screens.extend([response('CRTPF FILE(QGPL/RCSQL)', 'Physical file created'), menu,
                             response(f'WRTPFM FILE(QGPL/RCSQL) KEY(BOOT) DATA({SQL_MARKER})',
                                      'Record written: RRN(1)'), menu])
         screens.extend([response(SELECT, 'Query completed') + f'val\r\n{value}\r\n', menu,
-                        'Confirm power down of Linux/400?'])
+                        f'Confirm power down of {brand}?'])
         self.screens = iter(screens)
         self.sent = []
         self.off = False
@@ -60,15 +61,77 @@ class SerialFixture:
 
 
 class InstallationProtocolTests(unittest.TestCase):
+    def test_order_preparation_uses_the_installed_maintenance_base(self):
+        from installed_order_display import order_menu
+        self.assertEqual(order_menu('0.2.0'), 'Linux/400 Main Menu')
+        self.assertEqual(order_menu('0.3.0'), 'Waimanu Linux Main Menu')
+        self.assertEqual(order_menu('0.3.1'), 'Waimanu Linux Main Menu')
+
     def test_installer_selection_tracks_the_visible_menu_on_old_and_current_media(self):
-        live = "Linux/400 Live\n"
-        demo = "Linux/400 Live PostgreSQL demo (ephemeral)\n"
-        install = "Linux/400 Install"
-        self.assertEqual(install_selection(live + install), b"\x1b[B\r")
-        self.assertEqual(install_selection(live + demo + install), b"\x1b[B\x1b[B\r")
-        for menu in (live, install, demo + install, live * 2 + install, live + "Linux/400 Rescue" + install):
+        live = "Waimanu Linux Live\n"
+        demo = "Waimanu Linux Live PostgreSQL demo (ephemeral)\n"
+        install = "Waimanu Linux Install"
+        self.assertEqual(install_selection(live + install), ("Waimanu Linux", b"\x1b[B\r"))
+        self.assertEqual(install_selection(live + demo + install), ("Waimanu Linux", b"\x1b[B\x1b[B\r"))
+        for menu, moves in ((live + install, 1), (live + demo + install, 2)):
+            old = menu.replace("Waimanu Linux", "Linux/400")
+            with self.assertRaises(ValueError):
+                install_selection(old)
+            self.assertEqual(install_selection(old, upgrading=True), ("Linux/400", b"\x1b[B" * moves + b"\r"))
+        with self.assertRaises(ValueError):
+            install_selection(live + install.replace("Waimanu Linux", "Linux/400"), upgrading=True)
+        for menu in (live, install, demo + install, live * 2 + install, live + "Waimanu Linux Rescue" + install):
             with self.assertRaises(ValueError):
                 install_selection(menu)
+
+    def test_previous_install_and_restored_session_require_the_source_brand(self):
+        session = response('SESSION', 'Session context')
+        old = 'Linux/400'
+        for create in (True, False):
+            result = response(CREATE, 'Data area created') if create else response(READ, MARKER)
+            guest = SerialFixture(session, result, create=create, brand=old)
+            installed_session(guest, MARKER, SQL_MARKER, create, lambda _: None, brand=old)
+            self.assertTrue(guest.off)
+        for brand, wrong in ((old, 'Waimanu Linux'), ('Waimanu Linux', old)):
+            for index in (0, 1, 3, -1):
+                guest = SerialFixture(session, response(READ, MARKER), brand=brand)
+                screens = list(guest.screens)
+                if index == 0:
+                    title = 'Sign On' if wrong == old else 'Waimanu Linux Sign On'
+                    screens[index] = title + ' Password Enter=Sign on'
+                else:
+                    screens[index] = screens[index].replace(brand, wrong)
+                guest.screens = iter(screens)
+                options = {'brand': old} if brand == old else {}
+                with self.subTest(brand=brand, index=index), self.assertRaises(TimeoutError):
+                    installed_session(guest, MARKER, SQL_MARKER, False, lambda _: None, **options)
+                self.assertFalse(guest.off)
+
+    def test_replay_requires_original_rollback_and_current_upgraded_menus(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / 'recovery').mkdir()
+            (work / 'install.log').write_text(
+                'Linux/400 Live\nLinux/400 Install\nLinux/400 Installation Manager\n=== Linux/400 instalado ===')
+            original = ('installed-boot.log', 'installed-reopen.log', 'recovery/recovered-boot.log')
+            upgraded = ('recovery/upgrade-boot.log', 'recovery/upgrade-reopen.log')
+            for name in original + upgraded:
+                label = 'Linux/400' if name in original else 'Waimanu Linux'
+                title = 'Sign On' if name in original else 'Waimanu Linux Sign On'
+                (work / name).write_text(f'{title} Password Enter=Sign on\x1b[?25h\x1b[2J\x1b[H'
+                                         f'{label} Main Menu\x1b[?25h\r\nSelection or command\x1b[?25h')
+            verify_upgrade_displays(work)
+            with self.assertRaises(ValueError):
+                verify_upgrade_displays(work, '42d5eb1eb1038e1e7faa6001a343846d652bedb2')
+            for name in original + upgraded:
+                log = work / name
+                before = log.read_bytes()
+                wrong = b'Waimanu Linux' if name in original else b'Linux/400'
+                title = b'Linux/400' if name in original else b'Waimanu Linux'
+                log.write_bytes(before.replace(title + b' Main Menu', wrong + b' Main Menu'))
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    verify_upgrade_displays(work)
+                log.write_bytes(before)
 
     def test_event_panel_uses_the_command_of_the_selected_revision(self):
         from installed_services_probe import RC18, labels, match
@@ -81,6 +144,28 @@ class InstallationProtocolTests(unittest.TestCase):
             self.assertFalse(match(other, expected))
             self.assertFalse(match(valid.replace('CPF0000', 'CPF0001'), expected))
             self.assertFalse(match(valid.replace('ENDSSH COMPLETED', 'ENDSSH FAILED'), expected))
+
+    def test_historical_profiles_and_service_menus_are_bound_to_the_build(self):
+        from installed_services_probe import FILES, RC18, labels, profile_steps, steps, verify
+        from test_ci_iso_boot import LEGACY_BRAND
+        old_menu = (f'{LEGACY_BRAND} Main Menu', 'Selection or command')
+        for commit in (RC18, '42d5eb1eb1038e1e7faa6001a343846d652bedb2'):
+            with self.subTest(commit=commit), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                controls = {}
+                for stage, log in FILES.items():
+                    trace = ''
+                    controls[stage] = []
+                    expected = [lines for _, lines in profile_steps(stage, old_menu)]
+                    for cmd, *parts in steps(stage, False) + steps(stage, True):
+                        expected.extend((labels(cmd, parts, commit), old_menu))
+                    for lines in expected:
+                        trace += '\x1b[2J\x1b[H' + '\r\n'.join(lines)
+                        controls[stage].append(len(trace))
+                    (work / log).write_bytes(trace.encode())
+                verify(work, dict(source_commit=commit, operator_controls=controls))
+                with self.assertRaisesRegex(ValueError, 'Main Menu'):
+                    verify(work, dict(source_commit='a' * 40, operator_controls=controls))
 
     def test_service_history_rejects_a_failed_trial_or_missing_acceptance(self):
         from installed_services_probe import FILES, MENU, labels, profile_steps, steps, verify
@@ -132,6 +217,8 @@ class InstallationProtocolTests(unittest.TestCase):
                            serial_sha256={LOG: hashlib.sha256(trace.encode()).hexdigest()})
             (work / LOG).write_bytes(trace.encode())
             verify(work, receipt)
+            with self.assertRaisesRegex(ValueError, 'Linux/400 Main Menu'):
+                verify(work, dict(receipt, source_commit='42d5eb1eb1038e1e7faa6001a343846d652bedb2'))
             with self.assertRaises(ValueError):
                 verify(work, dict(receipt, console=dict(console, operations=False)))
             with self.assertRaises(ValueError):

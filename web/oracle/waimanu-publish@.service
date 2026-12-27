@@ -1,0 +1,25 @@
+[Unit]
+Description=Waimanu static publication
+
+[Service]
+User=waimanu-web
+Group=waimanu-web
+ExecStart=/usr/bin/python3 -IB /opt/waimanu/publish.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=85
+ProtectSystem=strict
+ReadWritePaths=/srv/waimanu
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=192M
+TasksMax=8

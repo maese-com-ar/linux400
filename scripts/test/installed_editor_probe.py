@@ -45,7 +45,7 @@ def editing(terminal, credentials, check, library="EDLIB"):
             keys(F3, "Work with Members Using PDM", stem)
             keys(b"16\r", "Program completed: " + library + "/" + stem, *expected)
 
-        screen.see("developer", lambda s: "Linux/400 Main Menu" in s and "OPERONE/QGPL" in s)
+        screen.see("developer", lambda s: "Waimanu Linux Main Menu" in s and "OPERONE/QGPL" in s)
         screen.execute(f"CRTSRCPF FILE({source})", "Source file created")
         keys(f"WRKMBRPDM FILE({source})\r".encode(), "Work with Members Using PDM", "EDITORS")
 
@@ -161,7 +161,7 @@ stop run.
         run("AFTER")
         check("SQL member cancellation keeps edits and confirmation returns the numeric result in the same job", True)
         keys(F3, "Programming Development Manager")
-        keys(F3, "Linux/400 Main Menu")
+        keys(F3, "Waimanu Linux Main Menu")
         screen.send(b"SIGNOFF\r")
         if screen.proc.wait(timeout=12) != 0:
             raise AssertionError("Developer session did not close cleanly")

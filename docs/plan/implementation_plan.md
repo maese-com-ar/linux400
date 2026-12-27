@@ -1,4 +1,6 @@
-# Linux/400 development plan
+# Development plan
+
+**Waimanu Linux® distribution**
 
 The first delivery is an installed multiuser system. The same revision must
 support the complete order workflow, application development and system
@@ -76,3 +78,5 @@ for separate feasibility and authorization reviews.
 Keep separate test matrices and implementation decisions for these clients.
 The [historical index](history.md) preserves their original inventory and
 research along with previous development records.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

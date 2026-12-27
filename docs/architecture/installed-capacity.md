@@ -1,5 +1,7 @@
 # Installed qualification
 
+**Waimanu Linux® distribution**
+
 Qualify Full and Degraded independently from a clean checkout of the same
 commit and version. Preserve both original output directories and the exact
 test revision. A different ISO requires a new evidence set. The
@@ -127,3 +129,5 @@ completion, recognition, shell use, help, time, steps and errors. Require
 completion and recognition without a shell and at least 90% autonomy per
 profile. A generated worksheet only prepares the sessions. Keep N07 open
 until participants supply their actual observations.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -1,0 +1,27 @@
+The catalog identifies an object by its library, name and type. Type matters
+when inspecting, authorizing or deleting an object. Qualify both the name and
+type wherever the command permits it.
+
+## Create and inspect a sample file
+
+Use a fresh, authorized training library. Stop if `APP` already exists. Run
+each command separately and verify its result before continuing.
+
+```text
+CRTLIB LIB(APP)
+CRTPF FILE(APP/ORDERS) FIELDS(ID:INT,NAME:CHAR:32) KEY(ID)
+DSPOBJD OBJ(APP/ORDERS) OBJTYPE(*FILE)
+DSPFD FILE(APP/ORDERS) TYPE(*MBRLIST)
+DSPFFD FILE(APP/ORDERS)
+DSPDBR FILE(APP/ORDERS)
+```
+
+Check the library, type, fields, key and members. A physical file stores
+records. A logical file defines access over related data. Review dependencies
+before removing either. Use [Database, SQL & Journaling](/manuals/wl-5000/)
+for transactional record access and [Backup & Recovery](/manuals/wl-9000/)
+before any destructive change.
+
+{{console|Libraries and records|Jobs and scheduling}}
+
+{{console|Data areas and queues|Messages}}

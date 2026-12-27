@@ -1,4 +1,4 @@
- MAIN                          Linux/400 Main Menu                              
+ MAIN                        Waimanu Linux Main Menu                            
                                                                                 
                                                                 System:   L400  
  Select one of the following:                                                   
@@ -12,7 +12,7 @@
       7. Define or change the system                                            
       8. Problem handling                                                       
       9. Display a menu                                                         
-     11. Linux/400 tasks                                                        
+     11. System tasks                                                           
                                                                                 
      90. Sign off                                                               
                                                                                 

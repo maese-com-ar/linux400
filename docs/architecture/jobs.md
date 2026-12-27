@@ -1,5 +1,7 @@
 # Jobs, scheduling and pools
 
+**Waimanu Linux® distribution**
+
 ## Ownership and dispatch
 
 The [batch service](../../libl400/src/service/batch.rs) supplies authenticated
@@ -130,3 +132,5 @@ Run `cargo test -p l400 --locked scheduler::`. Under `scripts/test/`, use
 `test_batch_history_pages.py` and `test_cgroup_isolation.py` for operational
 boundaries. The installed jobs probe and [application](orders.md) supply
 evidence of execution on a particular image.
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

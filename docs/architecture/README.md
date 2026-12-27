@@ -1,4 +1,6 @@
-# Linux/400 architecture
+# Architecture
+
+**Waimanu Linux® distribution**
 
 Start with the [project status](../PROJECT.md) and [platform requirements](../KERNEL.md).
 These guides describe contracts at implementation boundaries. Paths in code
@@ -18,3 +20,5 @@ assume that root as the working directory.
 | Which checks exercise the complete application? | [Order entry and close](orders.md) |
 | How do maintenance and migration affect recovery? | [Maintenance, upgrade and rollback](D13G-upgrade.md) |
 | What proves a candidate works on both installed profiles? | [Installed qualification](installed-capacity.md) |
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

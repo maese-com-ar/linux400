@@ -134,6 +134,8 @@ stage_tree() {
     rm -rf "${WORK_DIR}"
     mkdir -p "${GRUB_DIR}" "${LIVE_DIR}"
 
+    install -m 0644 "${L400_SRC_DIR}/branding/waimanu-linux.png" "${BOOT_DIR}/waimanu-linux.png"
+
     local kernel_src
     kernel_src="$(acquire_kernel)" || {
         echo "ERROR: no se encontró kernel para la ISO." >&2
@@ -184,7 +186,7 @@ serial --unit=0 --speed=115200
 terminal_input console serial
 terminal_output console serial
 
-menuentry "Linux/400 Live" {
+menuentry "Waimanu Linux Live" {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200 l400.live=1
     initrd /boot/initramfs.img
 }
@@ -196,7 +198,7 @@ EOF
     profile=$(cat "$ROOTFS_DIR/opt/l400/profile")
     if [[ $profile == artifact_profile=dev || $profile == artifact_profile=degraded ]]; then
         cat >> "${GRUB_DIR}/grub.cfg" <<'EOF'
-menuentry "Linux/400 Live PostgreSQL demo (ephemeral)" --hotkey=d {
+menuentry "Waimanu Linux Live PostgreSQL demo (ephemeral)" --hotkey=d {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200 l400.live=1 l400.demo=postgres
     initrd /boot/initramfs.img
 }
@@ -204,12 +206,12 @@ menuentry "Linux/400 Live PostgreSQL demo (ephemeral)" --hotkey=d {
 EOF
     fi
     cat >> "${GRUB_DIR}/grub.cfg" <<'EOF'
-menuentry "Linux/400 Install" {
+menuentry "Waimanu Linux Install" {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200 l400.install=1
     initrd /boot/initramfs.img
 }
 
-menuentry "Linux/400 Rescue" {
+menuentry "Waimanu Linux Rescue" {
     linux /boot/vmlinuz console=tty0 console=ttyS0,115200 l400.rescue=1
     initrd /boot/initramfs.img
 }
@@ -225,7 +227,7 @@ set default=0
 set timeout=3
 search --no-floppy --file /EFI/BOOT/BOOTX64.EFI --set=root
 
-menuentry "Linux/400" {
+menuentry "Waimanu Linux" {
     linux /EFI/LINUX400/VMLINUZ root=LABEL=linux400-root rw quiet console=tty0 console=ttyS0,115200 l400.installed=1 l400.efi=LABEL=L400EFI
     initrd /EFI/LINUX400/INITRD.IMG
 }
@@ -244,11 +246,20 @@ EOF
 
 build_iso() {
     echo ">> Generando ISO híbrida con grub-mkrescue..."
-    grub-mkrescue --xorriso="$(command -v xorriso)" -o "${OUTPUT_DIR}/${ISO_NAME}.iso" "${ISO_ROOT}" >/dev/null
+    local profile volume
+    profile=$(cat "$ROOTFS_DIR/opt/l400/profile")
+    case "$profile" in
+        artifact_profile=dev|artifact_profile=degraded|artifact_profile=full)
+            profile=${profile#artifact_profile=}
+            volume="WAIMANU_LINUX_${profile^^}"
+            ;;
+        *) echo "ERROR: perfil desconocido para la etiqueta ISO." >&2; return 1 ;;
+    esac
+    grub-mkrescue --xorriso="$(command -v xorriso)" -o "${OUTPUT_DIR}/${ISO_NAME}.iso" -volid "$volume" "${ISO_ROOT}" >/dev/null
 }
 
 main() {
-    echo "=== Generando ISO Linux/400 v${VERSION} ==="
+    echo "=== Generando ISO Waimanu Linux v${VERSION} ==="
     ensure_inputs
     stage_tree
     write_grub_cfg

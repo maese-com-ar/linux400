@@ -99,7 +99,7 @@ pub fn authenticate_linux_user(username: &str, password: &str) -> Result<(), Str
     }
 
     if normalized == "root" {
-        return Err("Profile ROOT is not available on Linux/400.".to_string());
+        return Err("Profile ROOT is not available on Waimanu Linux.".to_string());
     }
 
     let credentials = PamCredentials {
