@@ -25,6 +25,12 @@ header { background: #faf7e7; display: flex; align-items: center; gap: 23px; pad
 .info span { display: block; transform: rotate(-45deg); line-height: 22px; font-size: 22px; }
 hr { border: 0; border-top: 1px solid #888; border-bottom: 1px solid #eee; margin: 10px 0; }
 .record { font-weight: bold; font-size: 14px; }
+.byline { font-size: 14px; line-height: 1.5; }
+.byline time { white-space: nowrap; }
+.about { max-width: 82ch; break-inside: avoid; }
+.catalog .about { margin-top: 1em; line-height: 1.3; }
+.catalog .about h2 { margin: 0; font-size: 1.15em; color: #101948; }
+.catalog .about p { margin: .35em 0; }
 .catalog { font-size: 14px; line-height: 1.12; }
 .shelf section { margin: 11px 0; }
 .shelf h2 { color: #080808; font-size: 1em; text-transform: uppercase; margin: 0 0 2px; }

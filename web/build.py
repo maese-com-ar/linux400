@@ -1,6 +1,7 @@
 """Build a reviewed, self-contained static technical library. Never copy the source tree."""
 import argparse
 from collections import defaultdict
+from datetime import date
 import hashlib
 from html import escape as h
 from html.parser import HTMLParser
@@ -26,6 +27,21 @@ from markdown_it import MarkdownIt
 
 RELEASE = versions(ROOT)[1]
 TITLE = BRAND + ' — Complete System Reference & Operating Guide'
+AUTHOR = 'Andrés Castiglia'
+# First verified publication of this edition. Rebuilding it must not reset the date.
+PUBLISHED = '2026-12-27T02:23:08Z'
+PUBLISH_DATE = date.fromisoformat(PUBLISHED[:10])
+ABOUT = f'''<aside class="about" aria-labelledby="about-project">
+<h2 id="about-project">About this project</h2>
+<p>The {BRAND} is an experimental project intended exclusively for educational purposes
+and for those of us who miss working with classic green-screen terminals.</p>
+<p>Its console draws purely visual inspiration from IBM® AS/400 and IBM® iSeries systems.
+Waimanu is an independent project and does not provide application compatibility
+or interoperability with those systems.</p>
+<p>This experimental distribution is not intended for production use.</p>
+</aside>'''
+IBM_NOTICE = ('IBM® is a registered trademark of International Business Machines Corporation. '
+              'AS/400 and iSeries are historical product names of International Business Machines Corporation.')
 BROWSE = '/commands/'
 SEARCH = '/search/'
 ERROR = '/404.html'
@@ -176,13 +192,20 @@ def page(path, code, label, description, body, navigation=''):
           'site_name': BRAND, 'image': BASE + '/emblem.png', 'image:width': '1024',
           'image:height': '1024', 'image:alt': BRAND + ' emblem',
           'type': 'website' if home else 'article'}
+    byline = ''
+    if indexed:
+        metadata.update(author=AUTHOR, date=PUBLISH_DATE.isoformat(), publishdate=PUBLISH_DATE.isoformat())
+        byline = (f'<div class="byline">By {h(AUTHOR)} · Published '
+                  f'<time datetime="{PUBLISHED}">{PUBLISH_DATE:%d %B %Y}</time></div>')
     tags = ''.join(f'<meta name="{k}" content="{h(v)}">\n' for k, v in metadata.items())
     tags += ''.join(f'<meta property="og:{k}" content="{h(v)}">\n' for k, v in og.items())
     if indexed:
         data = {'@context': 'https://schema.org', '@type': 'WebSite' if home else 'TechArticle',
                 'name': title, 'description': description, 'inLanguage': 'en',
+                'author': {'@type': 'Person', 'name': AUTHOR}, 'datePublished': PUBLISHED,
                 'url': url, 'image': BASE + '/emblem.png', 'version': RELEASE}
         if not home:
+            tags += f'<meta property="article:published_time" content="{PUBLISHED}">\n'
             data.update(headline=label, identifier=code, isPartOf={'@type': 'WebSite', 'url': BASE + '/'})
         tags += '<script type="application/ld+json">' + json.dumps(data).replace('<', '\\u003c') + '</script>'
     if home:
@@ -194,6 +217,10 @@ def page(path, code, label, description, body, navigation=''):
     title_tag = 'h1' if home else 'div'
     breadcrumb = '' if home else f'<nav class="trail" aria-label="Library">{actions}</nav>'
     intro = '' if home else f'<h1>{h(label)}</h1>'
+    attribution = ''
+    if home or path == page_for(1000):
+        body = body + ABOUT if home else ABOUT + body
+        attribution = f'<div>{IBM_NOTICE}</div>'
     below = '' if path == SEARCH else form()
     return f'''<!doctype html>
 <html lang="en">
@@ -223,6 +250,7 @@ def page(path, code, label, description, body, navigation=''):
 {breadcrumb}
 <main id="content">
 <div class="record">[ Waimanu Document No. {code} ] &nbsp; [ Catalog Level @LEVEL@ ]</div>
+{byline}
 {intro}{body}{navigation}
 </main>
 <hr>
@@ -230,6 +258,7 @@ def page(path, code, label, description, body, navigation=''):
 <div>{link(DOWNLOADS, 'Release Archive')} | {link(DOCKER, 'Docker Hub')} | <a href="/commands/">Command Index</a> | <a href="#top">Back to top</a></div>
 <div>Waimanu Technical Library · {RELEASE}</div>
 <div>{NOTICE}</div>
+{attribution}
 </footer>
 </body></html>
 '''

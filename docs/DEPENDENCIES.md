@@ -57,7 +57,11 @@ The offline ARM64 vendor tree uses Cargo.lock
   library and x/crypto. The release process requires a fresh scan after
   excluding the ISO encryption programs.
 - The web builder pins [markdown-it-py 4.4.0](https://pypi.org/project/markdown-it-py/4.4.0/)
-  and [mdurl 0.1.2](https://pypi.org/project/mdurl/0.1.2/). The host publisher
+  and [mdurl 0.1.2](https://pypi.org/project/mdurl/0.1.2/). On 2026-12-27 at
+  14:38 UTC both pins and wheel hashes matched the latest stable PyPI releases.
+  All 13 lockfiles passed again with the same 29 N08 constraints. Audit SHA-256
+  `673e4802951d1162bf09faae7559cf47e735dd6e7b9201ca5d4332bbf59f2ff2`.
+  The host publisher
   uses [PyJWT 2.15.1](https://pypi.org/project/PyJWT/2.15.1/) and the host
   cryptography provider. All three wheels were verified against PyPI hashes.
   The [K3s deployment](../web/oracle/k3s.yaml) selects the ARM64 manifest
