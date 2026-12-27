@@ -8,17 +8,15 @@ allocating a VM. A log entry showing a start is insufficient to claim a pass.
 
 ## Alpha 3 preparation
 
-The source label is `0.3.0-alpha.3`. Keep all previous release files and checksums intact.
+The source label is `0.3.0-alfa.3`. Preserve prior checksums and recoverable backups.
 This revision brings English console, installation, recovery and maintenance
 prompts to the boot media and SSH image. The numeric PTF base remains `0.3.0`.
 The [media procedure](../DEVELOPMENT.md#build-a-candidate) rebuilds the
 ISO-only recovery tools from pinned modules. The [SSH image](../CONTAINER.md)
 excludes them before the first layer. The earlier image had nine Go findings.
 The current release requires new Scout, installation, recovery and SSH evidence
-from the final main revision. The 24-hour capacity runs remain excluded.
-The [library](../ci/web.md) has a separate publication gate. The current
-public repository does not satisfy the private runner requirement.
-Independent verification is recorded separately from automated deployment.
+from the signed channel revision. The 24-hour capacity runs remain excluded.
+The [library](../ci/web.md) follows [signed release tags](../ci/publication.md).
 
 Use the [wiki index](../Home.md) for manuals. It is the source for the
 website and offline handover. The [dependency audit](../DEPENDENCIES.md)
@@ -77,12 +75,10 @@ The documentation check covers the name and notice on every page.
 
 ## Published alpha
 
-The [first alpha](https://github.com/maese-com-ar/linux400-releases/releases/tag/release/0.3.0-alpha.1)
-was built from `42d5eb1e`. Its source snapshot `79d83a81` has the
-same Git tree, `cd9d7858197c7c28e4db4505740c9d5613b1ae9f`.
-Use the [published manifest](https://github.com/maese-com-ar/linux400-releases/blob/92aa5d9a95b063184b4b256fcc6a0bd7f8df30c6/manifest.json)
-for the ISO and Docker hashes. The [earlier preview](preview-0.3.0-alpha.1.md)
-has the same version label and separate evidence.
+The first alpha was built from `42d5eb1e`. Its source snapshot `79d83a81`
+has the same Git tree, `cd9d7858197c7c28e4db4505740c9d5613b1ae9f`.
+The [earlier preview](preview-0.3.0-alpha.1.md) used the same label
+with separate evidence. The release archive preserves the original hashes.
 
 Both profiles passed installation, offline recovery, the signed patch
 cycle, upgrade from RC18 and rollback. The SSH container passed before

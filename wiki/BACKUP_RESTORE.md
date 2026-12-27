@@ -279,9 +279,8 @@ separate.
    Check the disk and volume names and sizes. `SAVSYS` requires PostgreSQL
    stopped and, on full, the pool exported. It creates `linux400.savsys.age`
    without replacement. Record the displayed SHA-256 separately.
-3. Select `VERIFY`. On the published alpha.2 image, type the option shown
-   between `SAVSYS` and `RSTSYS`. Supply the digest and enter `AGE-SECRET-KEY-PQ-1…` at
-   the hidden prompt. This authenticates the entire backup without a target.
+3. Select `VERIFY`. Supply the digest and enter `AGE-SECRET-KEY-PQ-1…`
+   at the hidden prompt. This authenticates the entire backup without a target.
 4. Disconnect the source disk. Boot the same rescue media, attach the backup
    volume and select `RSTSYS`. Review the inventory before confirming. Use a
    completely zeroed disk with identical capacity and sector size. Rescue

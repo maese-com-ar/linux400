@@ -13,7 +13,7 @@ sys.path.insert(0, str(SOURCE / 'scripts/build'))
 from release_version import versions
 
 LOGO = SOURCE / 'branding/waimanu-linux.png'
-HOME = 'https://github.com/maese-com-ar/linux400-releases'
+HOME = 'https://github.com/maese-com-ar/linux400'
 
 
 def write(root, name, data):

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "l400-ptf-server"), str(ROOT / "scripts/runtime")]
 import l400_github_http as gh
 
-PUBLIC_REPO = "/repos/maese-com-ar/linux400-releases"
+PUBLIC_REPO = "/repos/maese-com-ar/linux400"
 
 
 class Reply(io.BytesIO):

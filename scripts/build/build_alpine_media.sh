@@ -62,7 +62,7 @@ docker run --pull=never --rm -i --network none --log-driver=none --pids-limit 25
     -v "$L400_APK_CACHE:/cache:ro" \
     -v "$(realpath -e "$RECOVERY_TOOLS"):/build/recovery-tools:ro" \
     -v "$OUTPUT_DIR/$MINIROOT:/build/$MINIROOT:ro" -v "$USERSPACE_DIR:/build/userspace:ro" \
-    -e OUTPUT_DIR=/build -e L400_SRC_DIR=/src -e L400_APK_CACHE=/cache \
+    -e WAIMANU_RELEASE_TAG -e OUTPUT_DIR=/build -e L400_SRC_DIR=/src -e L400_APK_CACHE=/cache \
     -e RPG_TARGET_TRIPLE="${RPG_TARGET_TRIPLE:-x86_64-alpine-linux-musl}" \
     "${sdk[@]}" -e RPG_RUSTC_PATH="${RPG_RUSTC_PATH:-/usr/bin/rustc}" "$image" sh -eu <<'INSIDE' | tar --no-same-owner -xpf - -C "$OUTPUT_DIR"
 printf '/cache/main\n/cache/community\n' > /etc/apk/repositories
@@ -92,6 +92,9 @@ tar --exclude='rootfs-build/dev/*' -cf - rootfs-build kernel/boot kernel/lib/mod
     kernel/lib/apk/db/installed alpine-builder.packages
 INSIDE
 
+# The offline builder resolves the public label inside its own container.
+expected_release=$(python3 -IB "$L400_SRC_DIR/scripts/build/release_version.py")
+printf '%s\n' "$expected_release" | cmp - "$ROOTFS_DIR/opt/l400/release-version"
 export KERNEL_MODULE_ROOT="$OUTPUT_DIR/kernel"
 export L400_BUSYBOX="$KERNEL_MODULE_ROOT/bin/busybox.static"
 modules=("$KERNEL_MODULE_ROOT"/lib/modules/*)

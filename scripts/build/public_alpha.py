@@ -13,15 +13,18 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/build'))
+sys.path.insert(0, str(ROOT / 'scripts/ci'))
+from channels import ALIASES, parse_tag
 import build_ptf_server
 import container_security
 import distribution_notices
 import recovery_tools
 import private_preview as preview
 from media_inventory import digest, require
+from release_version import public_tag
 from workday_review import PROFILES, evidence_file, record_snapshot, validate_candidate
 
-REPOSITORY = 'maese-com-ar/linux400-releases'
+REPOSITORY = 'maese-com-ar/linux400'
 DOCKER = 'acastiglia/linux400'
 SHA = r'[0-9a-f]{64}'
 MAX_ASSET = 2_000_000_000
@@ -49,10 +52,10 @@ def checksums(folder, version):
     return result
 
 
-def inspect_preview(folder, commit, docker_digest):
+def inspect_preview(folder, commit, docker_digest, release_tag=None):
     base, version = preview.versions(ROOT)
-    require('-alpha.' in version and re.fullmatch('sha256:' + SHA, docker_digest),
-            'Expected alpha release and pinned registry digest')
+    tag = public_tag(version, release_tag)
+    require(re.fullmatch('sha256:' + SHA, docker_digest), 'Expected a pinned registry digest')
     sums = checksums(folder, version)
 
     def read(name):
@@ -99,10 +102,13 @@ def inspect_preview(folder, commit, docker_digest):
             require(hashlib.file_digest(stream, 'sha256').hexdigest() == sums[name], f'Preview file changed: {name}')
     require(sums['waimanu-linux.svg'] == digest(ROOT / 'branding/waimanu-linux.svg'),
             'Preview must use the approved Waimanu Linux® distribution logo')
+    if tag.startswith('v'):
+        channel = parse_tag(tag).channel
+        tags = [f'{DOCKER}:{label}' for label in (version, *ALIASES[channel])]
     docker = dict(repository=DOCKER, digest=docker_digest, image_id=image['image_id'],
                   platform='linux/amd64', tags=tags,
                   scout={k: image['scout'][k] for k in ('age_cves', 'report_sha256')})
-    return dict(**candidate, release_tag='release/' + version, maintenance_level=base,
+    return dict(**candidate, release_tag=tag, maintenance_level=base,
                 docker=docker, iso_recovery=recovery), components, sums
 
 
@@ -135,11 +141,15 @@ def copy_asset(folder, source, expected):
     require(digest(out) == expected, f'Unexpected bytes in {source.name}')
 
 
+def downloads(manifest):
+    tag = quote(manifest['release_tag'], safe='')
+    return f'https://github.com/{REPOSITORY}/releases/download/{tag}'
+
+
 def readme(manifest):
     version = manifest['version']
-    tag = quote(manifest['release_tag'], safe='')
     releases = f'https://github.com/{REPOSITORY}/releases'
-    url = f'{releases}/download/{tag}'
+    url = downloads(manifest)
     return f"""# Waimanu Linux® distribution {version}
 
 <img src="waimanu-linux.svg" alt="Waimanu Linux® distribution logo" width="384">
@@ -150,27 +160,27 @@ and batch jobs, print queues and PostgreSQL.
 
 [Complete System Reference & Operating Guide](https://waimanu.maese.com.ar/)
 
-## Try the alpha
+## Try this release
 
 - [Full ISO]({url}/{iso(version, 'full')}) includes kernel enforcement and ZFS.
 - [Degraded ISO]({url}/{iso(version, 'degraded')}) includes runtime checks and a live database demo.
 - [Docker Hub](https://hub.docker.com/r/{DOCKER}) provides the Degraded terminal over SSH.
-  Download [Compose]({url}/compose.yaml) and follow the [SSH and installation guide](GUIDE.md).
+  Download [Compose]({url}/compose.yaml) and follow the [SSH and installation guide]({url}/GUIDE.md).
 
 Use a disposable x86_64 UEFI VM with Secure Boot disabled and a blank
-virtual disk. Installation erases the selected disk. This alpha is intended
+virtual disk. Installation erases the selected disk. This release is intended
 for evaluation. Command coverage is partial. Independent acceptance and
 24-hour capacity testing remain outside this release.
 
 ## Verify and maintain
 
-Compare the [checksums]({url}/SHA256SUMS) with the [manifest](manifest.json)
-from the reviewed distribution commit. The SHA-256 of `SHA256SUMS` is
+Compare the [checksums]({url}/SHA256SUMS) with the [manifest]({url}/manifest.json)
+for this release. The SHA-256 of `SHA256SUMS` is
 `{manifest['assets_sha256']['SHA256SUMS']}`.
 
 This release includes installation media and maintenance tools.
 Future signed PTFs use individual [release tags]({releases}) with numeric
-base `{manifest['maintenance_level']}`. Follow the [PTF procedure](GUIDE.md)
+base `{manifest['maintenance_level']}`. Follow the [PTF procedure]({url}/GUIDE.md)
 before loading an update.
 
 Original Linux/400 code uses the [Apache License 2.0](LICENSE).
@@ -194,9 +204,9 @@ Use the [technical library](https://waimanu.maese.com.ar/) for command syntax,
 security, migration and disk recovery. The SSH container omits the ISO-only
 recovery executables. Keep a verified rescue ISO with each encrypted backup.
 
-Use the [release repository](https://github.com/{REPOSITORY}) to check
-the SHA-256 of `SHA256SUMS` against a trusted copy of the manifest. In a
-fresh directory, save that checksum file and the assets you need. On a Linux host,
+Compare the [release manifest]({downloads(manifest)}/manifest.json)
+with a trusted copy before checking the SHA-256 of `SHA256SUMS`. Save
+the checksum file and the assets you need in a fresh directory. On a Linux host,
 run `sha256sum --check --strict --ignore-missing SHA256SUMS`. Require an
 `OK` line for each file you will use. Checksums identify content and do
 not authenticate the publisher.
@@ -221,7 +231,7 @@ a letter. Keep secret key files outside the project.
 ```sh
 mkdir -m 700 keys
 cp ~/.ssh/id_ed25519.pub keys/alice.pub
-export COMPOSE_PROJECT_NAME=linux400alpha
+export COMPOSE_PROJECT_NAME=linux400-{manifest['version'].replace('.', '-')}
 export L400_IMAGE={DOCKER}@{manifest['docker']['digest']}
 docker compose pull
 docker compose up -d --pull never --wait --wait-timeout 120
@@ -275,7 +285,8 @@ def prepare(args):
     folder, tools, notices = (preview.directory(path).resolve(strict=True)
                               for path in (args.preview, args.tools, args.notices))
     require(not any(destination.is_relative_to(p) for p in (folder, tools, notices)), 'Separate input and output')
-    manifest, components, sums = inspect_preview(folder, args.source_commit, args.docker_digest)
+    manifest, components, sums = inspect_preview(folder, args.source_commit, args.docker_digest,
+                                               args.release_tag)
     version = manifest['version']
     candidate = {k: manifest[k] for k in ('version', 'source_commit', 'media_sha256')}
     names = {f'linux400-{version}-{kind}.zip' for kind in ('notices', 'sources')}
@@ -287,8 +298,12 @@ def prepare(args):
         repository, assets = stage / 'repository', stage / 'assets'
         repository.mkdir()
         assets.mkdir()
-        for name in ['compose.yaml', *(iso(version, p) for p in PROFILES)]:
+        for profile in PROFILES:
+            name = iso(version, profile)
             copy_asset(assets, folder / name, sums[name])
+        compose = (folder / 'compose.yaml').read_text()
+        tagged = re.sub(r'(L400_IMAGE:-acastiglia/linux400:)[^}]+', r'\g<1>' + version, compose)
+        preview.save(assets, 'compose.yaml', tagged)
         tool_pins = tool_hashes(stage, assets / iso(version, 'degraded'))
         for name in ('l400-ptf-server', 'l400-ptf-create'):
             copy_asset(assets, tools / name, tool_pins[name])
@@ -324,11 +339,12 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     for name in ('source-commit', 'docker-digest'):
         parser.add_argument('--' + name, required=True)
+    parser.add_argument('--release-tag', help='Exact Git tag for this label, including an optional -ga for GA')
     args = parser.parse_args()
     try:
         print(prepare(args), ' SHA256SUMS')
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
-        parser.error(f'Alpha staging rejected ({error})')
+        parser.error(f'Release staging rejected ({error})')
 
 
 if __name__ == '__main__':

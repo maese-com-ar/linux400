@@ -2,7 +2,7 @@
 
 **Waimanu Linux® distribution**
 
-**Experimental alpha.** The [public distribution](https://github.com/maese-com-ar/linux400-releases)
+**Experimental alpha.** The [public distribution](https://github.com/maese-com-ar/linux400/releases)
 identifies each release by source commit, ISO checksums and container digest.
 The earlier [private preview](plan/preview-0.3.0-alpha.1.md) at `16976682`
 passed installation, functional recovery, upgrade and rollback on x86_64
@@ -13,7 +13,7 @@ operator acceptance remain separate objectives.
 
 ## Preview scope
 
-The distribution label is `0.3.0-alpha.3`. Its numeric maintenance level
+The distribution label is `0.3.0-alfa.3`. Its numeric maintenance level
 is `0.3.0`. Read both values from the [manifest](../libl400/Cargo.toml)
 using the [version helper](../scripts/build/release_version.py).
 The current [matrix](COMMAND_MATRIX.md) has 199 definitions. The console
