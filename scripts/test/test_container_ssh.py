@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from terminal_client import Screen
+from terminal_client import Screen, invoice_debug_value
 from container_receipt import Exercise
 
 F1, F4, F10, F11, F12 = b'\x1bOP', b'\x1bOS', b'\x1b[21~', b'\x1b[23~', b'\x1b[24~'
@@ -175,6 +175,8 @@ def selections(screen, admin, user):
         press(F12, MAIN)
 
 
+# The debugger may disclose the qualified RPG variable even without its value.
+NET_VARIABLE = re.compile(r'(?<![A-Z0-9_.])WORK\.NET(?![A-Z0-9_.])', re.IGNORECASE)
 INVOICE = 'QGPL/INVOICE'
 PROGRAM = (f'OBJ({INVOICE})', 'OBJTYPE(*PGM)')
 
@@ -206,7 +208,7 @@ def debug_invoice(screen, admin, user):
     screen.execute(call, 'TOTAL=37.50')
     inspect = (call + ' DSPMODE(*CHANNEL) BRKPT(16)\r').encode()
     refused = press(inspect, 'Command Entry', 'CPF0001', '*ALL')
-    if 'Native RPG Debug' in refused or 'WORK.NET' in refused:
+    if 'Native RPG Debug' in refused or NET_VARIABLE.search(refused):
         raise AssertionError('Ordinary program authority exposed a live snapshot')
     press(F12, MAIN)
     who = f'USER({user.upper()})'
@@ -215,13 +217,15 @@ def debug_invoice(screen, admin, user):
     press(F1, 'DSPF help / validation', 'F6 runs one statement')
     press(b'\r', 'Native RPG Debug', 'PRICE')
     press(F6, 'Scope    AMOUNT', 'Work.Net=Unit*Count')
-    press(F5, 'Breakpoint YES', 'WORK.NET', '37.50')
+    screen.send(F5)
+    screen.see('Invoice breakpoint and typed net value',
+               lambda text: 'Breakpoint YES' in text and invoice_debug_value(text.splitlines()))
     press(F5, 'Command Entry', 'TOTAL=37.50')
     press(F12, MAIN)
     press(inspect, 'Native RPG Debug', 'PRICE')
     admin('RVKOBJAUT', *PROGRAM, who, 'AUT(*ALL)')
     stopped = press(F5, 'Command Entry', 'CPF0001')
-    if 'TOTAL=37.50' in stopped or 'WORK.NET' in stopped:
+    if 'TOTAL=37.50' in stopped or 'Native RPG Debug' in stopped or NET_VARIABLE.search(stopped):
         raise AssertionError('Debug continued after program authority was revoked')
     press(F12, MAIN)
 

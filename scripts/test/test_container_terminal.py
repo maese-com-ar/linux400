@@ -18,6 +18,24 @@ def public_key(n):
     return 'ssh-ed25519 ' + base64.b64encode(blob).decode()
 
 
+class DebuggerTests(unittest.TestCase):
+    def test_invoice_value_requires_one_exact_typed_cell(self):
+        from terminal_client import invoice_debug_value
+
+        row = '  WORK.NET            PACKED(24,2)     37.50'
+        self.assertTrue(invoice_debug_value(['', row.ljust(80)]))
+        for records in [['X' + row.lstrip()], [row + '0'], [row.replace('NET', 'NET2')],
+                        [row.replace('PACKED', 'ZONED')], ['WORK.NET', 'PACKED(24,2) 37.50']]:
+            self.assertFalse(invoice_debug_value(records))
+
+    def test_denied_debugger_rejects_qualified_name_even_without_a_value(self):
+        from test_container_ssh import NET_VARIABLE
+
+        for text in ['  WORK.NET   ', 'Work.Net=Unit*Count', 'WORK.NET']:
+            self.assertIsNotNone(NET_VARIABLE.search(text))
+        self.assertIsNone(NET_VARIABLE.search('WORK.NETWORK OTHERWORK.NET'))
+
+
 class TerminalTests(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
