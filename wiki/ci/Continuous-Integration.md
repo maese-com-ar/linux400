@@ -6,7 +6,9 @@
 and an approved maintainer push. The public repository skips these jobs.
 A skipped job provides no build evidence. The self-hosted runner stays
 isolated from public contributions.
-Pull requests, reviews and comments start no workflows. Promotion follows
+The separate [channel workflow](publication.md) handles trusted branch
+merges and new version tags. Project workflows do not run for pull
+requests, reviews or comments. GitHub code scanning is a separate service. Promotion follows
 `wip/cloud-f05-writers-2026-10-08` → `develop` → `testing` → `main`.
 
 Check the [approved tree and merge parents](Runner-qualification.md) before merging.

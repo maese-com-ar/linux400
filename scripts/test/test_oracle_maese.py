@@ -101,11 +101,13 @@ class OrganizationCI(unittest.TestCase):
         cls.job = cls.document['jobs']['oracle-native']
         cls.preflight, cls.checkout, cls.launch, cls.artifact = cls.job['steps']
 
-    def test_all_active_workflows_allow_only_branch_pushes_and_manual_setup(self):
+    def test_workflows_only_handle_authorized_events(self):
         workflows = {path.name: yaml.load(path.read_text(), Loader=yaml.BaseLoader)['on']
                      for path in WORKFLOW.parent.iterdir() if path.suffix.lower() in ('.yml', '.yaml')}
-        self.assertEqual(set(workflows), {'oracle-ci.yml', 'setup-branch-protection.yml'})
+        self.assertEqual(set(workflows), {'oracle-ci.yml', 'setup-branch-protection.yml', 'channels.yml'})
         self.assertEqual(set(workflows['setup-branch-protection.yml']), {'workflow_dispatch'})
+        self.assertEqual(workflows['channels.yml'],
+                         {'push': {'branches': ['develop', 'testing', 'main'], 'tags': ['v*']}})
         self.assertEqual(workflows['oracle-ci.yml'], {'push': {'branches': BRANCHES}})
 
     def test_only_trusted_pushes(self):
@@ -122,7 +124,7 @@ class OrganizationCI(unittest.TestCase):
             self.assertIn(f"github.ref == 'refs/heads/{branch}'", guard)
 
     def test_only_oracle_jobs_with_a_single_read_only_checkout(self):
-        self.assertEqual(set(self.document['jobs']), {'oracle-native', 'publish-library'})
+        self.assertEqual(set(self.document['jobs']), {'oracle-native'})
         self.assertEqual(self.job['runs-on'], ['self-hosted', 'Linux', 'ARM64', 'maese-standard-arm64-v1'])
         self.assertEqual(self.document['permissions'], {'contents': 'read'})
         self.assertNotIn('permissions', self.job)
@@ -135,6 +137,10 @@ class OrganizationCI(unittest.TestCase):
             self.assertEqual(options[key], 'false')
         for path in WORKFLOW.parent.glob('*.y*ml'):
             text = path.read_text()
+            if path.name == 'channels.yml':
+                self.assertEqual(text.count('secrets.'), 2)
+                for secret in ('DOCKERHUB_USERNAME', 'DOCKERHUB_TOKEN'):
+                    text = text.replace('secrets.' + secret, 'validated')
             for forbidden in ('ubuntu-latest', 'pull_request', 'issue_comment',
                               'secrets.', 'sudo ', 'docker/login-action', 'actions/cache', 'apt-get'):
                 self.assertNotIn(forbidden, text, path)
@@ -142,22 +148,31 @@ class OrganizationCI(unittest.TestCase):
             self.assertNotIn('${{', step['run'])
             subprocess.run(['bash', '-n'], input=step['run'], text=True, check=True)
 
-    def test_deploy_only_after_authenticated_main_push_without_checkout(self):
-        job = self.document['jobs']['publish-library']
-        self.assertEqual(self.artifact['if'], "github.ref == 'refs/heads/main'")
-        self.assertEqual(job['needs'], 'oracle-native')
-        self.assertEqual(job['runs-on'], self.job['runs-on'])
-        self.assertEqual(job['permissions'], {'contents': 'read', 'pull-requests': 'read', 'id-token': 'write'})
-        guard = job['if']
-        for clause in ("github.event_name == 'push'", "github.ref == 'refs/heads/main'",
-                       "github.actor == 'andrescastiglia'", "github.triggering_actor == 'andrescastiglia'",
-                       "github.repository_id == '1197487873'", "github.event.repository.private == true",
-                       "needs.oracle-native.result == 'success'"):
-            self.assertIn(clause, guard)
-        self.assertNotIn('||', guard)
-        step, = job['steps']
-        self.assertEqual(step['run'], 'exec /usr/bin/python3 -IB /opt/waimanu/deploy.py')
-        self.assertEqual(step['env']['SITE_DIGEST'], '${{ needs.oracle-native.outputs.site_digest }}')
+    def test_deploy_only_from_new_protected_tags_on_isolated_oracle_runners(self):
+        workflow = yaml.load((WORKFLOW.parent / 'channels.yml').read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(workflow['permissions'], {})
+        self.assertEqual(set(workflow['jobs']), {'candidate', 'release'})
+        for name, job in workflow['jobs'].items():
+            release = name == 'release'
+            self.assertEqual(job['permissions'], {'contents': 'write' if release else 'read',
+                                                  'pull-requests': 'read'})
+            guard = job['if']
+            for clause in ("github.repository == 'maese-com-ar/linux400'",
+                           "github.repository_id == '1197487873'", "github.actor_id == '2077232'",
+                           "github.triggering_actor == 'andrescastiglia'", 'github.ref_protected',
+                           '!github.event.forced', '!github.event.deleted',
+                           "github.ref_type == 'tag'" if release else "github.ref_type == 'branch'"):
+                self.assertIn(clause, guard)
+            self.assertNotIn('||', guard)
+            self.assertEqual('!github.event.created' in guard, not release)
+            self.assertIn('github.event.created', guard)
+            self.assertEqual(job['runs-on'], ['self-hosted', 'Linux', 'ARM64', 'waimanu-release',
+                                               'run-${{ github.run_id }}-${{ github.run_attempt }}'])
+            step, = job['steps']
+            self.assertEqual(step['run'], 'python3 -IB /opt/waimanu-job/source/scripts/ci/channel_job.py ' + name)
+            self.assertEqual(set(step['env']), {'GH_TOKEN', 'DOCKERHUB_USERNAME', 'DOCKERHUB_TOKEN'}
+                             if release else {'GH_TOKEN'})
+        self.assertNotIn('secrets.', str(workflow['jobs']['candidate']))
 
     def admit(self, branch='develop', *, quota='200000 100000', memory=4, workers='127\n', **overrides):
         # Run the inline Python verifier against synthetic procfs and cgroups.

@@ -1,0 +1,49 @@
+name: Waimanu release channels
+on:
+  push:
+    branches: [develop, testing, main]
+    tags: ['v*']
+
+permissions: {}
+concurrency:
+  group: waimanu-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    name: Prepare release tag
+    if: >-
+      github.repository == 'maese-com-ar/linux400' && github.repository_id == '1197487873' &&
+      github.actor_id == '2077232' && github.triggering_actor == 'andrescastiglia' &&
+      github.ref_type == 'branch' && github.ref_protected &&
+      !github.event.deleted && !github.event.forced && !github.event.created
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: [self-hosted, Linux, ARM64, waimanu-release, "run-${{ github.run_id }}-${{ github.run_attempt }}"]
+    timeout-minutes: 15
+    steps:
+      - name: Check merged PR and request the next signed channel tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IB /opt/waimanu-job/source/scripts/ci/channel_job.py candidate
+
+  release:
+    name: Publish validated tag
+    if: >-
+      github.repository == 'maese-com-ar/linux400' && github.repository_id == '1197487873' &&
+      github.actor_id == '2077232' && github.triggering_actor == 'andrescastiglia' &&
+      github.ref_type == 'tag' && github.ref_protected && github.event.created &&
+      !github.event.deleted && !github.event.forced
+    permissions:
+      contents: write
+      pull-requests: read
+    runs-on: [self-hosted, Linux, ARM64, waimanu-release, "run-${{ github.run_id }}-${{ github.run_attempt }}"]
+    timeout-minutes: 120
+    steps:
+      - name: Verify the signed tag and publish the tested image and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: python3 -IB /opt/waimanu-job/source/scripts/ci/channel_job.py release

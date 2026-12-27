@@ -22,7 +22,7 @@ confirm the issue and coordinate a fix and disclosure.
 ## Versions and updates
 
 This distribution is experimental. Start an evaluation with the newest
-[prerelease](https://github.com/maese-com-ar/linux400-releases/releases).
+[prerelease](https://github.com/maese-com-ar/linux400/releases).
 Earlier alphas have no guaranteed backports. A published image or a checksum
 does not establish that a version is safe to deploy.
 

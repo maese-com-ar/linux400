@@ -17,7 +17,6 @@ the system it protects.
 Keep the secret identity offline. Copy only the encrypted image. Verify its
 exact byte count and independently recorded SHA-256 at the destination.
 Use `VERIFY` on the rescue medium before writing any replacement disk.
-On the published alpha.2 image, enter the option shown between `SAVSYS` and `RSTSYS`.
 A digest mismatch, decryption error, truncated frame or invalid inventory is a
 stop condition. Preserve the suspect copy and recover a verified generation.
 Never replace a trusted checksum with one calculated from a damaged file.
@@ -29,10 +28,10 @@ three related volumes. For a supported disk upgrade see
 
 ## Fetch a signed PTF
 
-Use the versioned downloads on [GitHub Releases](https://github.com/maese-com-ar/linux400-releases/releases).
+Use the versioned downloads on [GitHub Releases](https://github.com/maese-com-ar/linux400/releases).
 A program temporary fix (PTF) has a dedicated tag of the form
-`ptf-ID-origin-target-profile-arch`. The initial numeric level of this
-alpha is `0.3.0`. Confirm a compatible PTF exists before continuing.
+`ptf-ID-origin-target-profile-arch`. Check the installed numeric
+level in rescue. Confirm a compatible PTF exists before continuing.
 
 On a separate x86_64 maintenance station use Python 3.11 or later and
 OpenSSL. Verify the downloaded `l400-ptf-server` and `l400-ptf-create`

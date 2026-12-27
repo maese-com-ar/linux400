@@ -37,6 +37,13 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
+The signed channel pipeline audit on 2026-12-27 at 21:12 UTC verified the
+updated Alpine build script and all 64 inputs. It covered 13 locks with
+233 registry versions, zero unresolved checks and the same 29 constraints.
+Report SHA-256 `64f21842d8eda30d881d972f302621f1ef9241e8ed58c28b82b472733a16ffbd`.
+The isolated Oracle publication worker uses the official ARM64 runner
+2.338.2 and Skopeo 1.22.0. The workflow syntax check used actionlint 1.7.12.
+
 The 2026-12-27 19:28 UTC audit for alpha.3 covered Berkeley DB, both Alpine
 indexes, host media tools and native inputs. All 64 input hashes matched.
 The 13 lockfiles cover 31 direct dependencies and 233 registry versions.

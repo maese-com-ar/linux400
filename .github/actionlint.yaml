@@ -1,0 +1,7 @@
+self-hosted-runner:
+  labels:
+    - maese-standard-arm64-v1
+    - waimanu-release
+    - run-*-*
+    - oracle-linux400
+    - infra-prepared

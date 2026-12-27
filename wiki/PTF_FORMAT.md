@@ -31,8 +31,7 @@ inspect service health and use `DSPPTF` in rescue.
    modes and ELF compatibility without executing package code. Only one
    package can be loaded at a time.
 4. Review `DSPPTF`. Select `APYPTF` with the ID and `NOW` to stage changes
-   offline or `IPL` to defer until the next boot. On the published alpha.2
-   image, use the first timing option to stage changes offline. `RMVPTF` removes only the
+   offline or `IPL` to defer until the next boot. `RMVPTF` removes only the
    top level. Confirm disk, action, ID and timing. Use `CANCEL` to cancel a
    deferred request or recover files from an unconfirmed change.
 5. Boot from disk. The service checks files and services before confirming
@@ -179,11 +178,11 @@ expected=(--id PTF001 --origin 0.3.0 --profile full --arch x86_64
 ### GitHub Releases
 
 Use a connected maintenance station. The tool is pinned to the public
-[Distribution releases](https://github.com/maese-com-ar/linux400-releases/releases)
+[Distribution releases](https://github.com/maese-com-ar/linux400/releases)
 repository. Each PTF has a separate release and the exact tag
 `ptf-ID-origin-target-profile-arch`. The example
 `ptf-PTF001-0.3.0-0.3.1-full-x86_64` illustrates a future update from the
-numeric `0.3.0` base of `0.3.0-alpha.3`. Confirm availability, version,
+numeric `0.3.0` base of `0.3.0-alfa.3`. Confirm availability, version,
 digest and signer independently. The tool never selects `latest` or
 downloads PTFs from an installation prerelease.
 
@@ -197,7 +196,7 @@ Fetch a published PTF anonymously into a new directory.
 For authenticated downloads, add `--token-file "$READ_TOKEN_FILE"`.
 Publication always requires a token. Store each token on a single line
 in an operator-owned mode `0600` file outside the source tree and all
-distribution media. Restrict it to `maese-com-ar/linux400-releases` with
+distribution media. Restrict it to `maese-com-ar/linux400` with
 **Contents** permission to [read assets](https://docs.github.com/en/rest/releases/assets)
 or [publish releases](https://docs.github.com/en/rest/releases/releases)
 as appropriate. A rejected token stops the transfer.

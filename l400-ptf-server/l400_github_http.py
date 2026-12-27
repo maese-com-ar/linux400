@@ -18,7 +18,7 @@ from l400_system_image import require
 MAX_ASSET_BYTES = signature.MAX_PTF_FILE
 API = "api.github.com"
 UPLOADS = "uploads.github.com"
-REPOSITORY = "/repos/maese-com-ar/linux400-releases"
+REPOSITORY = "/repos/maese-com-ar/linux400"
 ASSET_HOSTS = ("release-assets.githubusercontent.com", "objects.githubusercontent.com")
 MAX_JSON = 2 * 1024 * 1024
 TAG = r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}"

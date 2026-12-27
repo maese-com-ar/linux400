@@ -16,7 +16,7 @@ in the container or copy an older ISO root tree into an image.
 ## Build or select an image
 
 Use the versioned tag from [Docker Hub](https://hub.docker.com/r/acastiglia/linux400).
-Compare the digest with the [distribution manifest](https://github.com/maese-com-ar/linux400-releases).
+Compare the digest with the [distribution manifest](https://github.com/maese-com-ar/linux400/releases).
 The `preview` alias can change. For a local build start from a
 validated, fresh Degraded root filesystem. Use the same
 checkout for the media and container. Use a fresh output directory outside

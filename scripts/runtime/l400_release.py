@@ -33,7 +33,7 @@ def label(directory, *, expected=None):
         if expected is None:
             return base
         raise
-    if not re.fullmatch(re.escape(base) + r'(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?', release):
+    if not re.fullmatch(re.escape(base) + r'(?:-(?:alpha|alfa|beta|rc)\.[1-9][0-9]*)?', release):
         raise ValueError('Distribution label differs from the maintenance level')
     return release
 

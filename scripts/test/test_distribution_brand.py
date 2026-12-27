@@ -27,7 +27,8 @@ class DistributionBrand(unittest.TestCase):
             self.assertEqual(host.read_text(), 'unchanged')
             _, version = brand.versions(brand.SOURCE)
             for value in ('NAME="Waimanu Linux"', 'ID=waimanu', 'ID_LIKE=alpine',
-                          f'VERSION_ID="{version}"', 'LOGO=waimanu-linux'):
+                          f'VERSION_ID="{version}"', 'LOGO=waimanu-linux',
+                          'HOME_URL="https://github.com/maese-com-ar/linux400"'):
                 self.assertIn(value.encode(), content.splitlines())
             self.assertEqual((root / 'etc/alpine-release').read_text(), '3.25.1\n')
             logo = root / 'usr/share/pixmaps/waimanu-linux.png'
