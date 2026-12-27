@@ -10,7 +10,8 @@ async function searchLibrary(status) {
   const query = (new URLSearchParams(location.search).get("q") || "").trim().slice(0, 100);
   document.getElementById("query").value = query;
   if (!query) return;
-  const terms = [...new Set(query.toLowerCase().split(/\s+/))];
+  const normalized = query.toLowerCase();
+  const terms = [...new Set(normalized.split(/\s+/))];
   status.textContent = "Searching the library…";
   try {
     const response = await fetch("/search.json");
@@ -21,13 +22,14 @@ async function searchLibrary(status) {
       const label = (row.title + " " + row.code).toLowerCase();
       const text = row.text.toLowerCase();
       if (!terms.every(t => label.includes(t) || text.includes(t))) continue;
-      const score = (row.title.toLowerCase() === query.toLowerCase() ? 100 : 0)
-        + (text.includes(query.toLowerCase()) ? 3 : 0)
-        + terms.filter(t => label.includes(t)).length * 10;
+      // A complete publication number takes priority over a longer prefix match.
+      const exact = row.title.toLowerCase() === normalized || row.code.toLowerCase() === normalized;
+      const score = (text.includes(normalized) ? 3 : 0) + terms.filter(t => label.includes(t)).length * 10;
       const start = Math.max(0, text.indexOf(terms[0]) - 58);
-      matches.push({row, score, start});
+      matches.push({row, exact, score, start});
     }
-    matches.sort((a, b) => b.score - a.score || a.row.title.localeCompare(b.row.title, "en"));
+    matches.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score
+      || a.row.title.localeCompare(b.row.title, "en"));
     const results = document.getElementById("results");
     for (const {row, start} of matches) {
       const li = document.createElement("li");

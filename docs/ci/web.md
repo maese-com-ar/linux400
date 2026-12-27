@@ -31,6 +31,16 @@ publisher validation. Verify document titles, keyboard navigation, search,
 error handling and printing on desktop and mobile. The archive is stable
 across output locations and excludes local timestamps and ownership.
 
+While the local server is running, use the Playwright CLI in a separate
+terminal to check all command names and manual codes on a narrow screen.
+Each exact match must appear first, including WL-1000 and WL-10000.
+
+```sh
+playwright-cli open http://127.0.0.1:8080/
+playwright-cli run-code "$(cat web/test_search.js)"
+playwright-cli close
+```
+
 ## Provision Oracle
 
 The root-owned launcher verifies the offline workflow, driver, locks,
