@@ -37,12 +37,12 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
-The 2026-12-27 00:15 UTC audit included Berkeley DB, both Alpine
+The 2026-12-27 00:23 UTC audit included Berkeley DB, both Alpine
 indexes, the media tools and the native inputs. All 64 input hashes
 matched the tree. The 13 lockfiles cover 31 direct dependencies and 231
 registry versions. The audit reported no unresolved lookups. The same
 29 transitive constraints remain open under N08. Report SHA-256
-`9d08e782db9ae5abaa0864550f8103d6cb9710c4342173111777eef72acea6cd`.
+`17cd23ff445b7ba97ac07641c1cd791dd07fb3983913cc0cd69b19eae4f1db9a`.
 The offline ARM64 vendor tree uses Cargo.lock
 `e58d9c44c385ac0b72e886541f26dd1d0d37f049a90c7f85215482e8cead964b`.
 

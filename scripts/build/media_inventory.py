@@ -9,7 +9,6 @@ import subprocess
 import tomllib
 
 import media_tools
-import recovery_tools
 
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
@@ -129,6 +128,14 @@ def alpine_inputs(output, root):
                 packages={role: apk_packages(path) for role, path in files.items()})
 
 
+def approved_recovery():
+    # The stand-alone verification archive needs only the reviewed identity.
+    if hasattr(__loader__, "archive"):
+        return json.loads(__loader__.get_data("recovery.json"))
+    import recovery_tools
+    return {k: recovery_tools.PINS[k] for k in ("compiler", "modules", "binaries")}
+
+
 def review(data, profile, version, commit, iso_hash):
     require(data["schema"] in (SCHEMA, HOST_SCHEMA, LEGACY_SCHEMA) and data["profile"] == profile and profile in ("full", "degraded")
             and data["version"] == version and data["source_commit"] == commit and data["iso_sha256"] == iso_hash
@@ -147,7 +154,7 @@ def review(data, profile, version, commit, iso_hash):
     require(all(re.fullmatch(SHA256, value) for value in hashes), "Incomplete input hashes")
     apks = alpine["packages"]
     if data["schema"] == SCHEMA or "recovery" in data:
-        require(data.get("recovery") == {k: recovery_tools.PINS[k] for k in ("compiler", "modules", "binaries")}
+        require(data.get("recovery") == approved_recovery()
                 and all(pkg["origin"] != "age" for pkg in apks["userspace"]), "Unreviewed recovery tools")
     require(set(apks) == set(ROLES), "Incomplete Alpine provenance")
     kernel = {"linux-lts", "zfs-lts"} if profile == "full" else {"linux-virt"}
@@ -203,6 +210,7 @@ def generate(output, profile, version, commit, iso_hash):
     compiler = rpg["rustc"]
     if sdk.exists():
         require(compiler == json.loads(sdk.read_text())["rustc"], "Installed Rust SDK differs from RPG compiler")
+    import recovery_tools
     result = dict(schema=SCHEMA, profile=profile, version=version, runtime_version=runtime_version,
                   source_commit=commit, iso_sha256=iso_hash, cargo=cargo_packages(), alpine=alpine_inputs(output, root),
                   host_tools=media_tools.capture(output),

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
 import media_inventory as inventory
+import recovery_tools
 
 COMMIT = "a" * 40
 ISO = "c" * 64
@@ -54,8 +55,7 @@ def fixture(root, profile):
     binaries = {b: dict(banner=f"{b} {tools.VERSIONS[p]}", sha256=PIN) for b, p in tools.COMMANDS.items()}
     inputs = dict(commands=binaries, firmware_sha256=tools.FIRMWARE.copy())
     with patch.object(inventory, "cargo_packages", return_value=cargo), \
-            patch.object(inventory.recovery_tools, "check", return_value={
-                k: inventory.recovery_tools.PINS[k] for k in ("compiler", "modules", "binaries")}), \
+            patch.object(recovery_tools, "check", return_value=inventory.approved_recovery()), \
             patch.object(tools, "capture", return_value=inputs):
         return inventory.generate(root, profile, VERSION, COMMIT, ISO)
 
