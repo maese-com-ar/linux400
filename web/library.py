@@ -12,6 +12,7 @@ NOTICE = 'Linux® is the registered trademark of Linus Torvalds in the U.S. and 
 BASE = 'https://waimanu.maese.com.ar'
 DOWNLOADS = 'https://github.com/maese-com-ar/linux400-releases/releases'
 DOCKER = 'https://hub.docker.com/r/acastiglia/linux400'
+SPONSORS = 'https://github.com/sponsors/andrescastiglia'
 SERIES = {
     1000: ('System Overview & Getting Started', 'Choose a profile, start a terminal session, use function keys, set an initial menu and run a temporary database demonstration.'),
     2000: ('Installation, Docker & Migration', 'Check a download, install a UEFI disk, enroll SSH keys, preserve Docker volumes and prepare an upgrade with rollback.'),

@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE.parent / 'scripts/build'))
 if 'WAIMANU_PYTHON' in os.environ:
     sys.path.insert(0, str(Path(os.environ['WAIMANU_PYTHON']).resolve(strict=True)))
 
-from library import BASE, BRAND, DOCKER, DOWNLOADS, NOTICE, SERIES, WEB, ROOT, catalog, manual, require
+from library import BASE, BRAND, DOCKER, DOWNLOADS, NOTICE, SERIES, SPONSORS, WEB, ROOT, catalog, manual, require
 from release_version import versions
 from markdown_it import MarkdownIt
 
@@ -56,7 +56,7 @@ CONTENTS = [
     ('Problem determination & error messages', [10000,
         ('WL-10000', '/manuals/wl-10000/#interrupted-jobs', 'Reviewing Interrupted Jobs')]),
 ]
-PUBLIC = {DOWNLOADS, DOCKER}
+PUBLIC = {DOWNLOADS, DOCKER, SPONSORS}
 MD = MarkdownIt('commonmark', {'html': False}).enable('table')
 
 
@@ -255,7 +255,8 @@ def page(path, code, label, description, body, navigation=''):
 </main>
 <hr>
 <footer>{below}
-<div>{link(DOWNLOADS, 'Release Archive')} | {link(DOCKER, 'Docker Hub')} | <a href="/commands/">Command Index</a> | <a href="#top">Back to top</a></div>
+<div>{link(DOWNLOADS, 'Release Archive')} | {link(DOCKER, 'Docker Hub')} | <a href="/commands/">Command Index</a> |
+{link(SPONSORS, 'Sponsor Waimanu')} | <a href="#top">Back to top</a></div>
 <div>Waimanu Technical Library · {RELEASE}</div>
 <div>{NOTICE}</div>
 {attribution}
