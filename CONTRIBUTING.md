@@ -15,8 +15,8 @@ updates to branches and tags. A fork does not grant write access to this project
    a proposed change. Issues are closed. Include the version, profile,
    expected behavior and a small example with invented data.
 3. For changes to the upstream project, agree on the scope with the
-   maintainer. Check the [current implementation](docs/PROJECT.md) and
-   [development guide](docs/DEVELOPMENT.md) before changing a command.
+   maintainer. Check the [current implementation](wiki/PROJECT.md) and
+   [development guide](wiki/DEVELOPMENT.md) before changing a command.
 
 ## Test locally
 
@@ -39,7 +39,7 @@ Use a disposable VM for installer tests. Formatting the target destroys its data
 ## Submit a change
 
 Collaborators should coordinate the single active pull request with the
-maintainer under the [branch policy](docs/BRANCHES.md). Target `develop`
+maintainer under the [branch policy](wiki/BRANCHES.md). Target `develop`
 for new work. The maintainer handles promotion to `testing` and `main`.
 Opening a pull request does not run the project’s build infrastructure.
 

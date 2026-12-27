@@ -5,7 +5,7 @@
 Qualify Full and Degraded independently from a clean checkout of the same
 commit and version. Preserve both original output directories and the exact
 test revision. A different ISO requires a new evidence set. The
-[acceptance gates](../plan/gates/README.md) define the complete review.
+[acceptance gates](../plan/gates/Acceptance.md) define the complete review.
 
 ## Build and installation inputs
 

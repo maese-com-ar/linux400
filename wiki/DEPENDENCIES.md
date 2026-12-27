@@ -37,15 +37,24 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
-The 2026-12-27 17:21 UTC audit for alpha.3 included Berkeley DB, both Alpine
-indexes, the media tools and the native inputs. All 64 input hashes
-matched the tree. The 13 lockfiles cover 31 direct dependencies and 231
-registry versions. The audit reported no unresolved lookups. The same
-29 transitive constraints remain open under N08. Report SHA-256
-`919a805d761faf2a438bd11fffdd120291385a62a1302d8887912fbe0e0029af`.
-Cargo updated `syn` from 3.0.10 to 3.0.11 in nine lockfiles. The offline
-ARM64 vendor tree contains all 231 registry versions and uses Cargo.lock
-`fcb905b10a258ab876d885e5b80d283f413623fcf04944fcae94164b22d1525f`.
+The 2026-12-27 19:28 UTC audit for alpha.3 covered Berkeley DB, both Alpine
+indexes, host media tools and native inputs. All 64 input hashes matched.
+The 13 lockfiles cover 31 direct dependencies and 233 registry versions.
+The audit reported no unresolved lookups. The 29 transitive constraints
+listed under N08 still require adaptation. Report SHA-256
+`2d73ea0336562e8762c51e35d001106bbddc1a162ef44944bcd39a43fe30f056`.
+
+The earlier 17:21 UTC audit covered 231 registry versions after the
+`syn` 3.0.11 update. A follow-up check found new stable releases.
+Nine lockfiles now use `proc-macro2` 1.0.113. The runtime and packaging
+builds use `tokio` 1.55.1 and `flate2` 1.2.0 where applicable. The latter
+adds `sirocco` 0.4.3 and `adler32furious` 0.1.2. The independent ARM64 cache
+contains all 233 registry versions. The root Cargo.lock SHA-256 is
+`3a6b860d249b00a26fda7ced8a4c521808d7305d4052cca280a787e4cb60fdf4`.
+
+The ISO host uses GNU mtools 4.0.51. Its source signature, archive hash and
+FAT file round trip were verified separately. The Alpine builder uses the
+repository package 4.0.50-r0 from its signed index.
 
 - The two ISO tools use [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0),
   [Go 1.27.5](https://go.dev/doc/devel/release) and
@@ -154,7 +163,7 @@ require an empty `tools_to_review` before preparing a preview.
 | LLVM and BPF linker | 23.1.8 and 0.13.0 | [Native inputs](../scripts/dev/native_sources.py) |
 | Development base and database | Ubuntu 26.10 and PostgreSQL 19.0 | [Container](../Dockerfile) and [test images](../scripts/test/fixture_images.py) |
 | Alpine root and builders | 3.25.1 | [Root filesystem](../scripts/build/build_alpine_base.sh), [media](../scripts/build/build_alpine_media.sh) and [RPG](../scripts/build/rpg_native.sh) |
-| Boot and ISO tools | GRUB 2.14, mtools 4.0.50, xorriso 1.5.8, squashfs-tools 4.7.5 | [Media tools](../scripts/build/media_tools.py) |
+| Boot and ISO tools | GRUB 2.14, mtools 4.0.51, xorriso 1.5.8, squashfs-tools 4.7.5 | [Media tools](../scripts/build/media_tools.py) |
 | VM and system tools | QEMU 11.2.0, OVMF 2026.11, util-linux 2.42.4 | [Media tools](../scripts/build/media_tools.py) |
 | Handover tools | cpio 2.15, Git 2.98.0, Python 3.15.3, OpenSSL 4.1.1 | [Media inventory](../scripts/build/media_inventory.py) |
 | Optional Berkeley DB | 18.1.40 | [SDK builder](../scripts/build/berkeleydb_sdk.py) |
@@ -168,7 +177,7 @@ executable digest and reported version for each run. A local development
 build reporting 0.19.0 provided an additional compatibility check.
 Neither client is packaged in the system images.
 
-The [CI packaging](ci/qualification.md) reviews on 2026-12-26 at
+The [CI packaging](ci/Runner-qualification.md) reviews on 2026-12-26 at
 10:55 and 12:16 UTC matched the published stable releases of
 [checkout 7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1),
 [cache 6.1.0](https://github.com/actions/cache/releases/tag/v6.1.0),

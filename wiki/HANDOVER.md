@@ -13,7 +13,7 @@ an unsigned preliminary build on a Linux host. Use a clean checkout of the teste
 revision. Keep the build tree outside the checkout. Under `$WORK`, keep
 the two original directories `full` and `degraded`. Each holds its named
 ISO, `components.json`, `live` and `install`. Degraded also requires
-`live-postgres`. Run the [installed checks](plan/gates/qualification.md)
+`live-postgres`. Run the [installed checks](plan/gates/System-qualification.md)
 with both terminal sizes, order console, recovery and maintenance. Full
 requires the kernel checks.
 
@@ -83,7 +83,7 @@ reference capacity, independent acceptance, licensing or publication approval.
 ## Prepare the package
 
 1. Preserve the tested installations and original evidence directories
-   (`$FULL` and `$DEGRADED`). Complete the [qualification record](plan/gates/README.md).
+   (`$FULL` and `$DEGRADED`). Complete the [qualification record](plan/gates/Acceptance.md).
    Run `scripts/test/candidate_review.py` with the evidence for this pair of
    media and `--report "$REVIEW" --operator-notes "$NOTES"`. Exit 1 permits
    a private rehearsal with outstanding checks. Exit 2 means invalid inputs.

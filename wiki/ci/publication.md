@@ -2,7 +2,7 @@
 
 **Waimanu Linux® distribution**
 
-Use the [Oracle CI checks](qualification.md) for each approved change
+Use the [Oracle CI checks](Runner-qualification.md) for each approved change
 and promotion. Record the merged `main` SHA and use a clean checkout of
 that exact revision for the x86_64 builds. Follow the
 [branch policy](../BRANCHES.md) for remote changes.

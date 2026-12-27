@@ -98,7 +98,7 @@ The archived test includes three initially unsuccessful series followed by
 refusals per controlled close. This observation supplies no retry bound.
 The separate review of all 15 series has SHA-256
 `13fc1f762c43a6d0dc60f39bf009ff527dd18859060faa80080f2940a3bee2d4`.
-See the [evidence index](README.md) for the original logs and digest list.
+See the [evidence index](Architecture.md) for the original logs and digest list.
 
 ## Registry and cold conversion
 

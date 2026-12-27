@@ -32,8 +32,8 @@ elif [[ $? != 1 ]]; then
     FAILED=1
 fi
 
-if [[ ! -s docs/COMMAND_MATRIX.md ]]; then
-    echo "ERROR: docs/COMMAND_MATRIX.md is missing or empty." >&2
+if [[ ! -s wiki/COMMAND_MATRIX.md ]]; then
+    echo "ERROR: wiki/COMMAND_MATRIX.md is missing or empty." >&2
     FAILED=1
 fi
 

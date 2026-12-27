@@ -77,7 +77,7 @@ class OracleAutomaticContract(unittest.TestCase):
             self.assertNotIn(name, driver)
         self.assertIn('promotion_allowed=False', driver)
         self.assertIn('CARGO_NET_OFFLINE=true', driver)
-        proposal = (ROOT / 'docs/ci/proposals/oracle-auto-ci.yml').read_text()
+        proposal = (ROOT / 'scripts/ci/proposals/oracle-auto-ci.yml').read_text()
         self.assertIn('name: Oracle ARM64 native checks (no product gates)', proposal)
         self.assertNotIn('name: Tests + smoke', proposal)
 
@@ -143,7 +143,7 @@ class OracleAutomaticContract(unittest.TestCase):
         self.assertIn('--binary "$L400_TEST_BIN_DIR/os400-tui"', driver)
 
     def test_forks_and_pull_requests_have_no_runner_job_in_first_phase(self):
-        proposal = (ROOT / 'docs/ci/proposals/oracle-auto-ci.yml').read_text()
+        proposal = (ROOT / 'scripts/ci/proposals/oracle-auto-ci.yml').read_text()
         self.assertNotIn('pull_request:', proposal)
         self.assertNotIn('pull_request_target:', proposal)
         self.assertIn("github.event_name == 'push'", proposal)

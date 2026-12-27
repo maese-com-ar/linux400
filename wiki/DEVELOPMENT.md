@@ -58,6 +58,12 @@ tests use temporary identities and a simulated remote. See the
   directory of built binaries, the PostgreSQL binary directory, the GnuCOBOL
   root and a **new** evidence directory, in that order. It uses disposable
   services. Check the required executable list in the script first.
+- [Runtime database tests](../scripts/test/test_runtime_database.py) use
+  disposable PostgreSQL credentials. A supervisor can supply configuration
+  to `l400-runtime --database-config-stdin` through a private pipe owned
+  by the service user. Close the writer after sending the configuration.
+  The limit is 65,536 bytes. Use either this option or `--database-config`.
+  Keep passwords out of command arguments, logs and test reports.
 - [Terminal coverage](../scripts/test/test_native_terminal.py) exercises the
   built console with fragmented input. Pair it with installed console and
   SSH probes. A captured screen alone does not establish authorization.
@@ -208,8 +214,8 @@ done
 Use the version approved for the candidate. Each profile produces a separate
 `rc-evidence/<version>/` directory. Keep the ISO, original guest disk,
 manifest, inventory, hashes and logs together. Never reuse an existing
-evidence path. Continue with [qualification](plan/gates/qualification.md).
-The [CI guide](ci/README.md) explains which automated jobs cover a subset.
+evidence path. Continue with [qualification](plan/gates/System-qualification.md).
+The [CI guide](ci/Continuous-Integration.md) explains which automated jobs cover a subset.
 
 For prior backup compatibility set `L400_PREVIOUS_ROOT` to the verified
 earlier ISO root tree, keep `L400_RECOVERY_TOOLS` exported and run
@@ -219,14 +225,37 @@ recovery and readback in both guests. Preserve the guest reports.
 
 ## Updating the documentation
 
+The [project wiki](Home.md) is the single source for manuals. Edit the
+Markdown files under `wiki/` in the same change as the code. Each release
+uses that revision for offline tests, the technical library and signed
+archives. Link to pages and source files with relative paths so that
+navigation works in a local checkout and on a release branch.
+
+Give each page a unique filename across the wiki. Link new material from
+the [index](Home.md) or one of its guides. After a command metadata
+change, regenerate and review the [command matrix](COMMAND_MATRIX.md).
+Run the documentation checks from the repository root.
+
+```sh
+# Only when command metadata changed
+python3 -B scripts/dev/check_documentation.py --update-commands
+git diff -- wiki/COMMAND_MATRIX.md
+
+# For every documentation change
+python3 -B scripts/dev/check_documentation.py
+```
+
 Keep README files short. Put procedures in one guide and link to it. Use
 English for explanations and preserve command names, exact prompts and
 protocol identifiers where the implementation requires them. Separate
 requirements, tested results and outstanding work. Record the test scope,
-commit and media hashes for measured results. Rebuild the
-[command matrix](COMMAND_MATRIX.md) after a metadata change. The checker
-compiles the command definitions, compares acceptance IDs, checks local
-links, checks the publication logo and trademark notice, and parses shell examples with Bash. It does not execute the examples
-or contact external links. Run the relevant tests before committing.
+commit and media hashes for measured results.
+
+The checker compiles the command definitions, compares acceptance IDs,
+checks local links and confirms that every wiki page is reachable from
+the index. It also checks the publication logo and the trademark notice
+and parses shell examples with Bash. It does not run the examples or contact external
+sites. When a guide supplies material for the [technical library](ci/web.md),
+review the rendered manuals and run the library tests as well.
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.
