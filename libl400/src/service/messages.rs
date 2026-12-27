@@ -1340,7 +1340,12 @@ mod tests {
         let (root, _queue, manager, sender, _operator, catalog) = fixture();
         crate::context::with_context(&sender.context, || {
             super::super::message_file::execute(None, "CRTMSGF", "MSGF(QSYS/VARIABLES)").unwrap();
-            super::super::message_file::execute(None, "ADDMSGD", "MSGF(QSYS/VARIABLES) MSGID(APP0001) MSGTYPE(*INFO) PARMS(2) MSG('Pedido {1}: {2}')").unwrap();
+            super::super::message_file::execute(
+                None,
+                "ADDMSGD",
+                "MSGF(QSYS/VARIABLES) MSGID(APP0001) MSGTYPE(*INFO) PARMS(2) MSG('Order {1}: {2}')",
+            )
+            .unwrap();
         });
         let raw = "TOMSGQ(QSYS/FIXTURE) KEY(utf8-service) MSGF(QSYS/VARIABLES) MSGID(APP0001) ARG1('José') ARG2('東京 {1}')";
         let first = manager
@@ -1353,7 +1358,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             manager.store().unwrap().get(number).unwrap().unwrap().text,
-            "Pedido José: 東京 {1}"
+            "Order José: 東京 {1}"
         );
         assert_eq!(
             manager
@@ -1369,7 +1374,7 @@ mod tests {
             raw.replace(" ARG1('José')", ""),
             raw.replace(" ARG2('東京 {1}')", ""),
             format!("{raw} ARG3(extra)"),
-            raw.replace("ARG1('José')", "ARG1('Otro')"),
+            raw.replace("ARG1('José')", "ARG1('Other')"),
             format!("{raw} MSG(override)"),
         ] {
             assert!(

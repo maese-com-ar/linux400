@@ -167,7 +167,7 @@ def main():
             ready = False
             for _ in range(30):
                 probe = inside(*ssh, "-T", "compileuser@127.0.0.1", check=False)
-                if "terminal interactiva" in probe.stderr:
+                if "interactive terminal" in probe.stderr:
                     ready = True
                     break
                 if server.poll() is not None:
@@ -204,7 +204,7 @@ def main():
                 terminal.close()
                 clients.remove(terminal)
             remote = inside(*ssh, "-T", "compileuser@127.0.0.1", "touch /fixture/shell-escaped", check=False)
-            verify("Remote exec is denied with product message", remote.returncode == 1 and "terminal del producto" in remote.stderr)
+            verify("Remote exec is denied with product message", remote.returncode == 1 and "product terminal" in remote.stderr)
             verify("Remote command never executes", inside("test", "-e", "/fixture/shell-escaped", check=False).returncode == 1)
             evidence["result"] = "passed"
     except BaseException as error:

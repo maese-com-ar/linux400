@@ -1,6 +1,6 @@
-/* crtlib_demo.clp — Crea una biblioteca de ejemplo */
+/* crtlib_demo.clp — Create a sample library */
 PGM
-    SNDPGMMSG MSG('Creando biblioteca MYLIB...')
+    SNDPGMMSG MSG('Creating library MYLIB...')
     CRTLIB LIB(MYLIB)
-    SNDPGMMSG MSG('Biblioteca MYLIB creada.')
+    SNDPGMMSG MSG('Library MYLIB created.')
 ENDPGM

@@ -36,7 +36,7 @@ if L400_ROOT="${L400_ROOT_DIR}" L400_METADATA_VERSION=0 "${ROOT_DIR}/scripts/run
     echo "ERROR: downgrade should not be supported" >&2
     exit 1
 fi
-grep -q 'downgrade de metadata no soportado' /tmp/l400-downgrade.$$
+grep -q 'Metadata downgrade is unsupported' /tmp/l400-downgrade.$$
 rm -f /tmp/l400-downgrade.$$
 
 echo "=== metadata upgrade OK ==="

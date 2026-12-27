@@ -16,7 +16,8 @@ the system it protects.
 
 Keep the secret identity offline. Copy only the encrypted image. Verify its
 exact byte count and independently recorded SHA-256 at the destination.
-Use `VERIFICAR` on the rescue medium before writing any replacement disk.
+Use `VERIFY` on the rescue medium before writing any replacement disk.
+On the published alpha.2 image, enter the option shown between `SAVSYS` and `RSTSYS`.
 A digest mismatch, decryption error, truncated frame or invalid inventory is a
 stop condition. Preserve the suspect copy and recover a verified generation.
 Never replace a trusted checksum with one calculated from a damaged file.

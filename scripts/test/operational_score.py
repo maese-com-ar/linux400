@@ -12,13 +12,13 @@ METHOD = "linux400-operator-tasks-v1"
 AREAS = {
     "terminal": ("A01", "A11"),
     "libraries": ("A02",),
-    "jobs": ("A05", "A05-bloqueo"),
+    "jobs": ("A05", "A05-blocked"),
     "commands_and_messages": ("A06",),
     "spool": ("A07",),
-    "authority": ("A08", "A08-denegacion"),
+    "authority": ("A08", "A08-denied"),
     "data": ("A04", "A06-error"),
     "programming": ("A03",),
-    "recovery": ("A09", "A09-perdida", "A10", "A10-corte"),
+    "recovery": ("A09", "A09-loss", "A10", "A10-interruption"),
 }
 
 

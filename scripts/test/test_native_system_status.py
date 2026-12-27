@@ -92,7 +92,7 @@ def main():
                 done=call('CALL','PGM(QGPL/STATUSC)',f'PARM({mode})')
                 check('C '+mode+' uses same authenticated service and cachedNULL host fields','NATIVE_STATUS context=INTERACTIVE host_unknown=4' in done['message'] and done['session']['job_id']==runtime.session.info['job_id'])
             done=call('CALL','PGM(QGPL/STATUSCL)')
-            check('generated CL exported wrapper prints authenticated runtime status','AUTHENTICATED_RUNTIME' in done['message'] and 'MemTotal:' not in done['message'] and 'Carga CPU' not in done['message'])
+            check('generated CL exported wrapper prints authenticated runtime status','AUTHENTICATED_RUNTIME' in done['message'] and 'MemTotal:' not in done['message'] and 'CPU load' not in done['message'])
             env=dict(runtime.env,L400_RUNTIME_SOCKET=str(runtime.endpoint),L400_USER='QSECOFR',L400_RUN_DIR=str(runtime.directory/'forged-status'))
             done=subprocess.run([str(runtime.binaries/'l400cmd'),'WRKSYSSTS'],env=env,capture_output=True,text=True,timeout=10)
             check('configured CLI reads service scope instead of ambient identity/loader or host',done.returncode==0 and 'AUTHENTICATED_RUNTIME' in done.stdout and 'MemTotal:' not in done.stdout)
@@ -128,7 +128,7 @@ def main():
             env.pop('L400_RUNTIME_FD',None)
             done=subprocess.run([str(executable),'failure'],env=env,capture_output=True,text=True,timeout=10)
             report['configured_failure']={'exit':done.returncode,'stdout':done.stdout,'stderr':done.stderr}
-            check('configured missing transport preserves9898 and never falls back to legacy host collector',done.returncode==0 and 'FAIL_CLOSED code=9898' in done.stdout and 'MemTotal:' not in done.stdout and 'Carga CPU' not in done.stdout)
+            check('configured missing transport preserves9898 and never falls back to legacy host collector',done.returncode==0 and 'FAIL_CLOSED code=9898' in done.stdout and 'MemTotal:' not in done.stdout and 'CPU load' not in done.stdout)
             cmd=runtime.root/'QSYS/WRKSYSSTS';identity=os.getxattr(cmd,'user.l400.id')
             with stale_command_schema(cmd, b'85'):
                 bad=call('WRKSYSSTS',success=False)

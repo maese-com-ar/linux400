@@ -408,7 +408,7 @@ int main(void) {
             command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)", False)
             command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
             static_definition = row(command(sender, "DSPMSGD MSGF(QGPL/STATICMSG) MSGID(APP0001)"))
-            verify("MSGF returns exact static definition to authenticated non-root reader", static_definition == {"MSGID": "APP0001", "MSGTYPE": "*INQ", "TEXT": "Continue synthetic operation?", "PARMS": "0"})
+            verify("MSGF returns exact static definition to authenticated non-root reader", static_definition == {"MSGID": "APP0001", "MSGTYPE": "*INQ", "TEXT": "Continue synthetic operation?", "PARMS": "0", "SEV": "0"})
             plain = run("docker", "exec", "--user", "1001:1001", name, "/opt/l400-session", "--socket", "/run/probe/runtime.sock", "--command", "DSPMSGD MSGF(QGPL/STATICMSG) MSGID(APP0001)")
             verify("MSGF plain command renders authorized definition", "APP0001" in plain.stdout and "Continue synthetic operation?" in plain.stdout)
             command(sender, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0002) MSGTYPE(*INFO) MSG(denied)", False)
@@ -430,18 +430,6 @@ int main(void) {
                 verify("MSGF retry retains original message number", row(command(sender, msgf_raw)) == msgf_sent)
                 for invalid in [msgf_raw + " MSG(override)", msgf_raw + " MSGTYPE(*INQ)", msgf_raw.replace(" MSGID(APP0001)", ""), msgf_raw.replace("APP0001", "APP9999"), "SNDPGMMSG TOMSGQ(QSYS/FIXMSG) KEY(msgf-native) MSGTYPE(*INQ) MSG('Continue synthetic operation?')"]:
                     command(sender, invalid, False)
-                for pgm, marker in [("ESCCATCH","CALLER_CAUGHT"),("ESCPROG","PROGRAM_CAUGHT"),("ESCPREC","COMMAND_CAUGHT")]:
-                    result = command(sender, f"CALL PGM(QGPL/{pgm})")
-                    text = result["message"]
-                    verify("Escape "+pgm+" captures exact CPF and executes leaf once", text.count("LEAF_EFFECT") == 1 and marker in text and "LEAF_AFTER" not in text and "MID_AFTER" not in text)
-                    if pgm == "ESCPREC":
-                        verify("Command monitor precedes generic program monitor", "PROGRAM_CAUGHT" not in text)
-                    if pgm == "ESCPROG":
-                        verify("Program monitor follows unmatched command monitor", "WRONG_CAUGHT" not in text)
-                result = command(sender, "CALL PGM(QGPL/ESCMID)", False)
-                verify("Uncaught escape propagates exact alphanumeric CPF across two CALL levels", result["code"] == "CPF12AB" and result["message"].count("LEAF_EFFECT") == 1 and "MID_AFTER" not in result["message"])
-                command(sender, "L400RETURNCPF MSGID(CPF12AB)", False)
-                verify("Ordinary socket cannot publish private CALL return", command(sender, "CALL PGM(QGPL/ESCCATCH)")["code"] == "CPF0000")
                 command(administrator, "RVKOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*ALL)")
                 command(sender, msgf_raw, False)
                 command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
@@ -454,8 +442,20 @@ int main(void) {
                 verify("CL MSGF send returns number and copies diagnostic type", cl_message["STATE"] == "DIAGNOSTIC" and cl_message["NUMBER"] in application.stdout and cl_message["FROM_UID"] == "1001")
                 snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
                 msgf_record = next(m for m in snapshot["inquiries"] if m["number"] == int(msgf_number))
-                verify("MSGF source persists explicit catalog and definition IDs", snapshot["version"] == 8 and msgf_record["source"]["Definition"]["message_id"] == "APP0001" and len(msgf_record["source"]["Definition"]["file_id"]) == 32)
+                verify("MSGF source persists explicit catalog and definition IDs", snapshot["version"] == 9 and msgf_record["source"]["Definition"]["message_id"] == "APP0001" and len(msgf_record["source"]["Definition"]["file_id"]) == 32)
             if args.cpf_monitors:
+                for pgm, marker in [("ESCCATCH","CALLER_CAUGHT"),("ESCPROG","PROGRAM_CAUGHT"),("ESCPREC","COMMAND_CAUGHT")]:
+                    result = command(sender, f"CALL PGM(QGPL/{pgm})")
+                    text = result["message"]
+                    verify("Escape "+pgm+" captures exact CPF and executes leaf once", text.count("LEAF_EFFECT") == 1 and marker in text and "LEAF_AFTER" not in text and "MID_AFTER" not in text)
+                    if pgm == "ESCPREC":
+                        verify("Command monitor precedes generic program monitor", "PROGRAM_CAUGHT" not in text)
+                    if pgm == "ESCPROG":
+                        verify("Program monitor follows unmatched command monitor", "WRONG_CAUGHT" not in text)
+                result = command(sender, "CALL PGM(QGPL/ESCMID)", False)
+                verify("Uncaught escape propagates exact alphanumeric CPF across two CALL levels", result["code"] == "CPF12AB" and result["message"].count("LEAF_EFFECT") == 1 and "MID_AFTER" not in result["message"])
+                command(sender, "L400RETURNCPF MSGID(CPF12AB)", False)
+                verify("Ordinary socket cannot publish private CALL return", command(sender, "CALL PGM(QGPL/ESCCATCH)")["code"] == "CPF0000")
                 def monitor_program(binary):
                     return run("docker", "exec", "--user", "1001:1001", "-e", "L400_RUNTIME_SOCKET=/run/probe/runtime.sock", "-e", "L400_USER=ROOT", name, "/opt/"+binary, check=False)
                 result = monitor_program("monitor_exact")
@@ -472,19 +472,19 @@ int main(void) {
             verify("MSGF backing file remains private", run("docker", "exec", name, "stat", "-c", "%a", "/data/QGPL/STATICMSG").stdout.strip() == "600")
             static_id = row(command(administrator, "DSPOBJD OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF)"))["ID"]
             if args.utf8_messages:
-                command(administrator, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0003) MSGTYPE(*INFO) PARMS(2) MSG('Pedido {1}: {2}')")
+                command(administrator, "ADDMSGD MSGF(QGPL/STATICMSG) MSGID(APP0003) MSGTYPE(*INFO) PARMS(2) MSG('Order {1}: {2}')")
                 definition = row(command(sender, "DSPMSGD MSGF(QGPL/STATICMSG) MSGID(APP0003)"))
-                verify("UTF8 definition exposes declared variables without changing static definitions", definition["PARMS"] == "2" and definition["TEXT"] == "Pedido {1}: {2}")
+                verify("UTF8 definition exposes declared variables without changing static definitions", definition["PARMS"] == "2" and definition["TEXT"] == "Order {1}: {2}")
                 raw = "SNDPGMMSG MSGF(QGPL/STATICMSG) MSGID(APP0003) TOMSGQ(QSYS/FIXMSG) KEY(utf8-native) ARG1('José') ARG2('東京 {1}')"
                 utf8_sent = command(sender, raw)
                 verify("UTF8 retry preserves message number", command(sender, raw)["tables"] == utf8_sent["tables"])
-                for invalid in [raw.replace("ARG2('東京 {1}')", ""), raw.replace("ARG1('José')", ""), raw + " ARG3(extra)", raw.replace("ARG1('José')", "ARG1('Otro')"), raw + " MSG(override)", raw.replace("ARG1('José')", "ARG1('" + "é"*129 + "')")]:
+                for invalid in [raw.replace("ARG2('東京 {1}')", ""), raw.replace("ARG1('José')", ""), raw + " ARG3(extra)", raw.replace("ARG1('José')", "ARG1('Other')"), raw + " MSG(override)", raw.replace("ARG1('José')", "ARG1('" + "é"*129 + "')")]:
                     command(sender, invalid, False)
                 rendered = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({row(utf8_sent)['NUMBER']})"))
-                verify("UTF8 expansion preserves non-ASCII text and never reinterprets argument braces", rendered["TEXT"] == "Pedido José: 東京 {1}")
+                verify("UTF8 expansion preserves non-ASCII text and never reinterprets argument braces", rendered["TEXT"] == "Order José: 東京 {1}")
                 snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
                 record = next(m for m in snapshot["inquiries"] if m["key"] == "utf8-native")
-                verify("UTF8 arguments persist with exact authorized provenance", record["source"]["DefinitionArguments"]["arguments"] == ["José", "東京 {1}"] and record["text"] == "Pedido José: 東京 {1}")
+                verify("UTF8 arguments persist with exact authorized provenance", record["source"]["DefinitionArguments"]["arguments"] == ["José", "東京 {1}"] and record["text"] == "Order José: 東京 {1}")
                 command(administrator, "RVKOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*ALL)")
                 command(sender, raw, False)
                 command(administrator, "GRTOBJAUT OBJ(QGPL/STATICMSG) OBJTYPE(*MSGF) USER(COMPILEUSER) AUT(*USE)")
@@ -495,7 +495,7 @@ int main(void) {
                     snapshot = json.loads(run("docker", "exec", name, "cat", "/data/.messages/state.json").stdout)
                     cl_record = next(m for m in snapshot["inquiries"] if m["key"] == "PROGRAM-CL-UTF8")
                     rendered = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({cl_record['number']})"))
-                    verify("compiled CL preserves character variable and UTF8 literal", rendered["TEXT"] == "Pedido José: 東京")
+                    verify("compiled CL preserves character variable and UTF8 literal", rendered["TEXT"] == "Order José: 東京")
 
             static_catalog = command(sender, "DSPMSGD MSGF(QGPL/STATICMSG)")["tables"]
             close(administrator)
@@ -1149,7 +1149,7 @@ int main(void) {
             raw = "SNDPGMMSG MSGF(QGPL/STATICMSG) MSGID(APP0003) TOMSGQ(QSYS/FIXMSG) KEY(utf8-native) ARG1('José') ARG2('東京 {1}')"
             verify("UTF8 restart retry preserves exact durable message", command(sender, raw)["tables"] == utf8_sent["tables"])
             record = row(command(operator, f"DSPMSG MSGQ(QSYS/FIXMSG) MSGKEY({row(utf8_sent)['NUMBER']})"))
-            verify("UTF8 rendered history survives runtime restart", record["TEXT"] == "Pedido José: 東京 {1}")
+            verify("UTF8 rendered history survives runtime restart", record["TEXT"] == "Order José: 東京 {1}")
         retry = row(command(sender, source))
         verify("restart retry preserves inquiry number and answered state", retry["NUMBER"] == number and retry["STATE"] == "ANSWERED")
         recovered = row(command(sender, f"L400WAITMSG MSGQ(QSYS/FIXMSG) MSGKEY({number})"))

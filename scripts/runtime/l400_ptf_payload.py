@@ -25,7 +25,7 @@ VALIDATOR = Path('/opt/l400/bin/l400-ptf-create')
 
 
 def targets(profile):
-    require(profile in ('full', 'degraded', 'dev'), 'Perfil de instalación inválido.')
+    require(profile in ('full', 'degraded', 'dev'), 'Invalid installation profile.')
     return TOOLS | ({LOADER: 0o755, HOOKS: 0o644} if profile == 'full' else {})
 
 
@@ -34,24 +34,24 @@ def sha(raw):
 
 
 def check_hash(value):
-    require(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value), 'Huella SHA-256 incorrecta.')
+    require(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value), 'Incorrect SHA-256 digest.')
     return value
 
 
 def version(text):
     require(isinstance(text, str) and re.fullmatch(r'(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}', text),
-            'Se requiere una versión mayor.menor.parche.')
+            'A major.minor.patch version is required.')
     return tuple(map(int, text.split('.')))
 
 
 def check_upgrade(origin, target):
     before, after = version(origin), version(target)
     require(before[:2] == after[:2] and after > before,
-            'Se admiten parches crecientes sin migraciones de datos ni cambios de ABI.')
+            'Only increasing patch versions without data migrations or ABI changes are supported.')
 
 
 def check_id(value):
-    require(isinstance(value, str) and re.fullmatch(r'[A-Z][A-Z0-9_]{0,31}', value), 'Identificador PTF inválido.')
+    require(isinstance(value, str) and re.fullmatch(r'[A-Z][A-Z0-9_]{0,31}', value), 'Invalid PTF identifier.')
     return value
 
 
@@ -60,33 +60,33 @@ def regular(path, limit=LIMIT, mode=None):
         info = os.fstat(stream.fileno())
         if mode is not None:
             require(info.st_uid == os.geteuid() and info.st_gid == os.getegid()
-                    and stat.S_IMODE(info.st_mode) == mode, 'Propietario o permisos inesperados.')
+                    and stat.S_IMODE(info.st_mode) == mode, 'Unexpected owner or permissions.')
         data = stream.read(limit + 1)
-        require(len(data) == info.st_size, 'El archivo cambió de tamaño.')
+        require(len(data) == info.st_size, 'File size changed.')
         return data
 
 
 def read_elf(data, bpf=False):
-    require(len(data) >= 64 and data[:7] == b'\x7fELF\x02\x01\x01', 'Se requiere un ELF de 64 bits little endian.')
+    require(len(data) >= 64 and data[:7] == b'\x7fELF\x02\x01\x01', 'A 64-bit little-endian ELF file is required.')
     kind, machine, abi, entry, offset = struct.unpack_from('<HHIQQ', data, 16)
-    require(abi == 1, 'Versión ELF no admitida.')
+    require(abi == 1, 'Unsupported ELF version.')
     if bpf:
-        require((kind, machine) == (1, 247), 'Objeto eBPF incorrecto.')
+        require((kind, machine) == (1, 247), 'Invalid eBPF object.')
         return machine
-    require(kind in (2, 3) and machine in (62, 183) and entry > 0, 'Ejecutable nativo incorrecto.')
+    require(kind in (2, 3) and machine in (62, 183) and entry > 0, 'Invalid native executable.')
     size, count = struct.unpack_from('<HH', data, 54)
     require(size == 56 and 0 < count <= 256 and offset + count * size <= len(data),
-            'Tabla de segmentos inválida.')
+            'Invalid segment table.')
     executable = False
     for index in range(count):
         segment, flags, start, address, _, length = struct.unpack_from('<IIQQQQ', data, offset + index * size)
-        require(start + length <= len(data), 'Segmento truncado.')
+        require(start + length <= len(data), 'Truncated segment.')
         if segment == 1 and flags & 1 and address <= entry < address + length:
             executable = True
         if segment == 3:
             musl = {62: b'/lib/ld-musl-x86_64.so.1\0', 183: b'/lib/ld-musl-aarch64.so.1\0'}
-            require(data[start:start + length] == musl[machine], 'Intérprete ELF incompatible.')
-    require(executable, 'Punto de entrada no ejecutable.')
+            require(data[start:start + length] == musl[machine], 'Incompatible ELF interpreter.')
+    require(executable, 'Entry point is not executable.')
     return machine
 
 
@@ -94,7 +94,7 @@ def authorize(inputs, trust, validator=VALIDATOR):
     """Authenticate the exact bytes before any tar parsing or durable effect."""
     require(set(inputs) == {'package.tar.gz', 'signature', 'public.pem'}
             and 0 < len(inputs['package.tar.gz']) <= LIMIT and len(inputs['signature']) == 64
-            and 0 < len(inputs['public.pem']) <= 8192, 'Conjunto de firma incompleto.')
+            and 0 < len(inputs['public.pem']) <= 8192, 'Incomplete signature set.')
     with tempfile.TemporaryDirectory(prefix='l400-verify-') as directory:
         root = Path(directory)
         for name, data in inputs.items():
@@ -120,10 +120,10 @@ def review(inputs, trust, profile, machine, validator=VALIDATOR):
         def member(name, mode, limit):
             item = tar.next()
             require(item and item.isreg() and item.name == name and item.mode == mode and 0 < item.size <= limit,
-                    'Miembro, modo o tamaño PTF inesperado.')
+                    'Unexpected PTF member, mode or size.')
             with tar.extractfile(item) as stream:
                 data = stream.read(item.size + 1)
-            require(len(data) == item.size, 'Miembro PTF truncado.')
+            require(len(data) == item.size, 'Truncated PTF member.')
             return data
 
         manifest = tomllib.loads(member('manifest.toml', 0o644, 65536).decode('utf-8'))
@@ -134,15 +134,15 @@ def review(inputs, trust, profile, machine, validator=VALIDATOR):
         remaining = LIMIT
         for name, path in manifest['files'].items():
             require(path in destinations and name == Path(path).name and path not in files,
-                    'El paquete contiene un destino no autorizado.')
+                    'Package contains an unauthorized target.')
             data = member('files/' + name, destinations[path], remaining)
             remaining -= len(data)
             require(read_elf(data, path == HOOKS) == (247 if path == HOOKS else machine),
-                    'El destino requiere otra arquitectura.')
+                    'The target requires a different architecture.')
             files[path] = data
-        require(files and tar.next() is None, 'Inventario de archivos incorrecto.')
+        require(files and tar.next() is None, 'Invalid file inventory.')
         require(not KERNEL_PAIR.intersection(files) or KERNEL_PAIR.issubset(files),
-                'El loader y la política eBPF se mantienen juntos.')
+                'Update the loader and eBPF policy together.')
         return dict(id=check_id(package['id']), origin=package['origin_version'], target=package['version'],
                     signer=fingerprint, package={name: sha(value) for name, value in inputs.items()},
                     after={name: sha(value) for name, value in files.items()}), files

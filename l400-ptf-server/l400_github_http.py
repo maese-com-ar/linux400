@@ -44,10 +44,10 @@ def _api_path(method, path):
 def _redirect(location):
     # A signed CDN URL is itself a credential. Never log it or follow a second hop.
     require(isinstance(location, str) and re.fullmatch(r"[!-~]{1,16384}", location)
-            and "#" not in location and "\\" not in location, "Redirección inválida.")
+            and "#" not in location and "\\" not in location, "Invalid redirect.")
     url = urlsplit(location)
     require(url.scheme == "https" and url.netloc in ASSET_HOSTS
-            and url.path.startswith("/") and not url.path.startswith("//"), "Destino no permitido.")
+            and url.path.startswith("/") and not url.path.startswith("//"), "Destination not allowed.")
     return url.netloc, url.path + ("?" + url.query if url.query else "")
 
 
@@ -57,28 +57,28 @@ def _read(response, limit, expected, deadline):
     encoding = headers.get_all("Transfer-Encoding", [])
     require(headers.get_all("Content-Encoding", []) in ([], ["identity"])
             and encoding in ([], ["chunked"]) and not (length and encoding),
-            "Codificación de respuesta inválida.")
+            "Invalid response encoding.")
     if length:
         require(len(length) == 1 and re.fullmatch(r"[0-9]{1,10}", length[0])
                 and 0 < int(length[0]) <= limit
-                and (expected is None or int(length[0]) == expected), "Longitud de respuesta inválida.")
+                and (expected is None or int(length[0]) == expected), "Invalid response length.")
         expected = int(length[0])
     ceiling = expected if expected is not None else limit
     result = io.BytesIO()
     while True:
         block = response.read1(min(65536, ceiling + 1 - result.tell()))
-        require(time.monotonic() < deadline, "Tiempo de recepción agotado.")
+        require(time.monotonic() < deadline, "Receive timeout.")
         if not block:
             break
         result.write(block)
-        require(result.tell() <= ceiling, "Respuesta demasiado grande.")
-    require(expected is None or result.tell() == expected, "Respuesta incompleta.")
+        require(result.tell() <= ceiling, "Response too large.")
+    require(expected is None or result.tell() == expected, "Incomplete response.")
     return result.getvalue()
 
 
 def _unique(pairs):
     result = dict(pairs)
-    require(len(result) == len(pairs), "Campo JSON duplicado.")
+    require(len(result) == len(pairs), "Duplicate JSON field.")
     return result
 
 
@@ -90,12 +90,12 @@ class GitHub:
             return
         try:
             with signature.regular_input(token_file, 4096, private=True) as stream:
-                require(stat.S_IMODE(os.fstat(stream.fileno()).st_mode) == 0o600, "Se requiere modo 0600.")
+                require(stat.S_IMODE(os.fstat(stream.fileno()).st_mode) == 0o600, "Mode 0600 required.")
                 raw = stream.read(4097)
-            require(re.fullmatch(rb"[a-zA-Z0-9._-]{1,4096}(?:\r?\n)?", raw), "Token inválido.")
+            require(re.fullmatch(rb"[a-zA-Z0-9._-]{1,4096}(?:\r?\n)?", raw), "Invalid token.")
             self._token = raw.rstrip().decode("ascii")
         except (OSError, ValueError):
-            raise ValueError("Se requiere un archivo de token GitHub privado y propio de modo 0600.") from None
+            raise ValueError("Use a private GitHub token file you own with mode 0600.") from None
 
     def _request(self, method, host, path, body=None, *, size=None):
         deadline = time.monotonic() + 120
@@ -115,46 +115,46 @@ class GitHub:
                 conn.request(method, REPOSITORY + path, body=body, headers=headers)
                 with closing(conn.getresponse()) as response:
                     if response.status == 404 and method == "GET" and size is None:
-                        raise NotFound("Recurso de GitHub no encontrado.")
+                        raise NotFound("GitHub resource not found.")
                     if size is not None and response.status == 302:
                         locations = response.headers.get_all("Location", [])
-                        require(len(locations) == 1, "Redirección inválida.")
+                        require(len(locations) == 1, "Invalid redirect.")
                         cdn, target = _redirect(locations[0])
                     else:
-                        require(response.status == (201 if method == "POST" else 200), "Solicitud rechazada.")
+                        require(response.status == (201 if method == "POST" else 200), "Request rejected.")
                         raw = _read(response, size or MAX_JSON, size, deadline)
                         if size is not None:
                             return raw
                         result = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
-                        require(isinstance(result, (dict, list)), "Respuesta GitHub inválida.")
+                        require(isinstance(result, (dict, list)), "Invalid GitHub response.")
                         return result
             with closing(HTTPSConnection(cdn, timeout=30)) as conn:
                 conn.request("GET", target, headers={"User-Agent": "Linux400-PTF"})
                 with closing(conn.getresponse()) as response:
-                    require(response.status == 200, "Descarga rechazada.")
+                    require(response.status == 200, "Download rejected.")
                     return _read(response, size, size, deadline)
         except NotFound:
             raise
         except (OSError, ValueError, HTTPException, RecursionError):
-            raise ValueError("Solicitud de GitHub fallida o respuesta inválida.") from None
+            raise ValueError("GitHub request failed or response invalid.") from None
 
     def api(self, method: str, path: str, data: dict | None = None) -> dict | list:
         require(isinstance(path, str) and _api_path(method, path)
-                and (data is None if method == "GET" else isinstance(data, dict)), "Solicitud GitHub inválida.")
+                and (data is None if method == "GET" else isinstance(data, dict)), "Invalid GitHub request.")
         body = None if data is None else json.dumps(data, allow_nan=False).encode("utf-8")
-        require(body is None or len(body) <= MAX_JSON, "Solicitud GitHub demasiado grande.")
+        require(body is None or len(body) <= MAX_JSON, "GitHub request too large.")
         return self._request(method, API, path, body)
 
     def upload(self, release_id: int, name: str, content: bytes) -> dict:
         require(type(release_id) is int and 0 < release_id < 10**20
                 and isinstance(name, str) and name in payload.LIMITS
                 and type(content) is bytes and 0 < len(content) <= min(MAX_ASSET_BYTES, payload.LIMITS[name])
-                and (name != "signature" or len(content) == 64), "Archivo de publicación inválido.")
+                and (name != "signature" or len(content) == 64), "Invalid release asset.")
         result = self._request("POST", UPLOADS, f"/releases/{release_id}/assets?name={name}", content)
-        require(isinstance(result, dict), "Recibo de publicación inválido.")
+        require(isinstance(result, dict), "Invalid publication receipt.")
         return result
 
     def download(self, asset_id: int, size: int, limit: int) -> bytes:
         require(type(asset_id) is int and 0 < asset_id < 10**20 and type(size) is int and type(limit) is int
-                and 0 < size <= min(limit, payload.LIMIT, MAX_ASSET_BYTES), "Tamaño de descarga inválido.")
+                and 0 < size <= min(limit, payload.LIMIT, MAX_ASSET_BYTES), "Invalid download size.")
         return self._request("GET", API, f"/releases/assets/{asset_id}", size=size)

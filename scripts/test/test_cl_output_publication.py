@@ -65,7 +65,7 @@ def main():
             original = direct.read_bytes(); metadata = attributes(direct)
             for label, selected in [('artifact-only', env), ('standalone', direct_env)]:
                 result = compile(good, direct, selected)
-                check(label + ' existing valid target rejects before native emission and preserves old program', result.returncode != 0 and 'Output already exists' in result.stderr and 'AST procesado' not in result.stdout and direct.read_bytes() == original and attributes(direct) == metadata and 'ORIGINAL-CL' in run([direct]).stdout)
+                check(label + ' existing valid target rejects before native emission and preserves old program', result.returncode != 0 and 'Output already exists' in result.stderr and 'AST processed' not in result.stdout and direct.read_bytes() == original and attributes(direct) == metadata and 'ORIGINAL-CL' in run([direct]).stdout)
             invalids = [(BAD, 2), ("PGM\nDCL VAR(&F) TYPE(*LGL)\nCHGVAR VAR('F') VALUE(1)\nENDPGM\n", 3)]
             for index, (source, line) in enumerate(invalids):
                 path = d / f'located-{index}.clp'; path.write_text(source)

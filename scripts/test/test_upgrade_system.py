@@ -123,7 +123,7 @@ class SpareTests(unittest.TestCase):
     def test_existing_service_header_is_never_replaced(self):
         target = self.spare / 'usr/include/l400_service_v1.h'
         target.write_bytes(b'local')
-        with self.assertRaisesRegex(ValueError, 'cabecera'):
+        with self.assertRaisesRegex(ValueError, 'header'):
             self.migrate()
         self.assertEqual(target.read_bytes(), b'local')
         self.assertEqual((self.spare / 'etc/l400/installed').read_text(), 'installed-pg19\n')

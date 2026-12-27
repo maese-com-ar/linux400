@@ -1,6 +1,6 @@
 #!/bin/bash
-# build_kernel.sh - Compila Kernel 6.11+ con config personalizada para Linux/400
-# Requiere: LLVM 20, clang, openssl
+# build_kernel.sh - Build a custom Linux/400 kernel version 6.11 or later
+# Requires LLVM 20, clang, openssl
 
 set -e
 
@@ -10,31 +10,31 @@ OUTPUT_DIR="${OUTPUT_DIR:-./output}"
 ARCH="${ARCH:-x86_64}"
 JOBS="${JOBS:-$(nproc)}"
 
-echo "=== Compilando Kernel ${KERNEL_VERSION} para Linux/400 ==="
-echo "Arquitectura: ${ARCH}"
+echo "=== Building kernel ${KERNEL_VERSION} for Linux/400 ==="
+echo "Architecture: ${ARCH}"
 echo "Jobs: ${JOBS}"
 
-# Usar kernel del host o descargar
+# Use the host kernel or download one
 if [ ! -d "${KERNEL_SRC}" ]; then
     KERNEL_VERSION_HOST=$(uname -r)
     if [ -f "/boot/vmlinuz" ]; then
-        echo ">> Usando kernel del host: ${KERNEL_VERSION_HOST}"
+        echo ">> Using host kernel: ${KERNEL_VERSION_HOST}"
     else
-        echo ">> Descargando Kernel ${KERNEL_VERSION}..."
+        echo ">> Downloading kernel ${KERNEL_VERSION}..."
         cd /tmp
         curl -L -o "linux-${KERNEL_VERSION}.tar.xz" \
             "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VERSION}.tar.xz"
-        tar -xf "linux-${KERNEL_VERSION}.tar.xz" || echo "WARN: Kernel download failed, usar kernel existente"
+        tar -xf "linux-${KERNEL_VERSION}.tar.xz" || echo "WARN: Kernel download failed. Use an existing kernel"
     fi
 fi
 
 cd "${KERNEL_SRC}"
 
-# Aplicar parches de ZFS si es necesario
-echo ">> Verificando parches ZFS..."
+# Apply ZFS patches if needed
+echo ">> Checking ZFS patches..."
 
-# Generar config personalizada
-echo ">> Generando configuración..."
+# Generate custom configuration
+echo ">> Generating configuration..."
 cat > ".config" << 'EOF'
 CONFIG_LOCALVERSION="-l400"
 CONFIG_LOCALVERSION_AUTO=n
@@ -418,15 +418,15 @@ CONFIG_LOGO_LINUX_VGA16=y
 CONFIG_LOGO_LINUX_GRAYSCALE=y
 EOF
 
-echo ">> Compilando kernel..."
+echo ">> Compiling kernel..."
 make -j"${JOBS}" KCONFIG_ALLCONFIG=allyesconfig ARCH="${ARCH}" CROSS_COMPILE=clang-
 make -j"${JOBS}" ARCH="${ARCH}" CROSS_COMPILE=clang- modules -j"${JOBS}"
 make -j"${JOBS}" ARCH="${ARCH}" CROSS_COMPILE=clang- modules_install INSTALL_MOD_PATH="${OUTPUT_DIR}/kernel"
 
-echo "=== Kernel ${KERNEL_VERSION} compilado ==="
-echo "Ubicación: ${OUTPUT_DIR}/kernel/lib/modules/"
+echo "=== Kernel ${KERNEL_VERSION} compiled ==="
+echo "Location: ${OUTPUT_DIR}/kernel/lib/modules/"
 
-# Copiar config
+# Copy configuration
 cp .config "${OUTPUT_DIR}/kernel-config"
 
-echo "Listo: vmlinuz en ${OUTPUT_DIR}/vmlinuz-${KERNEL_VERSION}-l400"
+echo "Ready: vmlinuz at ${OUTPUT_DIR}/vmlinuz-${KERNEL_VERSION}-l400"

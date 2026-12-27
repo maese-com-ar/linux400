@@ -18,28 +18,28 @@ fn word(bytes: &[u8], pos: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(
         bytes
             .get(pos..pos + 4)
-            .context("BTF truncado")?
+            .context("Truncated BTF")?
             .try_into()?,
     ))
 }
 fn string(bytes: &[u8], pos: u32) -> Result<&str> {
     let tail = bytes
         .get(pos as usize..)
-        .context("BTF: offset de texto inválido")?;
+        .context("BTF: invalid string offset")?;
     let end = tail
         .iter()
         .position(|&b| b == 0)
-        .context("BTF: texto sin terminador")?;
+        .context("BTF: unterminated string")?;
     Ok(std::str::from_utf8(&tail[..end])?)
 }
 impl<'a> Btf<'a> {
     fn parse(bytes: &'a [u8]) -> Result<Self> {
         ensure!(
             bytes.get(..4) == Some(&[0x9f, 0xeb, 1, 0]),
-            "BTF: se requiere formato v1 little-endian"
+            "BTF: little-endian v1 format required"
         );
         let hdr = word(bytes, 4)? as usize;
-        ensure!(hdr >= 24 && hdr <= bytes.len(), "BTF: cabecera inválida");
+        ensure!(hdr >= 24 && hdr <= bytes.len(), "BTF: invalid header");
         let section = |off, len| -> Result<&'a [u8]> {
             let start = hdr
                 .checked_add(word(bytes, off)? as usize)
@@ -47,11 +47,11 @@ impl<'a> Btf<'a> {
             let end = start
                 .checked_add(word(bytes, len)? as usize)
                 .context("BTF: overflow")?;
-            bytes.get(start..end).context("BTF: sección truncada")
+            bytes.get(start..end).context("BTF: truncated section")
         };
         let mut raw = section(8, 12)?;
         let strings = section(16, 20)?;
-        ensure!(strings.first() == Some(&0), "BTF: tabla de textos inválida");
+        ensure!(strings.first() == Some(&0), "BTF: invalid string table");
         let mut types = Vec::new();
         while !raw.is_empty() {
             let name = string(strings, word(raw, 0)?)?;
@@ -65,9 +65,9 @@ impl<'a> Btf<'a> {
                 4 | 5 | 15 | 19 => count * 12,
                 6 | 13 => count * 8,
                 2 | 7..=12 | 16 | 18 => 0,
-                _ => bail!("BTF: tipo {kind} no soportado"),
+                _ => bail!("BTF: unsupported type {kind}"),
             };
-            let data = raw.get(12..12 + size).context("BTF: tipo truncado")?;
+            let data = raw.get(12..12 + size).context("BTF: truncated type")?;
             types.push(Type {
                 name,
                 kind,
@@ -83,15 +83,15 @@ impl<'a> Btf<'a> {
         for _ in 0..32 {
             let ty = self
                 .types
-                .get(id.checked_sub(1).context("BTF: tipo void")? as usize)
-                .context("BTF: tipo ausente")?;
+                .get(id.checked_sub(1).context("BTF: void type")? as usize)
+                .context("BTF: missing type")?;
             if matches!(ty.kind, 8..=11 | 18) {
                 id = ty.size_type;
             } else {
                 return Ok(ty);
             }
         }
-        bail!("BTF: referencias cíclicas")
+        bail!("BTF: cyclic references")
     }
     fn member(&self, structure: &str, name: &str, expected: u32) -> Result<u32> {
         let mut candidates = self
@@ -100,35 +100,35 @@ impl<'a> Btf<'a> {
             .filter(|t| t.kind == 4 && t.name == structure);
         let ty = candidates
             .next()
-            .with_context(|| format!("BTF: falta struct {structure}"))?;
+            .with_context(|| format!("BTF: missing struct {structure}"))?;
         ensure!(
             candidates.next().is_none(),
-            "BTF: struct {structure} ambiguo"
+            "BTF: ambiguous struct {structure}"
         );
         for member in ty.data.as_chunks::<12>().0 {
             if string(self.strings, word(member, 0)?)? != name {
                 continue;
             }
             let bits = word(member, 8)?;
-            ensure!(!ty.flags || bits >> 24 == 0, "BTF: bitfield no soportado");
-            ensure!(bits % 8 == 0, "BTF: miembro no alineado");
+            ensure!(!ty.flags || bits >> 24 == 0, "BTF: unsupported bitfield");
+            ensure!(bits % 8 == 0, "BTF: unaligned member");
             let field = self.resolved(word(member, 4)?)?;
             if expected == 8 {
-                ensure!(field.kind == 2, "BTF: {structure}.{name} no es puntero");
+                ensure!(field.kind == 2, "BTF: {structure}.{name} is not a pointer");
             } else if expected == 0 {
                 ensure!(
                     field.kind == 3 && word(field.data, 8)? == 0,
-                    "BTF: se esperaba un array flexible"
+                    "BTF: expected a flexible array"
                 );
                 let element = self.resolved(word(field.data, 0)?)?;
                 ensure!(
                     element.size_type == 4 && element.kind == 4,
-                    "BTF: GID debe ocupar 32 bits"
+                    "BTF: GID must be 32 bits"
                 );
             } else {
                 ensure!(
                     matches!(field.kind, 1 | 4) && field.size_type == expected,
-                    "BTF: tamaño incorrecto de {structure}.{name}"
+                    "BTF: incorrect size for {structure}.{name}"
                 );
             }
             let offset = bits / 8;
@@ -136,17 +136,17 @@ impl<'a> Btf<'a> {
                 offset
                     .checked_add(expected)
                     .is_some_and(|end| end <= ty.size_type),
-                "BTF: miembro fuera de struct"
+                "BTF: member outside struct"
             );
             return Ok(offset);
         }
-        bail!("BTF: falta {structure}.{name}")
+        bail!("BTF: missing {structure}.{name}")
     }
 }
 pub fn policy_config(bytes: &[u8], service_uid: Option<u32>) -> Result<[u32; POLICY_CONFIG_WORDS]> {
     ensure!(
         cfg!(target_pointer_width = "64") && cfg!(target_endian = "little"),
-        "Política disponible para Linux de 64 bits little-endian"
+        "Policy requires 64-bit little-endian Linux"
     );
     let btf = Btf::parse(bytes)?;
     // The policy reads kuid_t/kgid_t as u32. Verify the scalar is at offset zero.
@@ -179,16 +179,16 @@ fn wrapper_member(btf: &Btf<'_>, name: &str) -> Result<u32> {
         .types
         .iter()
         .find(|t| t.kind == 8 && t.name == name)
-        .context("BTF: identidad sin typedef")?;
+        .context("BTF: identity missing typedef")?;
     let ty = btf.resolved(alias.size_type)?;
     ensure!(
         ty.kind == 4 && ty.size_type == 4 && ty.data.len() == 12,
-        "BTF: identidad incompatible"
+        "BTF: incompatible identity"
     );
     let field = btf.resolved(word(ty.data, 4)?)?;
     ensure!(
         field.kind == 1 && field.size_type == 4 && word(ty.data, 8)? == 0,
-        "BTF: identidad no escalar"
+        "BTF: nonscalar identity"
     );
     Ok(0)
 }
@@ -203,8 +203,10 @@ pub fn xattr_kfunc_ids(bytes: &[u8]) -> Result<[u32; 2]> {
             .iter()
             .enumerate()
             .filter(|(_, t)| t.kind == 12 && t.name == *name);
-        let (index, _) = found.next().with_context(|| format!("Kernel sin {name}"))?;
-        ensure!(found.next().is_none(), "BTF: función ambigua");
+        let (index, _) = found
+            .next()
+            .with_context(|| format!("Kernel missing {name}"))?;
+        ensure!(found.next().is_none(), "BTF: ambiguous function");
         *id = u32::try_from(index + 1)?;
     }
     Ok(ids)

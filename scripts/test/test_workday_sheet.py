@@ -55,8 +55,8 @@ class Worksheet(unittest.TestCase):
         directions = sheet.instructions(sheet.GUIDE.read_text(encoding="utf-8"))
         self.assertEqual(list(directions), list(TASKS))
         self.assertIn("blank disk", directions["A01"])
-        self.assertIn("interrupted maintenance", directions["A10-corte"])
-        self.assertEqual(set(TASKS.values()), {"operacion", "programacion", "seguridad"})
+        self.assertIn("interrupted maintenance", directions["A10-interruption"])
+        self.assertEqual(set(TASKS.values()), {"operations", "programming", "security"})
 
     def test_only_fixed_inline_content_is_permitted(self):
         content = sheet.worksheet(self.candidate)
@@ -72,7 +72,7 @@ class Worksheet(unittest.TestCase):
     def test_rejects_inconsistent_or_ambiguous_guide(self):
         original = sheet.GUIDE.read_text()
         for guide in (original.replace("| A11 |", "| A99 |"), original + "\n| A01 | Duplicate |\n",
-                      original.replace("| A10-corte |", "| A10-corte | extra |")):
+                      original.replace("| A10-interruption |", "| A10-interruption | extra |")):
             with self.assertRaises(ValueError):
                 sheet.instructions(guide)
 

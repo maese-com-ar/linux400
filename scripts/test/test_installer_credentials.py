@@ -35,8 +35,8 @@ class InstallerCredentials(unittest.TestCase):
         with subprocess.Popen(['sh', '-eu', '-c', HARNESS],
                               stdin=slave, stdout=slave, stderr=slave) as proc:
             try:
-                for prompt, answer in [(b'Nueva clave QSECOFR: ', first),
-                                       (b'Confirmar clave QSECOFR: ', second)]:
+                for prompt, answer in [(b'New QSECOFR password: ', first),
+                                       (b'Confirm QSECOFR password: ', second)]:
                     while prompt not in output:
                         self.assertTrue(select.select([master], [], [], 5)[0])
                         output += os.read(master, 4096)

@@ -136,7 +136,7 @@ for attempt in $(seq 1 100); do
 done
 [ -f /run/catalog-held ] || fail
 if L400_RUN_DIR=/run L400_BPF_PATH=/l400-ebpf /l400-loader --mode full --once >/loader.log 2>&1; then fail; fi
-grep -q 'runtime activo' /loader.log || fail
+grep -q 'runtime is active' /loader.log || fail
 status >/current-status || fail
 grep -q 'protection_active=0' /current-status || fail
 kill -TERM "$holder" || fail

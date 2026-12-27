@@ -1,7 +1,7 @@
      A          R HEADER
-     A                                  1  1'ORDAPP / PEDIDOS - MUESTRA'
+     A                                  1  1'ORDAPP / ORDERS - SAMPLE'
      A                                  1 73PAGNBR
-     A                                  2  1'PEDIDO      CLIENTE                   NETO'
+     A                                  2  1'ORDER       CUSTOMER                  NET'
      A          R DETAIL
      A            OID           10A     1  1
      A            CID           10A     1 13
@@ -9,4 +9,4 @@
      A          R TOTAL
      A                                  1  1'TOTAL'
      A            SUMNET        31S 2   1 16
-     A                                  2  1'Fin de muestra'
+     A                                  2  1'End of sample'

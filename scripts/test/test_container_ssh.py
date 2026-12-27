@@ -335,7 +335,7 @@ class ContainerSSH(unittest.TestCase):
                 result = subprocess.run(ssh('alice', alice_key, tty=False),
                                         stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
                 self.assertEqual(result.returncode, 1)
-                self.assertIn(b'terminal interactiva', result.stderr)
+                self.assertIn(b'interactive terminal', result.stderr)
                 if restored:
                     result = subprocess.run([*ssh('alice', 'alice'), 'id'], capture_output=True, timeout=15)
                     self.assertEqual(result.returncode, 255)

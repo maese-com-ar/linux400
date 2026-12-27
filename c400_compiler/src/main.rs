@@ -103,9 +103,9 @@ fn snapshot_modules(
 }
 
 fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
-    println!("=== Compilación C/400 ===");
-    println!("Fuente : {}", args.input);
-    println!("Destino: {}", args.output);
+    println!("=== C/400 compilation ===");
+    println!("Source : {}", args.input);
+    println!("Target: {}", args.output);
 
     let output_path = Path::new(&args.output);
     match output_path.symlink_metadata() {
@@ -169,13 +169,13 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let (modules, binding) = snapshot_modules(&args.link, temporary.path())?;
     if !args.output.starts_with("/l400/") {
         println!(
-            "  [WARN] La ruta destino '{}' no está bajo /l400/. ZFS y LSM podrían ignorarla.",
+            "  [WARN] Target path '{}' is outside /l400/. ZFS and LSM may ignore it.",
             args.output
         );
     }
 
-    // Paso 1: Shell-Out a Clang (o cc como fallback) para generar el binario
-    println!(">> (1) Resolviendo AST e inyectando runtime L400 via compilador C...");
+    // Step 1: Run Clang or fall back to cc to build the binary
+    println!(">> (1) Resolving the AST and linking the L400 runtime with the C compiler...");
 
     if let Some(config) = &args.prtf_config {
         if !compiler::artifact_only_requested() {
@@ -194,7 +194,7 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         )?;
         fs::rename(artifact, &executable)?;
     } else {
-        // Detectar compilador disponible: clang preferido, cc como fallback
+        // Prefer clang and fall back to cc
         let c_compiler = if std::process::Command::new("clang")
             .arg("--version")
             .output()
@@ -204,7 +204,7 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         } else {
             "cc"
         };
-        println!("   Usando compilador: {}", c_compiler);
+        println!("   Using compiler: {}", c_compiler);
 
         let mut command = Command::new(c_compiler);
         command.arg(&input).arg("-o").arg(&executable);
@@ -247,10 +247,10 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if args.module {
         file.set_permissions(fs::Permissions::from_mode(0o600))?;
     }
-    println!("   [OK] Artefacto nativo ELF generado exitosamente.");
+    println!("   [OK] Native ELF artifact created.");
     let artifact_only = l400::compiler::artifact_only_requested();
     if !artifact_only {
-        println!(">> (2) Integración Single-Level Storage (zfs xattr)...");
+        println!(">> (2) Integrating single-level storage (ZFS xattrs)...");
         catalog_object(
             &executable,
             if args.module { "*MODULE" } else { "*PGM" },
@@ -282,11 +282,11 @@ fn compile(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if artifact_only {
         println!("   [OK] ELF artifact emitted; authenticated service owns catalog publication.");
     } else if args.module {
-        println!("   [OK] Tipificación completada (*MODULE asignado).");
+        println!("   [OK] Object type set to *MODULE.");
     } else {
-        println!("   [OK] Tipificación ZFS completada (*PGM asignado).");
+        println!("   [OK] ZFS object type set to *PGM.");
     }
-    println!("=== Creación Completada ===");
+    println!("=== Creation complete ===");
     Ok(())
 }
 

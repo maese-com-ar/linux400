@@ -6,7 +6,7 @@ use std::process::ExitCode;
 #[derive(Parser, Debug)]
 #[command(
     name = "l400-bootstrap",
-    about = "Provisiona bibliotecas y objetos base de Linux/400"
+    about = "Provision base Linux/400 libraries and objects"
 )]
 struct Args {
     #[arg(long, value_name = "PATH")]

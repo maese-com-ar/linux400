@@ -307,7 +307,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             result=self.packaging(root,'main',root/'tools')
             self.assertNotEqual(result.returncode,0)
             self.assertIn('apk is required',result.stderr)
-            self.assertNotIn('Rootfs Linux/400 listo',result.stdout)
+            self.assertNotIn('Linux/400 root file system ready',result.stdout)
             self.assertEqual(marker.read_text(),'preserve')
             self.assertFalse((root/'output').exists())
 
@@ -392,7 +392,7 @@ sys.exit(22 if os.environ['MODE']=='http-error' else 0)
             root=Path(temporary);result=self.apk(root,True)
             self.assertEqual(result.returncode,23)
             self.assertEqual(len((root/'requests').read_text().splitlines()),1)
-            self.assertNotIn('Rootfs Linux/400 listo',result.stdout)
+            self.assertNotIn('Linux/400 root file system ready',result.stdout)
 
     def test_old_userspace_missing_backup_tool_cannot_replace_previous_rootfs(self):
         with tempfile.TemporaryDirectory() as temporary:

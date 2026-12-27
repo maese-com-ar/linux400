@@ -23,8 +23,8 @@ import l400_ptf_signature as signing
 DOMAIN = b"Linux/400 distribution Ed25519 v1\n"
 TRUST = "L400-RELEASE-TRUST-V1"
 PROFILES = ("degraded", "full")
-GUIDES = ("docs/OPERACION.md", "docs/CONSOLE.md", "docs/BACKUP_RESTORE.md",
-          "docs/PTF_FORMAT.md", "docs/ordapp-search-view.md", "docs/plan/requirements.md", "docs/ENTREGA.md")
+GUIDES = ("docs/OPERATIONS.md", "docs/CONSOLE.md", "docs/BACKUP_RESTORE.md",
+          "docs/PTF_FORMAT.md", "docs/ordapp-search-view.md", "docs/plan/requirements.md", "docs/HANDOVER.md")
 STATION = ("scripts/build/build_ptf_server.py", "scripts/runtime/l400_ptf_signature.py",
            "scripts/runtime/l400_ptf_payload.py", "scripts/runtime/l400_system_image.py",
            "l400-ptf-server/l400_transfer.py", "l400-ptf-server/l400_ptf_service.py",

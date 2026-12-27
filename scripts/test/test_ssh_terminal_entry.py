@@ -85,12 +85,12 @@ class SshTerminalEntry(unittest.TestCase):
     def test_nonterminal_and_missing_product_close_with_visible_error(self):
         code, output = self.run_entry(terminal=False)
         self.assertEqual(code, 1)
-        self.assertIn(b"terminal interactiva", output)
+        self.assertIn(b"interactive terminal", output)
         self.assertFalse(self.record.exists())
         self.tui.unlink()
         code, output = self.run_entry()
         self.assertEqual(code, 1)
-        self.assertIn(b"no se pudo iniciar", output)
+        self.assertIn(b"could not start", output)
 
     def test_console_bypass_environment_cannot_select_shell(self):
         code, _ = self.run_entry(extra={"L400_NO_TUI": "1", "L400_SKIP_BOOTSTRAP": "1", "L400_RUN_DIR": str(self.root), "TERM": "dumb"})

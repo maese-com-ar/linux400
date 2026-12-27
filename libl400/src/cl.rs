@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn field_round_trip_does_not_reinterpret_text_as_parameters() {
-        let text = "Pedido de O'Brien LIB=OTHER CONFIRM(*YES) (á)";
+        let text = "Order from O'Brien LIB=OTHER CONFIRM(*YES) (á)";
         let encoded = format!(
             "{} {}",
             encode_field("LIB", "MYLIB"),

@@ -647,16 +647,16 @@ mod record_display_tests {
     #[test]
     fn filter_keeps_values_case_sensitive_and_rejects_unknown_fields_without_losing_input() {
         let mut view = fixture(3);
-        view.rows[1].cells[2] = "Área de Caja".into();
+        view.rows[1].cells[2] = "Café counter".into();
         view.apply_filter();
         press(&mut view, KeyCode::End);
         press(&mut view, KeyCode::F(17));
-        enter(&mut view, "MISSING=Área");
+        enter(&mut view, "MISSING=Café");
         assert!(view.status.starts_with("CPF0006") && view.visible.len() == 3);
-        assert_eq!(view.input.value, "MISSING=Área");
+        assert_eq!(view.input.value, "MISSING=Café");
         press(&mut view, KeyCode::Home);
         view.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL));
-        enter(&mut view, "value=Área");
+        enter(&mut view, "value=Café");
         assert_eq!(view.visible.len(), 1);
         assert_eq!(view.selected().unwrap().rrn, 2);
         press(&mut view, KeyCode::F(17));

@@ -139,7 +139,7 @@ impl LoaderStatus {
             );
             self.known_gaps = Some("loader-unavailable,kernel-enforcement-unconfirmed".into());
             self.last_error =
-                Some("El proceso que registró la protección ya no está vigente".into());
+                Some("The process that registered protection is no longer active".into());
         }
     }
 
@@ -498,17 +498,17 @@ fn read_loader_status_file(file: std::fs::File) -> Result<LoaderStatus, RuntimeS
     file.take(65537).read_to_string(&mut content)?;
     if content.len() > 65536 {
         return Err(RuntimeStatusError::InvalidEntry(
-            "loader-status demasiado grande".into(),
+            "loader-status too large".into(),
         ));
     }
     let mut map = BTreeMap::new();
     for line in content.lines().filter(|line| !line.is_empty()) {
         let (key, value) = line
             .split_once('=')
-            .ok_or_else(|| RuntimeStatusError::InvalidEntry("línea sin delimitador".into()))?;
+            .ok_or_else(|| RuntimeStatusError::InvalidEntry("line missing delimiter".into()))?;
         if map.insert(key.to_owned(), value.to_owned()).is_some() {
             return Err(RuntimeStatusError::InvalidEntry(format!(
-                "campo repetido: {key}"
+                "duplicate field: {key}"
             )));
         }
     }
@@ -522,20 +522,20 @@ fn process_start_ticks(stat: &str) -> Result<u64, RuntimeStatusError> {
     // comm may contain spaces, newlines and ')' characters. The final ')' ends it.
     let (_, tail) = stat
         .rsplit_once(')')
-        .ok_or_else(|| RuntimeStatusError::InvalidEntry("proc stat inválido".into()))?;
+        .ok_or_else(|| RuntimeStatusError::InvalidEntry("invalid proc stat".into()))?;
     let fields = tail.split_whitespace().collect::<Vec<_>>();
     if matches!(fields.first(), Some(&"Z" | &"X" | &"x")) {
-        return Err(RuntimeStatusError::InvalidEntry("proceso terminado".into()));
+        return Err(RuntimeStatusError::InvalidEntry("process exited".into()));
     }
     fields
         .get(19)
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| RuntimeStatusError::InvalidEntry("starttime ausente".into()))
+        .ok_or_else(|| RuntimeStatusError::InvalidEntry("missing starttime".into()))
 }
 
 fn process_instance(pid: u32) -> Result<String, RuntimeStatusError> {
     if pid == 0 {
-        return Err(RuntimeStatusError::InvalidEntry("PID inválido".into()));
+        return Err(RuntimeStatusError::InvalidEntry("invalid PID".into()));
     }
     let boot = crate::boot_id::read()?;
     let namespace = std::fs::metadata("/proc/self/ns/pid")?.ino();

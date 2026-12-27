@@ -16,14 +16,14 @@ def money(s,digits):return isinstance(s,str) and re.fullmatch(r'(?:0|[1-9][0-9]{
 
 def request(kind,key,after='',limit='10'):
  for option,value in [('--type',kind),('--key',key),('--after',after),('--limit',limit)]:
-  if not isinstance(value,str):raise ValueError(option+' requiere texto')
-  if len(value)>2000:raise ValueError(option+' supera los 2000 caracteres de entrada')
+  if not isinstance(value,str):raise ValueError(option+' requires text')
+  if len(value)>2000:raise ValueError(option+' exceeds the 2000-character input limit')
  kind,key,after,limit=(s.rstrip(' ') for s in [kind,key,after,limit])
- if kind not in FILES:raise ValueError('--type debe ser C, A u O')
- if kind=='O' and not ident(key):raise ValueError('--key para O debe ser un ID de cliente de 1-10 caracteres A-Z, 0-9 o _')
- if kind!='O' and not name(key):raise ValueError('--key para C/A debe ser un nombre exacto de 1-64 caracteres ASCII imprimibles; no puede quedar vacio')
- if after and not ident(after):raise ValueError('--after debe ser un ID exclusivo de 1-10 caracteres A-Z, 0-9 o _; omitirlo en la primera pagina')
- if not integer(limit,20):raise ValueError('--limit debe ser un entero de 1-20, sin signo ni ceros iniciales')
+ if kind not in FILES:raise ValueError('--type must be C, A or O')
+ if kind=='O' and not ident(key):raise ValueError('--key for O must be a customer ID of 1-10 characters from A-Z, 0-9 or _')
+ if kind!='O' and not name(key):raise ValueError('--key for C/A must be an exact, nonempty name of 1-64 printable ASCII characters')
+ if after and not ident(after):raise ValueError('--after must be an exclusive ID of 1-10 characters from A-Z, 0-9 or _. Omit it for the first page')
+ if not integer(limit,20):raise ValueError('--limit must be an integer in the range 1-20 without a sign or leading zeros')
  def literal(value):return "'"+value.replace("'","''")+"'"
  def keys(values):return literal(json.dumps(values,ensure_ascii=True,separators=(',',':')))
  commands=[f'L400RCD OP(OPEN) ID(OASEARCH) FILE(ORDAPP/{FILES[kind][0]}) MODE(*INPUT)',
@@ -68,13 +68,13 @@ def parse_output(text,query):
 
 
 # Presentation of a complete, already captured page. These functions are pure.
-TITLES = {"C": "Clientes", "A": "Articulos", "O": "Pedidos"}
+TITLES = {"C": "Customers", "A": "Articles", "O": "Orders"}
 COLUMNS = {
-    "C": [("id", "ID"), ("name", "NOMBRE"), ("active", "ACTIVO"), ("rev", "REV")],
-    "A": [("id", "ID"), ("name", "NOMBRE"), ("price", "PRECIO"),
-          ("active", "ACTIVO"), ("rev", "REV")],
-    "O": [("id", "ID"), ("cid", "CLIENTE"), ("net", "NETO"),
-          ("lines", "LINEAS"), ("state", "ESTADO"), ("rev", "REV")],
+    "C": [("id", "ID"), ("name", "NAME"), ("active", "ACTIVE"), ("rev", "REV")],
+    "A": [("id", "ID"), ("name", "NAME"), ("price", "PRICE"),
+          ("active", "ACTIVE"), ("rev", "REV")],
+    "O": [("id", "ID"), ("cid", "CUSTOMER"), ("net", "NET"),
+          ("lines", "LINES"), ("state", "STATUS"), ("rev", "REV")],
 }
 MAX_VIEW_INPUT = 65536
 NAME_WIDTH = 32
@@ -95,24 +95,24 @@ def next_command(query, page):
 def render_page(text, kind, key, after="", limit="10"):
     """Validate the entire captured page before producing its terminal view."""
     if not isinstance(text, str) or len(text) > MAX_VIEW_INPUT:
-        raise ValueError("La salida capturada debe tener hasta 65536 caracteres")
+        raise ValueError("Captured output must not exceed 65536 characters")
     if text.lstrip().startswith("{"):
         captured = json.loads(text, object_pairs_hook=unique_object)
         if (not isinstance(captured, dict) or type(captured.get("version")) is not int
                 or captured["version"] != 1 or captured.get("code") != "CPF0000"
                 or not isinstance(captured.get("message"), str)):
-            raise ValueError("La captura JSON debe ser una respuesta version 1 exitosa con message")
+            raise ValueError("The JSON capture must be a successful version 1 response with a message")
         text = captured["message"]
     query = request(kind, key, after, limit)
     result = parse_output(text, query)
     kind = query["type"]
-    group = "cliente" if kind == "O" else "nombre exacto"
+    group = "customer" if kind == "O" else "exact name"
     lines = [TITLES[kind] + " | " + group + ": " + json.dumps(query["key"], ensure_ascii=True)]
     if query["after"]:
-        lines.append("Despues del ID: " + query["after"])
-    lines.append("Filas: " + str(len(result["rows"])) + " | Limite: " + str(query["limit"]))
+        lines.append("After ID: " + query["after"])
+    lines.append("Rows: " + str(len(result["rows"])) + " | Limit: " + str(query["limit"]))
     if not result["rows"]:
-        lines.append("Sin resultados para esta consulta.")
+        lines.append("No results for this query.")
     else:
         columns = COLUMNS[kind]
         cells = []
@@ -138,13 +138,13 @@ def render_page(text, kind, key, after="", limit="10"):
                       "  ".join("-" * width for width in widths)])
         lines.extend(aligned(row) for row in cells)
         if shortened:
-            lines.append("NOMBRE abreviado; el valor completo aparece en la clave del grupo.")
+            lines.append("NAME shortened. The complete value appears in the group key.")
     continuation = next_command(query, result["page"])
     if continuation:
-        lines.extend(["Hay mas resultados. Continuar despues del ID: " + result["page"]["after"],
-                      "Siguiente consulta:", continuation])
+        lines.extend(["More results available. Continue after ID: " + result["page"]["after"],
+                      "Next query:", continuation])
     else:
-        lines.append("Fin de los resultados del grupo.")
+        lines.append("End of results for this group.")
     return "\n".join(lines) + "\n"
 
 
@@ -160,30 +160,30 @@ def main(argv=None, *, input_stream=None, output_stream=None, error_stream=None)
     parser = argparse.ArgumentParser(
         prog="ordapp-search-view",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="Presenta una pagina ORDSEARCH guardada, en texto o respuesta JSON, "
-                    "y su continuacion por ID.",
-        epilog="Primera pagina:\n"
+        description="Display a saved ORDSEARCH page from plain text or a JSON response "
+                    "and show how to continue by ID.",
+        epilog="First page:\n"
                "  python3 scripts/test/order_entry_search_support.py "
-               "--type C --key Same --limit 20 < salida.txt\n"
-               "Pagina siguiente, con su nueva captura:\n"
+               "--type C --key Same --limit 20 < output.txt\n"
+               "Next page with a new capture:\n"
                "  python3 scripts/test/order_entry_search_support.py "
-               "--type C --key Same --after C20 --limit 20 < siguiente.txt\n\n"
-               "Tipo, clave, AFTER y limite deben coincidir con la consulta capturada.\n"
-               "C/A buscan un nombre exacto, no un prefijo; se conserva el uso de mayusculas.\n"
-               "Se ignora el padding de espacios finales de argumentos CL.\n"
-               "Para un nombre que empieza con guion use --key=-Nombre.\n"
-               "La continuacion es exclusiva por ID, sin total de paginas ni snapshot entre ellas.")
+               "--type C --key Same --after C20 --limit 20 < next.txt\n\n"
+               "Type, key, AFTER and limit must match the captured query.\n"
+               "C/A require exact case-sensitive names and do not match prefixes.\n"
+               "Trailing space padding in CL arguments is ignored.\n"
+               "For a name starting with a hyphen, use --key=-Name.\n"
+               "Continuation excludes the last ID, with no page count or snapshot between pages.")
     parser.add_argument("--type", choices=["C", "A", "O"], required=True, dest="kind",
-                        help="C: clientes; A: articulos; O: pedidos de un cliente")
+                        help="C: customers, A: articles, O: orders for a customer")
     parser.add_argument("--key", required=True,
-                        help="C/A: nombre ASCII imprimible de 1-64 caracteres; "
-                             "O: ID de cliente de 1-10 caracteres A-Z, 0-9 o _")
+                        help="C/A: printable ASCII name of 1-64 characters. "
+                             "O: customer ID of 1-10 characters from A-Z, 0-9 or _")
     parser.add_argument("--after", default="",
-                        help="ID exclusivo de 1-10 caracteres A-Z, 0-9 o _; "
-                             "por defecto vacio (primera pagina); no necesita seguir existiendo")
+                        help="Exclusive ID of 1-10 characters from A-Z, 0-9 or _. "
+                             "Defaults to empty (first page). The ID no longer needs to exist")
     parser.add_argument("--limit", default="10",
-                        help="Limite de esta consulta, entero 1-20 sin signo ni ceros iniciales "
-                             "(por defecto: 10)")
+                        help="Query limit, an integer in the range 1-20 without a sign or leading zeros "
+                             "(default: 10)")
     with contextlib.redirect_stdout(output_stream), contextlib.redirect_stderr(error_stream):
         try:
             args = parser.parse_args(argv)
@@ -195,12 +195,12 @@ def main(argv=None, *, input_stream=None, output_stream=None, error_stream=None)
         text = input_stream.read(MAX_VIEW_INPUT + 1)
         view = render_page(text, args.kind, args.key, args.after, args.limit)
     except json.JSONDecodeError:
-        error_stream.write("Entrada invalida: la captura contiene JSON incompleto o invalido. "
-                           "Use la pagina completa; consulte --help.\n")
+        error_stream.write("Invalid input: the capture contains incomplete or invalid JSON. "
+                           "Use the complete page. See --help.\n")
         return 2
     except ValueError as error:
-        error_stream.write("Entrada invalida: " + str(error) + "\n")
-        error_stream.write("Consulte --help y use los parametros de la consulta capturada.\n")
+        error_stream.write("Invalid input: " + str(error) + "\n")
+        error_stream.write("See --help and use the parameters of the captured query.\n")
         return 2
     output_stream.write(view)
     return 0

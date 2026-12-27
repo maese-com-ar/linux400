@@ -167,7 +167,7 @@ Modified or inconsistent evidence can invalidate the entire review.
 
 Exit 0 establishes evidence consistency only. Obtain the independent
 decisions required by the [matrix](../verification_matrix.md). Complete
-the [operator notes](entrega-operador.md) against the final report and
-retain each `archive_manifest_sha256` for [offline delivery](../../ENTREGA.md).
+the [operator notes](operator-handover.md) against the final report and
+retain each `archive_manifest_sha256` for [offline delivery](../../HANDOVER.md).
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -16,11 +16,41 @@ import subprocess
 import time
 import uuid
 
-from test_ci_iso_boot import (BRAND, LEGACY_BRAND, ScreenBuffer, form_visible, guest_arguments,
+from test_ci_iso_boot import (BRAND, LEGACY_BRAND, LEGACY_MEDIA, ScreenBuffer, form_visible, guest_arguments,
                               release_brand, stage_visible, visible_text)
 
 BOOT_LABEL = f'({re.escape(BRAND)}|{re.escape(LEGACY_BRAND)})'
 INSTALL_ENTRY = re.compile(BOOT_LABEL + ' Install')
+# These published installers predate the English prompts. Only match their
+# stable device and protocol markers when replaying or upgrading pinned media.
+EARLY_INSTALLERS = LEGACY_MEDIA | {'bbe8b00d513f71c56260171db70f437068a82a4a'}
+
+
+def installation_visible(text, brand, source_commit):
+    if f'{brand} Installation Manager' not in text:
+        return False
+    if source_commit in EARLY_INSTALLERS:
+        return (brand == release_brand(source_commit)
+                and re.search(rf'(?m)^=== {re.escape(brand)} \w+ ===\r?\n'
+                              r'\w+ +: /dev/vda\r?\nEFI +: /dev/vda1\r?\nRoot +: /dev/vda2\r?$', text)
+                and '[R]eboot, [P]oweroff, [S]hell:' in text)
+    return f'=== {brand} installed ===' in text
+
+
+def confirm_destination(text, early):
+    if early:
+        return re.search(r'(?m)^\w+ \w+: /dev/vda\r?\n\w+ INSTALL [^:\r\n]+: ', text)
+    return re.search(r'(?m)^Selected target: /dev/vda\r?\nType INSTALL to proceed with formatting: ', text)
+
+
+def remote_disabled(text, early):
+    if not early:
+        return 'Remote access disabled.' in text
+    # Exact UTF-8 line after skipping operator enrollment in the archived
+    # RC18, alpha.1 and alpha.2 serial traces, without the line terminator.
+    banner = re.search(r'tty6\. SSH [^\r\n]+\r?\n[^\r\n]+\r?\n([^\r\n]+)', text)
+    return banner and hashlib.sha256(banner[1].encode()).hexdigest() == (
+        '617053603ecfa483ff43f09f95be3b3dccffa829fb03a661bf88b3793f980a8f')
 
 
 def verify_digest(iso, expected):
@@ -64,7 +94,8 @@ def catalog_guid(serial, *, require_export=False):
 def verify_terminals(work, report):
     from installed_services_probe import verify as verify_services
     verify_services(work, report)
-    public, = re.findall(r'Clave de host: (ssh-ed25519 [a-zA-Z0-9/+]{68}) Linux400',
+    label = r'(?m)^\w+ \w+ \w+' if report['source_commit'] in EARLY_INSTALLERS else 'Host key'
+    public, = re.findall(label + r': (ssh-ed25519 [a-zA-Z0-9/+]{68}) Linux400',
                          (work / 'install.log').read_text())
     sessions = report['terminal_sessions']
     if set(sessions) != {'create', 'retrieve'}:
@@ -237,12 +268,12 @@ def verify_maintenance(work, report):
         raise ValueError('Maintenance requires separate rescue boots')
 
 
-def verify_upgrade_displays(work, target_commit=None):
+def verify_upgrade_displays(work, target_commit=None, source_commit=None):
     """Check the source, restored and upgraded boots against the pinned serial evidence."""
     installer = (work / 'install.log').read_bytes().decode(errors='replace')
     source, _ = install_selection(installer, upgrading=True)
     target = release_brand(target_commit)
-    if f'{source} Installation Manager' not in installer or f'=== {source} instalado ===' not in installer:
+    if not installation_visible(installer, source, source_commit):
         raise ValueError('Upgrade source has inconsistent installation screens')
     for name, brand in (('installed-boot.log', source), ('installed-reopen.log', source),
                         ('recovery/recovered-boot.log', source),
@@ -300,7 +331,7 @@ def verify_receipt(work, iso, digest, commit, require_kernel=False, require_term
             raise ValueError('Pin the upgrade ISO and source commit to verify this transfer')
         from test_upgrade_ipl import verify
         verify(work, report, *upgrade)
-        verify_upgrade_displays(work, upgrade[0])
+        verify_upgrade_displays(work, upgrade[0], commit)
     if require_maintenance or 'maintenance' in report:
         verify_maintenance(work, report)
 
@@ -384,8 +415,8 @@ class Guest:
                 data = self._receive(512 - (len(self.serial) - start))
             raise RuntimeError('Guest failed; see preserved serial log')
         if any(failure in self.serial for failure in (
-                'Kernel panic - not syncing:', 'La instalacion fallo. Presione Enter',
-                'Ingrese sus credenciales de ')):
+                'Kernel panic - not syncing:', 'Installation failed. Press Enter',
+                'Enter your credentials for ')):
             raise RuntimeError('Guest failed; see preserved serial log')
         return data
 
@@ -609,31 +640,34 @@ def main():
             guest.see('GRUB install entry', INSTALL_ENTRY.search, 240)
             source_brand, selection = install_selection(guest.serial, upgrading=upgrade is not None)
             guest.send(selection)
+            early = upgrade is not None and args.source_commit in EARLY_INSTALLERS
             guest.see('disk selection', lambda text: f'{source_brand} Installation Manager' in text
-                      and 'Ingrese el disco destino' in text
+                      and (re.search(r'/dev/vda\) [^\r\n]+ shell [^:\r\n]+: ', text) if early
+                           else 'Enter the target disk' in text)
                       and bool(re.search(rf'(?m)^/dev/vda\s+{size}\b', text)))
             observed(f'Installer displayed the new {size} virtio guest disk')
             guest.send(b'/dev/vda\r')
             guest.see('explicit destructive-action confirmation',
-                      lambda text: 'Destino seleccionado: /dev/vda' in text
-                      and 'Escriba INSTALL' in text, 30)
+                      lambda text: confirm_destination(text, early), 30)
             observed('Installer confirmed exact disposable destination /dev/vda')
             guest.send(b'INSTALL\r')
-            for prompt in ('Nueva clave QSECOFR: ', 'Confirmar clave QSECOFR: '):
-                guest.see(prompt, lambda text: prompt in text, 30)
+            for index, prompt in enumerate(('New QSECOFR password: ', 'Confirm QSECOFR password: '), 1):
+                guest.see(prompt, lambda text: text.count(' QSECOFR: ') == index if early else prompt in text, 30)
                 guest.send((password + '\r').encode('ascii'))
-            guest.see('installer clock', lambda text: '(AAAA-MM-DD hh:mm:ss o Enter): ' in text)
+            guest.see('installer clock', lambda text: re.search(r' UTC \[[\d :-]+\] \(\w{4}-MM-DD hh:mm:ss \w+ Enter\): ', text)
+                      if early else '(YYYY-MM-DD hh:mm:ss or Enter): ' in text)
             guest.send(b'\r')
             if pair:
                 pair.enroll(guest)
                 observed('Provisioned two separate operator profiles and pinned the SSH host key')
             else:
-                guest.see('operator enrollment', lambda text: 'Perfil de operador (Enter para terminar): ' in text)
+                guest.see('operator enrollment', lambda text: re.search(r'tty6\. SSH [^\r\n]+\r?\n\w+ \w+ \w+ \(Enter [^)]+\): ', text)
+                          if early else 'Operator profile (Enter to finish): ' in text)
                 guest.send(b'\r')
-                guest.see('no SSH by default', lambda text: 'Acceso remoto desactivado.' in text)
+                guest.see('no SSH by default', lambda text: remote_disabled(text, early))
             guest.see('successful install and power-off menu',
-                      lambda text: f'=== {source_brand} instalado ===' in text
-                      and 'Instalacion completada.' in text and '[P]oweroff' in text)
+                      lambda text: installation_visible(text, source_brand, args.source_commit if early else None)
+                      and (early or 'Installation complete.' in text and '[P]oweroff' in text))
             observed('Installer completed and offered guest poweroff')
             guest.send(b'P\r')
             guest.poweroff()
@@ -685,7 +719,7 @@ def main():
             if upgrade:
                 from test_upgrade_ipl import verify
                 verify(work, evidence, *upgrade)
-                verify_upgrade_displays(work, upgrade[0])
+                verify_upgrade_displays(work, upgrade[0], args.source_commit)
                 observed('Prior and current releases verified with separate boots and identical ORDAPP state')
             verify_recovery(work, evidence, args.recovery_reference)
         elif args.maintenance:

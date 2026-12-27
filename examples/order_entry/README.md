@@ -28,7 +28,7 @@ cargo run --locked -p l400 --bin l400-order-entry-demo -- \
 4. If the session disconnects, check the order, stock and movements before
    retrying. After a price change, review the updated quote.
 
-See the [operator guide](../../docs/OPERACION.md) for permissions, reports
+See the [operator guide](../../docs/OPERATIONS.md) for permissions, reports
 and recovery. The [in-memory example](../order_entry_memory/) runs separately.
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

@@ -32,12 +32,12 @@ class OperatorMeasure(unittest.TestCase):
 
     def test_profile_scores_are_independent_and_areas_have_equal_weight(self):
         self.rows["full", "A05"]["developer_help"] = True
-        self.rows["degraded", "A10-corte"]["completed"] = False
+        self.rows["degraded", "A10-interruption"]["completed"] = False
         result = self.score()
         full, degraded = result["profiles"]["full"], result["profiles"]["degraded"]
         self.assertEqual((full["fraction"], full["percent"], full["successful"]), ("17/18", 94.44, 15))
         self.assertEqual((degraded["fraction"], degraded["successful"]), ("35/36", 15))
-        self.assertEqual(result["workday_review"], ["degraded/A10-corte/completed"])
+        self.assertEqual(result["workday_review"], ["degraded/A10-interruption/completed"])
         self.assertNotIn("P001", json.dumps(result))
 
     def test_built_in_help_is_allowed_and_failure_is_counted_once(self):

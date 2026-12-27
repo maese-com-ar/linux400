@@ -31,7 +31,7 @@ not install a system or require a kernel policy.
 [Complete System Reference & Operating Guide](https://waimanu.maese.com.ar/)
 
 - [Build and test](docs/DEVELOPMENT.md)
-- [Install and operate](docs/OPERACION.md)
+- [Install and operate](docs/OPERATIONS.md)
 - [Run the SSH container](docs/CONTAINER.md)
 - [Use the console](docs/CONSOLE.md)
 - [Documentation index](docs/README.md)

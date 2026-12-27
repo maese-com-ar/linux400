@@ -41,17 +41,17 @@ pub struct AlignedBuffer {
 
 impl AlignedBuffer {
     pub fn new(len: usize) -> Self {
-        // Redondear len al múltiplo de 4096 más cercano si es necesario para O_DIRECT
+        // Round len up to the next multiple of 4096 for O_DIRECT
         let aligned_len = (len + 4095) & !4095;
         let layout = Layout::from_size_align(aligned_len, 4096)
-            .expect("Falla al crear Layout para AlignedBuffer");
+            .expect("Failed to create Layout for AlignedBuffer");
 
         unsafe {
             let ptr = alloc(layout);
             if ptr.is_null() {
                 panic!("Memory allocation failed for AlignedBuffer");
             }
-            // Inicializar con ceros para seguridad
+            // Zero-initialize for safety
             std::ptr::write_bytes(ptr, 0, aligned_len);
 
             Self {
