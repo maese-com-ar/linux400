@@ -784,8 +784,8 @@ mod tests {
 
     #[test]
     fn parse_file_ignores_block_comments() {
-        let program = parse_file("/* comentario inicial */\nPGM\n/* comentario medio */\nENDPGM\n")
-            .expect("parse_file falló");
+        let program = parse_file("/* initial comment */\nPGM\n/* middle comment */\nENDPGM\n")
+            .expect("parse_file failed");
 
         assert_eq!(program.commands.len(), 2);
         assert_eq!(program.commands[0].name, "PGM");
@@ -797,7 +797,7 @@ mod tests {
         let program = parse_file(
             "PGM PARM(&LIB)\nDCL VAR(&LIB) TYPE(*CHAR) VALUE('QGPL')\nIF COND(&LIB *EQ 'QGPL') THEN(DO)\nSNDPGMMSG MSG('ok')\nELSE\nSNDPGMMSG MSG('bad')\nENDDO\nDOWHILE COND(&LIB *EQ 'QGPL')\nSNDPGMMSG MSG('loop')\nENDDO\nMONMSG MSGID(CPF0000) EXEC(SNDPGMMSG MSG('ignored'))\nENDPGM\n",
         )
-        .expect("parse_file falló");
+        .expect("parse_file failed");
 
         assert_eq!(program.parameters, vec!["LIB".to_string()]);
         assert!(

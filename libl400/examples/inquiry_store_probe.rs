@@ -16,12 +16,7 @@ fn main() {
         "seed" => {
             let mut store = Store::open(path).unwrap();
             let message = store
-                .send(
-                    "queue-A",
-                    actor(1001, "seed-job"),
-                    "request-A",
-                    "¿Continuar?",
-                )
+                .send("queue-A", actor(1001, "seed-job"), "request-A", "Continue?")
                 .unwrap();
             assert_eq!(message.number, 1);
             assert!(message.reply.is_none());
@@ -30,24 +25,19 @@ fn main() {
         "reply" => {
             let mut store = Store::open(path).unwrap();
             let message = store
-                .answer(1, actor(1002, "operator-job"), "reply-A", "Sí")
+                .answer(1, actor(1002, "operator-job"), "reply-A", "Yes ✓")
                 .unwrap();
-            assert_eq!(message.reply.unwrap().text, "Sí");
+            assert_eq!(message.reply.unwrap().text, "Yes ✓");
             println!("answered");
         }
         "read" => {
             let mut store = Store::open(path).unwrap();
             let message = store
-                .send(
-                    "queue-A",
-                    actor(1001, "new-job"),
-                    "request-A",
-                    "¿Continuar?",
-                )
+                .send("queue-A", actor(1001, "new-job"), "request-A", "Continue?")
                 .unwrap();
             assert_eq!(message.number, 1);
             assert_eq!(message.sender.job, "seed-job");
-            assert_eq!(message.reply.unwrap().text, "Sí");
+            assert_eq!(message.reply.unwrap().text, "Yes ✓");
             assert!(
                 store
                     .answer(1, actor(1002, "new-operator"), "conflicting-reply", "No")

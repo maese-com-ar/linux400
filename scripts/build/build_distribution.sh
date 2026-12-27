@@ -1,5 +1,5 @@
 #!/bin/bash
-# build_distribution.sh - Orquesta la construcción live/install de Linux/400
+# build_distribution.sh - Coordinate Linux/400 live and installation builds
 
 set -euo pipefail
 
@@ -35,5 +35,5 @@ INITRAMFS_NAME="$(basename "${LIVE_INITRAMFS_IMG}")" \
     "${L400_SRC_DIR}/scripts/build/build_initramfs.sh"
 INITRAMFS_IMG="${LIVE_INITRAMFS_IMG}" "${L400_SRC_DIR}/scripts/build/build_iso.sh"
 
-echo "=== Pipeline Linux/400 completado ==="
-echo "Artefactos en: ${OUTPUT_DIR}"
+echo "=== Linux/400 pipeline complete ==="
+echo "Artifacts in: ${OUTPUT_DIR}"

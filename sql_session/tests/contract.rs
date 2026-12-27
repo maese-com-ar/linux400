@@ -180,7 +180,7 @@ fn server_sqlstate_is_preserved_and_no_hidden_transaction_control_is_sent() {
         Some(SqlState::parse("23505").unwrap()),
         Origin::Backend,
         Effect::ServerReported,
-        "mensaje localizado, no se analiza",
+        "localized message, not parsed",
     );
     let (mut s, sent) = fixture(
         vec![

@@ -1,13 +1,13 @@
 #!/bin/bash
 # .github/setup-branch-protection.sh
-# Configura las reglas de protección de branches via GitHub REST API.
+# Configure branch protection using the GitHub REST API.
 #
-# Requiere un Personal Access Token con permisos: repo (o Administration: write en fine-grained tokens)
+# Requires a personal access token with repo scope or fine-grained Administration write access.
 #
-# Uso:
+# Usage:
 #   GITHUB_TOKEN=<tu_token> bash .github/setup-branch-protection.sh
 #
-# O exporta GITHUB_TOKEN antes de correr el script.
+# Alternatively, export GITHUB_TOKEN before running the script.
 
 set -e
 
@@ -23,8 +23,8 @@ if [[ -z "$OWNER" || -z "$REPO" ]]; then
 fi
 
 if [[ -z "$OWNER" || -z "$REPO" ]]; then
-  echo "ERROR: No se pudo determinar OWNER/REPO."
-  echo "Define variables de entorno y reintenta:"
+  echo "ERROR: Could not determine OWNER/REPO."
+  echo "Set the environment variables and try again:"
   echo "  OWNER=<owner> REPO=<repo> GITHUB_TOKEN=<token> bash .github/setup-branch-protection.sh"
   exit 1
 fi
@@ -32,8 +32,8 @@ fi
 API="https://api.github.com/repos/${OWNER}/${REPO}/branches"
 
 if [[ -z "$GITHUB_TOKEN" ]]; then
-    echo "ERROR: GITHUB_TOKEN no está definido."
-    echo "Exporta tu Personal Access Token antes de correr este script:"
+    echo "ERROR: GITHUB_TOKEN is not set."
+    echo "Export your personal access token before running this script:"
     echo "  export GITHUB_TOKEN=ghp_xxxx..."
     exit 1
 fi
@@ -45,7 +45,7 @@ API_VERSION="X-GitHub-Api-Version: 2022-11-28"
 put_protection() {
     local BRANCH="$1"
     local PAYLOAD="$2"
-    echo ">> Configurando protección en branch: ${BRANCH}"
+    echo ">> Configuring protection for branch: ${BRANCH}"
     RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" \
         -X PUT \
         -H "$AUTH_HEADER" \
@@ -57,12 +57,12 @@ put_protection() {
     if [[ "$RESPONSE" == "200" ]]; then
         echo "   OK (HTTP ${RESPONSE})"
     else
-        echo "   ERROR (HTTP ${RESPONSE}) — verifica permisos del token."
+        echo "   ERROR (HTTP ${RESPONSE}) — check token permissions."
         exit 1
     fi
 }
 
-# ── main: bloquear push directo, solo PR permitido ────────────────────────────
+# ── main: require pull requests
 MAIN_PAYLOAD=$(cat <<'EOF'
 {
   "required_status_checks": {
@@ -84,7 +84,7 @@ EOF
 )
 put_protection "main" "$MAIN_PAYLOAD"
 
-# ── testing: bloquear push directo, solo PR permitido ─────────────────────────
+# ── testing: require pull requests
 TESTING_PAYLOAD=$(cat <<'EOF'
 {
   "required_status_checks": {
@@ -106,7 +106,7 @@ EOF
 )
 put_protection "testing" "$TESTING_PAYLOAD"
 
-# ── develop: solo bloquear force-push y eliminación ──────────────────────────
+# ── develop: block force pushes and deletion
 DEVELOP_PAYLOAD=$(cat <<'EOF'
 {
   "required_status_checks": null,
@@ -122,7 +122,7 @@ EOF
 put_protection "develop" "$DEVELOP_PAYLOAD"
 
 echo ""
-echo "=== Protección de branches configurada ==="
-echo "  main    → solo PR (status check: 'Tests (l400)' requerido)"
-echo "  testing → solo PR (status check: 'Tests (l400)' requerido)"
-echo "  develop → push directo permitido, force-push bloqueado"
+echo "=== Branch protection configured ==="
+echo "  main    → PR required with a passing 'Tests (l400)' check"
+echo "  testing → PR required with a passing 'Tests (l400)' check"
+echo "  develop → direct pushes allowed, force pushes blocked"

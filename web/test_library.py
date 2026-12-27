@@ -37,6 +37,7 @@ class Library(unittest.TestCase):
             def read(name):
                 return archive.extractfile(name).read().decode()
             index = json.loads(read('search.json'))
+            self.assertNotRegex(read('search.json'), r'(?i)IBM|AS/400|iSeries')
             self.assertEqual(len(index), 209)
             self.assertEqual(len({r['url'] for r in index}), 209)
             self.assertIn('JOB', next(r['text'] for r in index if r['title'] == 'WRKACTJOB'))
@@ -55,6 +56,9 @@ class Library(unittest.TestCase):
                 descriptions.add(text.split('name="description" content="')[1].split('"')[0])
                 self.assertIn('name="twitter:card"', text)
                 self.assertIn('property="og:title"', text)
+                sponsor = '<a href="https://github.com/sponsors/andrescastiglia">Sponsor Waimanu</a>'
+                self.assertEqual(text.count(sponsor), 1)
+                self.assertIn(sponsor, text.split('<footer>')[1].split('</footer>')[0])
                 if key in ('404.html', 'search/index.html'):
                     self.assertIn('noindex,follow', text)
                 else:
@@ -65,6 +69,39 @@ class Library(unittest.TestCase):
                     for section in ('Authority', 'Parameters', 'Examples', 'Scope and limitations'):
                         self.assertIn('<h2>' + section + '</h2>', text)
             self.assertEqual((len(titles), len(descriptions)), (213, 213))
+
+    def test_editorial_metadata_and_attribution(self):
+        published = '2026-12-27T02:23:08Z'
+        with tarfile.open(fileobj=io.BytesIO(ARCHIVE), mode='r:') as archive:
+            for key in archive.getnames():
+                if not key.endswith('.html'):
+                    continue
+                with self.subTest(page=key):
+                    text = archive.extractfile(key).read().decode()
+                    head, body = text.split('</head>')
+                    if key in ('index.html', 'manuals/wl-1000/index.html'):
+                        self.assertEqual(body.count(build.ABOUT), 1)
+                        self.assertEqual(body.count(build.IBM_NOTICE), 1)
+                        self.assertIn('purely visual inspiration from IBM® AS/400 and IBM® iSeries', body)
+                        self.assertIn('not intended for production use', body)
+                        body = body.replace(build.ABOUT, '').replace(build.IBM_NOTICE, '')
+                    self.assertNotRegex(head + body, r'(?i)IBM|AS/400|iSeries')
+                    if key in ('404.html', 'search/index.html'):
+                        self.assertNotRegex(head, r'name="(author|date|publishdate)"|published_time|datePublished')
+                        self.assertNotIn('class="byline"', body)
+                        continue
+                    for name, value in [('author', 'Andrés Castiglia'), ('date', '2026-12-27'),
+                                        ('publishdate', '2026-12-27')]:
+                        self.assertEqual(head.count(f'<meta name="{name}"'), 1)
+                        self.assertIn(f'<meta name="{name}" content="{value}">', head)
+                    data = json.loads(head.split('type="application/ld+json">')[1].split('</script>')[0])
+                    self.assertEqual(data['author'], {'@type': 'Person', 'name': 'Andrés Castiglia'})
+                    self.assertEqual(data['datePublished'], published)
+                    self.assertEqual(head.count('property="article:published_time"'), int(key != 'index.html'))
+                    if key != 'index.html':
+                        self.assertIn(f'property="article:published_time" content="{published}"', head)
+                    self.assertEqual(body.count('By Andrés Castiglia · Published '
+                                                f'<time datetime="{published}">27 December 2026</time>'), 1)
 
     def test_merge_and_event(self):
         pr = dict(merged_at='now', merge_commit_sha=SHA, user=dict(login='andrescastiglia'),

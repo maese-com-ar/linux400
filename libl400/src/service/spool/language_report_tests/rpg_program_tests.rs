@@ -203,7 +203,7 @@ pub unsafe extern "C" fn fixture_arguments(context:*const *const std::ffi::c_voi
         assert!(text.contains(total), "{text}");
         let total_line = text
             .lines()
-            .find(|line| line.starts_with("TOTAL SELECCION"))
+            .find(|line| line.starts_with("SELECTION TOTAL"))
             .unwrap();
         assert_eq!(
             total_line[87..107].trim(),

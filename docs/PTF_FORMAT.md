@@ -30,8 +30,9 @@ inspect service health and use `DSPPTF` in rescue.
    local trust, signature, full archive, installed level, destinations,
    modes and ELF compatibility without executing package code. Only one
    package can be loaded at a time.
-4. Review `DSPPTF`. Select `APYPTF` with the ID and `AHORA` to stage changes
-   offline or `IPL` to defer until the next boot. `RMVPTF` removes only the
+4. Review `DSPPTF`. Select `APYPTF` with the ID and `NOW` to stage changes
+   offline or `IPL` to defer until the next boot. On the published alpha.2
+   image, use the first timing option to stage changes offline. `RMVPTF` removes only the
    top level. Confirm disk, action, ID and timing. Use `CANCEL` to cancel a
    deferred request or recover files from an unconfirmed change.
 5. Boot from disk. The service checks files and services before confirming
@@ -152,7 +153,7 @@ require `signature=VERIFIED` from `verify`. Both commands report
 
 ## SERVICE distribution
 
-Use the [external maintenance station](ENTREGA.md#external-maintenance-station)
+Use the [external maintenance station](HANDOVER.md#external-maintenance-station)
 or build from the repository on a Linux host with `renameat2`, Python 3.11 or later,
 TLS 1.3 and `/usr/bin/openssl`.
 

@@ -33,20 +33,20 @@ def check_parent(directory):
             and stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
             and not info.st_mode & 0o022
             and os.getxattr(directory, 'user.l400.objtype') == b'*LIB',
-            'Se requiere la biblioteca QSYS original.')
+            'The original QSYS library is required.')
 
 
 def read_entry(path):
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o7022
             and info.st_uid == os.geteuid() and info.st_nlink == 1 and info.st_size == 0,
-            'Objeto QSYS ocupado, enlazado o modificado.')
+            'QSYS object busy, linked or modified.')
     attrs = {key: os.getxattr(path, key, follow_symlinks=False) for key in os.listxattr(path)}
     require(attrs.get('user.l400.objtype') == b'*CMD' and attrs.get('user.l400.objattr') == b'CMD'
             and re.fullmatch(b'[0-9a-f]{32}', attrs.get('user.l400.id', b''))
             and all(attrs.get('user.l400.' + key) for key in ('owner', 'owner_uid', 'auth', 'auth.manifest'))
             and {k for k in attrs if k.startswith(COMMAND)} == DEFINITIONS,
-            'Faltan identidad, permisos o definición del comando.')
+            'Missing command identity, permissions or definition.')
     return attrs
 
 
@@ -60,7 +60,7 @@ def validate(entries, expected):
     require(len(entries) == count
             and all(a[COMMAND + 'schema'] == str(schema).encode() for a in entries.values())
             and fingerprint(definitions(entries)) == digest,
-            'Los comandos del sistema no coinciden con la versión declarada.')
+            'System commands do not match the declared version.')
 
 
 @dataclass(frozen=True)
@@ -80,10 +80,10 @@ class Transition:
             if old is None:
                 flags |= os.O_CREAT | os.O_EXCL
             else:
-                require(read_entry(path) == old, 'Cambió el catálogo después de la revisión.')
+                require(read_entry(path) == old, 'The catalog changed after review.')
             fd = os.open(path, flags, 0o600)
             try:
-                require(os.path.samestat(os.fstat(fd), path.lstat()), 'Cambió el objeto durante la migración.')
+                require(os.path.samestat(os.fstat(fd), path.lstat()), 'The object changed during migration.')
                 for key, value in attrs.items():
                     if old is None or key in DEFINITIONS:
                         os.setxattr(fd, key, value, os.XATTR_CREATE if old is None else os.XATTR_REPLACE)
@@ -91,7 +91,7 @@ class Transition:
             finally:
                 os.close(fd)
             expected = attrs if old is None else old | {k: attrs[k] for k in DEFINITIONS}
-            require(read_entry(path) == expected, 'Cambió la identidad o autoridad de un comando.')
+            require(read_entry(path) == expected, 'A command identity or authority changed.')
         sync_directory(self.qsys)
         validate({n: read_entry(self.qsys / n) for n in self.after}, CURRENT)
 
@@ -99,11 +99,11 @@ class Transition:
 def prepare(qsys, template):
     check_parent(qsys)
     check_parent(template)
-    require(not qsys.samefile(template), 'El origen y el destino deben ser independientes.')
+    require(not qsys.samefile(template), 'The source and target must be independent.')
     after = {}
     for path in sorted(template.iterdir()):
         if os.getxattr(path, 'user.l400.objtype', follow_symlinks=False) == b'*CMD':
-            require(re.fullmatch(r'[A-Z][A-Z0-9_]{0,62}', path.name), 'Nombre de comando incorrecto.')
+            require(re.fullmatch(r'[A-Z][A-Z0-9_]{0,62}', path.name), 'Invalid command name.')
             after[path.name] = read_entry(path)
     validate(after, CURRENT)
     before = {n: read_entry(qsys / n) for n in after if os.path.lexists(qsys / n)}
@@ -113,5 +113,5 @@ def prepare(qsys, template):
     require(source is not None, 'Invalid or mixed source command levels.')
     validate(before, source)
     ids = {before.get(n, a)['user.l400.id'] for n, a in after.items()}
-    require(len(ids) == len(after), 'Identidad de comando repetida.')
+    require(len(ids) == len(after), 'Duplicate command identity.')
     return Transition(qsys, before, after, source[0])

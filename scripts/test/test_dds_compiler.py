@@ -32,7 +32,7 @@ def main():
         'descending logical key continuation': (lf + line(keyword='DESCEND'), 'lf'),
         'logical': (lf, 'lf'),
         'CRLF and sequence numbers': ('00001' + pf[5:].replace('\n', '\r\n'), 'pf'),
-        'comments and empty lines': ('\n     A* Descripción\n' + pf, 'pf'),
+        'comments and empty lines': ('\n     A* Description\n' + pf, 'pf'),
         'zoned decimal and zero scale': (record + line(name='VALUE', length='63', datatype='S', scale='0'), 'pf'),
         'implicit decimal': (record + line(name='VALUE', length='9', scale='9'), 'pf'),
         'implicit character': (record + line(name='VALUE', length='32766'), 'pf'),

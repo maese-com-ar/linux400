@@ -296,7 +296,7 @@ impl Program {
     fn browse(&self, name: &str, rows: Vec<Record>) -> Result<Session<'_>, DemoError> {
         let values = Values::from([
             ("NAME".into(), name.into()),
-            ("COUNT".into(), format!("Resultados: {}", rows.len())),
+            ("COUNT".into(), format!("Results: {}", rows.len())),
         ]);
         Session::new(&self.display, screen_plan("BROWSE"), values, rows).map_err(error)
     }

@@ -994,7 +994,7 @@ fn main() {
     key(&mut commands, KeyCode::Enter);
     type_command(
         &mut commands,
-        "WRTPFM FILE(QTEMP/SCREEN) KEY(A) DATA('área uno')",
+        "WRTPFM FILE(QTEMP/SCREEN) KEY(A) DATA('café one')",
     );
     assert!(rendered(&mut commands).contains("CPF0000"));
     key(&mut commands, KeyCode::Enter);
@@ -1002,24 +1002,24 @@ fn main() {
     assert_eq!(session.snapshot().current_library, "QTEMP");
     let mut sql = StrSql::with_session(None, ScreenId::MainMenu, None, session.clone());
     type_command(&mut sql, "SELECT data FROM screen");
-    assert!(rendered(&mut sql).contains("área uno"));
+    assert!(rendered(&mut sql).contains("café one"));
     key(&mut commands, KeyCode::Enter);
     type_command(&mut commands, "STRCMTCTL");
-    type_command(&mut sql, "UPDATE screen SET data='sin confirmar'");
+    type_command(&mut sql, "UPDATE screen SET data='uncommitted'");
     let mut records = DspPfm::new(Some("DSPPFM FILE(QTEMP/SCREEN)"), session.clone());
-    assert!(rendered(&mut records).contains("sin confirmar"));
+    assert!(rendered(&mut records).contains("uncommitted"));
     key(&mut records, KeyCode::Char('2'));
     for _ in 0..256 {
         key(&mut records, KeyCode::Backspace);
     }
-    type_command(&mut records, r#"{"KEY":"A","DATA":"desde pantalla"}"#);
-    assert!(rendered(&mut records).contains("desde pantalla"));
+    type_command(&mut records, r#"{"KEY":"A","DATA":"from screen"}"#);
+    assert!(rendered(&mut records).contains("from screen"));
     type_command(&mut sql, "SELECT data FROM screen");
-    assert!(rendered(&mut sql).contains("desde pantalla"));
+    assert!(rendered(&mut sql).contains("from screen"));
     key(&mut commands, KeyCode::Enter);
     type_command(&mut commands, "ROLLBACK");
     key(&mut records, KeyCode::F(5));
-    assert!(rendered(&mut records).contains("área uno"));
+    assert!(rendered(&mut records).contains("café one"));
     let mut browser = ObjectBrowser::for_library("QTEMP".into(), session.clone());
     assert!(rendered(&mut browser).contains("SCREEN"));
     let mut detail = ObjectDetail::new(Some("DSPOBJD OBJ(QTEMP/SCREEN)"), session.clone());
@@ -1029,8 +1029,8 @@ fn main() {
     assert!(rendered(&mut detail).contains("MEMBERS"));
     key(&mut detail, KeyCode::F(5));
     key(&mut detail, KeyCode::Char('2'));
-    type_command(&mut detail, "Descripción O'Brien");
-    assert!(rendered(&mut detail).contains("Descripción O'Brien"));
+    type_command(&mut detail, "Description O'Brien");
+    assert!(rendered(&mut detail).contains("Description O'Brien"));
     key(&mut browser, KeyCode::Char('7'));
     key(&mut browser, KeyCode::Enter);
     for _ in 0..20 {
@@ -1040,13 +1040,13 @@ fn main() {
     key(&mut browser, KeyCode::Enter);
     assert!(rendered(&mut browser).contains("RENAMED"));
     type_command(&mut sql, "SELECT data FROM renamed");
-    assert!(rendered(&mut sql).contains("área uno"));
+    assert!(rendered(&mut sql).contains("café one"));
     key(&mut browser, KeyCode::Char('6'));
     key(&mut browser, KeyCode::Enter);
     type_command(&mut browser, "SCREENCPY");
     assert!(rendered(&mut browser).contains("SCREENCPY"));
     let mut copied = DspPfm::new(Some("DSPPFM FILE(QTEMP/SCREENCPY)"), session.clone());
-    assert!(rendered(&mut copied).contains("área uno"));
+    assert!(rendered(&mut copied).contains("café one"));
     session
         .execute_runtime(
             "DLTOBJ",
@@ -1067,8 +1067,8 @@ fn main() {
     for _ in 0..256 {
         key(&mut library_detail, KeyCode::Backspace);
     }
-    type_command(&mut library_detail, "Biblioteca desde pantalla");
-    assert!(rendered(&mut library_detail).contains("Biblioteca desde pantalla"));
+    type_command(&mut library_detail, "Library from screen");
+    assert!(rendered(&mut library_detail).contains("Library from screen"));
     let mut library_auth =
         ObjectAuthority::new(Some("DSPOBJAUT OBJ(QSYS/SCREENLIB)"), session.clone());
     key(&mut library_auth, KeyCode::Char('1'));

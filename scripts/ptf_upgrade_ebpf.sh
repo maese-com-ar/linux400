@@ -70,7 +70,7 @@ verify_installation() {
     
     # Check if loader can read it
     export L400_BPF_PATH="$INSTALL_DIR/l400-ebpf"
-    if RUST_LOG=error cargo run -p l400-loader -- --mode full --once 2>&1 | grep -q "LSM Hooks.*ensamblados"; then
+    if RUST_LOG=error cargo run -p l400-loader -- --mode full --once 2>&1 | grep -q "LSM Hooks.*assembled"; then
         echo "OK: Loader accepts the artifact"
     else
         echo "WARN: Loader could not verify artifact (may need root)"

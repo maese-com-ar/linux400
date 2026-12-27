@@ -86,12 +86,12 @@ mod tests {
     fn unicode_and_repeated_arguments_expand_once_with_escaped_braces() {
         assert_eq!(
             expand(
-                "{{Pedido}} {1}: {2}, {1}",
+                "{{Order}} {1}: {2}, {1}",
                 2,
                 &["José".into(), "{1} '東京'".into()]
             )
             .unwrap(),
-            "{Pedido} José: {1} '東京', José"
+            "{Order} José: {1} '東京', José"
         );
         assert_eq!(
             expand("old {1} {{ text", 0, &[]).unwrap(),

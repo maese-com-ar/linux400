@@ -111,7 +111,7 @@ def compile_case(label, compiler, source, success, extra=(), expected_exit=0):
     return record
 
 
-messages = ['FIRST', '', 'último \'texto\' con "comillas" y \\ruta', 'FIRST']
+messages = ['FIRST', '', 'final \'text\' with "quotes" and \\path café', 'FIRST']
 
 
 def check_messages(form, source, messages, expected_exit=0):
@@ -132,7 +132,7 @@ def check_messages(form, source, messages, expected_exit=0):
             results.append(record)
         else:
             record = compile_case(label, compiler, source, True, expected_exit=expected_exit)
-        banner = ('[L400 SNDPGMMSG] [clc] Ejecutando programa CL compilado desde '
+        banner = ('[L400 SNDPGMMSG] [clc] Running compiled CL program from '
                   + record['source_path'] + '\n') if family == 'c' else ''
         assert record['observed_stdout'] == banner + expected, record
         record['existing_c_compiler_banner'] = banner

@@ -898,7 +898,7 @@ def main():
                     evidence["recovered_shutdown_batch"] = verify_long_recovery(crash_job,check,evidence["long_batch"],evidence["shutdown_batch_number"])
             if args.dds:
                 check("DDS field metadata and data survive runtime restart",
-                      crash_job.call("DSPFFD", "FILE(QGPL/DDSDATA)", structured=True)["tables"][0]["rows"][1][8]=="Importe á" and
+                      crash_job.call("DSPFFD", "FILE(QGPL/DDSDATA)", structured=True)["tables"][0]["rows"][1][8]=="Amount á" and
                       "9007199254740992.03" in crash_job.sql("SELECT amount FROM qgpl.ddsdata"))
             if args.dds:
                 check("temporal fields and constraints survive restart",

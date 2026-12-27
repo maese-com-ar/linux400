@@ -205,7 +205,7 @@ impl AdminCommandView {
                 }
                 Err(error) => self
                     .lines
-                    .push(format!("No se pudo ejecutar '{}': {}", command, error)),
+                    .push(format!("Could not run '{}': {}", command, error)),
             }
             self.lines.push(String::new());
         }
@@ -217,10 +217,10 @@ impl AdminCommandView {
                     || line.to_uppercase().contains(&filter)
             });
             self.lines
-                .insert(0, format!("Filtro activo: contiene '{}'", filter));
+                .insert(0, format!("Active filter: contains '{}'", filter));
         }
         if self.lines.is_empty() {
-            self.lines.push("Sin datos para mostrar.".to_string());
+            self.lines.push("No data to display.".to_string());
         }
         self.scroll = 0;
         self.status = match self.kind {
@@ -326,8 +326,8 @@ impl AdminCommandView {
                 true
             }
             Err(error) => {
-                self.lines = vec![format!("No se pudo leer {}: {}", path.display(), error)];
-                self.status = "Error leyendo spool.".to_string();
+                self.lines = vec![format!("Could not read {}: {}", path.display(), error)];
+                self.status = "Could not read the spooled file.".to_string();
                 self.spool_viewer = true;
                 false
             }
@@ -412,7 +412,7 @@ impl AdminCommandView {
             }
             Err(error) => {
                 self.lines
-                    .push(format!("No se pudo ejecutar '{}': {}", command, error));
+                    .push(format!("Could not run '{}': {}", command, error));
                 self.status = format!("Error: runtime unavailable: {error}");
                 false
             }
@@ -916,7 +916,7 @@ impl Screen for AdminCommandView {
             KeyCode::Char('4') if self.kind == AdminViewKind::ObjectDetail => {
                 if let Some(spec) = self.object_spec.clone() {
                     self.pending_action = Some(PendingAction::DeleteObject(spec.clone()));
-                    self.status = format!("Confirmar DLTOBJ {spec}: Enter=Confirm F12=Cancel.");
+                    self.status = format!("Confirm DLTOBJ {spec}: Enter=Confirm F12=Cancel.");
                 }
                 ScreenResult::none()
             }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# build_alpine_base.sh - Ensambla el rootfs Alpine base para Linux/400
+# build_alpine_base.sh - Assemble the Linux/400 Alpine root file system
 
 set -euo pipefail
 
@@ -212,7 +212,7 @@ download_minrootfs() {
 
     local temporary
     temporary="$(mktemp "${OUTPUT_DIR}/.${MINIROOT}.XXXXXX")"
-    echo ">> Descargando Alpine minirootfs..."
+    echo ">> Downloading Alpine minirootfs..."
     if command -v curl >/dev/null 2>&1; then
         if ! curl --fail --location --proto '=https' --tlsv1.2 -o "${temporary}" "${MINIROOT_URL}"; then
             rm -f "${temporary}"
@@ -225,7 +225,7 @@ download_minrootfs() {
         fi
     else
         rm -f "${temporary}"
-        echo "ERROR: se requiere curl o wget para descargar Alpine." >&2
+        echo "ERROR: curl or wget is required to download Alpine." >&2
         return 1
     fi
     if ! verify_minrootfs "${temporary}"; then
@@ -338,7 +338,7 @@ ensure_default_user() {
     # Only enrolled terminal accounts receive access to the service socket.
     chroot "${ROOTFS_DIR}" /bin/busybox addgroup -S l400users
 
-    # Asegura que qsecofr sea root (uid=0, gid=0)
+    # Ensure qsecofr is root (uid=0, gid=0)
     sed -i '/^l400:/d' "${group_file}" 2>/dev/null || true
     if grep -q "^${default_user}:" "${group_file}" 2>/dev/null; then
         sed -i "s#^${default_user}:[^:]*:[^:]*#${default_user}:x:0#" "${group_file}"
@@ -356,7 +356,7 @@ ensure_default_user() {
 
     sed -i '/^l400:/d;/^root:/d' "${shadow_file}" 2>/dev/null || true
     if ! grep -q "^${default_user}:" "${shadow_file}" 2>/dev/null; then
-        # Password por defecto: l400
+        # Default password: l400
         echo "${default_user}:\$5\$0PUnB4kNAIWwK67r\$v3YFQYo9crkPTFaBSm69uMWk6RaAIaSsNrc2rvpwAd1:20000:0:99999:7:::" >> "${shadow_file}"
     fi
 }
@@ -404,7 +404,7 @@ install_userspace() (
     # A private Git checkout can have 0600/0700 source modes. Set the
     # distribution modes inside this stage, without changing source files.
     umask 022
-    echo ">> Instalando userspace Linux/400..."
+    echo ">> Installing Linux/400 userspace..."
     local binary name
     require_distribution_notices || return $?
     install -d -m 0755 "$ROOTFS_DIR/usr/share/doc/linux400" || return $?
@@ -535,14 +535,14 @@ CHECK
     printf 'fixture\n' | chroot "${ROOTFS_DIR}" /bin/busybox mkpasswd -m sha512 -S fixture -P 0 \
         | grep -q '^\$6\$fixture\$' || return $?
     chroot "${ROOTFS_DIR}" /bin/busybox chpasswd -e -R / </dev/null || return $?
-    echo ">> Verificando compilación C/COBOL dentro del rootfs..."
+    echo ">> Checking C/COBOL compilation in the root file system..."
     chroot "${ROOTFS_DIR}" /usr/bin/python3 \
         /opt/l400/scripts/runtime/l400_toolchain_check.py \
         --evidence /opt/l400/toolchain-validation.json
 }
 
 configure_shell_environment() {
-    echo ">> Configurando entorno Linux/400..."
+    echo ">> Configuring Linux/400 environment..."
 
     cat > "${ROOTFS_DIR}/etc/profile.d/l400-env.sh" <<'EOF'
 export PATH="/usr/local/sbin:/usr/local/bin:/opt/l400/bin:$PATH"
@@ -566,7 +566,7 @@ EOF
 }
 
 configure_console_login() {
-    echo ">> Configurando autologin live..."
+    echo ">> Configuring live automatic login..."
 
     if [ -x "${ROOTFS_DIR}/sbin/openrc" ] && [ -f "${ROOTFS_DIR}/etc/inittab" ]; then
         sed -i 's#^tty1::respawn:.*#tty1::respawn:/sbin/getty -n -l /usr/local/bin/l400-console-autologin 115200 tty1 linux#' \
@@ -591,9 +591,9 @@ EOF
 }
 
 main() {
-    echo "=== Construyendo rootfs Alpine para Linux/400 ==="
-    echo "Versión Alpine: ${ALPINE_VERSION}"
-    echo "Arquitectura   : ${ARCH}"
+    echo "=== Building Alpine root file system for Linux/400 ==="
+    echo "Alpine version: ${ALPINE_VERSION}"
+    echo "Architecture   : ${ARCH}"
 
     # Fail before downloads, userspace builds or replacing an earlier rootfs.
     require_rootfs_builder || return $?
@@ -605,7 +605,7 @@ main() {
     rm -rf "${ROOTFS_DIR}"
     mkdir -p "${ROOTFS_DIR}"
 
-    echo ">> Extrayendo rootfs base..."
+    echo ">> Extracting base root file system..."
     tar -xzf "${OUTPUT_DIR}/${MINIROOT}" -C "${ROOTFS_DIR}"
 
     maybe_install_extra_packages || return $?
@@ -617,8 +617,8 @@ main() {
     configure_console_login
     validate_distribution_toolchain || return $?
 
-    echo "=== Rootfs Linux/400 listo ==="
-    echo "Ubicación: ${ROOTFS_DIR}"
+    echo "=== Linux/400 root file system ready ==="
+    echo "Location: ${ROOTFS_DIR}"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then

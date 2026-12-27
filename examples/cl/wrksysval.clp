@@ -1,4 +1,4 @@
-/* wrksysval.clp — Muestra valores de configuración del sistema */
+/* wrksysval.clp — Display system configuration values */
 PGM
     WRKSYSVAL
 ENDPGM

@@ -1,4 +1,4 @@
-/* wrksyssts.clp — Muestra el estado general del sistema */
+/* wrksyssts.clp — Display system status */
 PGM
     WRKSYSSTS
 ENDPGM

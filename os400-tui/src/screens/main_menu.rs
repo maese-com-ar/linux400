@@ -764,12 +764,12 @@ mod tests {
     #[test]
     fn f9_retrieves_commands_with_literal_case() {
         let session = SessionContext::new(19);
-        session.remember_command("CALL PGM(QGPL/Test) PARM('Mi texto')");
+        session.remember_command("CALL PGM(QGPL/Test) PARM('My text')");
         let mut menu = MainMenu::with_session(session);
         menu.handle_key(key(KeyCode::F(9)));
         assert_eq!(
             menu.command_input.value,
-            "CALL PGM(QGPL/Test) PARM('Mi texto')"
+            "CALL PGM(QGPL/Test) PARM('My text')"
         );
     }
     #[test]

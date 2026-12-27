@@ -17,7 +17,7 @@ def exercise(owner, other, admin, check):
     owner.write("QGPL/COPYSRC", {"ID":"A","BAL":"-0.01"}, "MBR(SECOND)")
     owner.sql("DELETE FROM qgpl.copysrc WHERE id='B'")
     command("CRTLF", "FILE(QGPL/COPYLF)", "SRCFILE(QGPL/COPYSRC)", "KEY(BAL)")
-    command("CHGOBJD", "OBJ(QGPL/COPYSRC)", "TEXT('Copy source área')")
+    command("CHGOBJD", "OBJ(QGPL/COPYSRC)", "TEXT('Copy source café')")
     source = identity("QGPL/COPYSRC")
     # A pending update in another job must not leak into the snapshot.
     other.call("STRCMTCTL")

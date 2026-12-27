@@ -1,5 +1,5 @@
 #!/bin/bash
-# test_e2e_install_qemu.sh - Valida instalación UEFI completa de Linux/400 sobre qcow2
+# test_e2e_install_qemu.sh - Verify a full Linux/400 UEFI installation on qcow2
 
 set -euo pipefail
 
@@ -20,7 +20,7 @@ PERSISTENCE_LOG="${OUTPUT_DIR}/qemu-installed-persistence.log"
 
 require_cmd() {
     command -v "$1" >/dev/null 2>&1 || {
-        echo "ERROR: falta el comando requerido: $1" >&2
+        echo "ERROR: Required command not found: $1" >&2
         exit 1
     }
 }
@@ -31,11 +31,11 @@ ensure_inputs() {
     require_cmd qemu-system-x86_64
 
     [ -f "${OVMF_CODE}" ] || {
-        echo "ERROR: no se encontró ${OVMF_CODE}" >&2
+        echo "ERROR: Missing ${OVMF_CODE}" >&2
         exit 1
     }
     [ -f "${OVMF_VARS_TEMPLATE}" ] || {
-        echo "ERROR: no se encontró ${OVMF_VARS_TEMPLATE}" >&2
+        echo "ERROR: Missing ${OVMF_VARS_TEMPLATE}" >&2
         exit 1
     }
 
@@ -85,11 +85,11 @@ spawn -noecho sh -lc $qemu_cmd
 expect {
     -re {login\[[0-9]+\]: root login on 'ttyS0'} {}
     timeout {
-        send_user "ERROR: timeout esperando shell root en fase live\n"
+        send_user "ERROR: Timed out waiting for the live root shell\n"
         exit 1
     }
     eof {
-        send_user "ERROR: QEMU terminó antes de exponer shell live\n"
+        send_user "ERROR: QEMU exited before the live shell was available\n"
         exit 1
     }
 }
@@ -99,7 +99,7 @@ send -- "printf 'E2E_READY\\n'\r"
 expect {
     -re {E2E_READY} {}
     timeout {
-        send_user "ERROR: la shell live no respondió al handshake inicial\n"
+        send_user "ERROR: Live shell failed the initial handshake\n"
         exit 1
     }
 }
@@ -108,7 +108,7 @@ send -- "stty -echo\r"
 expect {
     -re {\r?\n\(none\):~# $} {}
     timeout {
-        send_user "ERROR: no se pudo desactivar el eco en la shell live\n"
+        send_user "ERROR: Could not disable echo in the live shell\n"
         exit 1
     }
 }
@@ -117,7 +117,7 @@ send -- "printf '__BOOT_MODE__'; cat /run/l400/boot-mode 2>/dev/null || echo no_
 expect {
     -re {__BOOT_MODE__live} {}
     timeout {
-        send_user "ERROR: no apareció boot-mode=live\n"
+        send_user "ERROR: Missing boot-mode=live\n"
         exit 1
     }
 }
@@ -126,7 +126,7 @@ send -- "if mount | grep -q ' on / type overlay '; then printf '__OVERLAY_OK__\\
 expect {
     -re {__OVERLAY_OK__|__OVERLAY_FALLBACK__} {}
     timeout {
-        send_user "ERROR: no se pudo determinar el estado de overlayfs\n"
+        send_user "ERROR: Could not determine overlayfs status\n"
         exit 1
     }
 }
@@ -135,7 +135,7 @@ send -- "if test -d /run/l400/media/boot && test -f /run/l400/media/live/BOOTX64
 expect {
     -re {__INSTALL_ASSETS_OK__} {}
     timeout {
-        send_user "ERROR: el live no expuso los assets de instalación\n"
+        send_user "ERROR: Live environment did not expose installation assets\n"
         exit 1
     }
 }
@@ -144,16 +144,16 @@ send -- "if grep -qw vfat /proc/filesystems; then printf '__VFAT_FS_OK__\\n'; el
 expect {
     -re {__VFAT_FS_OK__} {}
     timeout {
-        send_user "ERROR: vfat no aparece en /proc/filesystems dentro del live\n"
+        send_user "ERROR: vfat missing from /proc/filesystems in live mode\n"
         exit 1
     }
 }
 
 send -- "install-linux400 /dev/vda\r"
 expect {
-    -re {=== Waimanu Linux instalado ===} {}
+    -re {=== Waimanu Linux installed ===} {}
     timeout {
-        send_user "ERROR: la instalación no terminó dentro del tiempo esperado\n"
+        send_user "ERROR: Installation timed out\n"
         exit 1
     }
 }
@@ -162,7 +162,7 @@ send -- "sync; poweroff -f || halt -f\r"
 expect {
     eof {}
     timeout {
-        send_user "ERROR: la VM live no se apagó tras instalar\n"
+        send_user "ERROR: Live VM did not shut down after installation\n"
         exit 1
     }
 }
@@ -200,11 +200,11 @@ spawn -noecho sh -lc $qemu_cmd
 expect {
     -re {login\[[0-9]+\]: root login on 'ttyS0'} {}
     timeout {
-        send_user "ERROR: timeout esperando shell root en sistema instalado\n"
+        send_user "ERROR: Timed out waiting for the installed root shell\n"
         exit 1
     }
     eof {
-        send_user "ERROR: QEMU terminó antes de exponer shell del sistema instalado\n"
+        send_user "ERROR: QEMU exited before the installed shell was available\n"
         exit 1
     }
 }
@@ -214,7 +214,7 @@ send -- "printf 'E2E_READY\\n'\r"
 expect {
     -re {E2E_READY} {}
     timeout {
-        send_user "ERROR: la shell instalada no respondió al handshake inicial\n"
+        send_user "ERROR: Installed shell failed the initial handshake\n"
         exit 1
     }
 }
@@ -223,7 +223,7 @@ send -- "stty -echo\r"
 expect {
     -re {\r?\n\(none\):~# $} {}
     timeout {
-        send_user "ERROR: no se pudo desactivar el eco en la shell instalada\n"
+        send_user "ERROR: Could not disable echo in the installed shell\n"
         exit 1
     }
 }
@@ -232,7 +232,7 @@ send -- "printf '__BOOT_MODE__'; cat /run/l400/boot-mode 2>/dev/null || echo no_
 expect {
     -re {__BOOT_MODE__installed} {}
     timeout {
-        send_user "ERROR: no apareció boot-mode=installed\n"
+        send_user "ERROR: Missing boot-mode=installed\n"
         exit 1
     }
 }
@@ -241,7 +241,7 @@ send -- "if grep -q 'l400.installed=1' /proc/cmdline; then printf '__EFI_BOOT_OK
 expect {
     -re {__EFI_BOOT_OK__} {}
     timeout {
-        send_user "ERROR: no se encontró BOOTX64.EFI en el sistema instalado\n"
+        send_user "ERROR: BOOTX64.EFI missing from the installed system\n"
         exit 1
     }
 }
@@ -250,7 +250,7 @@ send -- "grep '^tty1::respawn:' /etc/inittab || true\r"
 expect {
     -re {l400-console-autologin} {}
     timeout {
-        send_user "ERROR: tty1 no quedó configurado para lanzar Linux/400\n"
+        send_user "ERROR: tty1 is not configured to start Linux/400\n"
         exit 1
     }
 }
@@ -259,7 +259,7 @@ send -- "test -x /opt/l400/bin/os400-tui && printf '__TUI_BIN_OK__\\n' || printf
 expect {
     -re {__TUI_BIN_OK__} {}
     timeout {
-        send_user "ERROR: os400-tui no está disponible en el sistema instalado\n"
+        send_user "ERROR: os400-tui is unavailable on the installed system\n"
         exit 1
     }
 }
@@ -268,7 +268,7 @@ send -- "test -x /usr/local/bin/l400-support-report && printf '__SUPPORT_REPORT_
 expect {
     -re {__SUPPORT_REPORT_OK__} {}
     timeout {
-        send_user "ERROR: l400-support-report no está disponible en el sistema instalado\n"
+        send_user "ERROR: l400-support-report is unavailable on the installed system\n"
         exit 1
     }
 }
@@ -277,7 +277,7 @@ send -- "mkdir -p /run && l400-support-report --write >/run/l400-support.out && 
 expect {
     -re {__SUPPORT_PROFILE_OK__} {}
     timeout {
-        send_user "ERROR: no se pudo generar support-profile en el sistema instalado\n"
+        send_user "ERROR: Could not generate support-profile on the installed system\n"
         exit 1
     }
 }
@@ -286,7 +286,7 @@ send -- "grep -q '^l400_root_persistent=yes' /run/l400/support-profile && test -
 expect {
     -re {__L400_PERSIST_OK__} {}
     timeout {
-        send_user "ERROR: /l400 no quedó persistente o no conserva objetos base tras boot instalado\n"
+        send_user "ERROR: /l400 is not persistent or is missing base objects after boot\n"
         exit 1
     }
 }
@@ -295,11 +295,11 @@ send -- "CRTLIB LIB(QE2E) >/tmp/l400-e2e-crtlib.out 2>&1 && printf '__E2E_CRTLIB
 expect {
     -re {__E2E_CRTLIB_OK__} {}
     -re {__E2E_USER_SEED_FAIL__} {
-        send_user "ERROR: no se pudo crear biblioteca de usuario QE2E\n"
+        send_user "ERROR: Could not create user library QE2E\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: no se pudo crear biblioteca de usuario QE2E\n"
+        send_user "ERROR: Could not create user library QE2E\n"
         exit 1
     }
 }
@@ -308,11 +308,11 @@ send -- "CRTPF FILE(QE2E/CUST) RCDLEN(80) >/tmp/l400-e2e-crtpf.out 2>&1 && WRTPF
 expect {
     -re {__E2E_USER_STATE_SEEDED__} {}
     -re {__E2E_USER_SEED_FAIL__} {
-        send_user "ERROR: no se pudo sembrar estado de usuario persistente\n"
+        send_user "ERROR: Could not seed persistent user data\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: timeout sembrando estado de usuario persistente\n"
+        send_user "ERROR: Timed out seeding persistent user data\n"
         exit 1
     }
 }
@@ -321,7 +321,7 @@ send -- "sync; poweroff -f || halt -f\r"
 expect {
     eof {}
     timeout {
-        send_user "ERROR: la VM instalada no se apagó tras sembrar datos de usuario\n"
+        send_user "ERROR: Installed VM did not shut down after seeding user data\n"
         exit 1
     }
 }
@@ -359,11 +359,11 @@ spawn -noecho sh -lc $qemu_cmd
 expect {
     -re {login\[[0-9]+\]: root login on 'ttyS0'} {}
     timeout {
-        send_user "ERROR: timeout esperando shell root para validar persistencia\n"
+        send_user "ERROR: Timed out waiting for a root shell to verify persistence\n"
         exit 1
     }
     eof {
-        send_user "ERROR: QEMU terminó antes de validar persistencia\n"
+        send_user "ERROR: QEMU exited before persistence checks\n"
         exit 1
     }
 }
@@ -373,7 +373,7 @@ send -- "printf 'E2E_READY\\n'\r"
 expect {
     -re {E2E_READY} {}
     timeout {
-        send_user "ERROR: la shell de persistencia no respondió al handshake inicial\n"
+        send_user "ERROR: Persistence shell failed the initial handshake\n"
         exit 1
     }
 }
@@ -382,7 +382,7 @@ send -- "stty -echo\r"
 expect {
     -re {\r?\n\(none\):~# $} {}
     timeout {
-        send_user "ERROR: no se pudo desactivar el eco en validacion de persistencia\n"
+        send_user "ERROR: Could not disable echo during persistence checks\n"
         exit 1
     }
 }
@@ -391,11 +391,11 @@ send -- "WRKOBJ LIB(QE2E) >/tmp/l400-e2e-wrkobj.out 2>&1 && grep -q 'CUST' /tmp/
 expect {
     -re {__E2E_WRKOBJ_OK__} {}
     -re {__E2E_WRKOBJ_FAIL__} {
-        send_user "ERROR: WRKOBJ no encontró objetos de usuario persistidos\n"
+        send_user "ERROR: WRKOBJ did not find persistent user objects\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: timeout validando WRKOBJ de objetos persistidos\n"
+        send_user "ERROR: Timed out checking persistent objects with WRKOBJ\n"
         exit 1
     }
 }
@@ -404,11 +404,11 @@ send -- "WRKMBRPDM FILE(QGPL/QCLSRC) >/tmp/l400-e2e-wrkmbrpdm.out 2>&1 && grep -
 expect {
     -re {__E2E_WRKMBRPDM_OK__} {}
     -re {__E2E_WRKMBRPDM_FAIL__} {
-        send_user "ERROR: WRKMBRPDM no encontró el miembro CL persistido\n"
+        send_user "ERROR: WRKMBRPDM did not find the persistent CL member\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: timeout validando miembro CL persistido\n"
+        send_user "ERROR: Timed out checking the persistent CL member\n"
         exit 1
     }
 }
@@ -417,11 +417,11 @@ send -- "DSPPFM FILE(QE2E/CUST) >/tmp/l400-e2e-dsppfm.out 2>&1 && grep -q 'PERSI
 expect {
     -re {__E2E_DSPPFM_OK__} {}
     -re {__E2E_DSPPFM_FAIL__} {
-        send_user "ERROR: DSPPFM no mostró el registro persistido\n"
+        send_user "ERROR: DSPPFM did not display the persistent record\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: timeout validando registros PF persistidos\n"
+        send_user "ERROR: Timed out checking persistent PF records\n"
         exit 1
     }
 }
@@ -430,11 +430,11 @@ send -- "DSPDTAQ DTAQ(QE2E/E2EQ) >/tmp/l400-e2e-dspdtaq.out 2>&1 && grep -q 'PER
 expect {
     -re {__E2E_DSPDTAQ_OK__} {}
     -re {__E2E_DSPDTAQ_FAIL__} {
-        send_user "ERROR: DSPDTAQ no mostró el mensaje persistido\n"
+        send_user "ERROR: DSPDTAQ did not display the persistent message\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: timeout validando DTAQ persistida\n"
+        send_user "ERROR: timed out checking the persistent data queue\n"
         exit 1
     }
 }
@@ -443,11 +443,11 @@ send -- "DSPOBJAUT OBJ(QE2E/CUST) >/tmp/l400-e2e-dspobjaut.out 2>&1 && grep -q '
 expect {
     -re {__E2E_AUTH_OK__} {}
     -re {__E2E_AUTH_FAIL__} {
-        send_user "ERROR: DSPOBJAUT no mostró la autorizacion persistida\n"
+        send_user "ERROR: DSPOBJAUT did not display persistent authority\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: timeout validando autorizacion persistida\n"
+        send_user "ERROR: timed out checking persistent authority\n"
         exit 1
     }
 }
@@ -456,11 +456,11 @@ send -- "mkdir -p /run/l400 && l400-support-report --write >/tmp/l400-e2e-suppor
 expect {
     -re {__E2E_SUPPORT_PERSIST_OK__} {}
     -re {__E2E_SUPPORT_PERSIST_FAIL__} {
-        send_user "ERROR: support-report no reportó backend persistente tras reboot\n"
+        send_user "ERROR: support-report did not report a persistent backend after reboot\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: timeout validando support-report persistent\n"
+        send_user "ERROR: timed out checking the persistent support report\n"
         exit 1
     }
 }
@@ -470,11 +470,11 @@ send -- "cat /var/spool/l400/* >/tmp/l400-e2e-wrksplf.out 2>&1 && grep -q 'PERSI
 expect {
     -re {__E2E_SPLF_OK__} {}
     -re {__E2E_SPLF_FAIL__} {
-        send_user "ERROR: WRKSPLF no encontró spool files persistidos\n"
+        send_user "ERROR: WRKSPLF did not find persistent spool files\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: timeout validando spool files persistidos\n"
+        send_user "ERROR: timed out checking persistent spooled files\n"
         exit 1
     }
 }
@@ -484,11 +484,11 @@ send -- "ls -la /var/spool/l400/ >/tmp/l400-e2e-jobs.out 2>&1 && grep -q 'job' /
 expect {
     -re {__E2E_JOBS_OK__} {}
     -re {__E2E_JOBS_FAIL__} {
-        send_user "ERROR: jobs log no persistió\n"
+        send_user "ERROR: Job log did not persist\n"
         exit 1
     }
     timeout {
-        send_user "ERROR: timeout validando jobs persistidos\n"
+        send_user "ERROR: timed out checking persistent jobs\n"
         exit 1
     }
 }
@@ -497,7 +497,7 @@ send -- "poweroff -f || halt -f\r"
 expect {
     eof {}
     timeout {
-        send_user "ERROR: la VM de persistencia no se apagó correctamente\n"
+        send_user "ERROR: Persistence VM failed to shut down cleanly\n"
         exit 1
     }
 }
@@ -507,7 +507,7 @@ EOF
 summarize() {
     echo "=== E2E Linux/400 OK ==="
     echo "ISO      : ${ISO_PATH}"
-    echo "Disco    : ${DISK_PATH}"
+    echo "Disk     : ${DISK_PATH}"
     echo "Live log : ${LIVE_LOG}"
     echo "Boot log : ${INSTALLED_LOG}"
     echo "Persist : ${PERSISTENCE_LOG}"

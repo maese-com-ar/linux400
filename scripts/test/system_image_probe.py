@@ -61,7 +61,7 @@ def execute(phase):
             try:
                 recovery.recover(SYSTEM, MEDIUM, fingerprint, identity)
             except ValueError as exc:
-                require(str(exc) in ('Copia o dispositivo truncado.', 'La huella de la copia cambió.'),
+                require(str(exc) in ('Truncated backup or device.', 'The backup digest changed.'),
                         'Unexpected failure during preflight')
             else:
                 raise AssertionError('Recovery accepted the wrong identity or digest')

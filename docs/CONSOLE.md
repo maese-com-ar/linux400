@@ -6,7 +6,7 @@ The green-screen terminal selects 80×24 or 132×27 according to the
 available space. Sign-on uses the system account. The runtime determines
 the job context and authorities. Check the effective `dev`, `degraded` or
 `full` profile and system messages in the status area. See the
-[operator guide](OPERACION.md) for installation, SSH enrollment, accounts,
+[operator guide](OPERATIONS.md) for installation, SSH enrollment, accounts,
 daily checks, network changes and shutdown.
 
 ## Navigation
@@ -302,7 +302,7 @@ An admitted batch job can outlive its submitting connection.
   Closing it leaves the wait intact. `HISTORY_REMOVED` means the reply
   is no longer available. Historical session IDs cannot resume a worker.
 - `ENDJOB JOB(77) OPTION(*IMMED)` with the reviewed job number also cancels SQL
-  waits. Check committed effects before [acknowledging an interruption](OPERACION.md#interrupted-jobs).
+  waits. Check committed effects before [acknowledging an interruption](OPERATIONS.md#interrupted-jobs).
   A disconnected caller, deadline and explicit cancellation have different
   outcomes.
 
@@ -614,7 +614,7 @@ use F10 to confirm, F12 to discard or F5 to refresh the revision.
 
 For revision 0, `CHGSYSVAL SYSVAL(QTIMZON) VALUE(-0300) REVISION(0)` sets
 the operator clock offset. After a lost reply recheck `WRKSYSVAL`. Restore
-a damaged configuration from a verified backup. See [system values](OPERACION.md#system-values)
+a damaged configuration from a verified backup. See [system values](OPERATIONS.md#system-values)
 for the supported settings and `WRKSYSSTS` for resulting time and space.
 
 ## Source members

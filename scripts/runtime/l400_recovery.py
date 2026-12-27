@@ -33,17 +33,17 @@ def rescue_only():
     require(os.geteuid() == 0 and (RUN / 'boot-mode').read_text().strip() == 'rescue'
             and 'l400.rescue=1' in Path('/proc/cmdline').read_text().split()
             and not os.path.lexists('/etc/l400/installed') and not os.path.lexists(RUN / 'runtime.sock'),
-            'Inicie el medio de rescate sin servicios activos.')
+            'Boot the rescue medium with all services stopped.')
 
 
 def inspect_device(device, whole=False):
     require(DEVICE.fullmatch(str(device)) and device.resolve(strict=True) == device
-            and stat.S_ISBLK(device.lstat().st_mode), 'Se requiere el dispositivo real de la lista.')
+            and stat.S_ISBLK(device.lstat().st_mode), 'Select the actual device from the list.')
     kind = run('lsblk', '-dno', 'TYPE', device)
-    require(kind == 'disk' or (kind == 'part' and not whole), 'Tipo de dispositivo no admitido.')
-    require(not run('lsblk', '-nro', 'MOUNTPOINTS', device), 'Hay un sistema de archivos montado o swap activo.')
+    require(kind == 'disk' or (kind == 'part' and not whole), 'Unsupported device type.')
+    require(not run('lsblk', '-nro', 'MOUNTPOINTS', device), 'A file system is mounted or swap is active.')
     for entry in run('lsblk', '-nro', 'KNAME', device).splitlines():
-        require(not any((Path('/sys/class/block') / entry / 'holders').iterdir()), 'Dispositivo en uso.')
+        require(not any((Path('/sys/class/block') / entry / 'holders').iterdir()), 'Device in use.')
     if kind == 'part':
         return Path('/dev') / run('lsblk', '-dno', 'PKNAME', device)
     return device
@@ -61,7 +61,7 @@ def mounted(device, writable=False):
     try:
         run('mount', '-t', 'ext4', '-o', options, device, root)
         try:
-            require(root.is_mount() and root.stat().st_dev == device.stat().st_rdev, 'Montaje inesperado.')
+            require(root.is_mount() and root.stat().st_dev == device.stat().st_rdev, 'Unexpected mount.')
             yield root
         finally:
             run('umount', root)
@@ -72,10 +72,10 @@ def mounted(device, writable=False):
 
 def installed_file(root, name):
     path = root / name
-    require(path.resolve(strict=True) == path, 'Se detectó un enlace en la instalación.')
+    require(path.resolve(strict=True) == path, 'Link detected in the installation.')
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
-            and info.st_nlink == 1 and info.st_size < 4096, 'Archivo de instalación no confiable.')
+            and info.st_nlink == 1 and info.st_size < 4096, 'Untrusted installation file.')
     return path.read_text().strip()
 
 
@@ -89,33 +89,33 @@ def inventory(disk):
             and len(parts) in (2, 3) and [p['node'] for p in parts] == [
                 prefix + str(i + 1) for i in range(len(parts))]
             and [p['name'] for p in parts] == ['LINUX400-EFI', 'LINUX400-ROOT', 'LINUX400-CATALOG'][:len(parts)],
-            'Se requiere un disco GPT completo creado por el instalador Linux/400.')
+            'A complete GPT disk created by the Linux/400 installer is required.')
     with mounted(Path(parts[1]['node'])) as root:
         marker = installed_file(root, 'etc/l400/installed')
         label = installed_file(root, 'opt/l400/profile')
         profile = label.removeprefix('artifact_profile=')
         require(marker == 'installed-pg19' and label.startswith('artifact_profile=') and
-                (profile == 'full') == (len(parts) == 3), 'Perfil de instalación incorrecto.')
+                (profile == 'full') == (len(parts) == 3), 'Incorrect installation profile.')
         identifier = installed_file(root, 'etc/l400/postgres.id')
         data = root / 'var/lib/l400/pg19'
         require(data.resolve(strict=True) == data and not os.path.lexists(data / 'postmaster.pid'),
-                'PostgreSQL no se detuvo correctamente.')
+                'PostgreSQL did not shut down cleanly.')
         control = run('/usr/libexec/postgresql19/pg_controldata', data)
         require(re.findall(r'^Database system identifier:\s*([0-9]+)$', control, re.M) == [identifier]
                 and re.findall(r'^Database cluster state:\s*([^\n]+)$', control, re.M) == ['shut down'],
-                'Verifique el cierre de PostgreSQL y la identidad del clúster.')
+                'Check the PostgreSQL shutdown and cluster identity.')
         guid = None
         if profile == 'full':
             import l400_installed_storage as storage
             pool, guid, partition = storage.parse_record(installed_file(root, 'etc/l400/catalog.zfs') + '\n')
-            require(partition == parts[2]['uuid'].lower(), 'Partición del catálogo incorrecta.')
+            require(partition == parts[2]['uuid'].lower(), 'Incorrect catalog partition.')
             labels = run('zdb', '-l', parts[2]['node'])
             for field, expected in [('name', repr(pool)), ('pool_guid', guid), ('state', '1')]:
                 require(set(re.findall(r'^    ' + field + r': (\S+)$', labels, re.M)) == {expected},
-                        'No se comprobó la exportación del pool de la instalación.')
+                        'Could not verify that the installation pool was exported.')
         else:
             require(not os.path.lexists(root / 'etc/l400/catalog.zfs') and (root / 'l400/QSYS').is_dir(),
-                    'Catálogo local incompleto.')
+                    'Incomplete local catalog.')
     return image.validate(dict(disk_bytes=size, sector_bytes=sector, disk_guid=table['id'].lower(),
                                profile=profile, postgres_id=identifier, pool_guid=guid))
 
@@ -123,7 +123,7 @@ def inventory(disk):
 @contextmanager
 def vault(device, system, write):
     require(inspect_device(device) != system and run('blkid', '-s', 'LABEL', '-o', 'value', device) == 'L400SAVE',
-            'Use un volumen ext4 independiente con etiqueta L400SAVE.')
+            'Use a separate ext4 volume labeled L400SAVE.')
     with mounted(device, writable=write) as root:
         yield root / SLOT
 
@@ -135,7 +135,7 @@ def exclusive(disk, write):
     with os.fdopen(fd, 'r+b' if write else 'rb') as stream:
         info = os.fstat(fd)
         require(stat.S_ISBLK(info.st_mode) and info.st_rdev == disk.lstat().st_rdev,
-                'El disco seleccionado cambió.')
+                'The selected disk changed.')
         yield stream
 
 
@@ -154,57 +154,57 @@ def recover(disk, medium, pin, identity, confirm=None):
     with vault(medium, disk, False) as path, image.verified(
             path, pin, identity, geometry(disk) if disk else None) as (metadata, restore):
         if disk:
-            require(confirm and confirm(metadata, disk), 'Restauración cancelada.')
+            require(confirm and confirm(metadata, disk), 'Restore canceled.')
             with exclusive(disk, True) as target:
                 restore(target)
             run('blockdev', '--rereadpt', disk)
-            require(inventory(disk) == metadata, 'El control final de identidad falló. No inicie este disco.')
+            require(inventory(disk) == metadata, 'Final identity check failed. Do not boot this disk.')
         return metadata
 
 
 def console():
     rescue_only()
-    require(os.isatty(0) and os.isatty(1), 'Se requiere la consola.')
-    print('Recuperación de Linux/400 desde un volumen ext4 con etiqueta L400SAVE.')
-    print('SAVSYS guarda el disco completo tras el apagado. Requiere la clave pública de age-keygen.')
-    print('VERIFICAR verifica la copia cifrada. RSTSYS exige un disco vacío del mismo tamaño y sector.')
-    print('La copia conserva los perfiles, las claves del equipo y los identificadores de disco.')
-    print('Para restaurar, desconecte el original. No conecte ambas instalaciones al mismo tiempo.')
+    require(os.isatty(0) and os.isatty(1), 'Console access required.')
+    print('Recover Linux/400 from an ext4 volume labeled L400SAVE.')
+    print('SAVSYS saves the entire disk after shutdown. It requires the public key from age-keygen.')
+    print('VERIFY checks the encrypted backup. RSTSYS requires an empty disk of the same size and sector size.')
+    print('The backup preserves profiles, host keys and disk identifiers.')
+    print('Disconnect the original disk before restoring. Never connect both installations at once.')
     print(run('lsblk', '-po', 'NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT'))
     import l400_upgrade_catalog as commands
-    print(f'UPDSYS restaura en un disco vacío y migra CMD {commands.PREVIOUS[0]} o {commands.RC18[0]} '
-          f'a {commands.CURRENT[0]} y catálogo SQL 7 u 8 a 8.')
-    print('Conserve el disco anterior desconectado. Para volver atrás use ese disco o restaure la copia previa.')
-    action = input('SAVSYS / VERIFICAR / RSTSYS / UPDSYS (Enter para cancelar): ').strip().upper()
+    print(f'UPDSYS restores to an empty disk and upgrades CMD {commands.PREVIOUS[0]} or {commands.RC18[0]} '
+          f'to {commands.CURRENT[0]} and SQL catalog 7 or 8 to 8.')
+    print('Keep the previous disk disconnected. To roll back, use that disk or restore the previous backup.')
+    action = input('SAVSYS / VERIFY / RSTSYS / UPDSYS (Enter to cancel): ').strip().upper()
     if not action:
         return
-    require(action in ('SAVSYS', 'VERIFICAR', 'RSTSYS', 'UPDSYS'), 'Seleccione una operación de la lista.')
-    medium = Path(input('Volumen de copias: ').strip())
-    disk = None if action == 'VERIFICAR' else Path(input('Disco del sistema: ').strip())
+    require(action in ('SAVSYS', 'VERIFY', 'RSTSYS', 'UPDSYS'), 'Select a listed operation.')
+    medium = Path(input('Backup volume: ').strip())
+    disk = None if action == 'VERIFY' else Path(input('System disk: ').strip())
     if action == 'SAVSYS':
-        recipient = input('Clave pública age1pq1: ').strip()
+        recipient = input('Public age1pq1 key: ').strip()
         expected = f'SAVSYS {disk} {medium}'
-        require(input(f'Confirme con {expected}: ') == expected, 'Copia cancelada.')
+        require(input(f'Type {expected} to confirm: ') == expected, 'Backup canceled.')
         metadata, pin = save(disk, medium, recipient)
-        print('Conserve esta huella SHA-256 por separado:', pin)
+        print('Store this SHA-256 digest separately:', pin)
     else:
-        pin = input('Huella SHA-256 de la copia: ').strip().lower()
+        pin = input('Backup SHA-256 digest: ').strip().lower()
         with warnings.catch_warnings():
             warnings.simplefilter('error', getpass.GetPassWarning)
-            identity = getpass.getpass('Clave privada de recuperación: ').strip()
+            identity = getpass.getpass('Private recovery key: ').strip()
 
         def confirmed(items, target):
-            print('Origen verificado', json.dumps(items, sort_keys=True))
+            print('Verified source', json.dumps(items, sort_keys=True))
             expected = f'{action} {target}'
-            return input(f'Confirme con {expected}: ') == expected
+            return input(f'Type {expected} to confirm: ') == expected
 
         if action == 'UPDSYS':
             import l400_upgrade
             metadata = l400_upgrade.migrate(disk, medium, pin, identity, confirmed)
-            print('Actualización preparada. Confirme la migración en el primer IPL antes de trabajar.')
+            print('Upgrade staged. Confirm migration at the first IPL before starting work.')
         else:
             metadata = recover(disk, medium, pin, identity, confirmed)
-    print(action, 'completado.', json.dumps(metadata, sort_keys=True))
+    print(action, 'completed.', json.dumps(metadata, sort_keys=True))
 
 
 if __name__ == '__main__':
@@ -215,5 +215,5 @@ if __name__ == '__main__':
             console()
     except (ValueError, TypeError, KeyError, EOFError, OSError, RuntimeError, subprocess.SubprocessError,
             getpass.GetPassWarning, zlib.error) as error:
-        print('Recuperación sin completar.', error, file=sys.stderr)
+        print('Recovery incomplete.', error, file=sys.stderr)
         raise SystemExit(1)

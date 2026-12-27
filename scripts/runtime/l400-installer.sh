@@ -1,5 +1,5 @@
 #!/bin/sh
-# l400-installer.sh - Instalador textual de Waimanu Linux para el modo boot install
+# l400-installer.sh - Waimanu Linux text installer for installation boot mode
 
 set -eu
 
@@ -16,12 +16,12 @@ fi
 export L400_INSTALLER_ACTIVE=1
 
 if [ "$(id -u)" -ne 0 ]; then
-    echo "Waimanu Linux installer: se requieren privilegios root." >&2
+    echo "Waimanu Linux installer: root privileges required." >&2
     exec "${fallback_shell}"
 fi
 
 if [ ! -t 0 ] || [ ! -t 1 ]; then
-    echo "Waimanu Linux installer: se requiere una consola interactiva." >&2
+    echo "Waimanu Linux installer: interactive console required." >&2
     exec "${fallback_shell}"
 fi
 
@@ -64,13 +64,13 @@ show_header() {
  Waimanu Linux Installation Manager
 ============================================================
 
-Este asistente va a:
-  1. Particionar el disco destino en GPT
-  2. Crear EFI + root ext4
-  3. Copiar el sistema Waimanu Linux completo
-  4. Instalar el boot UEFI para arrancar sin la ISO
+This installer will:
+  1. Partition the target disk using GPT
+  2. Create EFI and ext4 root partitions
+  3. Copy the entire Waimanu Linux system
+  4. Install the UEFI bootloader to boot without the ISO
 
-ATENCION: el disco elegido sera borrado por completo.
+WARNING: All data on the selected disk will be erased.
 EOF
     printf '\n'
 }
@@ -82,10 +82,10 @@ prompt_disk() {
         # main captures stdout as the selected disk. Terminal UI must not be
         # captured into that value or hidden while read waits for the operator.
         show_header >&2
-        echo "Discos detectados:" >&2
+        echo "Detected disks:" >&2
         list_disks >&2 || true
         printf '\n' >&2
-        printf 'Ingrese el disco destino (ej: /dev/vda) o escriba shell para salir: ' >&2
+        printf 'Enter the target disk (e.g. /dev/vda) or type shell to exit: ' >&2
         IFS= read -r selection || return 1
         selection="$(printf '%s' "${selection}" | tr -d '[:space:]')"
 
@@ -106,7 +106,7 @@ prompt_disk() {
                 ;;
         esac
 
-        printf '\nDisco invalido. Presione Enter para reintentar...' >&2
+        printf '\nInvalid disk. Press Enter to try again...' >&2
         IFS= read -r _ || return 1
     done
 }
@@ -115,8 +115,8 @@ confirm_install() {
     local disk="$1"
     local confirmation=""
 
-    printf '\nDestino seleccionado: %s\n' "${disk}"
-    printf 'Escriba INSTALL para continuar con el formateo: '
+    printf '\nSelected target: %s\n' "${disk}"
+    printf 'Type INSTALL to proceed with formatting: '
     IFS= read -r confirmation
     [ "${confirmation}" = "INSTALL" ]
 }
@@ -124,9 +124,9 @@ confirm_install() {
 finish_menu() {
     local action=""
 
-    printf '\nInstalacion completada.\n'
-    printf 'Quite la ISO antes del proximo arranque.\n'
-    printf '\nOpciones: [R]eboot, [P]oweroff, [S]hell: '
+    printf '\nInstallation complete.\n'
+    printf 'Remove the ISO before the next boot.\n'
+    printf '\nOptions: [R]eboot, [P]oweroff, [S]hell: '
     IFS= read -r action
     action="$(printf '%s' "${action}" | tr '[:lower:]' '[:upper:]')"
 
@@ -155,18 +155,18 @@ main() {
         exec "${fallback_shell}"
     fi
     if ! confirm_install "${disk}"; then
-        printf '\nInstalacion cancelada. Presione Enter para volver al selector...'
+        printf '\nInstallation canceled. Press Enter to return to disk selection...'
         IFS= read -r _
         unset L400_INSTALLER_ACTIVE
         exec "$0"
     fi
 
-    printf '\nInstalando Waimanu Linux en %s...\n\n' "${disk}"
+    printf '\nInstalling Waimanu Linux on %s...\n\n' "${disk}"
     if install-linux400 "${disk}"; then
         finish_menu
     fi
 
-    printf '\nLa instalacion fallo. Presione Enter para abrir una shell de soporte...'
+    printf '\nInstallation failed. Press Enter to open a support shell...'
     IFS= read -r _
     exec "${fallback_shell}"
 }

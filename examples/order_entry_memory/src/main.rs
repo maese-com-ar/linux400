@@ -1,17 +1,17 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let run = l400_ordapp_memory::demonstrate()?;
     println!(
-        "Busqueda: pagina {}/{}; {}",
+        "Search: page {}/{}. {}",
         run.search.page,
         run.search.pages,
         run.search.lines[3].trim()
     );
     println!(
-        "Validacion: {}; formulario abierto={}",
+        "Validation: {}. Form open={}",
         run.rejected.errors[0].message, !run.rejected.closed
     );
     println!(
-        "Edicion: pagina {}/{}; seleccionado {}",
+        "Editing: page {}/{}. Selected: {}",
         run.edited.page,
         run.edited.pages,
         run.edited.selected_id.as_deref().unwrap_or("-")
@@ -21,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     print!("{}", run.selection.report.text());
     println!(
-        "Resultado: {} lineas; cantidad {}; neto {}; {} paginas PRTF",
+        "Result: {} lines, quantity {}, net {}, {} PRTF pages",
         run.selection.lines.len(),
         run.selection.report.totals["QTYSUM"],
         run.selection.report.totals["NETSUM"],

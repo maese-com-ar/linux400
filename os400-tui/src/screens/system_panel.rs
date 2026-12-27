@@ -82,18 +82,17 @@ impl SystemPanel {
                     .map(str::to_string)
                     .collect();
                 if self.lines.is_empty() {
-                    self.lines
-                        .push("Sin datos de runtime para mostrar.".to_string());
+                    self.lines.push("No runtime data to display.".to_string());
                 }
                 self.status = format!(
-                    "{} finalizo con estado {}.",
+                    "{} exited with status {}.",
                     self.command,
                     output.status.code().unwrap_or_default()
                 );
             }
             Err(error) => {
-                self.lines = vec![format!("No se pudo ejecutar '{}': {}", self.command, error)];
-                self.status = "Runtime no disponible.".to_string();
+                self.lines = vec![format!("Could not run '{}': {}", self.command, error)];
+                self.status = "Runtime unavailable.".to_string();
             }
         }
         self.scroll = self.scroll.min(self.lines.len().saturating_sub(1));

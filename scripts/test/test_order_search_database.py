@@ -83,7 +83,7 @@ def main():
     for previous,current in zip(history,history[1:]):require_new_runtime(previous,current)
     require_new_runtime(prior['runtime_peer'],report['runtime_peer'])
     check('new peer never reused earlier process PID',report['runtime_peer']['pid'] not in {x['pid'] for x in history})
-    check('all8PF/21object IDs survived reapertura',snapshot()==prior['snapshot'])
+    check('all8PF/21object IDs survived reopening',snapshot()==prior['snapshot'])
     report['peer_history']=history+[report['runtime_peer']]
     for case in prior['cases']:check('persisted LF lookup page unchanged',find(*case['args'])==case['result'])
    else:

@@ -518,21 +518,21 @@ mod tests {
 
     #[test]
     fn dtaq_round_trip_and_read_all() {
-        let root = tempfile::tempdir().expect("No se pudo crear directorio temporal");
-        let lib = create_library(root.path(), "QUSRSYS").expect("create_library falló");
-        let dtaq = crtdtaq(&lib, "QEZJOBLOG").expect("crtdtaq falló");
+        let root = tempfile::tempdir().expect("Could not create temporary directory");
+        let lib = create_library(root.path(), "QUSRSYS").expect("create_library failed");
+        let dtaq = crtdtaq(&lib, "QEZJOBLOG").expect("crtdtaq failed");
 
-        dtaq.snddtaq(b"MSG1").expect("snddtaq falló");
-        dtaq.snddtaq(b"MSG2").expect("snddtaq falló");
+        dtaq.snddtaq(b"MSG1").expect("snddtaq failed");
+        dtaq.snddtaq(b"MSG2").expect("snddtaq failed");
 
-        let messages = dtaq.read_all().expect("read_all falló");
+        let messages = dtaq.read_all().expect("read_all failed");
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].1, b"MSG1");
         assert_eq!(messages[1].1, b"MSG2");
 
-        let received = dtaq.rcvdtaq(0).expect("rcvdtaq falló");
+        let received = dtaq.rcvdtaq(0).expect("rcvdtaq failed");
         assert_eq!(received, b"MSG1");
-        assert_eq!(dtaq.read_all().expect("read_all falló").len(), 1);
+        assert_eq!(dtaq.read_all().expect("read_all failed").len(), 1);
     }
 
     #[test]
@@ -593,9 +593,9 @@ mod tests {
 
     #[test]
     fn crtdtaq_writes_data_format_version() {
-        let root = tempfile::tempdir().expect("No se pudo crear directorio temporal");
-        let lib = create_library(root.path(), "QUSRSYS").expect("create_library falló");
-        crtdtaq(&lib, "DQ1").expect("crtdtaq falló");
+        let root = tempfile::tempdir().expect("Could not create temporary directory");
+        let lib = create_library(root.path(), "QUSRSYS").expect("create_library failed");
+        crtdtaq(&lib, "DQ1").expect("crtdtaq failed");
         let version = crate::storage::read_u32_attr(
             &lib.join("DQ1"),
             crate::storage::L400_DATA_FORMAT_VERSION_ATTR,

@@ -93,14 +93,14 @@ def main():
             for label, links in [('duplicate', [a, d / '.' / 'answer.o']), ('count', [a] * 9)]:
                 target = d / ('reject-' + label)
                 result = compile(main_source, target, links=links)
-                check(label + ' module input rejected before invoking compiler', result.returncode != 0 and 'Usando compilador' not in result.stdout and not target.exists() and not list(d.glob('.c400c-*')))
+                check(label + ' module input rejected before invoking compiler', result.returncode != 0 and 'Using compiler' not in result.stdout and not target.exists() and not list(d.glob('.c400c-*')))
             link = d / 'symlink.o'; link.symlink_to(a)
             hard = d / 'hardlink.o'; os.link(b, hard)
             fifo = d / 'fifo.o'; os.mkfifo(fifo)
             for label, path in [('symlink', link), ('hardlink', hard), ('fifo', fifo)]:
                 target = d / ('reject-' + label)
                 result = compile(main_source, target, links=[path])
-                check(label + ' module input rejected without blocking or publication', result.returncode != 0 and 'Usando compilador' not in result.stdout and not target.exists() and not list(d.glob('.c400c-*')))
+                check(label + ' module input rejected without blocking or publication', result.returncode != 0 and 'Using compiler' not in result.stdout and not target.exists() and not list(d.glob('.c400c-*')))
             hard.unlink()
             original = a.read_bytes()
             variants = {'program-kind': (16, b'\x02\x00'), 'wrong-machine': (18, b'\x00\x00'), 'class32': (4, b'\x01'), 'big-endian': (5, b'\x02'), 'version': (20, b'\x02'), 'header-size': (52, b'\x20\x00')}
@@ -108,14 +108,14 @@ def main():
                 content = bytearray(original); content[offset:offset+len(changed)] = changed; bad = d / (label + '.o'); bad.write_bytes(content)
                 target = d / ('reject-' + label)
                 result = compile(main_source, target, links=[bad])
-                check('synthetic mutated actual ELF header ' + label + ' rejected before compiler', result.returncode != 0 and 'Usando compilador' not in result.stdout and not target.exists())
+                check('synthetic mutated actual ELF header ' + label + ' rejected before compiler', result.returncode != 0 and 'Using compiler' not in result.stdout and not target.exists())
             short = d / 'short.o'; short.write_bytes(original[:63]); target = d / 'reject-short'
             check('truncated module header rejected before compiler', compile(main_source, target, links=[short]).returncode != 0 and not target.exists())
             oversized = d / 'oversized.o'
             with oversized.open('wb') as stream:
                 stream.write(original[:64]); stream.truncate(16 * 1024**2 + 1)
             target = d / 'reject-size'; result = compile(main_source, target, links=[oversized])
-            check('module size cap enforced before compiler without publishing', result.returncode != 0 and 'Usando compilador' not in result.stdout and not target.exists())
+            check('module size cap enforced before compiler without publishing', result.returncode != 0 and 'Using compiler' not in result.stdout and not target.exists())
             large = []
             for i in range(5):
                 path = d / f'aggregate-{i}.o'
@@ -123,7 +123,7 @@ def main():
                     stream.write(original[:64]); stream.truncate(16 * 1024**2)
                 large.append(path)
             target = d / 'reject-aggregate'; result = compile(main_source, target, links=large)
-            check('aggregate module cap enforced before compiler and snapshots removed', result.returncode != 0 and '64MiB' in result.stderr and 'Usando compilador' not in result.stdout and not target.exists() and not list(d.glob('.c400c-*')))
+            check('aggregate module cap enforced before compiler and snapshots removed', result.returncode != 0 and '64MiB' in result.stderr and 'Using compiler' not in result.stdout and not target.exists() and not list(d.glob('.c400c-*')))
             actual = shutil.which('clang') or shutil.which('cc')
             if actual is None:
                 raise AssertionError('Cached real C compiler unavailable')

@@ -38,17 +38,17 @@ def logical_key(line):
     """Keep only the public key, never client-supplied authorized_keys options."""
     pieces = line.strip().split()
     if len(pieces) < 2 or pieces[0] != 'ssh-ed25519' or len(pieces[1]) != 68:
-        raise ValueError('Se necesita una clave pública ssh-ed25519.')
+        raise ValueError('An ssh-ed25519 public key is required.')
     blob = base64.b64decode(pieces[1], validate=True)
     if (blob[:19] != b'\0\0\0\x0bssh-ed25519\0\0\0\x20' or len(blob) != 51
             or base64.b64encode(blob).decode() != pieces[1]):
-        raise ValueError('Clave pública inválida.')
+        raise ValueError('Invalid public key.')
     return 'ssh-ed25519 ' + pieces[1]
 
 
 def network(address, gateway):
     if not re.fullmatch(r'[0-9.]+/[0-9]{1,2}', address):
-        raise ValueError('Use una dirección IPv4 con prefijo.')
+        raise ValueError('Enter an IPv4 address with a prefix.')
     local = IPv4Interface(address)
 
     def usable(ip):
@@ -56,9 +56,9 @@ def network(address, gateway):
                 and ip in local.network and ip not in (local.network.broadcast_address, local.network.network_address))
 
     if local.network.prefixlen not in range(1, 31) or not usable(local.ip):
-        raise ValueError('Dirección de terminal inválida.')
+        raise ValueError('Invalid terminal address.')
     if gateway and (not usable(IPv4Address(gateway)) or gateway == str(local.ip)):
-        raise ValueError('Puerta de enlace inválida.')
+        raise ValueError('Invalid gateway.')
     return local
 
 
@@ -76,7 +76,7 @@ def interfaces():
 def configure_clock():
     while True:
         now = datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S')
-        value = input(f'Hora UTC [{now}] (AAAA-MM-DD hh:mm:ss o Enter): ').strip()
+        value = input(f'UTC time [{now}] (YYYY-MM-DD hh:mm:ss or Enter): ').strip()
         if not value:
             return
         try:
@@ -84,9 +84,9 @@ def configure_clock():
             if instant.year not in range(2020, 2100):
                 raise ValueError()
         except ValueError:
-            print('Fecha UTC inválida.')
+            print('Invalid UTC date.')
             continue
-        if input(f'Para guardar {instant} en el reloj escriba UTC: ').strip() == 'UTC':
+        if input(f'Type UTC to set the clock to {instant}: ').strip() == 'UTC':
             time.clock_settime(time.CLOCK_REALTIME, instant.timestamp())
             run('/sbin/hwclock', '--systohc', '--utc')
             return
@@ -96,55 +96,55 @@ def local_hash(user):
     with warnings.catch_warnings():
         warnings.simplefilter('error', getpass.GetPassWarning)
         while True:
-            first = getpass.getpass(f'Clave local de {user}: ')
-            again = getpass.getpass(f'Confirmar clave de {user}: ')
+            first = getpass.getpass(f'Local password for {user}: ')
+            again = getpass.getpass(f'Confirm password for {user}: ')
             if first == again and re.fullmatch(r'[!-~]{12,128}', first):
                 break
-            print('Use dos claves iguales de 12 a 128 caracteres ASCII sin espacios.')
+            print('Enter matching passwords of 12 to 128 ASCII characters without spaces.')
         result = run('/bin/busybox', 'mkpasswd', '-m', 'sha512', '-P', '0',
                      data=first.encode() + b'\n')
     if not re.fullmatch(r'\$6\$[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}', result):
-        raise RuntimeError('No se pudo proteger la credencial.')
+        raise RuntimeError('Could not secure the credential.')
     return result
 
 
 def ask_key(user, enrolled):
     while True:
-        entry = input(f'Clave SSH pública de {user} (Enter para sólo consola): ').strip()
+        entry = input(f'SSH public key for {user} (Enter for console only): ').strip()
         if not entry:
             return None
         try:
             key = logical_key(entry)
             if key in enrolled:
-                raise ValueError('La clave ya identifica a otro operador.')
+                raise ValueError('This key already identifies another operator.')
             print(run('/usr/bin/ssh-keygen', '-lf', '-', data=(key + '\n').encode()))
             return key
         except (ValueError, subprocess.CalledProcessError):
-            print('Use una clave pública Ed25519 válida y propia.')
+            print('Use your own valid Ed25519 public key.')
 
 
 def ask_network():
     choices = interfaces()
     if not choices:
-        print('Sin adaptadores. Se mantiene únicamente el acceso local.')
+        print('No network adapters found. Only local access is available.')
         return None
     while True:
         for interface, mac in sorted(choices.items()):
             print(interface, mac)
-        interface = input('Interfaz SSH (Enter para cancelar): ').strip()
+        interface = input('SSH interface (Enter to cancel): ').strip()
         if not interface:
             return None
         if interface not in choices or list(choices.values()).count(choices[interface]) != 1:
-            print('Seleccione una interfaz con MAC única.')
+            print('Select an interface with a unique MAC address.')
             continue
-        address = input('IPv4/prefijo: ').strip()
-        gateway = input('Puerta de enlace (opcional): ').strip()
+        address = input('IPv4/prefix: ').strip()
+        gateway = input('Gateway (optional): ').strip()
         try:
             local = network(address, gateway)
         except ValueError:
-            print('Revise la dirección, el prefijo y la puerta de enlace.')
+            print('Check the address, prefix and gateway.')
             continue
-        if input(f'Para habilitar la terminal en {local.ip}:22 escriba SSH: ').strip() == 'SSH':
+        if input(f'Type SSH to enable terminal access on {local.ip}:22: ').strip() == 'SSH':
             return dict(address=str(local), gateway=gateway, mac=choices[interface])
         return None
 
@@ -159,19 +159,19 @@ def enroll(root, registered_groups=None):
     reserved = account_names(root, 'passwd') | account_names(root, 'group')
     groups, keys = set(), {}
     total = 0
-    print('Operadores locales en tty2 a tty6. SSH sólo con clave pública y confirmación.')
+    print('Local operators use tty2 through tty6. SSH requires a public key and confirmation.')
     while total < MAX_USERS:
-        user = input('Perfil de operador (Enter para terminar): ').strip().lower()
+        user = input('Operator profile (Enter to finish): ').strip().lower()
         if not user:
             break
         if not valid_name(user) or user in reserved or user in groups:
-            print('Use un nombre libre de 1 a 10 letras y números que empiece con letra.')
+            print('Choose an unused name of 1 to 10 letters and digits starting with a letter.')
             continue
         while True:
-            group = input('Grupo de aplicación (opcional): ').strip().lower()
+            group = input('Application group (optional): ').strip().lower()
             if not group or (valid_name(group) and group not in reserved and group != user):
                 break
-            print('Nombre de grupo inválido o reservado.')
+            print('Invalid or reserved group name.')
         password = local_hash(user)
         key = ask_key(user, keys.values())
         if group and group not in groups:
@@ -190,14 +190,14 @@ def enroll(root, registered_groups=None):
             keys[user] = key
         reserved.add(user)
         total += 1
-        print(f'Perfil {user.upper()} creado.')
+        print(f'Profile {user.upper()} created.')
     if registered_groups is not None:
         for row in (root / 'etc/group').read_text().splitlines():
             name, _, gid, _ = row.split(':')
             if name in groups:
                 registered_groups[name] = int(gid)
         if set(registered_groups) != groups:
-            raise RuntimeError('No se pudo confirmar la identidad de los grupos.')
+            raise RuntimeError('Could not verify group identities.')
     return keys
 
 
@@ -206,12 +206,12 @@ def provision(root):
     if (os.geteuid() != 0 or not os.isatty(0) or not os.isatty(1)
             or root == Path('/') or root.resolve(strict=True) != root or not root.is_mount()
             or Path('/run/l400/boot-mode').read_text().strip() != 'install'):
-        raise RuntimeError('Se necesita la consola de instalación y un destino montado.')
+        raise RuntimeError('An installation console and a mounted target are required.')
     config = root / CONFIG.relative_to('/')
     for directory in (root, root / 'etc', root / 'home'):
         check_directory(directory)
     if os.path.lexists(config):
-        raise RuntimeError('No se admite sobrescribir los accesos de otra instalación.')
+        raise RuntimeError('Cannot overwrite access settings from another installation.')
     configure_clock()
     groups = {}
     keys = enroll(root, groups)
@@ -222,7 +222,7 @@ def provision(root):
     if groups:
         write_config(config / 'application-groups.json', json.dumps(groups, sort_keys=True))
     if not settings:
-        print('Acceso remoto desactivado.')
+        print('Remote access disabled.')
         return
     directory = config / KEY_DIR
     directory.mkdir()
@@ -231,8 +231,8 @@ def provision(root):
         write_config(directory / user, f'restrict,pty {key}\n', 0o644)
     host = config / HOST_KEY
     run('/usr/bin/ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'Linux400', '-f', str(host))
-    print('Huella de la terminal:', run('/usr/bin/ssh-keygen', '-lf', str(host) + '.pub'))
-    print('Clave de host:', Path(str(host) + '.pub').read_text().strip())
+    print('Terminal fingerprint:', run('/usr/bin/ssh-keygen', '-lf', str(host) + '.pub'))
+    print('Host key:', Path(str(host) + '.pub').read_text().strip())
     write_config(config / ACCESS, json.dumps(dict(settings, users=sorted(keys), version=1)) + '\n')
 
 
@@ -311,7 +311,7 @@ def start(override=None):
         command = prepare_listener(override)
         return subprocess.Popen([*command, '-D', '-e'], stdin=subprocess.DEVNULL, env=ENV, cwd='/')
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
-        print(f'SSH desactivado. Revise la interfaz y los perfiles ({type(exc).__name__}).',
+        print(f'SSH disabled. Check the interface and profiles ({type(exc).__name__}).',
               file=sys.stderr, flush=True)
         return None
 

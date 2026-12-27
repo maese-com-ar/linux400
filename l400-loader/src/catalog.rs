@@ -57,16 +57,16 @@ pub fn dedicated_device(root: &Path, meta: &fs::Metadata, service_uid: Option<u3
 }
 
 pub fn scan(root: &Path, mut record: impl FnMut([u64; 2]) -> Result<()>) -> Result<usize> {
-    let root_meta = fs::symlink_metadata(root).context("Catálogo kernel no disponible")?;
+    let root_meta = fs::symlink_metadata(root).context("Kernel catalog unavailable")?;
     ensure!(
         root_meta.is_dir() && !root_meta.is_symlink(),
-        "El catálogo debe ser un directorio real"
+        "The catalog must be a real directory"
     );
     let mut pending = vec![(root.to_path_buf(), 0_u16)];
     let mut visited = HashSet::new();
     let mut count = 0;
     while let Some((path, depth)) = pending.pop() {
-        ensure!(depth <= 256, "Jerarquía de catálogo demasiado profunda");
+        ensure!(depth <= 256, "Catalog hierarchy too deep");
         let meta = fs::symlink_metadata(&path)?;
         if meta.is_symlink() {
             continue;
@@ -85,7 +85,7 @@ pub fn scan(root: &Path, mut record: impl FnMut([u64; 2]) -> Result<()>) -> Resu
                 None
             }
             Err(error) => {
-                return Err(error).with_context(|| format!("Atributos de {}", path.display()));
+                return Err(error).with_context(|| format!("Attributes of {}", path.display()));
             }
         };
         if meta.is_dir() {
@@ -96,7 +96,7 @@ pub fn scan(root: &Path, mut record: impl FnMut([u64; 2]) -> Result<()>) -> Resu
         let after = fs::symlink_metadata(&path)?;
         ensure!(
             !after.is_symlink() && identity(&after) == key,
-            "Catálogo modificado durante la carga"
+            "Catalog changed during loading"
         );
         if tag.is_some() {
             record(key)?;

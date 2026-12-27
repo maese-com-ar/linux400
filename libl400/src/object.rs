@@ -885,7 +885,7 @@ mod tests {
     use tempfile::TempDir;
 
     fn temp_root() -> TempDir {
-        tempfile::tempdir().expect("No se pudo crear root temporal")
+        tempfile::tempdir().expect("Could not create temporary root")
     }
 
     #[test]
@@ -1039,14 +1039,14 @@ mod tests {
     #[test]
     fn create_and_list_library_objects() {
         let root = temp_root();
-        let lib = create_library(root.path(), "QSYS").expect("create_library falló");
+        let lib = create_library(root.path(), "QSYS").expect("create_library failed");
 
         create_object_with_metadata(&lib, "DEMOUSR", "*USRPRF", Some("USRPRF"), Some("Demo"))
-            .expect("create_object_with_metadata falló");
-        create_object_with_metadata(&lib, "HELLO", "*PGM", Some("C"), Some("Programa demo"))
-            .expect("create_object_with_metadata falló");
+            .expect("create_object_with_metadata failed");
+        create_object_with_metadata(&lib, "HELLO", "*PGM", Some("C"), Some("Demo program"))
+            .expect("create_object_with_metadata failed");
 
-        let objects = list_objects(&lib).expect("list_objects falló");
+        let objects = list_objects(&lib).expect("list_objects failed");
         assert_eq!(objects.len(), 2);
         assert_eq!(objects[0].name, "DEMOUSR");
         assert_eq!(objects[1].attribute.as_deref(), Some("C"));
@@ -1055,26 +1055,26 @@ mod tests {
     #[test]
     fn lookup_and_copy_preserve_metadata() {
         let root = temp_root();
-        let lib = create_library(root.path(), "QGPL").expect("create_library falló");
+        let lib = create_library(root.path(), "QGPL").expect("create_library failed");
         let source =
-            create_object_with_metadata(&lib, "SOURCE", "*PGM", Some("CL"), Some("Programa CL"))
-                .expect("create_object_with_metadata falló");
+            create_object_with_metadata(&lib, "SOURCE", "*PGM", Some("CL"), Some("CL program"))
+                .expect("create_object_with_metadata failed");
 
         let dest = lib.join("COPY");
-        copy_object(&source, &dest).expect("copy_object falló");
+        copy_object(&source, &dest).expect("copy_object failed");
 
-        let copied = describe_object(&dest).expect("describe_object falló");
+        let copied = describe_object(&dest).expect("describe_object failed");
         assert_eq!(copied.objtype, "*PGM");
         assert_eq!(copied.attribute.as_deref(), Some("CL"));
-        assert_eq!(copied.text.as_deref(), Some("Programa CL"));
+        assert_eq!(copied.text.as_deref(), Some("CL program"));
     }
 
     #[test]
     fn delete_directory_object_works_for_libraries() {
         let root = temp_root();
-        let lib = create_library(root.path(), "QTEMP").expect("create_library falló");
+        let lib = create_library(root.path(), "QTEMP").expect("create_library failed");
         assert!(lib.exists());
-        delete_object(&lib).expect("delete_object falló");
+        delete_object(&lib).expect("delete_object failed");
         assert!(!lib.exists());
     }
 
@@ -1097,7 +1097,7 @@ mod tests {
         let _toggle = EnvGuard::remove("L400_ZFS_CREATE_DATASETS");
 
         let root = temp_root();
-        let lib = create_library(root.path(), "QSYS").expect("create_library falló");
+        let lib = create_library(root.path(), "QSYS").expect("create_library failed");
 
         assert_eq!(lib, root.path().join("QSYS"));
         assert!(lib.exists());
@@ -1110,7 +1110,7 @@ mod tests {
         let _prefix = EnvGuard::set("L400_ZFS_DATASET_PREFIX", "pool/linux400");
 
         let root = temp_root();
-        let lib = create_library(root.path(), "QGPL").expect("create_library falló");
+        let lib = create_library(root.path(), "QGPL").expect("create_library failed");
 
         assert_eq!(lib, root.path().join("QGPL"));
         assert!(lib.exists());
@@ -1120,33 +1120,33 @@ mod tests {
     #[test]
     fn list_libraries_filters_non_libraries() {
         let root = temp_root();
-        let qsys = create_library(root.path(), "QSYS").expect("create_library falló");
-        create_library(root.path(), "QGPL").expect("create_library falló");
+        let qsys = create_library(root.path(), "QSYS").expect("create_library failed");
+        create_library(root.path(), "QGPL").expect("create_library failed");
         create_object_with_metadata(&qsys, "HELLO", "*PGM", Some("CL"), None)
-            .expect("create_object_with_metadata falló");
+            .expect("create_object_with_metadata failed");
 
-        let libraries = list_libraries(root.path()).expect("list_libraries falló");
+        let libraries = list_libraries(root.path()).expect("list_libraries failed");
         assert_eq!(libraries, vec!["QGPL".to_string(), "QSYS".to_string()]);
     }
 
     #[test]
     fn create_and_list_source_members() {
         let root = temp_root();
-        let lib = create_library(root.path(), "QGPL").expect("create_library falló");
+        let lib = create_library(root.path(), "QGPL").expect("create_library failed");
         let source_file = lib.join("QCLSRC");
-        fs::create_dir(&source_file).expect("No se pudo crear source file");
+        fs::create_dir(&source_file).expect("Could not create source file");
         catalog_object(
             &source_file,
             "*FILE",
             Some("SRC"),
             Some("Source physical file"),
         )
-        .expect("catalog_object falló");
+        .expect("catalog_object failed");
 
-        create_source_member(&lib, "QCLSRC", "HELLO.CLP").expect("create_source_member falló");
-        create_source_member(&lib, "QCLSRC", "DEMO.RPGLE").expect("create_source_member falló");
+        create_source_member(&lib, "QCLSRC", "HELLO.CLP").expect("create_source_member failed");
+        create_source_member(&lib, "QCLSRC", "DEMO.RPGLE").expect("create_source_member failed");
 
-        let members = list_members(&lib, "QCLSRC").expect("list_members falló");
+        let members = list_members(&lib, "QCLSRC").expect("list_members failed");
         assert_eq!(members.len(), 2);
         assert_eq!(members[0].file_name, "DEMO.RPGLE");
         assert_eq!(members[0].name, "DEMO");

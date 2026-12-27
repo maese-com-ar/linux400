@@ -172,11 +172,11 @@ requires `*ALL` on both list and target. To give OPER01 read access to an
 existing private area, first ensure access to the library.
 
 ```text
-CRTAUTL AUTL(VENTAS)
-ADDAUTLE AUTL(VENTAS) USER(OPER01) AUT(*USE) REV(1)
-GRTOBJAUT OBJ(QGPL/ZONA) OBJTYPE(*DTAARA) AUTL(VENTAS)
-DSPAUTL AUTL(VENTAS)
-DSPOBJAUT OBJ(QGPL/ZONA) OBJTYPE(*DTAARA)
+CRTAUTL AUTL(SALES)
+ADDAUTLE AUTL(SALES) USER(OPER01) AUT(*USE) REV(1)
+GRTOBJAUT OBJ(QGPL/ZONE) OBJTYPE(*DTAARA) AUTL(SALES)
+DSPAUTL AUTL(SALES)
+DSPOBJAUT OBJ(QGPL/ZONE) OBJTYPE(*DTAARA)
 ```
 
 Confirm the profile, UID, target and current revision at each step.
@@ -184,12 +184,12 @@ Membership and links change the revision. If no other changes intervened,
 remove the grant and link, then delete the empty list as follows.
 
 ```text
-RMVAUTLE AUTL(VENTAS) USER(OPER01) REV(3)
-RVKOBJAUT OBJ(QGPL/ZONA) OBJTYPE(*DTAARA) AUTL(VENTAS)
-DLTAUTL AUTL(VENTAS) REV(5) CONFIRM(*YES)
+RMVAUTLE AUTL(SALES) USER(OPER01) REV(3)
+RVKOBJAUT OBJ(QGPL/ZONE) OBJTYPE(*DTAARA) AUTL(SALES)
+DLTAUTL AUTL(SALES) REV(5) CONFIRM(*YES)
 ```
 
-Recheck effective access. Use `CHKOBJINT OBJ(QSYS/VENTAS) OBJTYPE(*AUTL)`
+Recheck effective access. Use `CHKOBJINT OBJ(QSYS/SALES) OBJTYPE(*AUTL)`
 on an existing list to inspect integrity. Never edit attributes by hand.
 Use a full system image to preserve linked objects together.
 
@@ -201,11 +201,11 @@ requires `*ALL` on QSYS and list ownership. Linking also requires `*ALL`
 on the file. Library authority still applies.
 
 ```text
-CRTAUTL AUTL(PEDIDOS) DOMAIN(*DATABASE)
-ADDAUTLE AUTL(PEDIDOS) DOMAIN(*DATABASE) USER(OPER01) AUT(*USE) REV(1)
-GRTOBJAUT OBJ(VENTAS/CAB) OBJTYPE(*FILE) AUTL(PEDIDOS) DOMAIN(*DATABASE)
-DSPAUTL AUTL(PEDIDOS) DOMAIN(*DATABASE)
-DSPOBJAUT OBJ(VENTAS/CAB) OBJTYPE(*FILE)
+CRTAUTL AUTL(ORDERS) DOMAIN(*DATABASE)
+ADDAUTLE AUTL(ORDERS) DOMAIN(*DATABASE) USER(OPER01) AUT(*USE) REV(1)
+GRTOBJAUT OBJ(SALES/HEADER) OBJTYPE(*FILE) AUTL(ORDERS) DOMAIN(*DATABASE)
+DSPAUTL AUTL(ORDERS) DOMAIN(*DATABASE)
+DSPOBJAUT OBJ(SALES/HEADER) OBJTYPE(*FILE)
 ```
 
 Review pending changes and choose `COMMIT` or `ROLLBACK` before managing

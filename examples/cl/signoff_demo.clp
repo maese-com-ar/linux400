@@ -1,5 +1,5 @@
-/* signoff_demo.clp — Cierra la sesión activa */
+/* signoff_demo.clp — End the active session */
 PGM
-    SNDPGMMSG MSG('Cerrando sesion...')
+    SNDPGMMSG MSG('Signing off...')
     SIGNOFF
 ENDPGM

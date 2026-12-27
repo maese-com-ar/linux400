@@ -10,7 +10,7 @@ from unittest import mock
 
 from test_ci_iso_install import (
     Guest, command_succeeded, disk_only_arguments, install_arguments, install_selection, installed_session,
-    persistence_visible, verify_digest, verify_upgrade_displays,
+    confirm_destination, installation_visible, persistence_visible, remote_disabled, verify_digest, verify_upgrade_displays,
 )
 
 MARKER = '1ABBCCDDEEFF'
@@ -61,6 +61,17 @@ class SerialFixture:
 
 
 class InstallationProtocolTests(unittest.TestCase):
+    def test_installer_requires_exact_disk_and_english_prompts_on_new_media(self):
+        dialog = 'Selected target: /dev/vda\r\nType INSTALL to proceed with formatting: '
+        self.assertTrue(confirm_destination(dialog, False))
+        self.assertFalse(confirm_destination(dialog.replace('vda', 'vda1'), False))
+        self.assertFalse(confirm_destination(dialog.replace('vda', 'vdb'), False))
+        self.assertTrue(remote_disabled('Remote access disabled.', False))
+        self.assertFalse(remote_disabled('Remote access enabled.', False))
+        screen = 'Waimanu Linux Installation Manager\n=== Waimanu Linux installed ==='
+        self.assertTrue(installation_visible(screen, 'Waimanu Linux', 'a' * 40))
+        self.assertFalse(installation_visible(screen.replace('installed', 'failed'), 'Waimanu Linux', 'a' * 40))
+
     def test_order_preparation_uses_the_installed_maintenance_base(self):
         from installed_order_display import order_menu
         self.assertEqual(order_menu('0.2.0'), 'Linux/400 Main Menu')
@@ -112,7 +123,7 @@ class InstallationProtocolTests(unittest.TestCase):
             work = Path(directory)
             (work / 'recovery').mkdir()
             (work / 'install.log').write_text(
-                'Linux/400 Live\nLinux/400 Install\nLinux/400 Installation Manager\n=== Linux/400 instalado ===')
+                'Linux/400 Live\nLinux/400 Install\nLinux/400 Installation Manager\n=== Linux/400 installed ===')
             original = ('installed-boot.log', 'installed-reopen.log', 'recovery/recovered-boot.log')
             upgraded = ('recovery/upgrade-boot.log', 'recovery/upgrade-reopen.log')
             for name in original + upgraded:
@@ -234,13 +245,13 @@ class InstallationProtocolTests(unittest.TestCase):
     def test_read_preserves_utf8_across_arbitrary_serial_boundaries(self):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch('test_ci_iso_install.subprocess.Popen'), \
-                mock.patch('test_ci_iso_install.os.read', side_effect=[b'aplicaci\xc3', b'\xb3n']):
+                mock.patch('test_ci_iso_install.os.read', side_effect=[b'caf\xc3', b'\xa9s']):
             log = Path(directory) / 'install.log'
             with Guest([], log, 'private') as guest:
                 guest.read()
                 guest.read()
-                self.assertEqual(guest.serial, 'aplicación')
-            self.assertEqual(log.read_text(), 'aplicación')
+                self.assertEqual(guest.serial, 'cafés')
+            self.assertEqual(log.read_text(), 'cafés')
 
     def test_fragmented_ipl_failure_is_rejected_with_its_cause_and_no_secrets(self):
         prefix = b'Linux/400 IPL failed (C'

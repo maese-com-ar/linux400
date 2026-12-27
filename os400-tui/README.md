@@ -13,6 +13,6 @@ cargo test --locked --manifest-path Cargo.toml
 
 For navigation, prompts and function keys, see the
 [console guide](../docs/CONSOLE.md). For installed workflows, see the
-[operator guide](../docs/OPERACION.md).
+[operator guide](../docs/OPERATIONS.md).
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

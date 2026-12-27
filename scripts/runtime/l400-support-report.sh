@@ -1,5 +1,5 @@
 #!/bin/sh
-# l400-support-report.sh - Reporte y clasificación de capacidades de plataforma Linux/400
+# l400-support-report.sh - Report and classify Linux/400 platform capabilities
 
 set -eu
 
@@ -18,7 +18,7 @@ while [ "$#" -gt 0 ]; do
             output_path="${1:?missing output path}"
             ;;
         *)
-            echo "ERROR: argumento no soportado: $1" >&2
+            echo "ERROR: Unsupported argument: $1" >&2
             exit 1
             ;;
     esac

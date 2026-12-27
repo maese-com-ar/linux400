@@ -93,7 +93,7 @@ authority checks remain separate.
 
 ## Verify an offline preview
 
-See [private evaluation](ENTREGA.md#private-evaluation) for the two
+See [private evaluation](HANDOVER.md#private-evaluation) for the two
 independent SSH exercises and the procedure for packaging both media.
 
 Use the separately recorded checksum of `SHA256SUMS` to check the delivery

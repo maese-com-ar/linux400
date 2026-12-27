@@ -296,7 +296,7 @@ report['disk_only_argv'] = ['-nic', 'none', '-drive', drive]
 report['console'] = dict(oid=oid, positions=offsets, operations=True, original_disk=hashlib.sha256(b'fixture').hexdigest(),
                          argv=['-nic', 'none', '-drive', drive + ',snapshot=on'])
 key = 'ssh-ed25519 ' + 'A' * 68
-record('install.log', f'Clave de host: {key} Linux400\n')
+record('install.log', f'Host key: {key} Linux400\n')
 from installed_services_probe import FILES, MENU, labels, profile_steps, steps as service_steps
 def persistence(stage):
     def frame(cmd, message, rows=''):
@@ -456,7 +456,7 @@ exit "${FAKE_GATE_STATUS:-0}"
             result = self.run_wrapper(self.environment(root, RUN_RC_GATE="0"))
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("RC NOT QUALIFIED", result.stdout)
-            self.assertNotIn("RC lista", result.stdout)
+            self.assertNotIn("RC ready", result.stdout)
             self.assertIn("qualification=internal-not-qualified", (root / "evidence/rc-manifest.env").read_text())
             self.assertEqual((root / "calls").read_text(), "build\n")
 
@@ -546,7 +546,7 @@ exit "${FAKE_GATE_STATUS:-0}"
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual((root / "calls").read_text(), "gate:rpg-package\nbuild\ngate:all\n")
                 self.assertFalse((root / "evidence/rc-manifest.env").exists())
-                self.assertNotIn("RC lista", result.stdout)
+                self.assertNotIn("RC ready", result.stdout)
 
     def test_existing_iso_is_never_accepted_as_new_build(self):
         with tempfile.TemporaryDirectory() as temporary:

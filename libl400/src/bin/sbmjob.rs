@@ -161,10 +161,10 @@ fn main() {
     }
 
     if args.daemon {
-        // Somos el proceso daemon que maneja la ejecución real
+        // This daemon handles execution.
         let pid = std::process::id() as u64;
 
-        // 1. Asignar este daemon al cgroup correspondiente según el job queue
+        // 1. Assign the daemon to the cgroup for the job queue.
         let workload_type = if jobq == "QINTER" {
             WorkloadType::Interactive
         } else {
@@ -172,13 +172,13 @@ fn main() {
         };
 
         if let Err(e) = assign_to_workload(pid, workload_type) {
-            eprintln!("SBMJOB Error: No se pudo asignar a QBATCH: {}", e);
+            eprintln!("SBMJOB Error: Could not assign job to QBATCH: {}", e);
             eprintln!("CPF:9898");
-            // Ignoramos el error para permitir ejecución fallback en sistemas sin cgroups
+            // Allow fallback on systems without cgroups.
         }
 
         let cmd_str = format!("{} {}", args.cmd, args.args.join(" "));
-        // 2. Registrar el trabajo en el Job Registry como JOBQ y luego ACTIVE.
+        // 2. Register the job as JOBQ, then ACTIVE.
         if let Err(e) = register_job(
             pid,
             &args.job,
@@ -187,12 +187,12 @@ fn main() {
             JobStatus::Active,
             &cmd_str,
         ) {
-            eprintln!("SBMJOB Error: No se pudo registrar el job: {}", e);
+            eprintln!("SBMJOB Error: Could not register job: {}", e);
             eprintln!("CPF:0001");
         }
         let _ = update_job_status(pid, JobStatus::Active);
 
-        // 3. Ejecutar el comando de usuario
+        // 3. Run the user command.
         let log_path = job_log_path(pid);
         if let Some(parent) = log_path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -333,7 +333,7 @@ fn main() {
             }
         };
 
-        // 4. Actualizar el estado final
+        // 4. Update the final status.
         let _ = update_job_status(pid, final_status);
 
         // Update spool status based on job outcome
@@ -376,8 +376,8 @@ fn main() {
             ),
         );
     } else {
-        // Somos el SBMJOB original que invoca el usuario.
-        // Hacemos fork/spawn de nosotros mismos con --daemon.
+        // This is the original SBMJOB invoked by the user.
+        // Start a copy of this process with --daemon.
 
         #[allow(clippy::zombie_processes)]
         let child = Command::new(env::current_exe().unwrap())
@@ -393,15 +393,15 @@ fn main() {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .stdin(Stdio::null())
-            // Desvincular para que corra en background independientemente
+            // Detach so the process can run independently in the background.
             .process_group(0)
             .spawn()
-            .expect("SBMJOB falló al inicializar el proceso batch");
+            .expect("SBMJOB failed to initialize the batch process");
         // The child owns registry transitions; a late parent write must not
         // overwrite ACTIVE or COMPLETED with JOBQ.
 
         println!(
-            "Trabajo {} enviado a la cola de trabajos {}. PID={}",
+            "Job {} submitted to job queue {}. PID={}",
             args.job,
             jobq,
             child.id()

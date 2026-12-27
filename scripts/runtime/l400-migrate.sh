@@ -6,7 +6,7 @@ target_version="${L400_METADATA_VERSION:-1}"
 version_file="${l400_root}/.metadata-version"
 
 if [ ! -d "${l400_root}" ]; then
-    echo "ERROR: ${l400_root} no existe" >&2
+    echo "ERROR: ${l400_root} does not exist" >&2
     exit 1
 fi
 
@@ -21,7 +21,7 @@ if [ "${current_version}" = "${target_version}" ]; then
 fi
 
 if [ "${current_version}" -gt "${target_version}" ] 2>/dev/null; then
-    echo "ERROR: downgrade de metadata no soportado (${current_version} > ${target_version})" >&2
+    echo "ERROR: Metadata downgrade is unsupported (${current_version} > ${target_version})" >&2
     exit 2
 fi
 

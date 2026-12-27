@@ -60,7 +60,7 @@ fn generated_cl_transports_durable_job_and_priority_variables() {
     assert!(success, "{output}");
     assert_eq!(
         output,
-        "[clc] Ejecutando programa CL compilado desde pending-priority.clp\nCOMMAND:CHGJOB:2\nJOB=18446744073709551614\nJOBPTY=10\n"
+        "[clc] Running compiled CL program from pending-priority.clp\nCOMMAND:CHGJOB:2\nJOB=18446744073709551614\nJOBPTY=10\n"
     );
 }
 
