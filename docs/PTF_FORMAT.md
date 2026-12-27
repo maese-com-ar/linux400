@@ -183,7 +183,7 @@ Use a connected maintenance station. The tool is pinned to the public
 repository. Each PTF has a separate release and the exact tag
 `ptf-ID-origin-target-profile-arch`. The example
 `ptf-PTF001-0.3.0-0.3.1-full-x86_64` illustrates a future update from the
-numeric `0.3.0` base of `0.3.0-alpha.2`. Confirm availability, version,
+numeric `0.3.0` base of `0.3.0-alpha.3`. Confirm availability, version,
 digest and signer independently. The tool never selects `latest` or
 downloads PTFs from an installation prerelease.
 
