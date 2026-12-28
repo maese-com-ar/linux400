@@ -136,6 +136,9 @@ def upload(release, receipt, folder):
              f"Image digest \u0060{receipt['docker']}\u0060\n\n"
              f"SHA256SUMS digest \u0060{items['SHA256SUMS']}\u0060\n\n"
              f"Source \u0060{receipt['source']}\u0060\n\n"
+             f"Help equip the [SLS and DAX research lab](https://github.com/{REPO}/blob/main/SPONSORSHIP.md) "
+             "through [GitHub Sponsors](https://github.com/sponsors/andrescastiglia) or "
+             "[Patreon](https://patreon.maese.com.ar).\n\n"
              "Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.")
     args = ["--prerelease"] if release.channel != "ga" else []
     releases = json.loads(gh("api", f"repos/{REPO}/releases?per_page=100", "--paginate",
