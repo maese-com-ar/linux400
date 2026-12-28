@@ -20,6 +20,7 @@ from oracle.publish import COMBINED_LIMIT, FIXED, LIMIT, validate_retention, val
 MARKER = '<!-- verification -->'
 GUIDE = '<div class="guide">'
 LEGACY_DOWNLOADS = 'https://github.com/maese-com-ar/linux400-releases/releases'
+LEGACY_SPONSOR = build.link(build.SPONSORS, 'Sponsor Waimanu')
 LOCAL = re.compile(r' (href|src|action)="/(?!/)')
 RELEASE = re.compile(r'<div class="release">Waimanu Release ([^ ]+) — ')
 FETCH = b'fetch("/search.json")'
@@ -101,6 +102,13 @@ def render(body, label, path, prefix, canonical, menu):
     head = head.replace(BASE + '/', BASE + canonical + '/')
     head = head.replace(BASE + canonical + '/emblem.png', BASE + prefix + '/emblem.png')
     content = content.replace(f'href="{LEGACY_DOWNLOADS}"', f'href="{DOWNLOADS}"')
+    # Update only the navigation in retained editions. Keep the signed source archives intact.
+    before, footer = content.rsplit('<footer>', 1)
+    links, after = footer.split('</footer>', 1)
+    support = build.support_links()
+    links = links.replace(LEGACY_SPONSOR, support)
+    require(links.count(support) == 1, 'Unexpected support links in footer')
+    content = before + '<footer>' + links + '</footer>' + after
     html = LOCAL.sub(lambda m: f' {m[1]}="{prefix}/', head + end + content)
     return html.replace(GUIDE, menu + GUIDE)
 

@@ -49,4 +49,10 @@ existing data. Replace real names, addresses and secrets in examples.
 Submit only material you can contribute under the [project license](LICENSE)
 and preserve [third-party notices](NOTICE).
 
+## Other ways to contribute
+
+You can also help equip the [SLS and DAX research lab](SPONSORSHIP.md)
+through [GitHub Sponsors](https://github.com/sponsors/andrescastiglia)
+or [Patreon](https://patreon.maese.com.ar). Sponsorship is optional.
+
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

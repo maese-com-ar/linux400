@@ -27,7 +27,7 @@ class Editions(unittest.TestCase):
         cls.source = build.generate()
         # Test-only archived editions have distinct content and publication labels.
         cls.ga = cls.edition('v1.10.0')
-        cls.old = cls.edition('v1.9.0-ga')
+        cls.old = cls.edition('v1.9.0-ga', legacy=True)
         cls.beta = cls.edition('v2.0.0-beta.1')
         cls.alfa = cls.edition('v3.0.0-alfa.10', '3.0.0-alpha.10')
         cls.superseded = cls.edition('v3.0.0-alfa.9')
@@ -37,16 +37,33 @@ class Editions(unittest.TestCase):
         cls.manifest = json.loads(cls.combined['versions.json'])
 
     @classmethod
-    def edition(cls, tag, label=None):
+    def edition(cls, tag, label=None, legacy=False):
         label = label or versions.parse_tag(tag).version
         files = {}
         for name, data in cls.source.items():
             if name.endswith(('.html', '.json')):
                 data = data.replace(build.RELEASE.encode(), label.encode())
+            if legacy and name.endswith('.html'):
+                data = data.replace(build.support_links().encode(), versions.LEGACY_SPONSOR.encode())
             files[name] = data
         archive = cls.root / (tag + '.tar')
         build.bundle(files, archive)
         return tag, sha256(archive.read_bytes()).hexdigest(), archive
+
+    def test_support_links_in_current_and_retained_editions(self):
+        for name, data in self.combined.items():
+            if name.endswith('.html'):
+                with self.subTest(name=name):
+                    footer = data.decode().split('<footer>')[1].split('</footer>')[0]
+                    self.assertEqual(footer.count(build.support_links()), 1)
+                    self.assertNotIn(versions.LEGACY_SPONSOR, footer)
+        self.assertEqual(sha256(self.old[2].read_bytes()).hexdigest(), self.old[1])
+
+    def test_footer_update_preserves_manual_examples(self):
+        example = '<pre>' + versions.LEGACY_SPONSOR + '</pre>'
+        page = build.page('/', 'WL-0001', 'Guide', 'Guide', example)
+        old = page.replace(build.support_links(), versions.LEGACY_SPONSOR)
+        self.assertEqual(versions.render(old, build.RELEASE, '/', '', '', ''), page)
 
     def test_selection_and_previous_manifest(self):
         self.assertEqual(self.manifest['default'], self.tags[0])
