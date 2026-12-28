@@ -188,8 +188,9 @@ Third-party components retain their own terms.
 [Licenses and notices]({url}/linux400-{version}-notices.zip) ·
 [Third-party sources]({url}/linux400-{version}-sources.zip)
 
-[Sponsor the project](https://github.com/sponsors/andrescastiglia) to help
-equip the [SLS and DAX research lab](SPONSORSHIP.md).
+Help equip the [SLS and DAX research lab](SPONSORSHIP.md) through
+[GitHub Sponsors](https://github.com/sponsors/andrescastiglia) or
+[Patreon](https://patreon.maese.com.ar).
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.
 """

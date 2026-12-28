@@ -37,6 +37,14 @@ packages. Preserve offline builder verification as separate evidence.
 
 ## Verified inputs
 
+The 2026-12-28 editorial check verified the PyPI versions and wheel hashes
+for markdown-it-py 4.4.0, mdurl 0.1.2 and PyJWT 2.15.1. The library uses
+Rust 1.101.0 directly for the command catalog. The separate Cargo audit
+found pending updates to syn 3.0.12 and thiserror 2.0.26. Update the
+affected locks and offline build inputs together before the next product
+release. The editorial update leaves the signed alpha inputs unchanged.
+Audit SHA-256 `9602bec943ea7b0bd526f23b9c92ab26e47b82f633ee5b9c943d81ee15eca911`.
+
 The signed channel pipeline audit on 2026-12-27 at 21:12 UTC verified the
 updated Alpine build script and all 64 inputs. It covered 13 locks with
 233 registry versions, zero unresolved checks and the same 29 constraints.

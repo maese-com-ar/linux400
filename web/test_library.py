@@ -57,9 +57,11 @@ class Library(unittest.TestCase):
                 descriptions.add(text.split('name="description" content="')[1].split('"')[0])
                 self.assertIn('name="twitter:card"', text)
                 self.assertIn('property="og:title"', text)
-                sponsor = '<a href="https://github.com/sponsors/andrescastiglia">Sponsor Waimanu</a>'
-                self.assertEqual(text.count(sponsor), 1)
-                self.assertIn(sponsor, text.split('<footer>')[1].split('</footer>')[0])
+                footer = text.split('<footer>')[1].split('</footer>')[0]
+                for url, label in [('https://github.com/sponsors/andrescastiglia', 'GitHub Sponsors'),
+                                   ('https://patreon.maese.com.ar', 'Patreon')]:
+                    self.assertEqual(text.count(f'href="{url}"'), 1)
+                    self.assertIn(f'<a href="{url}">{label}</a>', footer)
                 if key in ('404.html', 'search/index.html'):
                     self.assertIn('noindex,follow', text)
                 else:

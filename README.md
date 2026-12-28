@@ -40,7 +40,8 @@ not install a system or require a kernel policy.
 Original Linux/400 code is licensed under the [Apache License 2.0](LICENSE).
 Third-party components retain their own [licenses and notices](NOTICE).
 
-[Sponsor the project](https://github.com/sponsors/andrescastiglia) to help
-equip the [SLS and DAX research lab](SPONSORSHIP.md).
+Help equip the [SLS and DAX research lab](SPONSORSHIP.md) through
+[GitHub Sponsors](https://github.com/sponsors/andrescastiglia) or
+[Patreon](https://patreon.maese.com.ar).
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

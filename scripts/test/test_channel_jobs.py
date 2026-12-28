@@ -154,6 +154,10 @@ class Publication(Offline):
                 self.signature.assert_called_with(rel, SHA, hashlib.sha256(job.encode(self.receipt)).hexdigest())
                 self.assertEqual(self.trace, ['draft', 'SHA256SUMS', 'site.tar', rel.version, 'public', *aliases])
                 self.assertEqual(self.draft['prerelease'], rel.channel != 'ga')
+                notes = self.draft['body']
+                self.assertEqual(notes.count(f'](https://github.com/{job.REPO}/blob/main/SPONSORSHIP.md)'), 1)
+                self.assertEqual(notes.count('[GitHub Sponsors](https://github.com/sponsors/andrescastiglia)'), 1)
+                self.assertEqual(notes.count('[Patreon](https://patreon.maese.com.ar)'), 1)
 
     def test_resume_only_missing_draft_assets_and_reject_rewritten_notes(self):
         rel = job.parse_tag(TAG)

@@ -1,8 +1,10 @@
 # Sponsor the Waimanu Linux® distribution
 
-[Sponsor Andrés Castiglia on GitHub](https://github.com/sponsors/andrescastiglia)
-to help buy a server and persistent memory for the Linux/400 engineering
-project. Either configuration below would give us a starting point for the prototype.
+You can support Andrés Castiglia's work on Waimanu through
+[GitHub Sponsors](https://github.com/sponsors/andrescastiglia) or
+[Patreon](https://patreon.maese.com.ar). Contributions will help buy a server
+and persistent memory for the SLS and DAX research lab. Either configuration
+below would give us a starting point for the prototype.
 
 ## What we want to build
 
