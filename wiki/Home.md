@@ -20,4 +20,8 @@ Linux/400 engineering project. For help, see
 | Recover or update a system | [Backup and recovery](BACKUP_RESTORE.md) · [Signed maintenance](PTF_FORMAT.md) |
 | Plan and verify work | [Milestones](plan/implementation_plan.md) · [Requirements](plan/requirements.md) · [Verification matrix](plan/verification_matrix.md) |
 
+Support the [SLS and DAX research lab](../SPONSORSHIP.md) ·
+[GitHub Sponsors](https://github.com/sponsors/andrescastiglia) ·
+[Patreon](https://patreon.maese.com.ar)
+
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

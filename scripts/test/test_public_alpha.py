@@ -100,8 +100,9 @@ class PublicAlpha(unittest.TestCase):
             self.assertEqual((self.repository / name).read_bytes(), (alpha.ROOT / name).read_bytes())
         self.assertEqual(alpha.digest(self.repository / 'LICENSE'),
                          'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30')
-        self.assertIn('github: [andrescastiglia]', (self.repository / '.github/FUNDING.yml').read_text())
-        self.assertIn('https://github.com/sponsors/andrescastiglia', (self.repository / 'SPONSORSHIP.md').read_text())
+        funding = (self.repository / '.github/FUNDING.yml').read_text().splitlines()
+        self.assertIn('github: [andrescastiglia]', funding)
+        self.assertIn('custom: ["https://patreon.maese.com.ar"]', funding)
         hashes = {p.name: alpha.digest(p) for p in self.assets.iterdir()}
         self.assertEqual(set(hashes), {'l400-ptf-create', 'l400-ptf-server', 'compose.yaml', 'GUIDE.md',
                                        'SHA256SUMS', *self.notices, *(alpha.iso(VERSION, p) for p in alpha.PROFILES)})
@@ -121,6 +122,11 @@ class PublicAlpha(unittest.TestCase):
         self.assertEqual(data['docker']['scout']['age_cves'], 0)
         self.assertEqual(data['iso_recovery']['binaries'], alpha.recovery_tools.PINS['binaries'])
         readme = (self.repository / 'README.md').read_text()
+        sponsorship = (self.repository / 'SPONSORSHIP.md').read_text()
+        for material in (readme, sponsorship, (alpha.ROOT / 'README.md').read_text(),
+                         (alpha.ROOT / 'CONTRIBUTING.md').read_text(), (alpha.ROOT / 'wiki/Home.md').read_text()):
+            self.assertEqual(material.count('[GitHub Sponsors](https://github.com/sponsors/andrescastiglia)'), 1)
+            self.assertEqual(material.count('[Patreon](https://patreon.maese.com.ar)'), 1)
         self.assertIn('](SPONSORSHIP.md)', readme)
         self.assertIn('src="waimanu-linux.svg"', readme)
         self.assertEqual((self.repository / 'waimanu-linux.svg').read_bytes(),
@@ -135,7 +141,7 @@ class PublicAlpha(unittest.TestCase):
         self.assertIn(f']({release}/manifest.json)', guide)
         self.assertIn('`maese-com-ar/linux400` using `ptf-ID-origin-target-profile-arch`', guide)
         self.assertEqual((self.repository / 'GUIDE.md').read_bytes(), (self.assets / 'GUIDE.md').read_bytes())
-        for material in (readme, guide, (self.repository / 'SPONSORSHIP.md').read_text()):
+        for material in (readme, guide, sponsorship):
             self.assertIn('Waimanu Linux® distribution', material.splitlines()[0])
             self.assertNotRegex(material, r'Waimanu Linux(?!® distribution)')
             self.assertEqual(material.rstrip().splitlines()[-1],
