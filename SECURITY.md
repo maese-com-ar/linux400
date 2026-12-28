@@ -22,14 +22,14 @@ confirm the issue and coordinate a fix and disclosure.
 ## Versions and updates
 
 This distribution is experimental. Start an evaluation with the newest
-[prerelease](https://github.com/maese-com-ar/linux400-releases/releases).
+[prerelease](https://github.com/maese-com-ar/linux400/releases).
 Earlier alphas have no guaranteed backports. A published image or a checksum
 does not establish that a version is safe to deploy.
 
 The alpha.1 images contain older recovery tools. Use a newer ISO for recovery.
 Check the release checksums before installing and pin container deployments
 by digest. The `preview` tag changes over time. For signed maintenance
-packages, follow the [PTF verification instructions](docs/PTF_FORMAT.md).
+packages, follow the [PTF verification instructions](wiki/PTF_FORMAT.md).
 
 For ordinary installation or usage questions, see [Support](SUPPORT.md).
 

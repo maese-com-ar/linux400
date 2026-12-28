@@ -1,7 +1,7 @@
 The Waimanu Linux® distribution brings a shared object catalog, a command
 processor and a transactional database to a multiuser text terminal. Use this
 guide to start a session, identify the job that is doing the work and safely
-leave it. This release is an alpha. Use disposable systems and sample data.
+leave it. Use disposable systems and sample data for this experimental release.
 
 ## Choose an environment
 

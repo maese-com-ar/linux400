@@ -7,7 +7,7 @@ import re
 
 from workday_review import COUNTS, FLAGS, TASKS, template, validate_candidate
 
-GUIDE = Path(__file__).resolve().parents[2] / "docs/plan/gates/exercises.md"
+GUIDE = Path(__file__).resolve().parents[2] / "wiki/plan/gates/exercises.md"
 ASSETS = Path(__file__).with_name("workday_sheet")
 
 

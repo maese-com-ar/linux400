@@ -10,7 +10,7 @@ ROOT = WEB.parent
 BRAND = 'Waimanu Linux® distribution'
 NOTICE = 'Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.'
 BASE = 'https://waimanu.maese.com.ar'
-DOWNLOADS = 'https://github.com/maese-com-ar/linux400-releases/releases'
+DOWNLOADS = 'https://github.com/maese-com-ar/linux400/releases'
 DOCKER = 'https://hub.docker.com/r/acastiglia/linux400'
 SPONSORS = 'https://github.com/sponsors/andrescastiglia'
 SERIES = {
@@ -25,7 +25,7 @@ SERIES = {
     9000: ('Backup, Recovery & PTF Management', 'Save and restore application libraries, recover a disk with SAVSYS and RSTSYS and verify signed maintenance packages.'),
     10000: ('Diagnostics & Error Messages', 'Interpret CPF and SQLSTATE diagnostics, investigate interrupted jobs, gather a support summary and shut down safely.'),
 }
-SOURCES = dict(ops='OPERATIONS', console='CONSOLE', container='CONTAINER', quick='cheetsheet',
+SOURCES = dict(ops='OPERATIONS', console='CONSOLE', container='CONTAINER', quick='Quick-reference',
                backup='BACKUP_RESTORE', languages='architecture/languages',
                data='architecture/data', ptf='PTF_FORMAT')
 LINKS = {
@@ -51,7 +51,7 @@ REDLINE = {'ibmi-shaped': 'L4', 'IBM CUROWNAUT semantics': 'CUROWNAUT semantics'
            'termination, not IBM hold': 'the process terminates at the limit'}
 UNPUBLISHED = re.compile(
     r'ibm|(?:as|os)[ /_-]?400|iseries|\bi5/os\b|\bdb2\b|/home/|/srv/|/var/lib/oracle|'
-    r'github\.com/maese-com-ar/linux400(?!-releases)|(?:^|[ /])(?:scripts|libl400|\.github)/|'
+    r'github\.com/maese-com-ar/linux400(?!/releases(?:\)|$))|(?:^|[ /])(?:scripts|libl400|\.github)/|'
     r'\.(?:rs|py|sh|md)(?:\W|$)|\.git/|-----BEGIN |@\w+@|{{|\.maese\.com\.ar(?!/)', re.I)
 
 
@@ -99,7 +99,7 @@ def catalog():
 
 def excerpt(match):
     source, start, end = match.groups()
-    text = (ROOT / 'docs' / (SOURCES[source] + '.md')).read_text()
+    text = (ROOT / 'wiki' / (SOURCES[source] + '.md')).read_text()
     def heading(title):
         positions = list(re.finditer(r'^#{2,4} ' + re.escape(title) + '$', text, re.M))
         require(len(positions) == 1, f'Review {source}: {title}')
@@ -126,9 +126,13 @@ def excerpt(match):
     return block.strip()
 
 
-def manual(number, version, count, schema):
+def manual_template(number, count, schema):
     draft = (WEB / 'manuals' / f'{number}.md.in').read_text()
     body = re.sub(r'^{{(\w+)\|([^|]+)\|([^}]+)}}$', excerpt, draft, flags=re.M)
-    body = body.replace('@VERSION@', version).replace('@COUNT@', str(count)).replace('@SCHEMA@', schema)
+    return body.replace('@COUNT@', str(count)).replace('@SCHEMA@', schema)
+
+
+def manual(number, version, count, schema):
+    body = manual_template(number, count, schema).replace('@VERSION@', version)
     safe(body)
     return body

@@ -14,6 +14,6 @@ cargo run --locked -p clc -- --help
 ```
 
 See the [CL examples](../examples/cl/) and the
-[CRTCLPGM command](../docs/COMMAND_MATRIX.md).
+[CRTCLPGM command](../wiki/COMMAND_MATRIX.md).
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

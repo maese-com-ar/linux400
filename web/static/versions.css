@@ -1,0 +1,8 @@
+
+/* The edition menu remains usable without scripting. */
+.editions { font-size: 15px; line-height: 1.4; margin-top: .35em; overflow-wrap: anywhere; }
+.editions summary { cursor: pointer; color: #000078; text-decoration: underline; width: fit-content; }
+.editions nav { display: flex; flex-wrap: wrap; gap: .25em 1em; margin: .35em 0; }
+.editions a { padding: .2em 0; }
+.editions [aria-current] { font-weight: bold; color: #111; }
+@media print { .editions { display: none; } }

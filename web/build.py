@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE.parent / 'scripts/build'))
 if 'WAIMANU_PYTHON' in os.environ:
     sys.path.insert(0, str(Path(os.environ['WAIMANU_PYTHON']).resolve(strict=True)))
 
-from library import BASE, BRAND, DOCKER, DOWNLOADS, NOTICE, SERIES, SPONSORS, WEB, ROOT, catalog, manual, require
+from library import BASE, BRAND, DOCKER, DOWNLOADS, NOTICE, SERIES, SPONSORS, WEB, ROOT, catalog, manual, manual_template, require
 from release_version import versions
 from markdown_it import MarkdownIt
 
@@ -286,14 +286,15 @@ class Inspection(HTMLParser):
         self.words.append(data)
 
 
-def validate(pages, assets):
+def validate(pages, assets, editions=None):
     parsed = {path: Inspection(html) for path, html in pages.items()}
     for path, reader in parsed.items():
         body = pages[path]
-        require(RELEASE in body and body.count(NOTICE) == 1 and body.count('<h1') == 1
-                and f'rel="canonical" href="{BASE}{path}"' in body, f'Page metadata {path}')
+        release, canonical = editions[path] if editions is not None else (RELEASE, path)
+        require(release in body and body.count(NOTICE) == 1 and body.count('<h1') == 1
+                and f'rel="canonical" href="{BASE}{canonical}"' in body, f'Page metadata {path}')
         for url in reader.links:
-            if url in PUBLIC or url == BASE + path:
+            if url in PUBLIC or url == BASE + canonical:
                 continue
             destination = urlsplit(url)
             require(not destination.scheme and not destination.netloc, f'External link {url} from {path}')
@@ -314,17 +315,24 @@ def bundle(files, archive):
             output.addfile(item, io.BytesIO(data))
 
 
+def sitemap(paths):
+    urls = ''.join(f'<url><loc>{BASE}{path}</loc></url>\n' for path in paths)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + '</urlset>\n').encode()
+
+
 def generate():
     for pin in (WEB / 'requirements.txt').read_text().splitlines():
         if pin and not pin.startswith('#'):
             package, required = pin.split()[0].split('==')
             require(version(package) == required, f'Install the reviewed {package} wheel')
     level, commands, digest = catalog()
-    library = {n: manual(n, RELEASE, len(commands), level) for n in SERIES}
-    review = {f'WL-{n}': hashlib.sha256(t.encode()).hexdigest() for n, t in library.items()}
+    templates = {n: manual_template(n, len(commands), level) for n in SERIES}
+    review = {f'WL-{n}': hashlib.sha256(t.encode()).hexdigest() for n, t in templates.items()}
     review['commands'] = digest
     require(review == json.loads((WEB / 'reviewed.json').read_bytes()),
             'Editorial inputs changed. Review the excerpts and catalog before updating reviewed.json.')
+    library = {n: manual(n, RELEASE, len(commands), level) for n in SERIES}
     pages, search = {}, []
     def add(path, code, label, description, body, navigation=''):
         require(path not in pages, path)
@@ -350,7 +358,6 @@ def generate():
         notes = [n for n, text in library.items() if re.search(r'\b' + name + r'\b', text)]
         add(page_for(name), 'WL-3100/' + name, name, f'{name} — {cmd["title"]}. '
             'Review parameters, authority, examples and limitations.', entry(cmd, notes), navigate(list(commands), name))
-    urls = ''.join(f'<url><loc>{BASE}{path}</loc></url>\n' for path in pages if path not in (ERROR, SEARCH))
     assets = {
         '/emblem.svg': (ROOT / 'branding/waimanu-linux.svg').read_bytes(),
         '/emblem.png': (ROOT / 'branding/waimanu-linux.png').read_bytes(),
@@ -358,8 +365,7 @@ def generate():
         '/library.js': (WEB / 'static/library.js').read_bytes(),
         '/search.json': json.dumps(search, ensure_ascii=False, separators=(',', ':')).encode(),
         '/robots.txt': f'User-agent: *\nAllow: /\nSitemap: {BASE}/sitemap.xml\n'.encode(),
-        '/sitemap.xml': ('<?xml version="1.0" encoding="UTF-8"?>\n'
-                         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + '</urlset>\n').encode(),
+        '/sitemap.xml': sitemap(path for path in pages if path not in (ERROR, SEARCH)),
     }
     validate(pages, assets)
     files = {path[1:]: data for path, data in assets.items()}
@@ -369,19 +375,22 @@ def generate():
     return files
 
 
+def write_site(files, directory, archive):
+    directory.mkdir()
+    for path, data in files.items():
+        output = directory / path
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(data)
+    if archive:
+        bundle(files, archive)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='New site directory')
     parser.add_argument('--archive', type=Path, help='New reproducible deployment tar')
     args = parser.parse_args()
-    files = generate()
-    args.output.mkdir()
-    for path, data in files.items():
-        output = args.output / path
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(data)
-    if args.archive:
-        bundle(files, args.archive)
+    write_site(generate(), args.output, args.archive)
 
 
 if __name__ == '__main__':

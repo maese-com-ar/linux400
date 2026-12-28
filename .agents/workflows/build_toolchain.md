@@ -5,7 +5,7 @@ description: Build the Linux/400 runtime and native CL compiler
 
 **Waimanu Linux® distribution**
 
-Run from the repository root with the [development prerequisites](../../docs/DEVELOPMENT.md).
+Run from the repository root with the [development prerequisites](../../wiki/DEVELOPMENT.md).
 
 ```sh
 cargo build --locked --release -p l400 -p clc

@@ -25,7 +25,7 @@ class PublicAlpha(unittest.TestCase):
         self.root = Path(temporary.name)
         self.args = argparse.Namespace(preview=self.root / 'preview', tools=self.root / 'tools',
                                        notices=self.root / 'notices', output=self.root / 'release',
-                                       source_commit=COMMIT, docker_digest=REGISTRY)
+                                       source_commit=COMMIT, docker_digest=REGISTRY, release_tag=None)
         for p in (self.args.preview, self.args.tools, self.args.notices):
             p.mkdir()
         self.assets = self.args.output / 'assets'
@@ -112,9 +112,12 @@ class PublicAlpha(unittest.TestCase):
         data = json.loads((self.repository / 'manifest.json').read_text())
         self.assertEqual(data['assets_sha256'], hashes)
         self.assertEqual(data['source_commit'], COMMIT)
-        self.assertEqual(data['release_tag'], 'release/' + VERSION)
+        self.assertEqual(data['release_tag'], 'v' + VERSION)
         self.assertEqual(data['docker']['digest'], REGISTRY)
         self.assertEqual(data['docker']['image_id'], IMAGE)
+        channel = alpha.parse_tag(data['release_tag']).channel
+        self.assertEqual(data['docker']['tags'], [f'{alpha.DOCKER}:{label}' for label in
+                                                  (VERSION, *alpha.ALIASES[channel])])
         self.assertEqual(data['docker']['scout']['age_cves'], 0)
         self.assertEqual(data['iso_recovery']['binaries'], alpha.recovery_tools.PINS['binaries'])
         readme = (self.repository / 'README.md').read_text()
@@ -123,10 +126,14 @@ class PublicAlpha(unittest.TestCase):
         self.assertEqual((self.repository / 'waimanu-linux.svg').read_bytes(),
                          (alpha.ROOT / 'branding/waimanu-linux.svg').read_bytes())
         for profile in alpha.PROFILES:
-            self.assertIn('https://github.com/maese-com-ar/linux400-releases/releases/download/'
-                          f'release%2F{VERSION}/{alpha.iso(VERSION, profile)}', readme)
+            self.assertIn('https://github.com/maese-com-ar/linux400/releases/download/'
+                          f'v{VERSION}/{alpha.iso(VERSION, profile)}', readme)
         guide = (self.assets / 'GUIDE.md').read_text()
-        self.assertIn('](GUIDE.md)', readme)
+        release = 'https://github.com/maese-com-ar/linux400/releases/download/v' + VERSION
+        self.assertIn(f']({release}/GUIDE.md)', readme)
+        self.assertIn(f']({release}/manifest.json)', readme)
+        self.assertIn(f']({release}/manifest.json)', guide)
+        self.assertIn('`maese-com-ar/linux400` using `ptf-ID-origin-target-profile-arch`', guide)
         self.assertEqual((self.repository / 'GUIDE.md').read_bytes(), (self.assets / 'GUIDE.md').read_bytes())
         for material in (readme, guide, (self.repository / 'SPONSORSHIP.md').read_text()):
             self.assertIn('Waimanu Linux® distribution', material.splitlines()[0])
@@ -154,7 +161,7 @@ class PublicAlpha(unittest.TestCase):
         self.reject()
 
     def test_wrong_revision_registry_digest_or_platform(self):
-        for data in [dict(source_commit='4' * 40), dict(docker_digest='preview'),
+        for data in [dict(release_tag='v1.2.3-beta.1'), dict(source_commit='4' * 40), dict(docker_digest='preview'),
                      dict(docker_digest=IMAGE), dict(docker_digest=REGISTRY + '\n')]:
             with self.subTest(data=data), patch.dict(vars(self.args), data):
                 self.reject()

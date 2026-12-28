@@ -9,9 +9,9 @@ Linux/400 is the internal engineering project. The published
 0.3.0-alpha.1 images predate this branding.
 See the [branding and compatibility policy](branding/README.md).
 
-**0.3.0-alpha.3** is experimental. Check [public releases](https://github.com/maese-com-ar/linux400-releases/releases)
+**0.3.0-alfa.3** is experimental. Check [public releases](https://github.com/maese-com-ar/linux400/releases)
 for the Full and Degraded ISO images and [Docker Hub](https://hub.docker.com/r/acastiglia/linux400)
-for the SSH container. Review the [verified scope](docs/PROJECT.md) before installing.
+for the SSH container. Review the [verified scope](wiki/PROJECT.md) before installing.
 
 ## Quick start
 
@@ -30,11 +30,12 @@ not install a system or require a kernel policy.
 
 [Complete System Reference & Operating Guide](https://waimanu.maese.com.ar/)
 
-- [Build and test](docs/DEVELOPMENT.md)
-- [Install and operate](docs/OPERATIONS.md)
-- [Run the SSH container](docs/CONTAINER.md)
-- [Use the console](docs/CONSOLE.md)
-- [Documentation index](docs/README.md)
+- [Build and test](wiki/DEVELOPMENT.md)
+- [Install and operate](wiki/OPERATIONS.md)
+- [Run the SSH container](wiki/CONTAINER.md)
+- [Use the console](wiki/CONSOLE.md)
+- [Project wiki](wiki/Home.md)
+- [AI transparency](AI-DISCLOSURE.md)
 
 Original Linux/400 code is licensed under the [Apache License 2.0](LICENSE).
 Third-party components retain their own [licenses and notices](NOTICE).

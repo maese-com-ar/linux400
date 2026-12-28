@@ -23,15 +23,15 @@ import l400_ptf_signature as signing
 DOMAIN = b"Linux/400 distribution Ed25519 v1\n"
 TRUST = "L400-RELEASE-TRUST-V1"
 PROFILES = ("degraded", "full")
-GUIDES = ("docs/OPERATIONS.md", "docs/CONSOLE.md", "docs/BACKUP_RESTORE.md",
-          "docs/PTF_FORMAT.md", "docs/ordapp-search-view.md", "docs/plan/requirements.md", "docs/HANDOVER.md")
+GUIDES = ("OPERATIONS.md", "CONSOLE.md", "BACKUP_RESTORE.md", "PTF_FORMAT.md",
+          "ordapp-search-view.md", "plan/requirements.md", "HANDOVER.md")
 STATION = ("scripts/build/build_ptf_server.py", "scripts/runtime/l400_ptf_signature.py",
            "scripts/runtime/l400_ptf_payload.py", "scripts/runtime/l400_system_image.py",
            "l400-ptf-server/l400_transfer.py", "l400-ptf-server/l400_ptf_service.py",
            "l400-ptf-server/l400_ptf_github.py", "l400-ptf-server/l400_github_http.py",
            "l400-ptf-server/l400_savsys_transfer.py")
-DIRECTORIES = ("examples/order_close", "examples/order_entry", "docs/architecture")
-CORE = (*GUIDES, *STATION, "examples/order_close/close.cob", "examples/order_entry/amount.rpgle",
+DIRECTORIES = ("examples/order_close", "examples/order_entry")
+CORE = (*STATION, "examples/order_close/close.cob", "examples/order_entry/amount.rpgle",
         "examples/order_entry/entry.dds", "examples/order_entry/finish.clp", "examples/order_entry/put.c")
 HANDOVER = "manuals-and-ordapp.tar"
 NOTES = "release-notes.md"
@@ -63,12 +63,25 @@ def validate_identity(candidate, checks, pending, review_hash):
             "Unexpected pending checks")
 
 
+def manual_layout(entries):
+    # Earlier releases stored the same guides under docs. An archive must
+    # use one complete layout, including its architecture directory.
+    roots = {name.partition("/")[0] for name in entries} & {"wiki", "docs"}
+    require(len(roots) == 1, "Missing or mixed manual roots")
+    base = roots.pop()
+    return tuple(f"{base}/{name}" for name in GUIDES), f"{base}/architecture"
+
+
 def manuals(root, commit):
     # Only the named files from the actual commit. No working copy, guest disks, logs or keys.
+    git = ["git", "--no-replace-objects", "-c", "tar.umask=0022", "-C", inventory.ROOT]
+    roots = subprocess.check_output([*git, "ls-tree", "--name-only", commit, "--", "wiki", "docs"],
+                                    text=True, timeout=30)
+    guides, architecture = manual_layout(roots.splitlines())
     destination = root / HANDOVER
     with destination.open("xb") as output:
-        subprocess.run(["git", "--no-replace-objects", "-c", "tar.umask=0022", "-C", inventory.ROOT,
-                        "archive", "--format=tar", commit, "--", *GUIDES, *STATION, *DIRECTORIES],
+        subprocess.run([*git, "archive", "--format=tar", commit, "--",
+                        *guides, *STATION, *DIRECTORIES, architecture],
                        stdout=output, timeout=120, check=True)
 
 
@@ -83,12 +96,13 @@ def inspect_manuals(path, commit):
                     and member.name not in seen and (member.isdir() or member.isreg())
                     and not member.mode & 0o7000, "Unsafe or duplicate handover entry")
             seen.add(member.name)
-            if member.isdir():
-                continue
-            require(member.name in (*GUIDES, *STATION) or any(member.name.startswith(name + "/") for name in DIRECTORIES),
-                    "Unexpected handover file")
-            files.add(member.name)
-        require(set(CORE) <= files, "Incomplete manuals, transfer tools or ORDAPP")
+            if member.isreg():
+                files.add(member.name)
+        guides, architecture = manual_layout(seen)
+        prefixes = tuple(name + "/" for name in (*DIRECTORIES, architecture))
+        require(all(name in (*guides, *STATION) or name.startswith(prefixes) for name in files),
+                "Unexpected handover file")
+        require(set((*guides, *CORE)) <= files, "Incomplete manuals, transfer tools or ORDAPP")
     return digest(path)
 
 

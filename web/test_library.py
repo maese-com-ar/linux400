@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build
+import library
 from oracle import deploy, publish
 
 SHA = 'a' * 40
@@ -102,6 +103,21 @@ class Library(unittest.TestCase):
                         self.assertIn(f'property="article:published_time" content="{published}"', head)
                     self.assertEqual(body.count('By Andrés Castiglia · Published '
                                                 f'<time datetime="{published}">27 December 2026</time>'), 1)
+
+    def test_release_links(self):
+        target = 'https://github.com/maese-com-ar/linux400/releases'
+        self.assertEqual(target, build.DOWNLOADS)
+        library.safe(f'[GitHub Releases]({target})')
+        for extra in ('/tree/main', '/releases/extra', '/releases?private', '/releases.evil'):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                library.safe('[Link](https://github.com/maese-com-ar/linux400' + extra + ')')
+        with tarfile.open(fileobj=io.BytesIO(ARCHIVE), mode='r:') as archive:
+            for key in archive.getnames():
+                if key.endswith('.html'):
+                    text = archive.extractfile(key).read().decode()
+                    self.assertEqual(text.count(f'href="{target}"'),
+                                     2 if key in ('manuals/wl-2000/index.html', 'manuals/wl-9000/index.html') else 1)
+                    self.assertNotIn('linux400-releases', text)
 
     def test_merge_and_event(self):
         pr = dict(merged_at='now', merge_commit_sha=SHA, user=dict(login='andrescastiglia'),

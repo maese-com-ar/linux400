@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from urllib.error import HTTPError
 
-VERSIONS = {"grub": "2.14", "mtools": "4.0.50", "xorriso": "1.5.8",
+VERSIONS = {"grub": "2.14", "mtools": "4.0.51", "xorriso": "1.5.8",
             "squashfs-tools": "4.7.5", "ovmf": "2026.11", "qemu": "11.2.0", "util-linux": "2.42.4"}
 COMMANDS = {
     "mcopy": "mtools", "mformat": "mtools", "xorriso": "xorriso",
@@ -22,7 +22,7 @@ GNU = "https://ftp.gnu.org/gnu"
 GITHUB = "https://api.github.com/repos"
 RELEASES = {"squashfs-tools": "plougher/squashfs-tools", "ovmf": "tianocore/edk2"}
 SOURCE_HASHES = {
-    "mtools": "7f078accae7551c6b3a316ccd8296357329f7bbbc09583dcd1a2bbaeb081a7a4",
+    "mtools": "368d0b601724513f14feed232c4deba0cf24167fdab58dd5eb3f5938e42fb817",
     "xorriso": "319e3675cd7d986bf71d36596ca7b03dac172a758462bedcbbd298a7f86f36cc",
     "ovmf": "8b00822d65102b902e0473dbe6e2902c774233f49fb860c19336a9639ee606b9",
 }

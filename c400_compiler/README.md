@@ -13,6 +13,6 @@ cargo run --locked -p c400c -- --help
 cargo test --locked -p c400c
 ```
 
-For a cataloged C source member, see [CRTPGM and CALL](../docs/COMMAND_MATRIX.md).
+For a cataloged C source member, see [CRTPGM and CALL](../wiki/COMMAND_MATRIX.md).
 
 Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.

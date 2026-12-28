@@ -85,8 +85,10 @@ def check(sizes, records, image_id, revision, version):
         return name
 
     require(re.fullmatch('[0-9a-f]{40}', revision), 'Expected a Git revision')
-    require(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-(?:alpha|beta|rc)\.[1-9][0-9]*', version),
-            'Expected a preliminary version')
+    # The offline checker is distributed as a standalone file.
+    number = r'(?:0|[1-9][0-9]{0,5})'
+    label = rf'{number}\.{number}\.{number}(?:-(?:alpha|alfa|beta|rc)\.[1-9][0-9]*)?'
+    require(len(version) <= 63 and re.fullmatch(label, version), 'Expected a distribution label')
     tags = sorted(f'{REPOSITORY}:{tag}' for tag in (version, 'preview'))
     config_path = blob(image_id)
     config = decode(config_path)

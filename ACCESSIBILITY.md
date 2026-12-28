@@ -8,7 +8,7 @@ accessibility certification.
 
 ## Terminal
 
-The [console](docs/CONSOLE.md) uses fixed grids of 80×24 and 132×27
+The [console](wiki/CONSOLE.md) uses fixed grids of 80×24 and 132×27
 characters. Use Tab and Shift+Tab to move between fields, F1 for help,
 F4 for command prompts, PgUp and PgDn for long lists, and F12 to go back.
 If a desktop shortcut intercepts a function key, check the terminal

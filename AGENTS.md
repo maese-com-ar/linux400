@@ -5,10 +5,10 @@
 ## Project
 
 Linux/400 implements an object catalog, an authenticated local runtime and optional kernel enforcement on a Linux host. Direct `*FILE`/`*DTAQ` APIs default to sled and the configured PostgreSQL service shares SQL and record transactions. Refer to:
-- `docs/KERNEL.md` for the project vision and target experience
-- `docs/PROJECT.md` for current implementation status
-- `docs/plan/implementation_plan.md` for the roadmap and gap analysis
-- `docs/plan/resume.md` for the latest verified checkpoint and continuation
+- `wiki/KERNEL.md` for the project vision and target experience
+- `wiki/PROJECT.md` for current implementation status
+- `wiki/plan/implementation_plan.md` for the roadmap and gap analysis
+- `wiki/plan/resume.md` for the latest verified checkpoint and continuation
 
 ## Workspace
 
@@ -26,7 +26,7 @@ Linux/400 implements an object catalog, an authenticated local runtime and optio
 The permanent remote branches are `develop`, `testing`, and `main`. Keep all
 three. At most one additional remote branch may exist, associated with the
 single active PR. Reuse the active WIP branch rather than creating parallel
-remote work, backup, or recovery branches. See [docs/BRANCHES.md](docs/BRANCHES.md).
+remote work, backup, or recovery branches. See [wiki/BRANCHES.md](wiki/BRANCHES.md).
 
 Before changing remote refs, inspect their actual tips, open PRs, worktrees,
 concurrent changes, upstream configuration, and workflows at the relevant SHA.
@@ -55,16 +55,16 @@ metadata/registries during development; update compatible manifest pins and
 lockfiles in coherent blocks, then validate important features together.
 Do not interpret latest as preview/nightly. Record incompatible stable updates
 with the affected component, reason, evidence and adaptation plan in
-`docs/plan/resume.md`; an exception is not a completed upgrade or accepted gate.
+`wiki/plan/resume.md`; an exception is not a completed upgrade or accepted gate.
 Keep specialized eBPF toolchain requirements separate from userspace validation.
 Do not update unrelated host tools or operational configuration.
 When starting work on a component, run
 `python3 -B scripts/dev/audit_dependency_versions.py --check-locks --output target/dependencies.json`
 from the root. Check its external tools, images and OS packages against their
 stable upstreams too. Review Cargo's constrained versions even when the audit
-passes. Record dated evidence and outstanding exceptions in `docs/DEPENDENCIES.md`.
+passes. Record dated evidence and outstanding exceptions in `wiki/DEPENDENCIES.md`.
 For the optional Berkeley DB backend, include `--berkeleydb`. Use the
-[private SDK and opt-in test](docs/DEVELOPMENT.md#optional-berkeley-db).
+[private SDK and opt-in test](wiki/DEVELOPMENT.md#optional-berkeley-db).
 For development containers, PostgreSQL test images, LLVM or bpf-linker,
 also use `--native-inputs`. It checks both SDK architectures, the Rust
 toolchain in Docker and the Ubuntu and PostgreSQL image digests.
@@ -130,7 +130,7 @@ sudo ./test_e2e_zfs.sh
 - ZFS with `xattr=sa`
 - Root privileges for loader and end-to-end flows
 
-### Platform Profiles (from `docs/KERNEL.md`)
+### Platform Profiles (from `wiki/KERNEL.md`)
 | Profile | Objective |
 | --- | --- |
 | `dev` | Local development without BPF/ZFS/root; all user-space components testable. |

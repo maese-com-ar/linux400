@@ -12,7 +12,7 @@ from runtime_evidence import new_report, write_report
 from test_container_profiles import fingerprint, isolated_project, require, ssh_options
 from test_container_ssh import F1, F4, F10, F11, F12, MAIN, terminal
 
-MATRIX = 'docs/COMMAND_MATRIX.md'
+MATRIX = 'wiki/COMMAND_MATRIX.md'
 GEOMETRIES = [(80, 24), (132, 27)]
 
 

@@ -26,7 +26,10 @@ class TerminalArchive(unittest.TestCase):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / 'terminal.docker.tar.gz'
-        self.version, self.git = '0.3.0-alpha.1', 'b' * 40
+        self.export('0.3.0-alpha.1')
+
+    def export(self, version):
+        self.version, self.git = version, 'b' * 40
         self.files = {}
         self.layers = [self.add('layer.v1.tar', data) for data in [b'x' * 320000, b'y' * 512]]
         config = self.add('config.v1+json', encoded({
@@ -83,6 +86,16 @@ class TerminalArchive(unittest.TestCase):
         result = self.verify()
         self.assertEqual(result['tags'], ['acastiglia/linux400:0.3.0-alpha.1', 'acastiglia/linux400:preview'])
         self.assertEqual(result['layers'], [d['digest'] for d in self.layers])
+
+    def test_archive_accepts_the_distribution_label_only(self):
+        for version in ('0.3.0-alfa.3', '0.3.0-beta.1', '0.3.0'):
+            with self.subTest(version=version):
+                self.export(version)
+                self.assertEqual(self.verify()['version'], version)
+        for version in ('v0.3.0-alfa.3', '0.3.0-alfa.0', '0.3.0-beta.01', '0.3.0-ga'):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'distribution label'):
+                self.export(version)
+                self.verify()
 
     def test_external_identity(self):
         digest = self.write()
