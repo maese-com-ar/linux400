@@ -101,6 +101,9 @@ run_dev_fast() (
     echo "=== Command schema, installation and RC contracts ==="
     (
         cd "${L400_SRC_DIR}/scripts/test"
+        # Fixture manifests exercise their own release series and Compose defaults.
+        # The enclosing media, installation and recovery gates retain the actual tag.
+        unset WAIMANU_RELEASE_TAG
         L400_TEST_RUSTC="$(rustup which rustc 2>/dev/null || command -v rustc)" \
         L400_TEST_CARGO="$(rustup which cargo 2>/dev/null || command -v cargo)" \
         python3 -B -m unittest test_command_schema test_dependency_version_audit test_native_sources test_media_inventory test_media_tools test_release_attestation \
@@ -111,7 +114,7 @@ run_dev_fast() (
             test_ci_iso_boot_protocol test_ci_iso_install_protocol test_capacity_protocol test_candidate_review test_candidate_live test_candidate_dependencies test_recovery_reference \
             test_rpg_release_gate test_rpg_toolchain_package test_service_tools_driver test_workday_sheet \
             test_release_version test_distribution_brand test_container_terminal test_terminal_archive test_private_preview test_terminal5250 test_operational_score \
-            test_public_alpha test_distribution_notices test_oracle_maese \
+            test_public_alpha test_channels test_channel_jobs test_release_pipeline test_docker_release test_retire_previews test_distribution_notices test_oracle_maese \
             test_artifact_checkpoint test_buildscript_variant_gate test_ci_image_cache test_container_preflight \
             test_initramfs_runtime test_llvm_native_oracle test_llvm_native_retention test_rpg_variant_gate \
             test_runtime_cargo_selection test_runtime_evidence test_runtime_g06_phases test_runtime_g06_readiness \

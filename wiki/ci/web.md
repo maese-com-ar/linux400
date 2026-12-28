@@ -2,9 +2,10 @@
 
 **Waimanu Linux® distribution**
 
-Automatic publishing requires a private repository event. The current public
-repository skips that job. A successful offline test produces a reviewed
-archive without publishing it.
+The [release channels](publication.md) publish a website edition only after
+a verified tag. The version menu retains the newest alpha, the newest
+beta and every production edition. The root selects the highest production
+version when available, then beta, then alpha.
 
 The [public library](https://waimanu.maese.com.ar/) has ten operating
 manuals and an alphabetical reference. Only reviewed user documentation
@@ -74,22 +75,23 @@ upstream package hashes before staging. Only the publisher needs PyJWT.
    site, run `nginx -t` and reload. Recheck the proxy after service recreation.
    Verify the origin certificate independently and use Full (strict) for
    this hostname in Cloudflare. Avoid changing unrelated hostnames.
-4. Install [deploy.py](../../web/oracle/deploy.py) and
-   [publish.py](../../web/oracle/publish.py) as root-owned files under
-   `/opt/waimanu`. Install the [socket](../../web/oracle/waimanu-publish.socket)
-   and [service template](../../web/oracle/waimanu-publish@.service) in
-   `/etc/systemd/system`. Reload systemd and enable the socket. The runner
-   has no write permission on the web root or access to cluster credentials.
+4. Install the [publisher](../../web/oracle/publish.py) as a root-owned
+   file under `/opt/waimanu`. Keep the web root writable only by the
+   dedicated web account. The Actions runner has no web root or cluster access.
 
 ## Deploy and recover
 
-The [workflow](../../.github/workflows/oracle-ci.yml) generates and verifies
-the archive on each approved push. Only a successful main run can hand
-the artifact to the publication job. The installed client checks the
-merged testing PR and current main SHA through GitHub, checks the digest
-and obtains a short-lived OIDC token bound to that digest. The publisher
-verifies GitHub's signature, issuer, audience, repository, workflow, actor,
-event and source revision. It rejects replayed runs and non-regular files.
+The [assembler](../../scripts/ci/site_release.py) keeps the verified source
+archive for each edition. It validates the previous inventory before staging
+a new `versions.json`, scoped navigation, canonical URLs and sitemaps.
+The combined archive currently has a 48 MiB limit. Expand the backing
+storage and review the limit before reaching it. Never discard a production
+edition to fit the current capacity.
+
+After the signed tag job succeeds, the station passes the archive, digest,
+commit and current link to the operator-only installer over SSH. The
+installer checks the previous and current inventory and refuses stale
+updates, altered versions or a missing production edition.
 
 The publisher stages a new tree, changes the relative `current` link
 atomically and checks the HTTPS origin, command page, sitemap, search

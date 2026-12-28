@@ -10,7 +10,7 @@ Check the [console guide](wiki/CONSOLE.md) if your terminal intercepts a key.
 | --- | --- |
 | Install or recover a system | [Operations](wiki/OPERATIONS.md) |
 | Sign in over SSH or preserve Docker volumes | [Container guide](wiki/CONTAINER.md) |
-| Find an ISO, Compose file or checksum | [Release downloads](https://github.com/maese-com-ar/linux400-releases/releases) |
+| Find an ISO, Compose file or checksum | [Release downloads](https://github.com/maese-com-ar/linux400/releases) |
 | Report a keyboard, display or reading barrier | [Accessibility](ACCESSIBILITY.md) |
 | Report a possible security vulnerability | [Private reporting](SECURITY.md) |
 | Report misconduct | [Code of conduct](CODE_OF_CONDUCT.md#enforcement) |

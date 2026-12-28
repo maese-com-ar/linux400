@@ -5,7 +5,7 @@ system. Do not reuse data volumes from a different release.
 ## Verify downloads
 
 Obtain the ISO or `compose.yaml` and `SHA256SUMS` from the
-[public releases](https://github.com/maese-com-ar/linux400-releases/releases).
+[public releases](https://github.com/maese-com-ar/linux400/releases).
 Check the checksum file against a trusted release manifest. In a fresh folder on
 a Linux® host, run the following command. Check for an `OK` line for **every**
 file you plan to use. A checksum alone cannot identify the publisher.
@@ -51,8 +51,8 @@ can move. Choose an unused Compose project name for the first start.
 
 Keep a verified disk image and its original rescue medium. A disk restore
 reproduces the saved version. An upgrade is a separate operation with a
-restricted source matrix. Moving from one alpha to the next is outside the
-upgrade matrix below. Test a clean installation and migrate supported
+restricted source matrix. Do not assume that the upgrade matrix below covers
+successive preview releases. Test a clean installation and migrate supported
 application data separately. Keep the earlier system available offline.
 
 {{backup|Upgrade with rollback|10 GiB media loss drill}}

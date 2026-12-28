@@ -24,7 +24,7 @@ import container_receipt
 import container_security
 import media_inventory
 from media_inventory import digest, require
-from release_version import versions
+from release_version import versions, public_tag
 from test_ci_iso_install import verify_receipt
 import verify_terminal_archive
 from workday_review import evidence_file, record_snapshot, validate_candidate
@@ -193,7 +193,7 @@ def prepare(args):
     destination = directory(args.output.parent).resolve(strict=True) / args.output.name
     checkout(args.source_commit)
     base, version = versions(ROOT)
-    require('-' in version, 'This packager supports preliminary versions only')
+    public_tag(version)  # Validate both prereleases and numeric GA labels.
     candidate = dict(version=version, source_commit=args.source_commit,
                      media_sha256=dict(full=args.full_sha256, degraded=args.degraded_sha256))
     validate_candidate(candidate)

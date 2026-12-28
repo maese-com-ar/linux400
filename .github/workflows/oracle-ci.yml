@@ -117,28 +117,3 @@ jobs:
           archive="$GITHUB_WORKSPACE/waimanu-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_SHA.tar"
           [[ -f "$archive" && ! -L "$archive" ]]
           printf 'sha256=%s\n' "$(sha256sum "$archive" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-
-  publish-library:
-    name: Publish verified technical library
-    needs: oracle-native
-    if: >-
-      needs.oracle-native.result == 'success' &&
-      github.repository == 'maese-com-ar/linux400' && github.repository_id == '1197487873' &&
-      github.repository_owner == 'maese-com-ar' && github.event.repository.private == true &&
-      github.actor == 'andrescastiglia' && github.triggering_actor == 'andrescastiglia' &&
-      github.event_name == 'push' && github.event.deleted == false && github.event.after == github.sha &&
-      github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-      pull-requests: read
-      id-token: write
-    runs-on: [self-hosted, Linux, ARM64, maese-standard-arm64-v1]
-    timeout-minutes: 5
-    steps:
-      - name: Verify merged PR and publish through the restricted local socket
-        shell: bash --noprofile --norc -euo pipefail {0}
-        env:
-          BASH_ENV: /dev/null
-          SITE_DIGEST: ${{ needs.oracle-native.outputs.site_digest }}
-          GH_TOKEN: ${{ github.token }}
-        run: exec /usr/bin/python3 -IB /opt/waimanu/deploy.py

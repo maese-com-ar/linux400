@@ -1,6 +1,6 @@
 services:
   linux400:
-    image: ${L400_IMAGE:-acastiglia/linux400:0.3.0-alpha.3}
+    image: ${L400_IMAGE:-acastiglia/linux400:0.3.0-alfa.3}
     platform: linux/amd64
     init: true
     stop_grace_period: 100s

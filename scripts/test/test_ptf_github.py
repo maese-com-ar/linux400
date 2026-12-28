@@ -132,7 +132,7 @@ class GitHubPTF(fixture.InstalledFixture):
             receipt = json.loads(out.getvalue())
             self.assertEqual(receipt["application"], "NOT_AUTHORIZED")
             self.assertEqual(receipt["tag"], self.remote.tag)
-            self.assertEqual(receipt["repository"], "maese-com-ar/linux400-releases")
+            self.assertEqual(receipt["repository"], "maese-com-ar/linux400")
             self.assertEqual(receipt["release_id"], 123)
             self.assertEqual(receipt["sha256"], args["sha256"])
             self.assertEqual(receipt["asset_ids"], {a["name"]: a["id"] for a in self.remote.assets})
@@ -161,6 +161,14 @@ class GitHubPTF(fixture.InstalledFixture):
         self.command("github-fetch")
         self.assertEqual(payload.from_volume(self.output), self.inputs)
         self.assertFalse(remote.writes)
+
+    def test_distribution_tags_do_not_replace_the_legacy_ptf_namespace(self):
+        self.remote.pages[1] = [dict(id=i + 1, tag_name=tag, draft=False) for i, tag in enumerate(
+            ('release/0.3.0-alpha.2', 'v0.3.0-alfa.3', 'v0.3.0-beta.1', 'v0.3.0-ga', 'v0.3.0'))]
+        self.command("github-publish", success=True)
+        self.assertEqual(self.remote.release["tag_name"], TAG)
+        self.command("github-fetch", success=True)
+        self.assertEqual(payload.from_volume(self.output), self.inputs)
 
     def test_signed_preview_patch_uses_numeric_base_without_token(self):
         self.token.unlink()

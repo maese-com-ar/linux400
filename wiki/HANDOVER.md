@@ -175,7 +175,7 @@ the verified medium beside the first executable as `l400-ptf-create`.
 Follow [SERVICE distribution](PTF_FORMAT.md#service-distribution) with
 `service=(./l400-ptf-server.pyz)`. Only the station publishing to or
 fetching from [GitHub Releases](PTF_FORMAT.md#github-releases) needs
-Internet access. Downloads from `maese-com-ar/linux400-releases` are
+Internet access. Downloads from `maese-com-ar/linux400` are
 anonymous by default. Publication requires a private token. Keep policy
 and digest checks in place for both modes.
 [Encrypted backup transfer](BACKUP_RESTORE.md#encrypted-backup-transfer)
