@@ -57,7 +57,12 @@ CONTENTS = [
     ('Problem determination & error messages', [10000,
         ('WL-10000', '/manuals/wl-10000/#interrupted-jobs', 'Reviewing Interrupted Jobs')]),
 ]
-PUBLIC = {DOWNLOADS, DOCKER, SPONSORS, PATREON}
+DISTROSCOPE = 'https://www.distroscope.com/en/distro/waimanu-linux/'
+PUBLIC = {DOWNLOADS, DOCKER, SPONSORS, PATREON, DISTROSCOPE}
+# Use the version-independent part of DistroScope's analysed.svg badge.
+# The library is offline-capable and its CSP disallows third-party images.
+BADGE = (f'<div><a href="{DISTROSCOPE}" aria-label="Waimanu Linux analysed by DistroScope">'
+         + (WEB / 'static/distroscope.svg').read_text().strip() + '</a></div>')
 MD = MarkdownIt('commonmark', {'html': False}).enable('table')
 
 
@@ -262,7 +267,7 @@ def page(path, code, label, description, body, navigation=''):
 <footer>{below}
 <div>{link(DOWNLOADS, 'Release Archive')} | {link(DOCKER, 'Docker Hub')} | <a href="/commands/">Command Index</a> |
 {support_links()} | <a href="#top">Back to top</a></div>
-<div>Waimanu Technical Library · {RELEASE}</div>
+{BADGE if home else ''}<div>Waimanu Technical Library · {RELEASE}</div>
 <div>{NOTICE}</div>
 {attribution}
 </footer>

@@ -13,6 +13,8 @@ See the [branding and compatibility policy](branding/README.md).
 for the Full and Degraded ISO images and [Docker Hub](https://hub.docker.com/r/acastiglia/linux400)
 for the SSH container. Review the [verified scope](wiki/PROJECT.md) before installing.
 
+[![Waimanu Linux analysed by DistroScope](https://www.distroscope.com/badge/waimanu-linux/analysed.svg?lang=en&style=cims)](https://www.distroscope.com/en/distro/waimanu-linux/)
+
 ## Quick start
 
 From the repository root on a Linux host, install Rust through rustup and a native
