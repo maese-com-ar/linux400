@@ -108,6 +108,11 @@ def render(body, label, path, prefix, canonical, menu):
     support = build.support_links()
     links = links.replace(LEGACY_SPONSOR, support)
     require(links.count(support) == 1, 'Unexpected support links in footer')
+    if path == '/' and build.DISTROSCOPE not in links:
+        # Retained archives predate the badge. Only update the home page footer.
+        marker = '<div>Waimanu Technical Library · '
+        require(links.count(marker) == 1, 'Unexpected library footer')
+        links = links.replace(marker, build.BADGE + marker)
     content = before + '<footer>' + links + '</footer>' + after
     html = LOCAL.sub(lambda m: f' {m[1]}="{prefix}/', head + end + content)
     return html.replace(GUIDE, menu + GUIDE)
