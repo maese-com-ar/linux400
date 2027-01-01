@@ -44,6 +44,7 @@ class Editions(unittest.TestCase):
             if name.endswith(('.html', '.json')):
                 data = data.replace(build.RELEASE.encode(), label.encode())
             if legacy and name.endswith('.html'):
+                data = data.replace(build.BADGE.encode(), b'')
                 data = data.replace(build.support_links().encode(), versions.LEGACY_SPONSOR.encode())
             files[name] = data
         archive = cls.root / (tag + '.tar')
@@ -58,6 +59,18 @@ class Editions(unittest.TestCase):
                     self.assertEqual(footer.count(build.support_links()), 1)
                     self.assertNotIn(versions.LEGACY_SPONSOR, footer)
         self.assertEqual(sha256(self.old[2].read_bytes()).hexdigest(), self.old[1])
+
+    def test_distroscope_only_on_library_home_pages(self):
+        homes = {'index.html'} | {f'versions/{tag}/index.html' for tag in self.tags}
+        for files, expected in [(self.source, {'index.html'}), (self.combined, homes)]:
+            for name, data in files.items():
+                if name.endswith('.html'):
+                    footer = data.decode().split('<footer>')[1].split('</footer>')[0]
+                    self.assertEqual(data.count(build.DISTROSCOPE.encode()), int(name in expected), name)
+                    self.assertEqual(footer.count(build.BADGE), int(name in expected), name)
+        self.assertIn('aria-label="Waimanu Linux analysed by DistroScope"', build.BADGE)
+        self.assertIn('<svg ', build.BADGE)
+        self.assertNotIn('src=', build.BADGE)
 
     def test_footer_update_preserves_manual_examples(self):
         example = '<pre>' + versions.LEGACY_SPONSOR + '</pre>'
